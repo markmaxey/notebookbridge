@@ -42,7 +42,19 @@ A standalone cross-platform executable distribution (built using PyInstaller, bu
 
 #### Ingestion State (Aggregate / State Store)
 
-The persisted domain state (stored in `state.json`) recording the mapping between `Source Document`s, `Consolidated Source`s, their `Content Hash`es, and their corresponding NotebookLM internal IDs.
+The persisted minimal domain state (stored in `state.json`) recording only the essential idempotency metadata (`source_id`, `payload_hash`, `notebooklm_source_id`, `last_updated_at`) required for delta syncs and crash recovery.
+
+#### Configuration Profile (Value Object / Aggregate)
+
+An externalized configuration file (`config.json` / GUI setup wizard) storing user registration details, target notebook mappings, scraping depth limits, and input source definitions. Pre-populated with initial default templates (`markmaxey@verizon.net`).
+
+#### Dynamic Web Scraper (Infrastructure Adapter)
+
+A Playwright-driven headless web crawler that executes JavaScript, processes CSS-rendered DOM layouts, handles dynamic Single Page Applications (SPAs), and recursively follows page links.
+
+#### Checkpoint & Recovery Service (Domain Service)
+
+A fault-tolerance component that records atomic batch state checkpoints, handles per-file retry policies with exponential backoff, isolates unhandled extraction errors, and allows interrupted runs to resume seamlessly.
 
 #### Delta Sync (Domain Service / Operation)
 
