@@ -72,6 +72,18 @@ A local filesystem backup directory containing structured, metadata-enriched Mar
 
 A background update checker that queries `https://github.com/markmaxey` releases and notifies Desktop GUI users when a new binary update is available.
 
+#### Source Inspector Dashboard (GUI Component)
+
+An interactive Desktop GUI view providing live text previews, word count statistics, token usage estimation, and metadata inspection for consolidated sources prior to NotebookLM synchronization.
+
+#### Optional Cloud Sync Service (Infrastructure Adapter)
+
+An optional backup service (disabled by default) that mirrors generated local Markdown archives (`~/NotebookLM_Archives/`) to a user-configured cloud storage path (Google Drive, OneDrive, or local backup directory).
+
+#### Extension Queue Endpoint (Infrastructure Adapter)
+
+A lightweight local HTTP server endpoint enabling optional browser extension/bookmarklet integration to push active tab URLs directly into the ingestion pipeline.
+
 #### Delta Sync (Domain Service / Operation)
 
 The process of comparing current extracted content hashes against the `Ingestion State`, identifying added/modified/deleted content, and executing incremental updates against NotebookLM.
