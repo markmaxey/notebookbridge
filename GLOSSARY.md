@@ -84,6 +84,22 @@ An optional backup service (disabled by default) that mirrors generated local Ma
 
 A lightweight local HTTP server endpoint enabling optional browser extension/bookmarklet integration to push active tab URLs directly into the ingestion pipeline.
 
+#### Media Transcript Provider (Domain Service / Extractor)
+
+An extraction provider that retrieves text transcripts from YouTube videos and Podcast RSS feeds to package media content into consolidated Markdown sources.
+
+#### System Tray Adapter (Infrastructure Adapter)
+
+A background OS integration component (`pystray`) allowing the scheduler to run in the system tray / menu bar with native desktop notification popups.
+
+#### Multi-Account Profile Gateway (Infrastructure Adapter)
+
+A Playwright profile context manager that stores and switches between multiple Google account sessions (`personal`, `work`).
+
+#### Table Extraction Strategy (Domain Service)
+
+A specialized tabular parsing strategy (`tabulate` / `pdfplumber`) that converts structured HTML, PDF, and Excel data tables into clean Markdown table syntax for NotebookLM AI querying.
+
 #### Delta Sync (Domain Service / Operation)
 
 The process of comparing current extracted content hashes against the `Ingestion State`, identifying added/modified/deleted content, and executing incremental updates against NotebookLM.
