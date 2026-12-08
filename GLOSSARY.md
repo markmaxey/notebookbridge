@@ -124,6 +124,14 @@ A compliance component that enforces `robots.txt` directive checking, polite req
 
 A Desktop GUI component (e.g., Help menu item or clickable link button) that opens local or web user documentation (`docs/USER_GUIDE.md`) directly in the user's default web browser.
 
+#### Permissive Open-Source License (Governance)
+
+The MIT License governing the repository (`https://github.com/markmaxey/notebooklm-ingest`), allowing public use, modification, and distribution without liability.
+
+#### Automated CI/CD Release Pipeline (Infrastructure / Release)
+
+A GitHub Actions matrix workflow (`.github/workflows/ci-cd.yml`) executing multi-OS builds (Windows, macOS, Linux), running unit tests (`pytest`), packaging single-file PyInstaller executables, and publishing GitHub Release assets automatically on tag push.
+
 #### Pre-Flight Validator (Domain Service / Diagnostics)
 
 A system health checker that validates environment readiness (disk space, network connectivity, Playwright browser status, Tesseract OCR initialization, IMAP server connection, and user PII configuration format) prior to launching an ingestion job.
