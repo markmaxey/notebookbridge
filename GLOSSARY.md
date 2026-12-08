@@ -24,6 +24,22 @@ An immutable SHA-256 hash calculated from the payload of a `Source Document` or 
 
 An immutable value object containing credentials/contact info used by the automated registration service when encountering gated downloads. Supports primary (`Name`: Mark Maxey, `Email`: markmaxey@verizon.net) and secondary (`Email`: tammymaxey@verizon.net) profile configurations.
 
+#### Context Metadata (Value Object)
+
+An immutable value object attached to every `Source Document` retaining contextual origin information including source URL, page title, breadcrumb navigation path, file format, author, creation/modification dates, and parent document hierarchy.
+
+#### Document Parsing Strategy (Domain Service / Interface)
+
+A polymorphic parsing interface implemented for extracting clean text and `Context Metadata` from various document formats (PDF, DOCX, PPTX, XLSX, HTML, TXT, and Markdown).
+
+#### OCR Engine (Infrastructure Adapter)
+
+An Optical Character Recognition component using PyTesseract bundled with `tessdata_best` neural language models and OpenCV image pre-processing (deskewing, binarization) to achieve maximum text extraction fidelity from standalone images (PNG, JPG, TIFF) and images embedded within documents (PDFs, Word, PowerPoint).
+
+#### Binary Distribution (Infrastructure / Release)
+
+A standalone cross-platform executable distribution (built using PyInstaller, bundling Tesseract OCR binaries, and published via GitHub Actions CI/CD to https://github.com/markmaxey) enabling non-technical users on Windows (`.exe`), macOS, and Linux to run the tool with a desktop GUI launcher without installing Python, Tesseract, or dependencies manually.
+
 #### Ingestion State (Aggregate / State Store)
 
 The persisted domain state (stored in `state.json`) recording the mapping between `Source Document`s, `Consolidated Source`s, their `Content Hash`es, and their corresponding NotebookLM internal IDs.
