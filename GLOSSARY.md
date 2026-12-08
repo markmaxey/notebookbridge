@@ -112,6 +112,18 @@ A local archive formatter that structures Markdown files, YAML Front Matter, and
 
 A Desktop GUI utility that packages sanitised execution logs (`errors.log`, scrubbed system info, anonymized config) into a zip file with zero PII or document text, simplifying bug reporting on GitHub.
 
+#### Universal IMAP Adapter (Infrastructure Adapter)
+
+A polymorphic email gateway adapter supporting Gmail (`imap.gmail.com`:993 via App Passwords), AOL, Outlook/Office365, Yahoo, and custom IMAP servers for gated site email verification and text dump ingestion.
+
+#### Ethical Crawling Policy (Domain Service / Compliance)
+
+A compliance component that enforces `robots.txt` directive checking, polite request throttling (`crawl_delay_seconds`), transparent User-Agent headers, and Fair Use (17 U.S.C. § 107) personal research guardrails.
+
+#### Help & Documentation Linker (GUI Component)
+
+A Desktop GUI component (e.g., Help menu item or clickable link button) that opens local or web user documentation (`docs/USER_GUIDE.md`) directly in the user's default web browser.
+
 #### Pre-Flight Validator (Domain Service / Diagnostics)
 
 A system health checker that validates environment readiness (disk space, network connectivity, Playwright browser status, Tesseract OCR initialization, IMAP server connection, and user PII configuration format) prior to launching an ingestion job.
