@@ -112,6 +112,18 @@ A local archive formatter that structures Markdown files, YAML Front Matter, and
 
 A Desktop GUI utility that packages sanitised execution logs (`errors.log`, scrubbed system info, anonymized config) into a zip file with zero PII or document text, simplifying bug reporting on GitHub.
 
+#### Pre-Flight Validator (Domain Service / Diagnostics)
+
+A system health checker that validates environment readiness (disk space, network connectivity, Playwright browser status, Tesseract OCR initialization, IMAP server connection, and user PII configuration format) prior to launching an ingestion job.
+
+#### Sync History & Activity Log (Entity / Dashboard)
+
+A persisted log of historical ingestion runs tracking execution dates, document counts, word counts, success rates, and upcoming scheduled sync times.
+
+#### Configuration Exporter / Importer (Domain Service / Utility)
+
+A portability utility that allows users to import and export pipeline configurations (`.json`), automatically scrubbing all PII during export.
+
 #### Delta Sync (Domain Service / Operation)
 
 The process of comparing current extracted content hashes against the `Ingestion State`, identifying added/modified/deleted content, and executing incremental updates against NotebookLM.
