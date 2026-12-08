@@ -56,6 +56,22 @@ A Playwright-driven headless web crawler that executes JavaScript, processes CSS
 
 A fault-tolerance component that records atomic batch state checkpoints, handles per-file retry policies with exponential backoff, isolates unhandled extraction errors, and allows interrupted runs to resume seamlessly.
 
+#### Boilerplate Cleaning Strategy (Domain Service)
+
+An automated text normalization component (powered by `trafilatura` / `readability`) that strips web page noise (navigation menus, cookie consent banners, sidebar ads, footers) from extracted HTML content prior to document consolidation.
+
+#### Example Pipeline Template (Value Object)
+
+An anonymized configuration template (e.g. `bible_research.json.example`, `bookmark_ingest.json.example`) committed to version control containing zero PII (Personally Identifiable Information) that users can clone and customize.
+
+#### Local Markdown Archive (Entity / Storage)
+
+A local filesystem backup directory containing structured, metadata-enriched Markdown files and zip packages generated during ingestion, serving as an offline knowledge base.
+
+#### Auto-Update Service (Infrastructure Adapter)
+
+A background update checker that queries `https://github.com/markmaxey` releases and notifies Desktop GUI users when a new binary update is available.
+
 #### Delta Sync (Domain Service / Operation)
 
 The process of comparing current extracted content hashes against the `Ingestion State`, identifying added/modified/deleted content, and executing incremental updates against NotebookLM.
