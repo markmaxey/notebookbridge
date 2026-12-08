@@ -100,6 +100,18 @@ A Playwright profile context manager that stores and switches between multiple G
 
 A specialized tabular parsing strategy (`tabulate` / `pdfplumber`) that converts structured HTML, PDF, and Excel data tables into clean Markdown table syntax for NotebookLM AI querying.
 
+#### RSS Feed Provider (Domain Service / Extractor)
+
+A zero-cost extraction provider (using `feedparser`) that monitors RSS and Atom feeds for new articles and automatically ingests them into specified notebooks during scheduled runs.
+
+#### Obsidian Vault Adapter (Domain Service / Formatter)
+
+A local archive formatter that structures Markdown files, YAML Front Matter, and internal wikilinks so local exports can be opened directly as Obsidian or Logseq knowledge vaults.
+
+#### Diagnostic Bundle Generator (Infrastructure / Support)
+
+A Desktop GUI utility that packages sanitised execution logs (`errors.log`, scrubbed system info, anonymized config) into a zip file with zero PII or document text, simplifying bug reporting on GitHub.
+
 #### Delta Sync (Domain Service / Operation)
 
 The process of comparing current extracted content hashes against the `Ingestion State`, identifying added/modified/deleted content, and executing incremental updates against NotebookLM.
