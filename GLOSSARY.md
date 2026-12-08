@@ -50,7 +50,7 @@ An externalized configuration file (`config.json` / GUI setup wizard) storing us
 
 #### Dynamic Web Scraper (Infrastructure Adapter)
 
-A Playwright-driven headless web crawler that executes JavaScript, processes CSS-rendered DOM layouts, handles dynamic Single Page Applications (SPAs), and recursively follows page links.
+A Playwright-driven headless web crawler that executes JavaScript, processes CSS-rendered DOM layouts, handles dynamic Single Page Applications (SPAs), auto-detects embedded RSS/blog feed headers (`<link rel="alternate">`), and recursively crawls blog posts and page links.
 
 #### Checkpoint & Recovery Service (Domain Service)
 
