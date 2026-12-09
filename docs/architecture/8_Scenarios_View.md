@@ -6,9 +6,9 @@ The +1 Scenarios View binds together the Logical, Process, Development, and Phys
 
 ```mermaid
 flowchart LR
-    actor User as "Software Factory Operator"
-    actor Admin as "System Administrator"
-    actor TargetWeb as "External Web Server"
+    User["Software Factory Operator"]
+    Admin["System Administrator"]
+    TargetWeb["External Web Server"]
 
     subgraph Layer0Cases ["Layer 0 Implemented Use Cases"]
         UC1("Run Pre-flight Environment Health Check")
