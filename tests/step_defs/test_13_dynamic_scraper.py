@@ -44,6 +44,27 @@ def given_scraper_with_policy() -> dict[str, Any]:
     return {"scraper": scraper, "result": None, "error": None}
 
 
+@given(
+    "a DynamicWebScraper configured with mock page and browser components",
+    target_fixture="context",
+)
+def given_scraper_with_mock_browser_components() -> dict[str, Any]:
+    mock_page = MagicMock()
+    mock_browser = MagicMock()
+    mock_pw = MagicMock()
+
+    scraper = DynamicWebScraper(page_factory=lambda: mock_page)
+    scraper._browser = mock_browser  # noqa: SLF001
+    scraper._playwright = mock_pw  # noqa: SLF001
+
+    return {
+        "scraper": scraper,
+        "mock_page": mock_page,
+        "mock_browser": mock_browser,
+        "mock_playwright": mock_pw,
+    }
+
+
 @when('scraping URL "https://example.com/posts/article-1"')
 def when_scraping_url(context: dict[str, Any]) -> None:
     scraper: DynamicWebScraper = context["scraper"]
@@ -85,3 +106,21 @@ def then_check_discovered_feeds(context: dict[str, Any]) -> None:
     feeds = context["result"]
     assert isinstance(feeds, list)
     assert "https://example.com/feed.xml" in feeds
+
+
+@when("using the scraper within a context manager block")
+def when_using_context_manager(context: dict[str, Any]) -> None:
+    scraper: DynamicWebScraper = context["scraper"]
+    with scraper as s:
+        _ = s._get_page()  # noqa: SLF001
+
+
+@then("the page, browser, and playwright resources should be closed")
+def then_resources_closed(context: dict[str, Any]) -> None:
+    mock_page: MagicMock = context["mock_page"]
+    mock_browser: MagicMock = context["mock_browser"]
+    mock_pw: MagicMock = context["mock_playwright"]
+
+    mock_page.close.assert_called_once()
+    mock_browser.close.assert_called_once()
+    mock_pw.stop.assert_called_once()

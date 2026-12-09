@@ -13,3 +13,8 @@ Feature: Dynamic Web Scraper with Ethical Crawl Policy
     Given a DynamicWebScraper configured with an EthicalCrawlingPolicy and mock page
     When discovering feeds for URL "https://example.com/posts/article-1"
     Then it should return a list of discovered feed URLs
+
+  Scenario: Cleaning up browser resources via context manager or close
+    Given a DynamicWebScraper configured with mock page and browser components
+    When using the scraper within a context manager block
+    Then the page, browser, and playwright resources should be closed

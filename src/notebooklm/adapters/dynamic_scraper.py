@@ -2,7 +2,8 @@
 
 import hashlib
 from collections.abc import Callable
-from typing import Any
+from types import TracebackType
+from typing import Any, Self
 from urllib.parse import urlparse
 
 from playwright.sync_api import sync_playwright
@@ -24,6 +25,8 @@ class DynamicWebScraper:
         self.policy = policy or EthicalCrawlingPolicy()
         self.page_factory = page_factory
         self._page: Any = None
+        self._browser: Any = None
+        self._playwright: Any = None
 
     def _validate_url(self, url: str) -> None:
         parsed = urlparse(url)
@@ -43,10 +46,40 @@ class DynamicWebScraper:
             self._page = self.page_factory()
             return self._page
 
-        playwright = sync_playwright().start()
-        browser = playwright.chromium.launch(headless=True)
-        self._page = browser.new_page()
+        self._playwright = sync_playwright().start()
+        self._browser = self._playwright.chromium.launch(headless=True)
+        self._page = self._browser.new_page()
         return self._page
+
+    def close(self) -> None:
+        """Close page, browser context, and stop Playwright process if active."""
+        if self._page is not None:
+            if hasattr(self._page, "close"):
+                self._page.close()
+            self._page = None
+
+        if self._browser is not None:
+            if hasattr(self._browser, "close"):
+                self._browser.close()
+            self._browser = None
+
+        if self._playwright is not None:
+            if hasattr(self._playwright, "stop"):
+                self._playwright.stop()
+            self._playwright = None
+
+    def __enter__(self) -> Self:
+        """Enter context manager."""
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
+        """Exit context manager and close resources."""
+        self.close()
 
     def scrape_url(self, url: str) -> SourceDocument:
         """Scrape webpage content at target URL and return clean SourceDocument.
