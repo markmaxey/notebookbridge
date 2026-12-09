@@ -11,3 +11,20 @@ Triage uses the canonical label vocabulary (`needs-triage`, `needs-info`, `ready
 ### Domain docs
 
 Single-context repository layout (`GLOSSARY.md` and `docs/adr/`). See `docs/agents/domain.md`.
+
+## Python Standards & Toolchain (`modern-python`)
+
+Always load and follow the `modern-python` skill (`~/.config/opencode/skills/modern-python/SKILL.md`) for all Python scaffolding, dependency management, code edits, and reviews.
+
+### Mandatory Toolchain Rules
+- **Package & Execution:** Use `uv` exclusively (`uv add`, `uv remove`, `uv sync`, `uv run`). Never run bare `python`, `pip`, `pipx`, `poetry`, or `virtualenv`.
+- **Project Structure:** Maintain a `src/` package layout, Python 3.11+ syntax (`pathlib`, built-in generics like `list[str]`), and PEP 735 dependency groups in `pyproject.toml`.
+- **Security & CI:** Include `prek` pre-commit hooks (`detect-secrets`, `pip-audit`, `ruff`, `ty`, `actionlint`, `zizmor`, `shellcheck`) on all new repositories and workflows.
+
+### Workflow Integration (EGM + Superpowers)
+1. **EGM Design & Goldfish Review:** Architectural plans must define `pyproject.toml` dependency groups and `src/` module boundaries. Zero-context Goldfish reviewers must reject plans proposing `requirements.txt`, `setup.py`, or untyped interfaces.
+2. **Superpowers Implementation Subagents:** Every TDD task (`writing-plans` / `subagent-driven-development`) must pass this verification gate before completion:
+   - `uv run pytest`
+   - `uv run ty check`
+   - `uv run ruff check . && uv run ruff format --check .`
+3. **Superpowers Code Quality Reviewer:** Load `modern-python` during the Stage 2 quality review to reject legacy Python idioms or unpinned dependencies.
