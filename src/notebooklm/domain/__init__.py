@@ -14,6 +14,11 @@ from notebooklm.domain.models import (
     Notebook,
     SourceDocument,
 )
+from notebooklm.domain.state import (
+    IngestionState,
+    StateEntry,
+    StateRepository,
+)
 
 __all__ = [
     "ConsolidatedSource",
@@ -22,8 +27,11 @@ __all__ = [
     "ContextMetadata",
     "DomainError",
     "GatedRegistrationProfile",
+    "IngestionState",
     "Notebook",
     "SourceDocument",
+    "StateEntry",
     "StateError",
+    "StateRepository",
     "ValidationError",
 ]
