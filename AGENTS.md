@@ -28,3 +28,11 @@ Always load and follow the `modern-python` skill (`~/.config/opencode/skills/mod
    - `uv run ty check`
    - `uv run ruff check . && uv run ruff format --check .`
 3. **Superpowers Code Quality Reviewer:** Load `modern-python` during the Stage 2 quality review to reject legacy Python idioms or unpinned dependencies.
+
+## Architecture Documentation (`smart-docs`)
+
+Always load and follow the `smart-docs` skill (`~/.config/opencode/skills/smart-docs/SKILL.md`) for architectural documentation and C4 model diagrams.
+
+### Workflow Integration (EGM + Superpowers)
+1. **Post-EGM Handoff:** Once an EGM technical design spec passes Zero-Context Goldfish review, invoke `smart-docs` to generate structured architecture docs and C4 Mermaid diagrams under `docs/architecture/` before starting Superpowers `writing-plans`.
+2. **Post-Milestone Sync:** Whenever a Superpowers milestone modifies `src/notebooklm/` module boundaries, public interfaces, or data pipelines, run `smart-docs` to refresh `docs/architecture/` before closing the milestone.
