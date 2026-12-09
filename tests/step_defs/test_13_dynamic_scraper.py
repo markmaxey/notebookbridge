@@ -65,6 +65,18 @@ def given_scraper_with_mock_browser_components() -> dict[str, Any]:
     }
 
 
+@given(
+    "a DynamicWebScraper configured with a mock page that raises a timeout error on navigation",
+    target_fixture="context",
+)
+def given_scraper_with_timeout_mock_page() -> dict[str, Any]:
+    mock_page = MagicMock()
+    mock_page.goto.side_effect = TimeoutError("Page navigation timed out after 30000ms")
+    policy = EthicalCrawlingPolicy()
+    scraper = DynamicWebScraper(policy=policy, page_factory=lambda: mock_page)
+    return {"scraper": scraper, "mock_page": mock_page, "result": None, "error": None}
+
+
 @when('scraping URL "https://example.com/posts/article-1"')
 def when_scraping_url(context: dict[str, Any]) -> None:
     scraper: DynamicWebScraper = context["scraper"]
@@ -84,6 +96,15 @@ def when_scraping_invalid_url(context: dict[str, Any]) -> None:
     scraper: DynamicWebScraper = context["scraper"]
     try:
         scraper.scrape_url("ftp://invalid-url")
+    except ValidationError as exc:
+        context["error"] = exc
+
+
+@when('attempting to scrape URL "https://example.com/timeout-page"')
+def when_scraping_timeout_url(context: dict[str, Any]) -> None:
+    scraper: DynamicWebScraper = context["scraper"]
+    try:
+        scraper.scrape_url("https://example.com/timeout-page")
     except ValidationError as exc:
         context["error"] = exc
 

@@ -91,16 +91,22 @@ class DynamicWebScraper:
             SourceDocument entity containing extracted title and cleaned markdown content.
 
         Raises:
-            ValidationError: If the URL is invalid or disallowed by policy.
+            ValidationError: If the URL is invalid, disallowed by policy, or page navigation fails.
         """
         self._validate_url(url)
-        page: Any = self._get_page()
+        try:
+            page: Any = self._get_page()
 
-        if hasattr(page, "goto"):
-            page.goto(url)
+            if hasattr(page, "goto"):
+                page.goto(url)
 
-        raw_html = str(page.content()) if hasattr(page, "content") else ""
-        raw_title = str(page.title()) if hasattr(page, "title") else ""
+            raw_html = str(page.content()) if hasattr(page, "content") else ""
+            raw_title = str(page.title()) if hasattr(page, "title") else ""
+        except ValidationError:
+            raise
+        except Exception as exc:
+            msg = f"Failed to scrape URL {url!r}: {exc}"
+            raise ValidationError(msg) from exc
 
         cleaned_markdown = clean_html_to_markdown(raw_html, url=url)
         doc_id = hashlib.sha256(url.encode("utf-8")).hexdigest()[:12]
@@ -123,13 +129,20 @@ class DynamicWebScraper:
             List of absolute RSS/Atom feed URLs discovered on the page.
 
         Raises:
-            ValidationError: If the URL is invalid or disallowed by policy.
+            ValidationError: If the URL is invalid, disallowed by policy, or page navigation fails.
         """
         self._validate_url(url)
-        page: Any = self._get_page()
+        try:
+            page: Any = self._get_page()
 
-        if hasattr(page, "goto"):
-            page.goto(url)
+            if hasattr(page, "goto"):
+                page.goto(url)
 
-        raw_html = str(page.content()) if hasattr(page, "content") else ""
+            raw_html = str(page.content()) if hasattr(page, "content") else ""
+        except ValidationError:
+            raise
+        except Exception as exc:
+            msg = f"Failed to discover feeds for URL {url!r}: {exc}"
+            raise ValidationError(msg) from exc
+
         return discover_rss_feeds(raw_html, base_url=url)

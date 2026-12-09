@@ -18,3 +18,8 @@ Feature: Dynamic Web Scraper with Ethical Crawl Policy
     Given a DynamicWebScraper configured with mock page and browser components
     When using the scraper within a context manager block
     Then the page, browser, and playwright resources should be closed
+
+  Scenario: Handling page navigation timeouts or network failures
+    Given a DynamicWebScraper configured with a mock page that raises a timeout error on navigation
+    When attempting to scrape URL "https://example.com/timeout-page"
+    Then a ValidationError should be raised
