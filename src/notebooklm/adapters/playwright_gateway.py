@@ -5,6 +5,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from playwright.sync_api import sync_playwright
+
 from notebooklm.domain.models import SourceDocument
 from notebooklm.domain.protocols import NotebookLMGateway
 
@@ -33,8 +35,6 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway):
         if self.page_factory is not None:
             self._page = self.page_factory()
             return self._page
-
-        from playwright.sync_api import sync_playwright
 
         playwright = sync_playwright().start()
         context = playwright.chromium.launch_persistent_context(
