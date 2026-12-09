@@ -1,0 +1,40 @@
+"""BDD step definitions for NotebookLMGateway protocol definition."""
+
+from typing import Any
+
+from pytest_bdd import given, scenarios, then
+
+from notebooklm.domain.models import SourceDocument
+from notebooklm.domain.protocols import NotebookLMGateway
+
+scenarios("../features/10_gateway_protocol.feature")
+
+
+class DummyGateway:
+    """Mock gateway implementation for protocol compliance checking."""
+
+    def authenticate() -> None:
+        pass
+
+    def select_notebook(self, name: str) -> str:
+        _ = name
+        return "notebook_123"
+
+    def upload_source(self, notebook_id: str, document: SourceDocument) -> str:
+        _ = (notebook_id, document)
+        return "remote_src_456"
+
+    def delete_source(self, notebook_id: str, remote_source_id: str) -> bool:
+        _ = (notebook_id, remote_source_id)
+        return True
+
+
+@given("a mock gateway class implementing NotebookLMGateway", target_fixture="context")
+def given_mock_gateway_class() -> dict[str, Any]:
+    return {"gateway": DummyGateway()}
+
+
+@then("it should satisfy the NotebookLMGateway runtime protocol check")
+def then_satisfy_protocol(context: dict[str, Any]) -> None:
+    gateway = context["gateway"]
+    assert isinstance(gateway, NotebookLMGateway)

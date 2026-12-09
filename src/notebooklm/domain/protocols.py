@@ -1,0 +1,49 @@
+"""Pure domain protocols defining abstract interfaces for infrastructure gateways."""
+
+from typing import Protocol, runtime_checkable
+
+from notebooklm.domain.models import SourceDocument
+
+
+@runtime_checkable
+class NotebookLMGateway(Protocol):
+    """Abstract protocol defining Playwright or external API gateway operations for NotebookLM."""
+
+    def authenticate(self) -> None:
+        """Authenticate or verify existing active session credentials with Google NotebookLM."""
+        ...
+
+    def select_notebook(self, name: str) -> str:
+        """Select an existing notebook topic or create a new notebook by name.
+
+        Args:
+            name: Target notebook title/name.
+
+        Returns:
+            The remote notebook ID assigned by NotebookLM.
+        """
+        ...
+
+    def upload_source(self, notebook_id: str, document: SourceDocument) -> str:
+        """Upload a SourceDocument to the designated remote notebook.
+
+        Args:
+            notebook_id: Target remote notebook ID.
+            document: SourceDocument entity to upload.
+
+        Returns:
+            The remote source ID assigned to the uploaded document.
+        """
+        ...
+
+    def delete_source(self, notebook_id: str, remote_source_id: str) -> bool:
+        """Delete a remote source document from a notebook.
+
+        Args:
+            notebook_id: Target remote notebook ID.
+            remote_source_id: Remote source document ID to delete.
+
+        Returns:
+            True if deletion succeeded, False otherwise.
+        """
+        ...
