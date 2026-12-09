@@ -12,10 +12,10 @@ graph TB
     WebSources["External Web / Feeds / Gated Sites<br/>(HTTP / RSS / IMAP)"]
     LocalVault["Local Markdown Archive / Obsidian Vault"]
 
-    User -->|"Configures jobs / launches GUI"| System
-    System -->|"Automates source uploads via Playwright"| NotebookLM
-    System -->|"Crawls pages & verifies gated registration"| WebSources
-    System -->|"Exports consolidated Markdown & state.json"| LocalVault
+    User -->|Configures jobs / launches GUI| System
+    System -->|Automates source uploads via Playwright| NotebookLM
+    System -->|Crawls pages & verifies gated registration| WebSources
+    System -->|Exports consolidated Markdown & state.json| LocalVault
 ```
 
 ---
@@ -32,7 +32,7 @@ graph TB
         StateStore["JsonStateRepository<br/>(state.json)"]
     end
 
-    subgraph Adapters & Extractor Layer
+    subgraph AdaptersLayer["Adapters & Extractor Layer"]
         Scraper["Dynamic Web Scraper<br/>(adapters/dynamic_scraper.py)"]
         Parsers["Multi-Format Extractor Engine<br/>(extractors/)"]
         OCR["Tesseract OCR & OpenCV Engine<br/>(adapters/ocr_engine.py)"]
