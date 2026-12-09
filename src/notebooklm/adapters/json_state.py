@@ -1,0 +1,63 @@
+"""JSON-backed implementation of StateRepository with atomic write semantics."""
+
+import json
+from pathlib import Path
+from uuid import uuid4
+
+from notebooklm.domain.state import IngestionState, StateEntry, StateRepository
+
+
+class JsonStateRepository(StateRepository):
+    """Persists IngestionState to a JSON file atomically using temporary file replacement."""
+
+    def __init__(self, file_path: str | Path = "state.json") -> None:
+        self.file_path = Path(file_path)
+
+    def load(self) -> IngestionState:
+        """Load and return the current IngestionState aggregate from state file."""
+        if not self.file_path.exists():
+            return IngestionState()
+
+        try:
+            with self.file_path.open(encoding="utf-8") as f:
+                data = json.load(f)
+        except (json.JSONDecodeError, OSError):
+            return IngestionState()
+
+        entries_raw = data.get("entries", {})
+        entries: dict[str, StateEntry] = {}
+        for source_id, raw_entry in entries_raw.items():
+            if isinstance(raw_entry, dict):
+                entries[source_id] = StateEntry(
+                    source_id=raw_entry.get("source_id", source_id),
+                    content_hash=raw_entry.get("content_hash", ""),
+                    notebooklm_id=raw_entry.get("notebooklm_id", ""),
+                    last_synced_at=raw_entry.get("last_synced_at", ""),
+                )
+
+        return IngestionState(entries=entries)
+
+    def save(self, state: IngestionState) -> None:
+        """Persist the IngestionState aggregate atomically via temporary file replacement."""
+        self.file_path.parent.mkdir(parents=True, exist_ok=True)
+        data = {
+            "entries": {
+                source_id: {
+                    "source_id": entry.source_id,
+                    "content_hash": str(entry.content_hash),
+                    "notebooklm_id": entry.notebooklm_id,
+                    "last_synced_at": entry.last_synced_at,
+                }
+                for source_id, entry in state.entries.items()
+            }
+        }
+
+        temp_path = self.file_path.parent / f"{self.file_path.name}.tmp.{uuid4().hex}"
+        try:
+            with temp_path.open("w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2)
+            temp_path.replace(self.file_path)
+        except Exception:
+            if temp_path.exists():
+                temp_path.unlink()
+            raise
