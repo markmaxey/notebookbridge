@@ -25,9 +25,9 @@ def context() -> dict[str, Any]:
 @given(parsers.parse('a GatedRegistrationProfile with email "{email}"'))
 def given_profile_with_email(context: dict[str, Any], email: str) -> None:
     context["profile"] = GatedRegistrationProfile(
-        name="Mark Maxey",
+        name="Demo User",
         primary_email=email,
-        secondary_email="tammymaxey@verizon.net",
+        secondary_email="user2@example.com",
     )
 
 

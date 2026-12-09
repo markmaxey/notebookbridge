@@ -89,7 +89,7 @@ src/notebooklm/
 - **`domain/models.py`**:
   - `ContentHash`: Immutable SHA-256 value object (`hash_value: str`).
   - `ContextMetadata`: Value object retaining `source_url`, `title`, `author`, `created_at`, `breadcrumbs`.
-  - `GatedRegistrationProfile`: Immutable profile object holding primary (`markmaxey@verizon.net`) and secondary (`tammymaxey@verizon.net`) user configurations.
+  - `GatedRegistrationProfile`: Immutable profile object holding primary (`user@example.com`) and secondary (`user2@example.com`) user configurations.
   - `SourceDocument`: Domain entity for single raw document extracts.
   - `ConsolidatedSource`: Domain aggregate representing composite Markdown sources bounded by ~500,000 words.
   - `Notebook`: Aggregate root for target NotebookLM topic collections (`Bible`, `Kingdom Investing`, `Me`).

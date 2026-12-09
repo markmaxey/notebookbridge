@@ -11,10 +11,10 @@ Feature: Core Domain Models & Value Objects
     Then a ValidationError should be raised
 
   Scenario: Validating gated registration profile with valid email
-    Given a profile with name "Mark Maxey" and valid email "markmaxey@verizon.net"
+    Given a profile with name "Mark Maxey" and valid email "user@example.com"
     When the GatedRegistrationProfile is instantiated
     Then the profile name should be "Mark Maxey"
-    And the profile email should be "markmaxey@verizon.net"
+    And the profile email should be "user@example.com"
 
   Scenario: Creating a SourceDocument with metadata and content hash
     Given a source document titled "Architecture Overview" with content "This document describes the NotebookLM system architecture."

@@ -80,7 +80,7 @@ src/notebooklm/
 ### 5.1 Domain Layer (`src/notebooklm/domain/`)
 - `ContentHash` (Value Object): Frozen dataclass wrapping SHA-256 hash string calculated from source document payload.
 - `ContextMetadata` (Value Object): Metadata retaining source URI, title, author, creation date, breadcrumbs, and parent document hierarchy.
-- `GatedRegistrationProfile` (Value Object): Configuration holding user credentials and contact information for gated downloads (primary: Mark Maxey `markmaxey@verizon.net`, secondary: Tammy Maxey `tammymaxey@verizon.net`).
+- `GatedRegistrationProfile` (Value Object): Configuration holding user credentials and contact information for gated downloads (primary: Mark Maxey `user@example.com`, secondary: Tammy Maxey `user2@example.com`).
 - `SourceDocument` (Entity): Represents an extracted document item before consolidation. Contains `source_id`, `title`, `content`, `metadata`, `content_hash`.
 - `ConsolidatedSource` (Entity / Aggregate): Represents a bundled Markdown document containing multiple `SourceDocument`s, enforcing word count caps (~500,000 words max) and tracking composite `content_hash`.
 - `Notebook` (Aggregate Root): Represents a target NotebookLM workspace topic collection (`Bible`, `Kingdom Investing`, `Me`).

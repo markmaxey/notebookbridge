@@ -80,8 +80,8 @@ When you open the application for the first time, the **First-Run Setup Wizard**
 ### Configuring Personal Details & PII Safety
 Enter your primary name and email address for automated registration on gated download websites:
 - **Primary Name**: `Mark Maxey`
-- **Primary Email**: `markmaxey@verizon.net`
-- **Secondary Email**: `tammymaxey@verizon.net`
+- **Primary Email**: `user@example.com`
+- **Secondary Email**: `user2@example.com`
 
 > **Note on PII Safety**: Your credentials and personal info are saved strictly to your local `config.json` file. When using the "Export Configuration" feature to share setups with colleagues, all PII fields are automatically scrubbed and replaced with placeholders (`YOUR_NAME`, `YOUR_EMAIL`).
 
@@ -98,7 +98,7 @@ To fetch sent emails or automate email confirmation links via Gmail:
 #### 🟡 Connecting AOL Email (`imap.aol.com`:993)
 1. Log into your AOL Account Security page.
 2. Generate an **AOL App Password**.
-3. In the Setup Wizard, select Provider: **AOL**, enter `markmaxey@verizon.net`, and paste your AOL App Password.
+3. In the Setup Wizard, select Provider: **AOL**, enter `user@example.com`, and paste your AOL App Password.
 
 ---
 

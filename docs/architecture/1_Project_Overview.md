@@ -9,7 +9,7 @@ The **NotebookLM Ingestion Software Factory** (`notebooklm`) is a modular Python
 - **Idempotent Ingestion & Delta Sync:** Track document content hashes (`SHA-256`) in an atomic state store (`state.json`) to upload only added or modified content.
 - **Source Consolidation:** Bundle individual documents into composite Markdown files staying within NotebookLM per-source word limits (~500,000 words max).
 - **Zero-Touch Automation:** Handle Google authentication, dynamic web crawling, gated site registration, and IMAP email verification.
-- **Privacy & Ethical Compliance:** Enforce `robots.txt` rate delays and sanitize PII from diagnostic reports (`markmaxey@verizon.net`, `tammymaxey@verizon.net`).
+- **Privacy & Ethical Compliance:** Enforce `robots.txt` rate delays and sanitize PII from diagnostic reports (`user@example.com`, `user2@example.com`).
 
 ## Technology Stack
 

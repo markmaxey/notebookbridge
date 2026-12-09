@@ -22,7 +22,7 @@ An immutable SHA-256 hash calculated from the payload of a `Source Document` or 
 
 #### Gated Registration Profile (Value Object)
 
-An immutable value object containing credentials/contact info used by the automated registration service when encountering gated downloads. Supports primary (`Name`: Mark Maxey, `Email`: markmaxey@verizon.net) and secondary (`Email`: tammymaxey@verizon.net) profile configurations.
+An immutable value object containing credentials/contact info used by the automated registration service when encountering gated downloads. Supports primary (`Name`: Demo User, `Email`: user@example.com) and secondary (`Email`: user2@example.com) profile configurations.
 
 #### Context Metadata (Value Object)
 
@@ -46,7 +46,7 @@ The persisted minimal domain state (stored in `state.json`) recording only the e
 
 #### Configuration Profile (Value Object / Aggregate)
 
-An externalized configuration file (`config.json` / GUI setup wizard) storing user registration details, target notebook mappings, scraping depth limits, and input source definitions. Pre-populated with initial default templates (`markmaxey@verizon.net`).
+An externalized configuration file (`config.json` / GUI setup wizard) storing user registration details, target notebook mappings, scraping depth limits, and input source definitions. Pre-populated with initial default templates (`user@example.com`).
 
 #### Dynamic Web Scraper (Infrastructure Adapter)
 

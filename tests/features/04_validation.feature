@@ -1,6 +1,6 @@
 Feature: Pre-Flight Health & PII Validator
   Scenario: Validating valid PII registration profile
-    Given a GatedRegistrationProfile with email "markmaxey@verizon.net"
+    Given a GatedRegistrationProfile with email "user@example.com"
     When PreflightValidator validates the profile
     Then the validation result should be successful
 
@@ -16,7 +16,7 @@ Feature: Pre-Flight Health & PII Validator
 
   Scenario: Validating both environment health and registration profile together
     Given disk space is at least 1.0 GB free
-    And a GatedRegistrationProfile with email "tammymaxey@verizon.net"
+    And a GatedRegistrationProfile with email "user2@example.com"
     When PreflightValidator validates all system components
     Then the validation result should be successful
 

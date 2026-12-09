@@ -213,7 +213,7 @@ Write `tests/features/04_validation.feature`:
 ```gherkin
 Feature: Pre-Flight Health & PII Validator
   Scenario: Validating valid PII registration profile
-    Given a GatedRegistrationProfile with email "markmaxey@verizon.net"
+    Given a GatedRegistrationProfile with email "user@example.com"
     When PreflightValidator validates the profile
     Then the validation result should be successful
 

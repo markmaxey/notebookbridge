@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "NotebookLM CLI & Library"
 readme = "README.md"
 authors = [
-    { email = "markmaxey@verizon.net" }
+    { email = "user@example.com" }
 ]
 requires-python = ">=3.11"
 dependencies = []

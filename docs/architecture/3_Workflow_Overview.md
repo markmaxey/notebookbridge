@@ -37,7 +37,7 @@ sequenceDiagram
 
 ## Workflow Step Summary
 
-1. **Pre-Flight Environment Check:** `PreflightValidator` checks disk space (>1GB), network reachability, Playwright browser status, and PII email format (`markmaxey@verizon.net`, `tammymaxey@verizon.net`).
+1. **Pre-Flight Environment Check:** `PreflightValidator` checks disk space (>1GB), network reachability, Playwright browser status, and PII email format (`user@example.com`, `user2@example.com`).
 2. **Ethical Crawl Verification:** `EthicalCrawlingPolicy` parses `robots.txt` and enforces polite rate throttling before web crawling.
 3. **Document Consolidation:** `ConsolidationService` bundles individual source documents into composite Markdown files staying under ~500,000 words without splitting document boundaries.
 4. **Idempotent Delta Sync Check:** `JsonStateRepository` loads `state.json`. The pipeline computes SHA-256 `ContentHash` for each consolidated bundle and compares it against saved state.
