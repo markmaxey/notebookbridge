@@ -85,7 +85,8 @@ class ConsolidationService:
                 # Split oversized document into chunks
                 chunks = self._split_document_content(doc, cap)
                 for chunk_idx, chunk_text in enumerate(chunks, 1):
-                    formatted_chunk = f"# {doc.title} (Part {chunk_idx})\n\n{chunk_text}"
+                    header = self._format_chunk_header(doc.title, chunk_idx)
+                    formatted_chunk = f"{header}\n\n{chunk_text}"
                     bundle_idx = len(bundles) + 1
                     bundle_id = f"{slug}_bundle_{bundle_idx}"
                     bundle_title = f"{notebook_name} - Bundle {bundle_idx}"
@@ -121,6 +122,10 @@ class ConsolidationService:
         return f"# {doc.title}\n\n{doc.content}"
 
     @staticmethod
+    def _format_chunk_header(title: str, chunk_idx: int) -> str:
+        return f"# {title} (Part {chunk_idx})"
+
+    @staticmethod
     def _slugify(text: str) -> str:
         cleaned = re.sub(r"[^\w\s-]", "", text.lower())
         return re.sub(r"[-\s]+", "_", cleaned).strip("_") or "notebook"
@@ -131,7 +136,9 @@ class ConsolidationService:
         if not words:
             return [""]
 
-        header_word_cost = len(doc.title.split()) + 3
+        # Calculate exact header word cost dynamically for chunks
+        sample_header = ConsolidationService._format_chunk_header(doc.title, chunk_idx=100)
+        header_word_cost = len(sample_header.split())
         effective_cap = max(1, cap - header_word_cost)
 
         chunks: list[str] = []

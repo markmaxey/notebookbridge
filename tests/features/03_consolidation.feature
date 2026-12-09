@@ -24,3 +24,8 @@ Feature: Consolidation Domain Service
   Scenario: Validating default max word cap constructor bounds
     Given an attempt to instantiate ConsolidationService with invalid default max words 0
     Then a ConsolidationError should be raised
+
+  Scenario: Ensuring every consolidated bundle respects the word count cap strictly
+    Given a source document with 200 words and title "A Very Long Multi Word Technical Specification Title For Testing Chunking Overhead"
+    When ConsolidationService processes the documents with max word cap 30
+    Then every produced ConsolidatedSource bundle should have word count less than or equal to 30

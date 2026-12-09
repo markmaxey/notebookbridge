@@ -165,3 +165,31 @@ def given_invalid_constructor_cap(context: dict[str, Any], cap: int) -> None:
         context["service"] = ConsolidationService(default_max_words=cap)
     except ConsolidationError as exc:
         context["exception"] = exc
+
+
+@given(parsers.parse('a source document with {words:d} words and title "{title}"'))
+def given_doc_with_words_and_title(context: dict[str, Any], words: int, title: str) -> None:
+    content = " ".join(["word"] * words)
+    doc = SourceDocument(
+        id="strict_cap_doc",
+        title=title,
+        content=content,
+        metadata=ContextMetadata(title=title),
+    )
+    context["documents"] = [doc]
+    context["notebook_name"] = "StrictNotebook"
+
+
+@then(
+    parsers.parse(
+        "every produced ConsolidatedSource bundle "
+        "should have word count less than or equal to {max_cap:d}"
+    )
+)
+def then_every_bundle_within_cap(context: dict[str, Any], max_cap: int) -> None:
+    bundles = context["bundles"]
+    assert len(bundles) > 0
+    for bundle in bundles:
+        assert bundle.word_count <= max_cap, (
+            f"Bundle {bundle.id} word count {bundle.word_count} exceeded cap {max_cap}"
+        )
