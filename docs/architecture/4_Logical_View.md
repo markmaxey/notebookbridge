@@ -270,7 +270,8 @@ classDiagram
 | `JsonStateRepository` | Adapters (Layer 0) | `notebooklm.adapters.json_state` | Implemented | Atomic file-backed state repository |
 | `CLI Dispatcher` | Application | `notebooklm.cli` | Implemented | Entrypoint CLI subcommands |
 | `CheckpointService` | Services (Layer 1) | `notebooklm.services.checkpoint` | `[Planned]` | Batch checkpoint & recovery manager |
-| `PlaywrightGateway` | Adapters (Layer 1) | `notebooklm.adapters.playwright_gateway` | `[Planned]` | Playwright automation gateway |
+| `NotebookLMGateway` | Domain (Layer 1) | `notebooklm.domain.protocols` | Implemented | Abstract protocol for NotebookLM remote gateways |
+| `PlaywrightNotebookLMGateway` | Adapters (Layer 1) | `notebooklm.adapters.playwright_gateway` | Implemented | Playwright browser automation gateway |
 | `DynamicWebScraper` | Adapters (Layer 1) | `notebooklm.adapters.dynamic_scraper` | `[Planned]` | Headless DOM crawler & RSS scraper |
 | `UniversalIMAPAdapter` | Adapters (Layer 2) | `notebooklm.adapters.imap_adapter` | `[Planned]` | Email verification code extractor |
 | `OCREngine` | Adapters (Layer 2) | `notebooklm.adapters.ocr_engine` | `[Planned]` | Tesseract & OpenCV document parser |
