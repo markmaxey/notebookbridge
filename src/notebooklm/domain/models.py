@@ -1,0 +1,126 @@
+"""Pure domain models, value objects, and domain aggregate roots."""
+
+import hashlib
+import re
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+
+from notebooklm.domain.exceptions import ValidationError
+
+EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+HASH_HEX_REGEX = re.compile(r"^[0-9a-f]{64}$")
+
+
+@dataclass(frozen=True)
+class ContentHash:
+    """Immutable SHA-256 content hash value object."""
+
+    hash_value: str
+
+    def __post_init__(self) -> None:
+        if not HASH_HEX_REGEX.match(self.hash_value):
+            msg = (
+                f"Invalid SHA-256 hash value: {self.hash_value!r}. "
+                "Must be a 64-character lowercase hex string."
+            )
+            raise ValidationError(msg)
+
+    @classmethod
+    def from_payload(cls, payload: str | bytes) -> "ContentHash":
+        """Compute a SHA-256 ContentHash from a string or bytes payload."""
+        data = payload.encode("utf-8") if isinstance(payload, str) else payload
+        return cls(hash_value=hashlib.sha256(data).hexdigest())
+
+    @classmethod
+    def from_string(cls, hash_str: str) -> "ContentHash":
+        """Construct a ContentHash from an existing hex string."""
+        return cls(hash_value=hash_str.strip().lower())
+
+
+@dataclass(frozen=True)
+class ContextMetadata:
+    """Immutable context metadata associated with a source document."""
+
+    source_url: str = ""
+    title: str = ""
+    author: str = ""
+    created_at: str = ""
+    breadcrumbs: tuple[str, ...] = field(default_factory=tuple)
+
+    def __post_init__(self) -> None:
+        if not self.created_at:
+            object.__setattr__(self, "created_at", datetime.now(UTC).isoformat())
+
+
+@dataclass(frozen=True)
+class GatedRegistrationProfile:
+    """Immutable user profile representation for gated content registration."""
+
+    name: str
+    primary_email: str
+    secondary_email: str | None = None
+    username: str | None = None
+    password: str | None = None
+
+    def __post_init__(self) -> None:
+        if not self.name or not self.name.strip():
+            msg = "Profile name cannot be empty."
+            raise ValidationError(msg)
+        if not EMAIL_REGEX.match(self.primary_email):
+            msg = f"Invalid primary email format: {self.primary_email!r}"
+            raise ValidationError(msg)
+        if self.secondary_email and not EMAIL_REGEX.match(self.secondary_email):
+            msg = f"Invalid secondary email format: {self.secondary_email!r}"
+            raise ValidationError(msg)
+
+
+@dataclass(frozen=True)
+class SourceDocument:
+    """Domain entity representing a single extracted document."""
+
+    id: str
+    title: str
+    content: str
+    metadata: ContextMetadata = field(default_factory=ContextMetadata)
+    content_hash: ContentHash | None = None
+
+    def __post_init__(self) -> None:
+        if self.content_hash is None:
+            computed = ContentHash.from_payload(self.content)
+            object.__setattr__(self, "content_hash", computed)
+
+    @property
+    def word_count(self) -> int:
+        """Returns the word count of the document content."""
+        return len(self.content.split())
+
+
+@dataclass(frozen=True)
+class ConsolidatedSource:
+    """Domain aggregate representing composite Markdown bounded by word limit."""
+
+    id: str
+    title: str
+    content: str
+    source_ids: tuple[str, ...] = field(default_factory=tuple)
+    composite_hash: ContentHash | None = None
+
+    def __post_init__(self) -> None:
+        if self.composite_hash is None:
+            computed = ContentHash.from_payload(self.content)
+            object.__setattr__(self, "composite_hash", computed)
+
+    @property
+    def word_count(self) -> int:
+        """Returns the total word count of the consolidated bundle."""
+        return len(self.content.split())
+
+
+@dataclass(frozen=True)
+class Notebook:
+    """Aggregate root for target NotebookLM topic collections."""
+
+    id: str
+    name: str
+    description: str = ""
+    sources: tuple[ConsolidatedSource, ...] = field(default_factory=tuple)
