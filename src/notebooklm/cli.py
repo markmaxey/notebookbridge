@@ -1,0 +1,154 @@
+"""CLI entrypoint dispatcher for NotebookLM ingestion pipeline."""
+
+import argparse
+import json
+import sys
+from collections.abc import Callable
+from pathlib import Path
+
+from notebooklm.adapters.json_state import JsonStateRepository
+from notebooklm.domain.models import SourceDocument
+from notebooklm.services.consolidation import ConsolidationService
+from notebooklm.services.validation import PreflightValidator
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Build and return the argument parser for the NotebookLM CLI."""
+    parser = argparse.ArgumentParser(
+        prog="notebooklm",
+        description="NotebookLM Ingestion Engine CLI dispatcher.",
+    )
+    subparsers = parser.add_subparsers(dest="command", help="Available subcommands")
+
+    # test-health subcommand
+    health_parser = subparsers.add_parser(
+        "test-health", help="Run system preflight health and disk check"
+    )
+    health_parser.add_argument(
+        "--path", default=".", help="Target directory path for disk health check"
+    )
+    health_parser.add_argument(
+        "--min-disk-gb", type=float, default=1.0, help="Minimum free disk space threshold in GB"
+    )
+
+    # consolidate subcommand
+    consolidate_parser = subparsers.add_parser(
+        "consolidate", help="Consolidate source documents into aggregate bundles"
+    )
+    consolidate_parser.add_argument(
+        "--notebook-name", default="default", help="Target notebook name"
+    )
+    consolidate_parser.add_argument(
+        "--max-words", type=int, default=500_000, help="Maximum word count per bundle"
+    )
+    consolidate_parser.add_argument(
+        "--source-file", help="JSON file containing source document payloads"
+    )
+
+    # sync-state subcommand
+    state_parser = subparsers.add_parser(
+        "sync-state", help="Inspect or update ingestion state repository"
+    )
+    state_parser.add_argument(
+        "--state-file", default="state.json", help="Path to state JSON repository file"
+    )
+    state_parser.add_argument("--source-id", help="Source ID to register or update")
+    state_parser.add_argument("--content-hash", help="Content SHA-256 hash value")
+    state_parser.add_argument("--notebooklm-id", help="NotebookLM remote ID")
+
+    return parser
+
+
+def handle_test_health(args: argparse.Namespace) -> int:
+    """Handle test-health subcommand execution."""
+    validator = PreflightValidator(min_disk_gb=args.min_disk_gb)
+    result = validator.check_environment_health(path=args.path, min_disk_gb=args.min_disk_gb)
+    if result.is_valid:
+        print(f"Health check passed: {result.metrics}")
+        return 0
+
+    print(f"Health check failed: {result.errors}", file=sys.stderr)
+    return 1
+
+
+def handle_consolidate(args: argparse.Namespace) -> int:
+    """Handle consolidate subcommand execution."""
+    documents: list[SourceDocument] = []
+    if args.source_file:
+        path = Path(args.source_file)
+        if path.exists():
+            with path.open(encoding="utf-8") as f:
+                raw_data = json.load(f)
+                if isinstance(raw_data, list):
+                    documents.extend(
+                        SourceDocument(
+                            id=str(item.get("id", "")),
+                            title=str(item.get("title", "")),
+                            content=str(item.get("content", "")),
+                        )
+                        for item in raw_data
+                        if isinstance(item, dict)
+                    )
+
+    service = ConsolidationService(default_max_words=args.max_words)
+    bundles = service.consolidate(
+        documents=documents,
+        notebook_name=args.notebook_name,
+        max_words=args.max_words,
+    )
+    print(f"Consolidated {len(documents)} document(s) into {len(bundles)} bundle(s).")
+    return 0
+
+
+def handle_sync_state(args: argparse.Namespace) -> int:
+    """Handle sync-state subcommand execution."""
+    repo = JsonStateRepository(file_path=args.state_file)
+    state = repo.load()
+
+    if args.source_id:
+        state.register_source(
+            source_id=args.source_id,
+            content_hash=args.content_hash or "a" * 64,
+            notebooklm_id=args.notebooklm_id or f"nlm_{args.source_id}",
+        )
+        repo.save(state)
+        print(f"Saved state entry for source_id={args.source_id}")
+    else:
+        print(f"State loaded: {len(state.entries)} entries.")
+
+    return 0
+
+
+COMMAND_HANDLERS: dict[str, Callable[[argparse.Namespace], int]] = {
+    "test-health": handle_test_health,
+    "consolidate": handle_consolidate,
+    "sync-state": handle_sync_state,
+}
+
+
+def main(args: list[str] | None = None) -> int:
+    """Main CLI entrypoint for NotebookLM dispatcher."""
+    if args is None:
+        args = sys.argv[1:]
+
+    parser = build_parser()
+    try:
+        parsed = parser.parse_args(args)
+    except SystemExit as exc:
+        if isinstance(exc.code, int):
+            return exc.code
+        return 0 if exc.code is None else 1
+
+    if parsed.command is None:
+        parser.print_help()
+        return 0
+
+    handler = COMMAND_HANDLERS.get(parsed.command)
+    if handler:
+        return handler(parsed)
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,7 +1,10 @@
+import pytest
+
 from notebooklm import main
 
 
-def test_main(capsys) -> None:
-    main()
+def test_main(capsys: pytest.CaptureFixture[str]) -> None:
+    exit_code = main([])
     captured = capsys.readouterr()
-    assert captured.out == "Hello from notebooklm!\n"
+    assert exit_code == 0
+    assert "usage:" in captured.out or "NotebookLM" in captured.out

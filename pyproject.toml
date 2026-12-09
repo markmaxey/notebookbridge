@@ -62,6 +62,9 @@ ignore = [
 "src/notebooklm/__init__.py" = [
     "T201",     # print allowed in demo main
 ]
+"src/notebooklm/cli.py" = [
+    "T201",     # print allowed in CLI entrypoint
+]
 
 [tool.ruff.format]
 quote-style = "double"

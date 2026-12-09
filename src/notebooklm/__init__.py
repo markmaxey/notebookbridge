@@ -1,2 +1,5 @@
-def main() -> None:
-    print("Hello from notebooklm!")
+"""NotebookLM package root."""
+
+from notebooklm.cli import main
+
+__all__ = ["main"]
