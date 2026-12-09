@@ -85,7 +85,7 @@ def when_loading_repository(context: dict[str, Any]) -> None:
     repo: JsonStateRepository = context["repo"]
     try:
         context["loaded_state"] = repo.load()
-    except (StateError, Exception) as exc:
+    except StateError as exc:
         context["exception"] = exc
 
 
