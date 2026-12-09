@@ -7,7 +7,9 @@ authors = [
     { email = "user@example.com" }
 ]
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+    "tenacity>=9.2.1",
+]
 
 [project.scripts]
 notebooklm = "notebooklm:main"
