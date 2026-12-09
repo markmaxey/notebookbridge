@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from uuid import uuid4
 
+from notebooklm.domain.exceptions import StateError
 from notebooklm.domain.state import IngestionState, StateEntry, StateRepository
 
 
@@ -21,7 +22,10 @@ class JsonStateRepository(StateRepository):
         try:
             with self.file_path.open(encoding="utf-8") as f:
                 data = json.load(f)
-        except (json.JSONDecodeError, OSError):
+        except json.JSONDecodeError as exc:
+            msg = f"State repository file at {self.file_path} is corrupted or invalid JSON: {exc}"
+            raise StateError(msg) from exc
+        except OSError:
             return IngestionState()
 
         entries_raw = data.get("entries", {})

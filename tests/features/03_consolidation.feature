@@ -29,3 +29,8 @@ Feature: Consolidation Domain Service
     Given a source document with 200 words and title "A Very Long Multi Word Technical Specification Title For Testing Chunking Overhead"
     When ConsolidationService processes the documents with max word cap 30
     Then every produced ConsolidatedSource bundle should have word count less than or equal to 30
+
+  Scenario: Preventing bundle ID collisions for notebooks with similar titles
+    Given two notebooks titled "AI & ML" and "AI / ML"
+    When ConsolidationService processes documents for both notebooks
+    Then the generated bundle IDs should be distinct

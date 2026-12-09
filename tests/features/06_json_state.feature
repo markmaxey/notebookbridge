@@ -18,10 +18,10 @@ Feature: Atomic State Store JSON Repository
     Then loading the repository should restore entry "doc_100"
     And loading the repository should restore entry "doc_200"
 
-  Scenario: Recovering gracefully from corrupted or empty state file
+  Scenario: Raising StateError when loading a corrupted state file
     Given a JsonStateRepository targeting a corrupted state file
     When loading the repository
-    Then an empty IngestionState aggregate should be returned
+    Then a StateError should be raised
 
   Scenario: Default file path initialization and Protocol compliance
     Given a JsonStateRepository created with default settings

@@ -5,6 +5,7 @@ import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
 from notebooklm.adapters.json_state import JsonStateRepository
+from notebooklm.domain.exceptions import StateError
 from notebooklm.domain.state import IngestionState, StateRepository
 
 scenarios("../features/06_json_state.feature")
@@ -82,7 +83,10 @@ def when_save_updated_state_with_two_entries(
 @when("loading the repository")
 def when_loading_repository(context: dict[str, Any]) -> None:
     repo: JsonStateRepository = context["repo"]
-    context["loaded_state"] = repo.load()
+    try:
+        context["loaded_state"] = repo.load()
+    except (StateError, Exception) as exc:
+        context["exception"] = exc
 
 
 @then("the state file should exist on disk")
@@ -120,6 +124,12 @@ def then_empty_ingestion_state(context: dict[str, Any]) -> None:
     loaded_state: IngestionState = context["loaded_state"]
     assert isinstance(loaded_state, IngestionState)
     assert len(loaded_state.entries) == 0
+
+
+@then("a StateError should be raised")
+def then_state_error(context: dict[str, Any]) -> None:
+    assert "exception" in context
+    assert isinstance(context["exception"], StateError)
 
 
 @then("it should satisfy the StateRepository protocol")

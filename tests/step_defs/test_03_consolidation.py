@@ -193,3 +193,29 @@ def then_every_bundle_within_cap(context: dict[str, Any], max_cap: int) -> None:
         assert bundle.word_count <= max_cap, (
             f"Bundle {bundle.id} word count {bundle.word_count} exceeded cap {max_cap}"
         )
+
+
+@given(parsers.parse('two notebooks titled "{title1}" and "{title2}"'))
+def given_two_notebooks_with_similar_titles(
+    context: dict[str, Any], title1: str, title2: str
+) -> None:
+    context["title1"] = title1
+    context["title2"] = title2
+    context["doc1"] = SourceDocument(id="doc_a", title="Doc A", content="Sample content A")
+    context["doc2"] = SourceDocument(id="doc_b", title="Doc B", content="Sample content B")
+
+
+@when("ConsolidationService processes documents for both notebooks")
+def when_process_both_notebooks(context: dict[str, Any]) -> None:
+    service = ConsolidationService()
+    bundles1 = service.consolidate([context["doc1"]], notebook_name=context["title1"])
+    bundles2 = service.consolidate([context["doc2"]], notebook_name=context["title2"])
+    context["bundles1"] = bundles1
+    context["bundles2"] = bundles2
+
+
+@then("the generated bundle IDs should be distinct")
+def then_bundle_ids_distinct(context: dict[str, Any]) -> None:
+    ids1 = {b.id for b in context["bundles1"]}
+    ids2 = {b.id for b in context["bundles2"]}
+    assert ids1.isdisjoint(ids2), f"Bundle IDs collided: {ids1 & ids2}"

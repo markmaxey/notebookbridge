@@ -1,5 +1,6 @@
 """Consolidation domain service for packaging source documents into consolidated sources."""
 
+import hashlib
 import re
 from collections.abc import Sequence
 
@@ -128,7 +129,9 @@ class ConsolidationService:
     @staticmethod
     def _slugify(text: str) -> str:
         cleaned = re.sub(r"[^\w\s-]", "", text.lower())
-        return re.sub(r"[-\s]+", "_", cleaned).strip("_") or "notebook"
+        slug = re.sub(r"[-\s]+", "_", cleaned).strip("_") or "notebook"
+        title_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()[:6]
+        return f"{slug}_{title_hash}"
 
     @staticmethod
     def _split_document_content(doc: SourceDocument, cap: int) -> list[str]:
