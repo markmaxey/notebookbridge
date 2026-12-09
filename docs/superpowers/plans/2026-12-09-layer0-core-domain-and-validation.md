@@ -1,18 +1,19 @@
-# Layer 0: Core Domain Models, Consolidation & Validation Implementation Plan
+# Layer 0: Core Domain Models, Consolidation & Validation BDD Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Build the Layer 0 foundational core domain models, state management, document consolidation service, pre-flight validator, ethical crawler policy, and atomic JSON state store for `notebooklm`.
+**Goal:** Build the Layer 0 foundational core domain models, state management, document consolidation service, pre-flight validator, ethical crawler policy, and atomic JSON state store for `notebooklm` using 100% Behavior-Driven Development (BDD) with Gherkin `.feature` files and `pytest-bdd`.
 
 **Architecture:** A clean Layered Domain-Driven Design (DDD) architecture in `src/notebooklm/` (`domain/`, `services/`, `adapters/`) where domain models are 100% pure standard library objects, services implement core domain operations, and infrastructure adapters manage persistence via atomic file writes.
 
-**Tech Stack:** Python 3.11+, `uv`, `ty` (static type checking), `ruff` (linting & formatting), `pytest` / `pytest-cov` (>= 80% coverage).
+**Tech Stack:** Python 3.11+, `uv`, `pytest-bdd`, `ty` (static type checking), `ruff` (linting & formatting), `pytest` / `pytest-cov` (>= 80% coverage).
 
 **Spec:** `docs/superpowers/specs/2026-12-09-egm-comprehensive-module-architecture.md`
 
 ## Global Constraints
 
 - Python version floor: `>= 3.11`
+- Global BDD Standard: ALL tests MUST be written as Gherkin `.feature` files (`tests/features/`) with `pytest-bdd` step definitions (`tests/step_defs/`)
 - Type checking: `uv run ty check` MUST pass with zero errors
 - Linting & formatting: `uv run ruff check .` and `uv run ruff format --check .` MUST pass cleanly
 - Test suite: `uv run pytest` MUST pass with >= 80% code coverage
@@ -32,38 +33,38 @@
 ### Task 1: Domain Exceptions & Core Models (`src/notebooklm/domain/`)
 
 **Files:**
+- Create: `tests/features/01_domain_models.feature`
+- Create: `tests/step_defs/test_01_domain_models.py`
 - Create: `src/notebooklm/domain/exceptions.py`
 - Create: `src/notebooklm/domain/models.py`
-- Create: `tests/test_domain_models.py`
 
 **Interfaces:**
 - Produces: `DomainError`, `ValidationError`, `ConsolidationError`, `StateError`, `ContentHash`, `ContextMetadata`, `GatedRegistrationProfile`, `SourceDocument`, `ConsolidatedSource`, `Notebook`
 
-- [ ] **Step 1: Write the failing tests for domain models and value objects**
+- [ ] **Step 1: Write the failing Gherkin feature file and BDD step definitions**
 
-Write tests covering immutability of `ContentHash` and `GatedRegistrationProfile`, metadata properties, document word count estimation, and dataclass initialization in `tests/test_domain_models.py`.
+Write `tests/features/01_domain_models.feature` with Scenarios for `ContentHash` generation, `GatedRegistrationProfile` email format validation, and `SourceDocument` creation.
 
-```python
-import pytest
-from notebooklm.domain.models import ContentHash, GatedRegistrationProfile, SourceDocument, ConsolidatedSource, Notebook
-from notebooklm.domain.exceptions import ValidationError
+```gherkin
+Feature: Core Domain Models & Value Objects
+  Scenario: Computing SHA-256 ContentHash from payload
+    Given a raw document payload "NotebookLM research document payload"
+    When the content hash is generated
+    Then the hash value should be 64 hexadecimal characters long
+    And identical payloads should yield identical content hashes
 
-def test_content_hash_creation():
-    ch = ContentHash.from_payload("hello world")
-    assert len(ch.hash_value) == 64
-    assert ch.hash_value == ContentHash.from_payload("hello world").hash_value
-
-def test_gated_registration_profile_validation():
-    profile = GatedRegistrationProfile(name="Mark Maxey", email="markmaxey@verizon.net")
-    assert profile.email == "markmaxey@verizon.net"
-    with pytest.raises(ValidationError):
-        GatedRegistrationProfile(name="Invalid", email="not-an-email")
+  Scenario: Validating gated registration profile emails
+    Given a profile with name "Mark Maxey" and invalid email "not-an-email"
+    When the GatedRegistrationProfile is instantiated
+    Then a ValidationError should be raised
 ```
+
+Write `tests/step_defs/test_01_domain_models.py` using `@given`, `@when`, `@then` decorators binding to `tests/features/01_domain_models.feature`.
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `uv run pytest tests/test_domain_models.py`
-Expected: FAIL with ModuleNotFoundError or AttributeError.
+Run: `uv run pytest tests/step_defs/test_01_domain_models.py`
+Expected: FAIL with ModuleNotFoundError or step binding failure.
 
 - [ ] **Step 3: Implement domain exceptions and core models**
 
@@ -71,7 +72,7 @@ Create `src/notebooklm/domain/exceptions.py` and `src/notebooklm/domain/models.p
 
 - [ ] **Step 4: Run verification tools to verify it passes**
 
-Run: `uv run pytest tests/test_domain_models.py`
+Run: `uv run pytest tests/step_defs/test_01_domain_models.py`
 Run: `uv run ty check`
 Run: `uv run ruff check .`
 Expected: All pass cleanly.
@@ -79,8 +80,8 @@ Expected: All pass cleanly.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/notebooklm/domain/exceptions.py src/notebooklm/domain/models.py tests/test_domain_models.py
-git commit -m "feat(domain): add core models, value objects, and exception hierarchy"
+git add tests/features/01_domain_models.feature tests/step_defs/test_01_domain_models.py src/notebooklm/domain/exceptions.py src/notebooklm/domain/models.py
+git commit -m "feat(domain): add core models, value objects, exceptions, and BDD tests"
 ```
 
 ---
@@ -88,31 +89,33 @@ git commit -m "feat(domain): add core models, value objects, and exception hiera
 ### Task 2: Ingestion State Aggregate & Repository Protocol (`src/notebooklm/domain/state.py`)
 
 **Files:**
+- Create: `tests/features/02_domain_state.feature`
+- Create: `tests/step_defs/test_02_domain_state.py`
 - Create: `src/notebooklm/domain/state.py`
-- Create: `tests/test_domain_state.py`
 
 **Interfaces:**
 - Consumes: `ContentHash` from `notebooklm.domain.models`
 - Produces: `StateEntry`, `IngestionState`, `StateRepository` (typing.Protocol)
 
-- [ ] **Step 1: Write the failing tests for IngestionState**
+- [ ] **Step 1: Write the failing Gherkin feature file and BDD step definitions**
 
-```python
-from notebooklm.domain.models import ContentHash
-from notebooklm.domain.state import IngestionState, StateEntry
+Write `tests/features/02_domain_state.feature`:
 
-def test_ingestion_state_tracking():
-    state = IngestionState()
-    ch = ContentHash.from_payload("test content")
-    state.update_entry("doc_1", ch, "nlm_source_123")
-    assert state.has_entry("doc_1")
-    assert state.is_synced("doc_1", ch)
-    assert not state.is_synced("doc_1", ContentHash.from_payload("modified"))
+```gherkin
+Feature: Ingestion State Tracking Aggregate
+  Scenario: Tracking source sync status in IngestionState
+    Given an empty IngestionState aggregate
+    When a source "doc_001" is registered with hash "abc123hash" and NotebookLM ID "nlm_99"
+    Then the state should record "doc_001" as present
+    And the state should confirm "doc_001" is synced for hash "abc123hash"
+    And the state should confirm "doc_001" is not synced for modified hash "different_hash"
 ```
+
+Write `tests/step_defs/test_02_domain_state.py` binding steps to `02_domain_state.feature`.
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `uv run pytest tests/test_domain_state.py`
+Run: `uv run pytest tests/step_defs/test_02_domain_state.py`
 Expected: FAIL with ModuleNotFoundError.
 
 - [ ] **Step 3: Implement `IngestionState` dataclass and `StateRepository` protocol**
@@ -121,7 +124,7 @@ Create `src/notebooklm/domain/state.py` defining `StateEntry`, `IngestionState`,
 
 - [ ] **Step 4: Run verification tools to verify it passes**
 
-Run: `uv run pytest tests/test_domain_state.py`
+Run: `uv run pytest tests/step_defs/test_02_domain_state.py`
 Run: `uv run ty check`
 Run: `uv run ruff check .`
 Expected: All pass cleanly.
@@ -129,8 +132,8 @@ Expected: All pass cleanly.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/notebooklm/domain/state.py tests/test_domain_state.py
-git commit -m "feat(domain): add IngestionState aggregate root and StateRepository protocol"
+git add tests/features/02_domain_state.feature tests/step_defs/test_02_domain_state.py src/notebooklm/domain/state.py
+git commit -m "feat(domain): add IngestionState aggregate, StateRepository protocol, and BDD tests"
 ```
 
 ---
@@ -138,45 +141,47 @@ git commit -m "feat(domain): add IngestionState aggregate root and StateReposito
 ### Task 3: Consolidation Domain Service (`src/notebooklm/services/consolidation.py`)
 
 **Files:**
+- Create: `tests/features/03_consolidation.feature`
+- Create: `tests/step_defs/test_03_consolidation.py`
 - Create: `src/notebooklm/services/consolidation.py`
-- Create: `tests/test_consolidation_service.py`
 
 **Interfaces:**
 - Consumes: `SourceDocument`, `ConsolidatedSource`, `ContentHash` from `notebooklm.domain.models`
 - Produces: `ConsolidationService`
 
-- [ ] **Step 1: Write the failing tests for ConsolidationService**
+- [ ] **Step 1: Write the failing Gherkin feature file and BDD step definitions**
 
-Test document bundling, word count estimation caps (max 500,000 words per bundle), metadata header injection, and composite SHA-256 hash generation.
+Write `tests/features/03_consolidation.feature`:
 
-```python
-from notebooklm.domain.models import SourceDocument, ContextMetadata
-from notebooklm.services.consolidation import ConsolidationService
+```gherkin
+Feature: Consolidation Domain Service
+  Scenario: Bundling multiple source documents into a single consolidated source
+    Given a list of 2 source documents for notebook "Bible"
+    When ConsolidationService processes the documents with max word cap 500000
+    Then a single ConsolidatedSource bundle should be created
+    And the bundle content should contain headers for both documents
+    And the bundle composite hash should be non-empty
 
-def test_consolidation_service_bundling():
-    doc1 = SourceDocument(source_id="d1", title="Doc 1", content="Hello world content", metadata=ContextMetadata(source_url="http://a.com"))
-    doc2 = SourceDocument(source_id="d2", title="Doc 2", content="Second document content", metadata=ContextMetadata(source_url="http://b.com"))
-
-    service = ConsolidationService(max_words=500000)
-    bundles = service.consolidate([doc1, doc2], target_notebook="Bible")
-    assert len(bundles) == 1
-    assert bundles[0].notebook_id == "Bible"
-    assert "Doc 1" in bundles[0].content
-    assert "Doc 2" in bundles[0].content
+  Scenario: Splitting documents when word count cap is exceeded
+    Given a source document exceeding 500000 words
+    When ConsolidationService processes the document
+    Then multiple ConsolidatedSource bundles should be produced
 ```
+
+Write `tests/step_defs/test_03_consolidation.py` binding steps to `03_consolidation.feature`.
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `uv run pytest tests/test_consolidation_service.py`
+Run: `uv run pytest tests/step_defs/test_03_consolidation.py`
 Expected: FAIL with ModuleNotFoundError.
 
 - [ ] **Step 3: Implement `ConsolidationService`**
 
-Implement `ConsolidationService` in `src/notebooklm/services/consolidation.py` with configurable `max_words` limit (default 500,000).
+Implement `ConsolidationService` in `src/notebooklm/services/consolidation.py`.
 
 - [ ] **Step 4: Run verification tools to verify it passes**
 
-Run: `uv run pytest tests/test_consolidation_service.py`
+Run: `uv run pytest tests/step_defs/test_03_consolidation.py`
 Run: `uv run ty check`
 Run: `uv run ruff check .`
 Expected: All pass cleanly.
@@ -184,8 +189,8 @@ Expected: All pass cleanly.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/notebooklm/services/consolidation.py tests/test_consolidation_service.py
-git commit -m "feat(services): add ConsolidationService for document bundling and composite hashing"
+git add tests/features/03_consolidation.feature tests/step_defs/test_03_consolidation.py src/notebooklm/services/consolidation.py
+git commit -m "feat(services): add ConsolidationService and BDD feature tests"
 ```
 
 ---
@@ -193,40 +198,45 @@ git commit -m "feat(services): add ConsolidationService for document bundling an
 ### Task 4: Pre-Flight Health & PII Validator (`src/notebooklm/services/validation.py`)
 
 **Files:**
+- Create: `tests/features/04_validation.feature`
+- Create: `tests/step_defs/test_04_validation.py`
 - Create: `src/notebooklm/services/validation.py`
-- Create: `tests/test_validation_service.py`
 
 **Interfaces:**
 - Consumes: `GatedRegistrationProfile` from `notebooklm.domain.models`
 - Produces: `ValidationResult`, `PreflightValidator`
 
-- [ ] **Step 1: Write failing tests for PreflightValidator**
+- [ ] **Step 1: Write the failing Gherkin feature file and BDD step definitions**
 
-Test disk space checking, network probe, Playwright binary availability, and PII email format verification (`markmaxey@verizon.net`, `tammymaxey@verizon.net`).
+Write `tests/features/04_validation.feature`:
 
-```python
-from notebooklm.domain.models import GatedRegistrationProfile
-from notebooklm.services.validation import PreflightValidator, ValidationResult
+```gherkin
+Feature: Pre-Flight Health & PII Validator
+  Scenario: Validating valid PII registration profile
+    Given a GatedRegistrationProfile with email "markmaxey@verizon.net"
+    When PreflightValidator validates the profile
+    Then the validation result should be successful
 
-def test_preflight_validator_pii_check():
-    validator = PreflightValidator(min_disk_space_gb=1.0)
-    profile = GatedRegistrationProfile(name="Mark Maxey", email="markmaxey@verizon.net")
-    res = validator.validate_profile(profile)
-    assert res.is_valid
+  Scenario: Failing validation when disk space is below minimum threshold
+    Given disk space is less than 1.0 GB free
+    When PreflightValidator checks environment health
+    Then the validation result should fail with disk space error
 ```
+
+Write `tests/step_defs/test_04_validation.py` binding steps to `04_validation.feature`.
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `uv run pytest tests/test_validation_service.py`
+Run: `uv run pytest tests/step_defs/test_04_validation.py`
 Expected: FAIL with ModuleNotFoundError.
 
 - [ ] **Step 3: Implement `PreflightValidator`**
 
-Implement `PreflightValidator` in `src/notebooklm/services/validation.py` using `shutil.disk_usage` and standard socket probe.
+Implement `PreflightValidator` in `src/notebooklm/services/validation.py`.
 
 - [ ] **Step 4: Run verification tools to verify it passes**
 
-Run: `uv run pytest tests/test_validation_service.py`
+Run: `uv run pytest tests/step_defs/test_04_validation.py`
 Run: `uv run ty check`
 Run: `uv run ruff check .`
 Expected: All pass cleanly.
@@ -234,8 +244,8 @@ Expected: All pass cleanly.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/notebooklm/services/validation.py tests/test_validation_service.py
-git commit -m "feat(services): add PreflightValidator for system readiness and PII validation"
+git add tests/features/04_validation.feature tests/step_defs/test_04_validation.py src/notebooklm/services/validation.py
+git commit -m "feat(services): add PreflightValidator and BDD health check tests"
 ```
 
 ---
@@ -243,36 +253,39 @@ git commit -m "feat(services): add PreflightValidator for system readiness and P
 ### Task 5: Ethical Crawling & Rate Throttling Policy (`src/notebooklm/services/policy.py`)
 
 **Files:**
+- Create: `tests/features/05_policy.feature`
+- Create: `tests/step_defs/test_05_policy.py`
 - Create: `src/notebooklm/services/policy.py`
-- Create: `tests/test_policy_service.py`
 
 **Interfaces:**
 - Produces: `EthicalCrawlingPolicy`
 
-- [ ] **Step 1: Write failing tests for EthicalCrawlingPolicy**
+- [ ] **Step 1: Write the failing Gherkin feature file and BDD step definitions**
 
-Test `robots.txt` directive parsing, crawl delay extraction, and fallback default policy.
+Write `tests/features/05_policy.feature`:
 
-```python
-from notebooklm.services.policy import EthicalCrawlingPolicy
-
-def test_ethical_crawling_policy_delay():
-    policy = EthicalCrawlingPolicy(user_agent="NotebookLMBot/1.0", default_delay_seconds=2.0)
-    assert policy.get_crawl_delay("http://example.com") >= 2.0
+```gherkin
+Feature: Ethical Crawling & Rate Throttling Policy
+  Scenario: Enforcing polite default crawl delay for web targets
+    Given an EthicalCrawlingPolicy configured with default delay 2.0 seconds
+    When querying the crawl delay for target URL "http://example.com"
+    Then the delay returned should be at least 2.0 seconds
 ```
+
+Write `tests/step_defs/test_05_policy.py` binding steps to `05_policy.feature`.
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `uv run pytest tests/test_policy_service.py`
+Run: `uv run pytest tests/step_defs/test_05_policy.py`
 Expected: FAIL with ModuleNotFoundError.
 
 - [ ] **Step 3: Implement `EthicalCrawlingPolicy`**
 
-Implement `EthicalCrawlingPolicy` in `src/notebooklm/services/policy.py` using `urllib.robotparser.RobotFileParser`.
+Implement `EthicalCrawlingPolicy` in `src/notebooklm/services/policy.py`.
 
 - [ ] **Step 4: Run verification tools to verify it passes**
 
-Run: `uv run pytest tests/test_policy_service.py`
+Run: `uv run pytest tests/step_defs/test_05_policy.py`
 Run: `uv run ty check`
 Run: `uv run ruff check .`
 Expected: All pass cleanly.
@@ -280,8 +293,8 @@ Expected: All pass cleanly.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/notebooklm/services/policy.py tests/test_policy_service.py
-git commit -m "feat(services): add EthicalCrawlingPolicy for robots.txt parsing and rate throttling"
+git add tests/features/05_policy.feature tests/step_defs/test_05_policy.py src/notebooklm/services/policy.py
+git commit -m "feat(services): add EthicalCrawlingPolicy and BDD rate limit tests"
 ```
 
 ---
@@ -289,49 +302,41 @@ git commit -m "feat(services): add EthicalCrawlingPolicy for robots.txt parsing 
 ### Task 6: Atomic State Store JSON Repository (`src/notebooklm/adapters/json_state.py`)
 
 **Files:**
+- Create: `tests/features/06_json_state.feature`
+- Create: `tests/step_defs/test_06_json_state.py`
 - Create: `src/notebooklm/adapters/json_state.py`
-- Create: `tests/test_json_state_repository.py`
 
 **Interfaces:**
 - Consumes: `IngestionState`, `StateRepository` from `notebooklm.domain.state`
 - Produces: `JsonStateRepository`
 
-- [ ] **Step 1: Write failing tests for JsonStateRepository**
+- [ ] **Step 1: Write the failing Gherkin feature file and BDD step definitions**
 
-Test loading non-existent state file (returns default empty state), loading valid state, saving state via atomic temp file rename (`state.json.tmp` -> `state.json`), and recovering from corrupted JSON files.
+Write `tests/features/06_json_state.feature`:
 
-```python
-from pathlib import Path
-from notebooklm.domain.state import IngestionState
-from notebooklm.adapters.json_state import JsonStateRepository
-
-def test_atomic_json_state_persistence(tmp_path: Path):
-    state_file = tmp_path / "state.json"
-    repo = JsonStateRepository(state_file)
-
-    state = repo.load()
-    assert len(state.entries) == 0
-
-    state.update_entry("source_1", ContentHash.from_payload("test"), "nlm_123")
-    repo.save(state)
-
-    assert state_file.exists()
-    loaded_state = repo.load()
-    assert loaded_state.has_entry("source_1")
+```gherkin
+Feature: Atomic State Store JSON Repository
+  Scenario: Persisting IngestionState atomically to state.json
+    Given a JsonStateRepository targeting a temporary state file
+    When an IngestionState with entry "doc_100" is saved
+    Then the state file should exist on disk
+    And loading the repository should restore entry "doc_100"
 ```
+
+Write `tests/step_defs/test_06_json_state.py` binding steps to `06_json_state.feature`.
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `uv run pytest tests/test_json_state_repository.py`
+Run: `uv run pytest tests/step_defs/test_06_json_state.py`
 Expected: FAIL with ModuleNotFoundError.
 
 - [ ] **Step 3: Implement `JsonStateRepository`**
 
-Implement `JsonStateRepository` in `src/notebooklm/adapters/json_state.py` using atomic `tempfile.NamedTemporaryFile` + `os.replace`.
+Implement `JsonStateRepository` in `src/notebooklm/adapters/json_state.py` using atomic temp file write and `os.replace`.
 
 - [ ] **Step 4: Run verification tools to verify it passes**
 
-Run: `uv run pytest tests/test_json_state_repository.py`
+Run: `uv run pytest tests/step_defs/test_06_json_state.py`
 Run: `uv run ty check`
 Run: `uv run ruff check .`
 Expected: All pass cleanly.
@@ -339,8 +344,8 @@ Expected: All pass cleanly.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/notebooklm/adapters/json_state.py tests/test_json_state_repository.py
-git commit -m "feat(adapters): add JsonStateRepository with atomic temp file state saving"
+git add tests/features/06_json_state.feature tests/step_defs/test_06_json_state.py src/notebooklm/adapters/json_state.py
+git commit -m "feat(adapters): add JsonStateRepository with atomic writes and BDD persistence tests"
 ```
 
 ---
@@ -348,30 +353,32 @@ git commit -m "feat(adapters): add JsonStateRepository with atomic temp file sta
 ### Task 7: CLI Entrypoint Stubs & Suite Verification (`src/notebooklm/cli.py`)
 
 **Files:**
+- Create: `tests/features/07_cli.feature`
+- Create: `tests/step_defs/test_07_cli.py`
 - Create: `src/notebooklm/cli.py`
 - Modify: `src/notebooklm/__init__.py`
-- Create: `tests/test_cli.py`
 
 **Interfaces:**
 - Consumes: `PreflightValidator`, `ConsolidationService`, `JsonStateRepository`
 - Produces: `main(args: list[str] | None = None) -> int`
 
-- [ ] **Step 1: Write failing CLI entrypoint tests**
+- [ ] **Step 1: Write the failing Gherkin feature file and BDD step definitions**
 
-Test `--help`, `test-health`, and `sync-state` subcommands.
+Write `tests/features/07_cli.feature`:
 
-```python
-from notebooklm.cli import main
-
-def test_cli_help(capsys):
-    assert main(["--help"]) == 0
-    captured = capsys.readouterr()
-    assert "NotebookLM" in captured.out
+```gherkin
+Feature: NotebookLM CLI Dispatcher
+  Scenario: Executing the CLI help command
+    Given the CLI arguments ["--help"]
+    When main() is executed
+    Then the return exit code should be 0
 ```
+
+Write `tests/step_defs/test_07_cli.py` binding steps to `07_cli.feature`.
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `uv run pytest tests/test_cli.py`
+Run: `uv run pytest tests/step_defs/test_07_cli.py`
 Expected: FAIL with ModuleNotFoundError.
 
 - [ ] **Step 3: Implement CLI dispatcher in `src/notebooklm/cli.py`**
@@ -384,11 +391,11 @@ Run: `uv run pytest`
 Run: `uv run ty check`
 Run: `uv run ruff check .`
 Run: `uv run ruff format --check .`
-Expected: All tests pass with >= 80% coverage and zero linting/typing warnings.
+Expected: All Gherkin BDD tests pass with >= 80% coverage and zero linting/typing warnings.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/notebooklm/cli.py src/notebooklm/__init__.py tests/test_cli.py
-git commit -m "feat(cli): add main CLI dispatcher and complete Layer 0 integration"
+git add tests/features/07_cli.feature tests/step_defs/test_07_cli.py src/notebooklm/cli.py src/notebooklm/__init__.py
+git commit -m "feat(cli): add CLI dispatcher, BDD CLI tests, and complete Layer 0 integration"
 ```

@@ -23,10 +23,11 @@ In compliance with project architecture guidelines:
 - **Package & Dependency Management:** Managed exclusively via `uv` (`uv add`, `uv sync`, `uv run`). No bare `pip`, `poetry`, or `requirements.txt`.
 - **Package Layout:** Standard `src/` layout (`src/notebooklm/`).
 - **Python Runtime:** Python 3.11+ using native built-in generic types (`list[str]`, `dict[str, Any]`, `pathlib.Path`).
-- **Dependency Groups (PEP 735):** Declared in `pyproject.toml` (`dev`, `lint`, `test`, `audit`).
+- **Dependency Groups (PEP 735):** Declared in `pyproject.toml` (`dev`, `lint`, `test`, `audit`), including `pytest-bdd`.
 - **Static Type Checking:** Enforced via `uv run ty check` with `possibly-unresolved-reference = "error"`.
 - **Linting & Formatting:** Enforced via `uv run ruff check .` and `uv run ruff format --check .`.
-- **Testing:** `uv run pytest` with `pytest-cov` targeting >= 80% line and branch coverage.
+- **Global BDD & Gherkin Test Standard:** ALL tests across all layers and tasks MUST be written as BDD scenarios using executable Gherkin `.feature` files (`tests/features/*.feature`) and `pytest-bdd` step definitions (`tests/step_defs/test_*.py`). Unstructured test functions without Gherkin feature files are strictly prohibited.
+- **Test Coverage:** `uv run pytest` with `pytest-cov` targeting >= 80% line and branch coverage.
 - **Zero Third-Party Imports in Domain:** `src/notebooklm/domain/` modules MUST NOT import infrastructure or third-party runtime libraries (e.g., Playwright, PyTesseract, CustomTkinter, Tenacity).
 
 ---

@@ -20,6 +20,7 @@ Always load and follow the `modern-python` skill (`~/.config/opencode/skills/mod
 - **Package & Execution:** Use `uv` exclusively (`uv add`, `uv remove`, `uv sync`, `uv run`). Never run bare `python`, `pip`, `pipx`, `poetry`, or `virtualenv`.
 - **Project Structure:** Maintain a `src/` package layout, Python 3.11+ syntax (`pathlib`, built-in generics like `list[str]`), and PEP 735 dependency groups in `pyproject.toml`.
 - **Security & CI:** Include `prek` pre-commit hooks (`detect-secrets`, `pip-audit`, `ruff`, `ty`, `actionlint`, `zizmor`, `shellcheck`) on all new repositories and workflows.
+- **Global BDD & Gherkin Standard:** ALL test suites across all stages, phases, layers, and tasks MUST be written using Behavior-Driven Development (BDD) with executable Gherkin `.feature` files (`tests/features/*.feature`) and `pytest-bdd` step definitions (`tests/step_defs/test_*.py`). Standard unstructured tests without Gherkin features are strictly prohibited.
 
 ### Workflow Integration (EGM + Superpowers)
 1. **EGM Design & Goldfish Review:** Architectural plans must define `pyproject.toml` dependency groups and `src/` module boundaries. Zero-context Goldfish reviewers must reject plans proposing `requirements.txt`, `setup.py`, or untyped interfaces.
