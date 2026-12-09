@@ -11,8 +11,9 @@ def _coerce_content_hash(val: ContentHash | str) -> ContentHash:
     """Coerce a string or ContentHash instance into a validated ContentHash."""
     if isinstance(val, ContentHash):
         return val
-    if HASH_HEX_REGEX.match(val):
-        return ContentHash.from_string(val)
+    stripped = val.strip().lower()
+    if HASH_HEX_REGEX.match(stripped):
+        return ContentHash.from_string(stripped)
     return ContentHash.from_payload(val)
 
 

@@ -35,6 +35,23 @@ def when_register_source(
     )
 
 
+@when(
+    parsers.parse(
+        'a source "{source_id}" is registered with uppercase hash "{hash_str}"'
+        ' and NotebookLM ID "{notebooklm_id}"'
+    )
+)
+def when_register_source_uppercase(
+    context: dict[str, Any], source_id: str, hash_str: str, notebooklm_id: str
+) -> None:
+    state: IngestionState = context["state"]
+    state.register_source(
+        source_id=source_id,
+        content_hash=hash_str,
+        notebooklm_id=notebooklm_id,
+    )
+
+
 @then(parsers.parse('the state should record "{source_id}" as present'))
 def then_state_record_present(context: dict[str, Any], source_id: str) -> None:
     state: IngestionState = context["state"]

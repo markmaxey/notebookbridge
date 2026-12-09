@@ -36,6 +36,10 @@ class ContentHash:
         """Construct a ContentHash from an existing hex string."""
         return cls(hash_value=hash_str.strip().lower())
 
+    def __str__(self) -> str:
+        """Return the hex hash string representation."""
+        return self.hash_value
+
 
 @dataclass(frozen=True)
 class ContextMetadata:

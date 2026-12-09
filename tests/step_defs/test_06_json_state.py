@@ -103,6 +103,18 @@ def then_restore_entry(context: dict[str, Any], source_id: str) -> None:
     assert entry.notebooklm_id == f"nlm_{source_id}"
 
 
+@then(
+    parsers.parse('loading the repository should preserve the content hash for entry "{source_id}"')
+)
+def then_preserve_content_hash(context: dict[str, Any], source_id: str) -> None:
+    repo: JsonStateRepository = context["repo"]
+    loaded = repo.load()
+    entry = loaded.get_entry(source_id)
+    assert entry is not None
+    assert str(entry.content_hash) == "a" * 64
+    assert loaded.is_synced(source_id, "a" * 64)
+
+
 @then("an empty IngestionState aggregate should be returned")
 def then_empty_ingestion_state(context: dict[str, Any]) -> None:
     loaded_state: IngestionState = context["loaded_state"]

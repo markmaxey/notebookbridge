@@ -4,6 +4,7 @@ Feature: Atomic State Store JSON Repository
     When an IngestionState with entry "doc_100" is saved
     Then the state file should exist on disk
     And loading the repository should restore entry "doc_100"
+    And loading the repository should preserve the content hash for entry "doc_100"
 
   Scenario: Loading state repository when file does not exist
     Given a JsonStateRepository targeting a non-existent file
