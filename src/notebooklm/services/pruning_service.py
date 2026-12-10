@@ -179,7 +179,7 @@ class SourcePruningEngine:
     Tier 3: Semantic relevance threshold filtering (TF-IDF cosine similarity).
     """
 
-    def __init__(  # noqa: PLR0913
+    def __init__(
         self,
         domain_blacklist: Sequence[str] | set[str] | None = None,
         min_date: datetime | str | None = None,
@@ -391,7 +391,7 @@ class SourcePruningEngine:
         tier2_docs = self.scrub_patterns(tier1_docs)
         return self.filter_by_relevance(tier2_docs, query=query)
 
-    def prune_and_compact(  # noqa: PLR0913
+    def prune_and_compact(
         self,
         documents: Sequence[SourceDocument],
         notebook_name: str = "default",

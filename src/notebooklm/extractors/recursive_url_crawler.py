@@ -187,7 +187,7 @@ class RecursiveUrlCrawler:
             return None
         return None
 
-    def _enqueue_links(  # noqa: PLR0913
+    def _enqueue_links(
         self,
         doc: SourceDocument,
         current_url: str,

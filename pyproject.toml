@@ -66,6 +66,7 @@ ignore = [
     "COM812",   # trailing comma (conflicts with formatter)
     "ISC001",   # implicit string concat (conflicts with formatter)
     "CPY001",   # missing copyright notice
+    "PLR0917",  # too many positional arguments
 ]
 
 [tool.ruff.lint.per-file-ignores]
@@ -86,6 +87,14 @@ ignore = [
 ]
 "src/notebooklm/gui/desktop_installer.py" = [
     "PLR0913",  # installer generator configuration options
+    "PLR0917",
+]
+"src/notebooklm/services/pruning_service.py" = [
+    "PLR0913",
+    "PLR0917",
+]
+"src/notebooklm/extractors/recursive_url_crawler.py" = [
+    "PLR0913",
     "PLR0917",
 ]
 "src/notebooklm/__init__.py" = [

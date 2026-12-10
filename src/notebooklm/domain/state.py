@@ -53,7 +53,7 @@ class StateEntry:
 class SourceState(StateEntry):
     """Immutable record tracking state for a single source (subclass of StateEntry)."""
 
-    def __init__(  # noqa: PLR0913, PLR0917
+    def __init__(  # noqa: PLR0913
         self,
         source_id: str,
         payload_hash: str | ContentHash = "",
