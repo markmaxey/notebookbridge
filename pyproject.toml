@@ -72,6 +72,8 @@ ignore = [
 "tests/**/*.py" = [
     "S101",     # assert allowed in tests
     "PLR2004",  # magic values allowed in tests
+    "PLR0913",  # too many arguments allowed in BDD test step functions
+    "PLR0917",  # too many positional arguments allowed in BDD test step functions
     "ANN",      # annotations optional in tests
     "INP001",   # implicit namespace package
     "S310",     # urllib open allowed in tests

@@ -106,7 +106,7 @@ def then_response_json_status_version(context: dict[str, Any], status: str, vers
         'value "{val}" via "{method}" "{path}"'
     )
 )
-def when_emitting_event_via_rest(  # noqa: PLR0913
+def when_emitting_event_via_rest(
     context: dict[str, Any],
     event_type: str,
     key: str,
