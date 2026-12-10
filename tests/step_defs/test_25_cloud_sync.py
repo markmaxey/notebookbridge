@@ -121,3 +121,61 @@ def switch_active_profile(context: dict, account_id: str) -> None:
     assert switched.account_id == account_id
     assert gateway.active_profile is not None
     assert gateway.active_profile.account_id == account_id
+
+
+@given(
+    parsers.parse('multiple account profiles "{acc1}" and "{acc2}" are registered'),
+    target_fixture="context",
+)
+def register_multiple_profiles(acc1: str, acc2: str) -> dict:
+    temp_dir = Path(tempfile.mkdtemp())
+    archive_dir1 = temp_dir / "archives1"
+    archive_dir2 = temp_dir / "archives2"
+    archive_dir1.mkdir(parents=True, exist_ok=True)
+    archive_dir2.mkdir(parents=True, exist_ok=True)
+
+    profile1 = AccountProfile(
+        account_id=acc1,
+        display_name="Profile 1",
+        archive_dir=archive_dir1,
+    )
+    profile2 = AccountProfile(
+        account_id=acc2,
+        display_name="Profile 2",
+        archive_dir=archive_dir2,
+    )
+    gateway = CloudSyncGateway()
+    gateway.register_profile(profile1)
+    gateway.register_profile(profile2)
+    return {
+        "gateway": gateway,
+        "profiles": [profile1, profile2],
+        "temp_dir": temp_dir,
+        "listed_profiles": [],
+        "switched_profile": None,
+    }
+
+
+@when("I list all registered profiles")
+def list_registered_profiles(context: dict) -> None:
+    context["listed_profiles"] = context["gateway"].list_profiles()
+
+
+@then("all registered profiles should be returned in the list")
+def verify_listed_profiles(context: dict) -> None:
+    listed_ids = [p.account_id for p in context["listed_profiles"]]
+    expected_ids = [p.account_id for p in context["profiles"]]
+    assert sorted(listed_ids) == sorted(expected_ids)
+
+
+@when(parsers.parse('I switch active profile to "{account_id}"'))
+def switch_to_profile(context: dict, account_id: str) -> None:
+    context["switched_profile"] = context["gateway"].switch_active_profile(account_id)
+
+
+@then(parsers.parse('active_profile should return "{account_id}"'))
+def verify_active_profile(context: dict, account_id: str) -> None:
+    active = context["gateway"].active_profile
+    assert active is not None
+    assert active.account_id == account_id
+    assert context["switched_profile"].account_id == account_id

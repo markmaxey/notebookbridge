@@ -18,3 +18,10 @@ Feature: Optional Cloud Sync and Multi-Account Profile Gateway
     And a symlink pointing outside the archive directory exists for "secure_acc"
     When I trigger cloud sync for "secure_acc"
     Then the symlinked external file should not be copied to the cloud target directory
+
+  Scenario: Registering multiple account profiles, listing profiles, and switching active profile
+    Given multiple account profiles "profile_1" and "profile_2" are registered
+    When I list all registered profiles
+    Then all registered profiles should be returned in the list
+    When I switch active profile to "profile_2"
+    Then active_profile should return "profile_2"
