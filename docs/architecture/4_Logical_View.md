@@ -121,6 +121,28 @@ classDiagram
         +min_relevance_score: float
         +prune_and_compact(documents: list, config: dict) list
     }
+
+    class SessionCheckpoint {
+        +session_id: str
+        +config_hash: str
+        +started_at: float
+        +current_step: str
+        +completed_source_ids: list
+        +in_flight_source_id: str
+        +ttl_timestamp: float
+        +is_expired(): bool
+    }
+
+    class SessionRecoveryEngine {
+        +file_path: Path
+        +create_checkpoint(session_id: str, config_data: dict) SessionCheckpoint
+        +record_progress(session_id: str, completed_id: str, step: str) None
+        +load_checkpoint() SessionCheckpoint
+        +is_resumable(config_data: dict) bool
+        +purge_checkpoint() bool
+    }
+
+    SessionRecoveryEngine ..> SessionCheckpoint : manages
 ```
 
 ---

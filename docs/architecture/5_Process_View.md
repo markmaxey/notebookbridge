@@ -155,6 +155,40 @@ sequenceDiagram
 
 ---
 
+## 6. Resumable Session Checkpoint & Recovery Process Flow
+
+`SessionRecoveryEngine` saves atomic checkpoints during document ingestion runs and recovers execution state after network drops or crashes.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User as CLI / GUI Launcher
+    participant Engine as SessionRecoveryEngine (services/session_recovery.py)
+    participant FS as Local File System (session_checkpoint.json)
+    participant Pipeline as Batch Ingestion Pipeline
+
+    User->>Engine: load_checkpoint()
+    Engine->>FS: Read session_checkpoint.json
+    alt Checkpoint exists & unexpired (TTL <= 24h) & config_hash matches
+        Engine-->>User: Return active SessionCheckpoint
+        User->>Pipeline: Resume run skipping completed_source_ids
+    else Checkpoint missing, expired, or config_hash mismatch
+        Engine->>FS: Purge invalid/expired checkpoint if exists
+        Engine-->>User: Return None (Start Fresh Run)
+        User->>Engine: create_checkpoint(session_id, config_data)
+        Engine->>FS: Atomic write session_checkpoint.json (.tmp -> replace)
+    end
+    loop For each source document
+        Pipeline->>Pipeline: Process SourceDocument
+        Pipeline->>Engine: record_progress(session_id, source_id, step="parsed")
+        Engine->>FS: Atomic write session_checkpoint.json
+    end
+    Pipeline->>Engine: purge_checkpoint()
+    Engine->>FS: Unlink session_checkpoint.json
+```
+
+---
+
 ## 5. Ethical Crawling Policy & Throttling Process Flow
 
 `EthicalCrawlingPolicy` enforces rate limits and domain politeness before dynamic web scraping requests are issued.

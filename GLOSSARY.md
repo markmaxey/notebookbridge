@@ -66,7 +66,11 @@ A post-pruning consolidation process that re-packages remaining valid `SourceDoc
 
 #### Resumable Session Checkpoint Engine (Domain Service / Fault Tolerance)
 
-A session state recovery component that saves granular document processing checkpoints during ingestion runs, detects interrupted execution states (due to network drops, system restarts, or user pauses), and allows users to resume from the exact point of interruption.
+A session state recovery component (`session_recovery.py`) that saves granular, atomic document processing checkpoints into `session_checkpoint.json` during ingestion runs, validates pipeline configuration hashes (`config_hash`), detects interrupted execution states (due to network drops, system restarts, or user pauses), auto-purges stale checkpoints after 24 hours or successful completion, and allows users to resume from the exact point of interruption without duplicate fetches.
+
+#### Session Checkpoint State (Value Object / State)
+
+An ephemeral value object containing run recovery metadata (`session_id`, `config_hash`, `started_at`, `current_step`, `completed_source_ids`, `in_flight_source_id`, `ttl_timestamp`) persisted in `session_checkpoint.json` during active processing.
 
 #### Paywall & Gated Content Detector (Domain Service)
 
