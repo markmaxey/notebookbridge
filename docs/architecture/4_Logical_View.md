@@ -9,82 +9,82 @@ The domain layer (`src/notebooklm/domain/`) contains pure domain models and aggr
 ```mermaid
 classDiagram
     class ContentHash {
-        +str hash_value
-        +from_payload(payload: str|bytes) ContentHash$
-        +from_string(hash_str: str) ContentHash$
-        +__str__() str
+        +hash_value: str
+        +from_payload(payload): ContentHash
+        +from_string(hash_str: str): ContentHash
+        +__str__(): str
     }
 
     class ContextMetadata {
-        +str source_url
-        +str title
-        +str author
-        +str created_at
-        +tuple[str, ...] breadcrumbs
+        +source_url: str
+        +doc_title: str
+        +author: str
+        +created_at: str
+        +breadcrumbs: tuple
     }
 
     class GatedRegistrationProfile {
-        +str name
-        +str primary_email
-        +str|None secondary_email
-        +str|None username
-        +str|None password
+        +name: str
+        +primary_email: str
+        +secondary_email: str
+        +username: str
+        +password: str
     }
 
     class SourceDocument {
-        +str id
-        +str title
-        +str content
-        +ContextMetadata metadata
-        +ContentHash content_hash
-        +int word_count
+        +id: str
+        +doc_title: str
+        +content: str
+        +metadata: ContextMetadata
+        +content_hash: ContentHash
+        +word_count: int
     }
 
     class ConsolidatedSource {
-        +str id
-        +str title
-        +str content
-        +tuple[str, ...] source_ids
-        +ContentHash composite_hash
-        +int word_count
+        +id: str
+        +doc_title: str
+        +content: str
+        +source_ids: tuple
+        +composite_hash: ContentHash
+        +word_count: int
     }
 
     class Notebook {
-        +str id
-        +str name
-        +str description
-        +tuple[ConsolidatedSource, ...] sources
+        +id: str
+        +name: str
+        +description: str
+        +sources: tuple
     }
 
     class StateEntry {
-        +str source_id
-        +ContentHash content_hash
-        +str notebooklm_id
-        +str last_synced_at
-        +str notebooklm_source_id
-        +str last_updated_at
+        +source_id: str
+        +content_hash: ContentHash
+        +notebooklm_id: str
+        +last_synced_at: str
+        +notebooklm_source_id: str
+        +last_updated_at: str
     }
 
     class IngestionState {
-        +dict~str, StateEntry~ entries
-        +register_source(source_id: str, content_hash: ContentHash|str, notebooklm_id: str, last_synced_at: str|None) StateEntry
-        +is_present(source_id: str) bool
-        +has_source(source_id: str) bool
-        +get_entry(source_id: str) StateEntry|None
-        +is_synced(source_id: str, content_hash: ContentHash|str) bool
-        +__contains__(source_id: str) bool
+        +entries: dict
+        +register_source(source_id, content_hash, notebooklm_id, last_synced_at): StateEntry
+        +is_present(source_id: str): bool
+        +has_source(source_id: str): bool
+        +get_entry(source_id: str): StateEntry
+        +is_synced(source_id, content_hash): bool
+        +__contains__(source_id: str): bool
     }
 
     class StateRepository {
         <<Protocol>>
-        +load() IngestionState
-        +save(state: IngestionState) None
+        +load(): IngestionState
+        +save(state: IngestionState): None
     }
 
     class JsonStateRepository {
-        +Path file_path
-        +load() IngestionState
-        +save(state: IngestionState) None
+        +file_path: Path
+        +load(): IngestionState
+        +save(state: IngestionState): None
     }
 
     SourceDocument *-- ContextMetadata
@@ -94,7 +94,7 @@ classDiagram
     IngestionState *-- StateEntry
     StateEntry *-- ContentHash
     StateRepository <|.. JsonStateRepository : implements
-    StateRepository ..> IngestionState : loads/saves
+    StateRepository ..> IngestionState : persistence
 ```
 
 ---
@@ -106,67 +106,103 @@ Services (`src/notebooklm/services/`) encapsulate business logic and orchestrati
 ```mermaid
 classDiagram
     class PreflightValidator {
-        +float min_disk_gb
-        +validate_profile(profile: GatedRegistrationProfile) ValidationResult
-        +check_environment_health(path: str|Path, min_disk_gb: float|None) ValidationResult
-        +validate_all(profile: GatedRegistrationProfile|None, path: str|Path, min_disk_gb: float|None) ValidationResult
+        +min_disk_gb: float
+        +validate_profile(profile): ValidationResult
+        +check_environment_health(path, min_disk_gb): ValidationResult
+        +validate_all(profile, path, min_disk_gb): ValidationResult
     }
 
     class ValidationResult {
-        +bool is_valid
-        +tuple[str, ...] errors
-        +tuple[str, ...] warnings
-        +dict~str, Any~ metrics
-        +bool success
+        +is_valid: bool
+        +errors: tuple
+        +warnings: tuple
+        +metrics: dict
+        +success: bool
     }
 
     class ConsolidationService {
-        +int default_max_words
-        +consolidate(documents: Sequence[SourceDocument], notebook_name: str, max_words: int|None) list[ConsolidatedSource]
-        +process_documents(documents: Sequence[SourceDocument], notebook_name: str, max_words: int|None) list[ConsolidatedSource]
+        +default_max_words: int
+        +consolidate(documents, notebook_name, max_words): list
+        +process_documents(documents, notebook_name, max_words): list
     }
 
     class EthicalCrawlingPolicy {
-        +float default_delay_seconds
-        +str user_agent
-        +bool respect_robotstxt
-        +get_crawl_delay(url: str) float
-        +can_fetch(url: str, user_agent: str|None) bool
-        +get_headers() dict~str, str~
+        +default_delay_seconds: float
+        +user_agent: str
+        +respect_robotstxt: bool
+        +get_crawl_delay(url): float
+        +can_fetch(url, user_agent): bool
+        +get_headers(): dict
     }
 
     class CheckpointService {
-        <<[Planned]>>
-        +str checkpoint_file
-        +save_checkpoint(batch_id: str, status: str) None
-        +resume_checkpoint(batch_id: str) dict
+        <<Planned>>
+        +checkpoint_file: str
+        +save_checkpoint(batch_id, status): None
+        +resume_checkpoint(batch_id): dict
     }
 
     class PlaywrightNotebookLMGateway {
-        <<[Planned]>>
-        +login(credentials: dict) None
-        +upload_source(notebook_id: str, content: str) str
-        +delete_source(notebook_id: str, source_id: str) None
+        <<Planned>>
+        +login(credentials): None
+        +upload_source(notebook_id, content): str
+        +delete_source(notebook_id, source_id): None
     }
 
     class DynamicWebScraper {
-        +EthicalCrawlingPolicy policy
-        +scrape_url(url: str) SourceDocument
-        +discover_feeds(url: str) list[str]
-        +close() None
-        +__enter__() DynamicWebScraper
-        +__exit__(*args) None
+        +policy: EthicalCrawlingPolicy
+        +scrape_url(url): SourceDocument
+        +discover_feeds(url): list
+        +close(): None
+        +__enter__(): DynamicWebScraper
+        +__exit__(args): None
     }
 
     class HTMLCleaner {
-        +clean_html_to_markdown(raw_html: str, url: str) str$
-        +discover_rss_feeds(raw_html: str, base_url: str) list[str]$
+        +clean_html_to_markdown(raw_html, url): str
+        +discover_rss_feeds(raw_html, base_url): list
     }
 
-    class UniversalIMAPAdapter {
-        <<[Planned]>>
-        +connect(host: str, port: int) None
-        +fetch_verification_code(sender: str) str
+    class BaseParser {
+        <<Abstract>>
+        +parse(source, metadata): SourceDocument
+        +supports(fmt): bool
+    }
+
+    class TextParser {
+        +parse(source, metadata): SourceDocument
+        +supports(fmt): bool
+    }
+
+    class HTMLParserStrategy {
+        +parse(source, metadata): SourceDocument
+        +supports(fmt): bool
+    }
+
+    class DocxParser {
+        +parse(source, metadata): SourceDocument
+        +supports(fmt): bool
+    }
+
+    class PptxParser {
+        +parse(source, metadata): SourceDocument
+        +supports(fmt): bool
+    }
+
+    class XlsxParser {
+        +parse(source, metadata): SourceDocument
+        +supports(fmt): bool
+    }
+
+    class PDFParser {
+        +parse(source, metadata): SourceDocument
+        +supports(fmt): bool
+    }
+
+    class CompositeDocumentParser {
+        +register(parser): None
+        +parse(source, format_hint, metadata): SourceDocument
+        +supports(fmt): bool
     }
 
     PreflightValidator ..> ValidationResult : produces
@@ -176,6 +212,15 @@ classDiagram
     DynamicWebScraper ..> EthicalCrawlingPolicy : enforces
     DynamicWebScraper ..> SourceDocument : produces
     DynamicWebScraper ..> HTMLCleaner : uses
+    BaseParser <|-- TextParser
+    BaseParser <|-- HTMLParserStrategy
+    BaseParser <|-- DocxParser
+    BaseParser <|-- PptxParser
+    BaseParser <|-- XlsxParser
+    BaseParser <|-- PDFParser
+    BaseParser <|-- CompositeDocumentParser
+    CompositeDocumentParser o-- BaseParser
+    BaseParser ..> SourceDocument : produces
 ```
 
 ---
@@ -225,40 +270,26 @@ All custom exceptions inherit from `DomainError`, ensuring structured error hand
 
 ```mermaid
 classDiagram
-    class Exception {
-        <<Python Base>>
-    }
-
-    class DomainError {
-        <<Base Domain Exception>>
-    }
-
-    class ValidationError {
-        <<Raised on invalid entity or config data>>
-    }
-
-    class ConsolidationError {
-        <<Raised on document bundling failure>>
-    }
-
-    class StateError {
-        <<Raised on state file corruption or atomic save error>>
-    }
-
-    class InfrastructureError {
-        <<[Planned] Base for gateway/scraping errors>>
-    }
-
-    class AuthenticationError {
-        <<[Planned] Raised on Playwright session auth failure>>
-    }
+    class Exception
+    class DomainError
+    class ValidationError
+    class ConsolidationError
+    class StateError
+    class InfrastructureError
+    class AuthenticationError
+    class ParserError
+    class UnsupportedFormatError
+    class DocumentCorruptedError
 
     Exception <|-- DomainError
     DomainError <|-- ValidationError
     DomainError <|-- ConsolidationError
     DomainError <|-- StateError
-    DomainError <|-- InfrastructureError : [Planned]
-    InfrastructureError <|-- AuthenticationError : [Planned]
+    DomainError <|-- InfrastructureError
+    InfrastructureError <|-- AuthenticationError
+    DomainError <|-- ParserError
+    ParserError <|-- UnsupportedFormatError
+    ParserError <|-- DocumentCorruptedError
 ```
 
 ---
