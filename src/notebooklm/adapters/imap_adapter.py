@@ -60,7 +60,7 @@ class IMAPEmailAdapter:
         r"https?://[^\s<>\"']+(?:verify|confirm|auth)[^\s<>\"']*", re.IGNORECASE
     )
 
-    def __init__(  # noqa: PLR0913
+    def __init__(  # noqa: PLR0913, PLR0917
         self,
         username: str,
         password: str,

@@ -5,10 +5,13 @@ from notebooklm.gui.dashboard import (
     SourceInspectorDashboard,
     SourceItemViewModel,
 )
+from notebooklm.gui.help_linker import HelpLinker, HelpTopic
 from notebooklm.gui.wizard import SetupWizardController, WizardConfiguration, WizardStep
 
 __all__ = [
     "DashboardStats",
+    "HelpLinker",
+    "HelpTopic",
     "SetupWizardController",
     "SourceInspectorDashboard",
     "SourceItemViewModel",
