@@ -368,24 +368,13 @@ classDiagram
 | `OCREngineAdapter` | Adapters (Layer 2) | `notebooklm.adapters.ocr_engine` | Implemented | Tesseract OCR & OpenCV image preprocessor |
 | `TrayScheduler` | Adapters (Layer 3) | `notebooklm.adapters.tray_scheduler` | Implemented | System tray background runner |
 | `CloudSyncGateway` | Adapters (Layer 3) | `notebooklm.adapters.cloud_sync` | Implemented | Optional multi-account cloud sync |
-| `DocumentChunk` | Domain (Layer 4) | `notebooklm.domain.vector` | Implemented | Vector document chunk entity |
-| `VectorEmbedding` | Domain (Layer 4) | `notebooklm.domain.vector` | Implemented | Dense vector embedding representation |
-| `SearchResult` | Domain (Layer 4) | `notebooklm.domain.vector` | Implemented | Ranked similarity search result hit |
-| `VectorStoreProtocol` | Domain (Layer 4) | `notebooklm.domain.vector` | Implemented | Abstract vector persistence protocol |
-| `InMemoryVectorStore` | Adapters (Layer 4) | `notebooklm.adapters.vector_store` | Implemented | Vector store adapter with cosine similarity |
-| `VectorSearchEngine` | Services (Layer 4) | `notebooklm.services.vector_search` | Implemented | High-level vector search & chunking engine |
-| `RAGResponse` | Domain (Layer 4) | `notebooklm.domain.vector` | Implemented | Structured RAG query response & citations |
-| `RAGPipelineService` | Services (Layer 4) | `notebooklm.services.rag_service` | Implemented | Retrieval-Augmented Generation synthesis pipeline |
-| `PromptBuilder` | Services (Layer 4) | `notebooklm.services.rag_service` | Implemented | Structured context prompt builder |
-| `CitationTracker` | Services (Layer 4) | `notebooklm.services.rag_service` | Implemented | Source citation extraction tracker |
 | `EventHub` | Services (Layer 4) | `notebooklm.services.event_hub` | Implemented | Async/sync pipeline event distribution hub |
-| `WebDashboard` | GUI (Layer 5) | `notebooklm.gui.web_dashboard` | Implemented | FastAPI Web Dashboard, WebSockets & RAG REST API |
+| `WebDashboard` | GUI (Layer 5) | `notebooklm.gui.web_dashboard` | Implemented | FastAPI Web Dashboard & WebSockets Event Stream |
 | `WebSocketRouter` | Adapters (Layer 5) | `notebooklm.adapters.web.routers.ws` | Implemented | Asynchronous WebSockets Status Stream Endpoint |
 | `BenchmarkResult` | Services (Layer 5) | `notebooklm.services.benchmarks` | Implemented | System benchmark execution metrics dataclass |
-| `SystemBenchmarkRunner` | Services (Layer 5) | `notebooklm.services.benchmarks` | Implemented | End-to-end RAG, REST API & system benchmark runner |
-| `SQLiteVecStore` | Adapters (Layer 6) | `notebooklm.adapters.sqlite_vector_store` | Implemented | Disk-backed SQLite vector store with vector indexing |
+| `SystemBenchmarkRunner` | Services (Layer 5) | `notebooklm.services.benchmarks` | Implemented | End-to-end REST API & system benchmark runner |
 | `HardenedEventHub` | Services (Layer 7) | `notebooklm.services.hardened_event_hub` | Implemented | Thread-safe async event hub with subscriber auto-pruning |
-| `SystemMetricsCollector` | Services (Layer 7) | `notebooklm.services.metrics_service` | Implemented | CPU, RAM, vector count & search latency metrics collector |
+| `SystemMetricsCollector` | Services (Layer 7) | `notebooklm.services.metrics_service` | Implemented | CPU and RAM metrics collector |
 | `MetricsRouter` | Adapters (Layer 7) | `notebooklm.adapters.web.routers.metrics` | Implemented | REST `/api/v1/metrics` & WebSockets `/ws/metrics` observability router |
 | `AtomicJsonStateRepository` | Adapters (Layer 8) | `notebooklm.adapters.atomic_json_state` | Implemented | Atomic file replacement state repository |
 | `SubprocessGuard` | Services (Layer 8) | `notebooklm.services.subprocess_guard` | Implemented | Thread-safe timeout guard and domain exception mapping for CLI tools |

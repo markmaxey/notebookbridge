@@ -30,7 +30,6 @@ src/notebooklm/
 ├── domain/                    # Pure Domain Layer (Zero third-party imports)
 │   ├── models.py              # Core entities & VOs
 │   ├── state.py               # IngestionState & StateRepository Protocol
-│   ├── vector.py              # DocumentChunk, VectorEmbedding, SearchResult & VectorStoreProtocol
 │   └── exceptions.py          # Domain Exceptions
 ├── services/                  # Business Logic & Core Domain Services
 │   ├── consolidation.py       # ConsolidationService
@@ -38,7 +37,6 @@ src/notebooklm/
 │   ├── policy.py              # EthicalCrawlingPolicy
 │   ├── resilience.py          # Tenacity Retry Policies
 │   ├── checkpoint.py          # Checkpoint & Recovery
-│   ├── vector_search.py       # VectorSearchEngine (Semantic Search)
 │   └── event_hub.py           # Pipeline Event Hub & Subscriber Hub
 ├── extractors/                # Multi-Format Parsers & Vault Exporters
 │   ├── parsers.py             # PDF, DOCX, PPTX, XLSX, HTML, TXT Parsers
@@ -52,8 +50,7 @@ src/notebooklm/
 │   ├── ocr_engine.py          # Tesseract OCR & OpenCV Adapter
 │   ├── tray_scheduler.py      # System Tray Scheduler
 │   ├── cloud_sync.py          # Optional Cloud Sync
-│   ├── web_clipper.py         # Lightweight Web Clipper Endpoint
-│   └── vector_store.py        # InMemoryVectorStore (Cosine Similarity & Metadata Filter)
+│   └── web_clipper.py         # Lightweight Web Clipper Endpoint
 ├── gui/                       # Desktop & Web Dashboards
 │   ├── wizard.py              # First-Run Setup Wizard
 │   ├── dashboard.py           # Source Inspector & Sync History Dashboard
