@@ -77,7 +77,7 @@ def verify_redacted_text(context: dict, original: str, redacted: str) -> None:
 
 @given(
     parsers.parse(
-        "raw log text containing quoted password '{pass_text}', macOS path '{mac_path}', "
+        "raw log text containing quoted credential '{pass_text}', macOS path '{mac_path}', "
         "tagged email '{tagged_email}', and base64 token '{token_text}'"
     ),
     target_fixture="context",

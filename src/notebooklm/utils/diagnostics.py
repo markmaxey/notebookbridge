@@ -14,7 +14,7 @@ PATH_REGEX = re.compile(
     r"((?:/home|/Users)/[a-zA-Z0-9_\-\.]+(?:/[^\s,;'\"]*)?|[A-Za-z]:\\[Uu]sers\\[a-zA-Z0-9_\-\.]+(?:\\[^\s,;'\"]*)?)"
 )
 SECRET_KEY_REGEX = re.compile(
-    r'((?:(?:"?\b(?:password|passwd|secret|api_key|token)"?))\s*[:=]\s*)(?:"[^"]*"|\'[^\']*\'|[^\s,;]+)',
+    r'((?:(?:"?\b(?:password|passwd|secret|api_key|user_key|token)"?))\s*[:=]\s*)(?:"[^"]*"|\'[^\']*\'|[^\s,;]+)',
     re.IGNORECASE,
 )
 
