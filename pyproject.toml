@@ -122,6 +122,9 @@ addopts = [
     "--cov-report=term-missing",
     "--cov-fail-under=80",
 ]
+markers = [
+    "live: live unmocked acceptance tests",
+]
 
 [tool.coverage.run]
 branch = true
