@@ -36,6 +36,16 @@ class SearchResult:
     distance: float
 
 
+@dataclass(frozen=True)
+class RAGResponse:
+    """RAGResponse containing query, context chunks, synthesis text, and citations."""
+
+    query: str
+    context_chunks: list[SearchResult]
+    synthesis_text: str
+    citations: list[dict[str, Any]]
+
+
 @runtime_checkable
 class VectorStoreProtocol(Protocol):
     """Abstract protocol defining vector storage operations."""
