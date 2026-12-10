@@ -90,6 +90,14 @@ ignore = [
 "src/notebooklm/cli.py" = [
     "T201",     # print allowed in CLI entrypoint
 ]
+"scripts/**/*.py" = [
+    "T201",     # print allowed in CLI scripts
+    "INP001",   # implicit namespace package
+    "S603",     # subprocess call
+    "S607",     # subprocess call
+    "FBT001",   # boolean positional arg
+    "FBT002",   # boolean default arg
+]
 
 [tool.ruff.format]
 quote-style = "double"
