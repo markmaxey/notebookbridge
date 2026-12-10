@@ -123,5 +123,12 @@ Where:
 | **9.2** | **Cross-Run Source Content Deduplication Engine (`deduplication_service.py`)** | 32 | 2 | **16.00** | Completed (`feat/layer9-2-deduplication-service` @ `9433cd7`) |
 | **9.3** | **Smart Notebook Bundle & Capacity Optimizer (`bundle_optimizer.py`)** | 30 | 2 | **15.00** | Completed (`feat/layer9-3-bundle-optimizer` @ `fca590e`) |
 
+### Layer 10: Local Vector DB & RAG Subsystem Removal (v1.4.0 Completed)
+*Pruned local LLM/RAG/Vector DB components to focus purely on NotebookLM source ingestion.*
+
+| Rank | Feature / Epic | CoD | Job Size | WSJF | Status |
+| :---: | :--- | :---: | :---: | :---: | :--- |
+| **10.1** | **Complete Removal of Local Vector DB, Vector Search & RAG Pipeline** | 40 | 2 | **20.00** | Completed (`feat/remove-local-vector-rag` @ `58a75b8`) |
+
 ## Status
-Accepted (Updated for v1.3.0 Ingestion Optimization Roadmap).
+Accepted (Updated for v1.4.0 Vector/RAG Removal).
