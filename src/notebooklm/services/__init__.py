@@ -1,5 +1,6 @@
 """Domain services module."""
 
+from notebooklm.services.benchmarks import BenchmarkResult, SystemBenchmarkRunner
 from notebooklm.services.consolidation import ConsolidationService
 from notebooklm.services.event_hub import EventHub, PipelineEvent
 from notebooklm.services.policy import EthicalCrawlingPolicy
@@ -12,6 +13,7 @@ from notebooklm.services.validation import PreflightValidator, ValidationResult
 from notebooklm.services.vector_search import VectorSearchEngine, default_embedding_generator
 
 __all__ = [
+    "BenchmarkResult",
     "CitationTracker",
     "ConsolidationService",
     "EthicalCrawlingPolicy",
@@ -20,6 +22,7 @@ __all__ = [
     "PreflightValidator",
     "PromptBuilder",
     "RAGPipelineService",
+    "SystemBenchmarkRunner",
     "ValidationResult",
     "VectorSearchEngine",
     "default_embedding_generator",
