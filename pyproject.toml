@@ -70,6 +70,10 @@ ignore = [
     "PLR2004",  # magic values allowed in tests
     "ANN",      # annotations optional in tests
     "INP001",   # implicit namespace package
+    "S310",     # urllib open allowed in tests
+]
+"src/notebooklm/adapters/web_clipper.py" = [
+    "N802",     # do_GET and do_POST overrides for BaseHTTPRequestHandler
 ]
 "src/notebooklm/__init__.py" = [
     "T201",     # print allowed in demo main

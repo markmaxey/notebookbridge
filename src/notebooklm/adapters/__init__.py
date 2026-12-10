@@ -20,8 +20,10 @@ from notebooklm.adapters.ocr_engine import (
     sanitize_ocr_text,
 )
 from notebooklm.adapters.playwright_gateway import PlaywrightNotebookLMGateway
+from notebooklm.adapters.web_clipper import ClipperPayload, WebClipperEndpoint
 
 __all__ = [
+    "ClipperPayload",
     "DynamicWebScraper",
     "EmailMessageSummary",
     "IMAPAdapterError",
@@ -37,5 +39,6 @@ __all__ = [
     "OCRExtractionError",
     "PlaywrightNotebookLMGateway",
     "VerificationCodeNotFoundError",
+    "WebClipperEndpoint",
     "sanitize_ocr_text",
 ]
