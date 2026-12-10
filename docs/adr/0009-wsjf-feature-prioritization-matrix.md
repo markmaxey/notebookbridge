@@ -112,5 +112,16 @@ Where:
 | **8.1** | **Atomic File State Persistence (`atomic_json_state.py`)** | 32 | 2 | **16.00** | Completed (`feat/layer8-1-atomic-json-state` @ `e2974d8`) |
 | **8.2** | **Subprocess Execution Guard with Timeouts (`ocr_engine.py`)** | 24 | 2 | **12.00** | Completed (`feat/layer8-2-subprocess-guard` @ `fa367d0`) |
 
+---
+
+### Layer 9: Optimal NotebookLM Ingestion & Source Preparation (v1.3.0 Completed)
+*Refocused on core mission: optimal source preparation for NotebookLM.*
+
+| Rank | Feature / Epic | CoD | Job Size | WSJF | Status |
+| :---: | :--- | :---: | :---: | :---: | :--- |
+| **9.1** | **Automated Web Boilerplate & Noise Scrubber (`boilerplate_filter.py`)** | 36 | 2 | **18.00** | Completed (`feat/layer9-1-boilerplate-filter` @ `b14973f`) |
+| **9.2** | **Cross-Run Source Content Deduplication Engine (`deduplication_service.py`)** | 32 | 2 | **16.00** | Completed (`feat/layer9-2-deduplication-service` @ `9433cd7`) |
+| **9.3** | **Smart Notebook Bundle & Capacity Optimizer (`bundle_optimizer.py`)** | 30 | 2 | **15.00** | Completed (`feat/layer9-3-bundle-optimizer` @ `fca590e`) |
+
 ## Status
-Accepted (Updated for v1.1.0 & v1.2.0 Roadmap).
+Accepted (Updated for v1.3.0 Ingestion Optimization Roadmap).
