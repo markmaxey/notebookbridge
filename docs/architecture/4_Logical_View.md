@@ -385,4 +385,7 @@ classDiagram
 | `SystemBenchmarkRunner` | Services (Layer 5) | `notebooklm.services.benchmarks` | Implemented | End-to-end RAG, REST API & system benchmark runner |
 | `SQLiteVecStore` | Adapters (Layer 6) | `notebooklm.adapters.sqlite_vector_store` | Implemented | Disk-backed SQLite vector store with vector indexing |
 | `HardenedEventHub` | Services (Layer 7) | `notebooklm.services.hardened_event_hub` | Implemented | Thread-safe async event hub with subscriber auto-pruning |
+| `SystemMetricsCollector` | Services (Layer 7) | `notebooklm.services.metrics_service` | Implemented | CPU, RAM, vector count & search latency metrics collector |
+| `MetricsRouter` | Adapters (Layer 7) | `notebooklm.adapters.web.routers.metrics` | Implemented | REST `/api/v1/metrics` & WebSockets `/ws/metrics` observability router |
 | `AtomicJsonStateRepository` | Adapters (Layer 8) | `notebooklm.adapters.atomic_json_state` | Implemented | Atomic file replacement state repository |
+| `SubprocessGuard` | Services (Layer 8) | `notebooklm.services.subprocess_guard` | Implemented | Thread-safe timeout guard and domain exception mapping for CLI tools |
