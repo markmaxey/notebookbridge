@@ -1,6 +1,7 @@
-"""Extractor modules for web scraping and content cleaning."""
+"""Extractor modules for web scraping, media transcripts, tables, and content cleaning."""
 
 from notebooklm.extractors.html_cleaner import clean_html_to_markdown, discover_rss_feeds
+from notebooklm.extractors.media import MediaTranscriptExtractor
 from notebooklm.extractors.obsidian import ObsidianExporter
 from notebooklm.extractors.parsers import (
     BaseParser,
@@ -16,6 +17,7 @@ from notebooklm.extractors.parsers import (
     XlsxParser,
     parse_document,
 )
+from notebooklm.extractors.tables import MarkdownTableConverter, TableExtractor
 
 __all__ = [
     "BaseParser",
@@ -23,10 +25,13 @@ __all__ = [
     "DocumentCorruptedError",
     "DocxParser",
     "HTMLParserStrategy",
+    "MarkdownTableConverter",
+    "MediaTranscriptExtractor",
     "ObsidianExporter",
     "PDFParser",
     "ParserError",
     "PptxParser",
+    "TableExtractor",
     "TextParser",
     "UnsupportedFormatError",
     "XlsxParser",
