@@ -2,16 +2,15 @@
 
 from __future__ import annotations
 
-import asyncio
-from contextlib import suppress
 from typing import Any
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
-from notebooklm.services.event_hub import EventHub, PipelineEvent
+from notebooklm.adapters.web.routers.ws import router as ws_router
+from notebooklm.services.event_hub import EventHub
 from notebooklm.services.rag_service import RAGPipelineService
 from notebooklm.services.vector_search import VectorSearchEngine
 
@@ -59,7 +58,7 @@ class WebDashboard:
         )
 
 
-def create_app(  # noqa: C901
+def create_app(
     event_hub: EventHub | None = None,
     rag_service: RAGPipelineService | None = None,
     vector_engine: VectorSearchEngine | None = None,
@@ -84,6 +83,8 @@ def create_app(  # noqa: C901
     app.state.event_hub = hub
     app.state.vector_engine = vec_engine
     app.state.rag_service = rag_svc
+
+    app.include_router(ws_router)
 
     @app.get("/health")
     async def health_check() -> dict[str, str]:
@@ -185,22 +186,6 @@ def create_app(  # noqa: C901
         """Retrieve operational statistics from the vector search engine."""
         engine_inst: VectorSearchEngine = app.state.vector_engine
         return engine_inst.get_index_stats()
-
-    @app.websocket("/ws/status")
-    async def websocket_status(websocket: WebSocket) -> None:
-        """WebSocket endpoint streaming real-time PipelineEvent payloads."""
-        await websocket.accept()
-        queue: asyncio.Queue[PipelineEvent] = asyncio.Queue()
-        hub.subscribe(queue)
-        try:
-            while True:
-                event = await queue.get()
-                await websocket.send_json(event.to_dict())
-        except WebSocketDisconnect:
-            pass
-        finally:
-            with suppress(Exception):
-                hub.unsubscribe(queue)
 
     @app.get("/", response_class=HTMLResponse)
     async def get_dashboard_html() -> str:
