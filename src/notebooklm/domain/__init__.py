@@ -19,6 +19,7 @@ from notebooklm.domain.state import (
     StateEntry,
     StateRepository,
 )
+from notebooklm.domain.target import TargetProvider
 
 __all__ = [
     "ConsolidatedSource",
@@ -33,5 +34,6 @@ __all__ = [
     "StateEntry",
     "StateError",
     "StateRepository",
+    "TargetProvider",
     "ValidationError",
 ]
