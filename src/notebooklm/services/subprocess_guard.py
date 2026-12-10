@@ -62,7 +62,7 @@ class SubprocessGuard:
             raise ValueError(msg)
         self.default_timeout = default_timeout
 
-    def run(  # noqa: PLR0913
+    def run(  # noqa: PLR0913, PLR0917
         self,
         cmd: list[str] | str,
         timeout: float | None = None,
