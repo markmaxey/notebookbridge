@@ -7,7 +7,7 @@ import os
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Any, cast
+from typing import Any
 
 try:
     import resource
@@ -21,8 +21,6 @@ class SystemMetrics:
 
     cpu_percent: float
     ram_usage_mb: float
-    vector_count: int
-    search_latency_ms: float
     timestamp: float = field(default_factory=time.time)
 
     def to_dict(self) -> dict[str, Any]:
@@ -30,33 +28,18 @@ class SystemMetrics:
         return {
             "cpu_percent": self.cpu_percent,
             "ram_usage_mb": self.ram_usage_mb,
-            "vector_count": self.vector_count,
-            "search_latency_ms": self.search_latency_ms,
             "timestamp": self.timestamp,
         }
 
 
 class SystemMetricsCollector:
-    """Collector service for tracking CPU, RAM, vector count, and search latency."""
+    """Collector service for tracking CPU and RAM usage."""
 
-    def __init__(self, vector_engine: object | None = None) -> None:
-        """Initialize collector with optional vector search engine."""
+    def __init__(self) -> None:
+        """Initialize metrics collector."""
         self._lock = threading.Lock()
-        self.vector_engine: object | None = vector_engine
-        self._search_latency_ms: float = 0.0
-        self._manual_vector_count: int | None = None
         self._manual_cpu_percent: float | None = None
         self._manual_ram_usage_mb: float | None = None
-
-    def record_search_latency(self, latency_ms: float) -> None:
-        """Record latest vector search latency measurement in milliseconds."""
-        with self._lock:
-            self._search_latency_ms = float(latency_ms)
-
-    def set_vector_count(self, count: int) -> None:
-        """Set manual override for vector count."""
-        with self._lock:
-            self._manual_vector_count = count
 
     def set_cpu_percent(self, percent: float) -> None:
         """Set manual override for CPU percentage."""
@@ -81,30 +64,9 @@ class SystemMetricsCollector:
             else:
                 ram = self._get_ram_usage_mb()
 
-            if self._manual_vector_count is not None:
-                v_count = self._manual_vector_count
-            elif self.vector_engine is not None and hasattr(self.vector_engine, "get_index_stats"):
-                engine = cast("Any", self.vector_engine)
-                stats = engine.get_index_stats()
-                v_count = int(
-                    stats.get(
-                        "total_embeddings",
-                        stats.get("total_vectors", stats.get("vector_count", 0)),
-                    )
-                )
-            elif self.vector_engine is not None and hasattr(self.vector_engine, "count"):
-                engine = cast("Any", self.vector_engine)
-                v_count = int(engine.count())
-            else:
-                v_count = 0
-
-            latency = self._search_latency_ms
-
             return SystemMetrics(
                 cpu_percent=cpu,
                 ram_usage_mb=ram,
-                vector_count=v_count,
-                search_latency_ms=latency,
             )
 
     def _get_cpu_percent(self) -> float:
