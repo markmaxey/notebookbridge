@@ -82,13 +82,34 @@ class GatedRegistrationProfile:
 class SourceDocument:
     """Domain entity representing a single extracted document."""
 
-    id: str
-    title: str
-    content: str
+    id: str = ""
+    title: str = ""
+    content: str = ""
     metadata: ContextMetadata = field(default_factory=ContextMetadata)
     content_hash: ContentHash | None = None
+    source_id: str = ""
+    url: str = ""
 
     def __post_init__(self) -> None:
+        doc_id = self.id or self.source_id
+        object.__setattr__(self, "id", doc_id)
+        object.__setattr__(self, "source_id", doc_id)
+
+        target_url = self.url or (self.metadata.source_url if self.metadata else "")
+        object.__setattr__(self, "url", target_url)
+
+        if target_url and (not self.metadata or not self.metadata.source_url):
+            new_meta = ContextMetadata(
+                source_url=target_url,
+                title=(
+                    self.metadata.title if self.metadata and self.metadata.title else self.title
+                ),
+                author=self.metadata.author if self.metadata else "",
+                created_at=self.metadata.created_at if self.metadata else "",
+                breadcrumbs=self.metadata.breadcrumbs if self.metadata else (),
+            )
+            object.__setattr__(self, "metadata", new_meta)
+
         if self.content_hash is None:
             computed = ContentHash.from_payload(self.content)
             object.__setattr__(self, "content_hash", computed)

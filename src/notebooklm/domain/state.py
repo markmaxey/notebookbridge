@@ -25,6 +25,7 @@ class StateEntry:
     content_hash: ContentHash
     notebooklm_id: str
     last_synced_at: str = ""
+    url: str = ""
 
     def __post_init__(self) -> None:
         if isinstance(self.content_hash, str):
@@ -42,12 +43,46 @@ class StateEntry:
         """Alias for last_synced_at."""
         return self.last_synced_at
 
+    @property
+    def payload_hash(self) -> str:
+        """Alias for content_hash string representation."""
+        return str(self.content_hash)
+
+
+@dataclass(frozen=True)
+class SourceState(StateEntry):
+    """Immutable record tracking state for a single source (subclass of StateEntry)."""
+
+    def __init__(  # noqa: PLR0913, PLR0917
+        self,
+        source_id: str,
+        payload_hash: str | ContentHash = "",
+        notebooklm_id: str = "",
+        last_updated_at: str = "",
+        url: str = "",
+        content_hash: ContentHash | str | None = None,
+        last_synced_at: str = "",
+    ) -> None:
+        c_hash_raw = content_hash if content_hash is not None else payload_hash
+        c_hash = _coerce_content_hash(c_hash_raw) if c_hash_raw else ContentHash.from_payload("")
+        synced_at = last_updated_at or last_synced_at or datetime.now(UTC).isoformat()
+        object.__setattr__(self, "source_id", source_id)
+        object.__setattr__(self, "content_hash", c_hash)
+        object.__setattr__(self, "notebooklm_id", notebooklm_id)
+        object.__setattr__(self, "last_synced_at", synced_at)
+        object.__setattr__(self, "url", url)
+
 
 @dataclass
 class IngestionState:
     """Aggregate root tracking mapped source IDs, payload hashes, and NotebookLM IDs."""
 
     entries: dict[str, StateEntry] = field(default_factory=dict)
+
+    @property
+    def sources(self) -> dict[str, StateEntry]:
+        """Alias for entries dictionary."""
+        return self.entries
 
     def register_source(
         self,

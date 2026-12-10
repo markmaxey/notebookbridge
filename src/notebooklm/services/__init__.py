@@ -2,6 +2,7 @@
 
 from notebooklm.services.benchmarks import BenchmarkResult, SystemBenchmarkRunner
 from notebooklm.services.consolidation import ConsolidationService
+from notebooklm.services.deduplication_service import DeduplicationService
 from notebooklm.services.event_hub import EventHub, PipelineEvent
 from notebooklm.services.hardened_event_hub import HardenedEventHub
 from notebooklm.services.metrics_service import SystemMetrics, SystemMetricsCollector
@@ -24,6 +25,7 @@ __all__ = [
     "BenchmarkResult",
     "CitationTracker",
     "ConsolidationService",
+    "DeduplicationService",
     "EthicalCrawlingPolicy",
     "EventHub",
     "HardenedEventHub",
