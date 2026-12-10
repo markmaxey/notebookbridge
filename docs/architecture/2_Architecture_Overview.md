@@ -85,6 +85,11 @@ graph TB
         CloudStorage["cloud_storage.py<br/>(CloudStorageFactory)"]
         BookmarkWizard["gui/bookmark_wizard.py<br/>(BookmarkImporter)"]
         DesktopInstaller["gui/desktop_installer.py<br/>(DesktopInstallerGenerator)"]
+        BugReporter["cli/bug_reporter.py<br/>(GitHubBugReporter)"]
+        SBOMGenerator["packaging/sbom.py<br/>(SPDXSBOMGenerator)"]
+        DistMatrix["packaging/distribution.py<br/>(PackageDistributionMatrix)"]
+        PresetsLib["presets/library.py<br/>(PresetLibrary)"]
+        ViralityEngine["presets/virality.py<br/>(ViralityShareEngine)"]
     end
 
     Consolidation --> Models

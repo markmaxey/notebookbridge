@@ -142,9 +142,9 @@ Where:
 | **11.3** | **Multi-Mode Consolidation (`consolidate_only`, `fill_capacity`) & Gmail Sent/Attachment Scraper** | 32 | 2 | **16.00** | Completed (`feat/layer11-3-consolidation-modes-gmail-attachments` @ `64df829`) |
 | **11.4** | **Non-Technical Desktop UX: OS Installers (.msi, .dmg), Desktop Icons & Visual Bookmark Wizard** | 30 | 2 | **15.00** | Completed (`feat/layer11-4-non-tech-desktop-ux-wizard` @ `9b83a6e`) |
 | **11.5** | **Cloud Storage Scrapers (Google Drive, OneDrive, Dropbox)** | 28 | 2 | **14.00** | Completed (`feat/layer11-5-cloud-storage-scrapers` @ `d682399`) |
-| **11.6** | **1-Click PII-Scrubbed GitHub Bug Reporter** | 26 | 2 | **13.00** | Planned (`feat/layer11-6-one-click-github-bug-reporter`) |
-| **11.7** | **Package Distribution Matrix (Docker, RPM, DEB, NPM) & SPDX SBOM Generation** | 24 | 2 | **12.00** | Planned (`feat/layer11-7-package-matrix-sbom`) |
-| **11.8** | **NotebookBridge Presets Library & Virality Share Engine** | 22 | 2 | **11.00** | Planned (`feat/layer11-8-presets-virality-share-engine`) |
+| **11.6** | **1-Click PII-Scrubbed GitHub Bug Reporter** | 26 | 2 | **13.00** | Completed (`feat/layer11-6-one-click-github-bug-reporter` @ `0e66906`) |
+| **11.7** | **Package Distribution Matrix (Docker, RPM, DEB, NPM) & SPDX SBOM Generation** | 24 | 2 | **12.00** | Completed (`feat/layer11-7-package-matrix-sbom` @ `639cfd9`) |
+| **11.8** | **NotebookBridge Presets Library & Virality Share Engine** | 22 | 2 | **11.00** | Completed (`feat/layer11-8-presets-virality-share-engine` @ `80e95b4`) |
 
 ## Status
 Accepted (Updated for v2.0.0 Layer 11 NotebookBridge roadmap).
