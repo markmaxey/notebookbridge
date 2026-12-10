@@ -125,7 +125,9 @@ class IMAPEmailAdapter:
     """Universal IMAP Email Adapter for gated auth email verification."""
 
     OTP_REGEX = re.compile(r"\b(\d{6})\b")
-    MAGIC_LINK_REGEX = re.compile(r"https?://[^\s<>\"']+(?:verify|confirm|auth)[^\s<>\"']*", re.IGNORECASE)
+    MAGIC_LINK_REGEX = re.compile(
+        r"https?://[^\s<>\"']+(?:verify|confirm|auth)[^\s<>\"']*", re.IGNORECASE
+    )
 
     def __init__(
         self,
@@ -167,7 +169,9 @@ class IMAPEmailAdapter:
         """Extract verification magic link URL from email body."""
         ...
 
-    def convert_to_source_documents(self, email_summary: EmailMessageSummary) -> list[SourceDocument]:
+    def convert_to_source_documents(
+        self, email_summary: EmailMessageSummary
+    ) -> list[SourceDocument]:
         """Convert email body and attachments into SourceDocument entities."""
         ...
 ```
