@@ -15,3 +15,10 @@ Feature: PII-Free Diagnostic Support Exporter
     And the sanitized text should not contain "/Users/macuser/docs"
     And the sanitized text should not contain "john+dev@example.com"
     And the sanitized text should not contain "abc+def/123=="
+
+  Scenario: Sanitizer scrubs passphrases, pin numbers, and private keys
+    Given raw log text containing passphrase 'passphrase: "super_secret_phrase"', pin 'pin_number: "9876"', and private key 'private_key: "dummy_priv_key_999"' # pragma: allowlist secret
+    When I sanitize the raw log text
+    Then the sanitized text should not contain "super_secret_phrase"
+    And the sanitized text should not contain "9876"
+    And the sanitized text should not contain "dummy_priv_key_999"

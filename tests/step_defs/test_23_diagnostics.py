@@ -92,6 +92,18 @@ def sanitize_log_text(context: dict) -> None:
     context["sanitized"] = sanitize_pii(context["raw"])
 
 
+@given(
+    parsers.parse(
+        "raw log text containing passphrase '{pass_phrase}', "
+        "pin '{pin_num}', and private key '{priv_key}'"
+    ),
+    target_fixture="context",
+)
+def create_passphrase_pin_log_text(pass_phrase: str, pin_num: str, priv_key: str) -> dict:
+    raw = f"Log entry: {pass_phrase}, code: {pin_num}, key_data: {priv_key}"
+    return {"raw": raw, "sanitized": None}
+
+
 @then(parsers.parse('the sanitized text should not contain "{text}"'))
 def verify_text_not_present(context: dict, text: str) -> None:
     assert text not in context["sanitized"]
