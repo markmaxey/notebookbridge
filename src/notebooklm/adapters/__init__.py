@@ -21,6 +21,7 @@ from notebooklm.adapters.ocr_engine import (
     sanitize_ocr_text,
 )
 from notebooklm.adapters.playwright_gateway import PlaywrightNotebookLMGateway
+from notebooklm.adapters.target_provider import NotebookLMTargetProvider
 from notebooklm.adapters.web_clipper import ClipperPayload, WebClipperEndpoint
 
 __all__ = [
@@ -35,6 +36,7 @@ __all__ = [
     "IMAPProvider",
     "ImagePreprocessingOptions",
     "JsonStateRepository",
+    "NotebookLMTargetProvider",
     "OCREngineAdapter",
     "OCREngineUnavailableError",
     "OCRError",

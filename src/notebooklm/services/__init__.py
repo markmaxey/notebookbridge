@@ -14,6 +14,7 @@ from notebooklm.services.subprocess_guard import (
     SubprocessGuardError,
     SubprocessTimeoutError,
 )
+from notebooklm.services.target_engine import TargetProviderRegistry
 from notebooklm.services.validation import PreflightValidator, ValidationResult
 
 __all__ = [
@@ -33,5 +34,6 @@ __all__ = [
     "SystemBenchmarkRunner",
     "SystemMetrics",
     "SystemMetricsCollector",
+    "TargetProviderRegistry",
     "ValidationResult",
 ]
