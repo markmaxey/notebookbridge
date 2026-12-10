@@ -3,6 +3,7 @@
 from notebooklm.services.benchmarks import BenchmarkResult, SystemBenchmarkRunner
 from notebooklm.services.consolidation import ConsolidationService
 from notebooklm.services.event_hub import EventHub, PipelineEvent
+from notebooklm.services.hardened_event_hub import HardenedEventHub
 from notebooklm.services.policy import EthicalCrawlingPolicy
 from notebooklm.services.rag_service import (
     CitationTracker,
@@ -18,6 +19,7 @@ __all__ = [
     "ConsolidationService",
     "EthicalCrawlingPolicy",
     "EventHub",
+    "HardenedEventHub",
     "PipelineEvent",
     "PreflightValidator",
     "PromptBuilder",
