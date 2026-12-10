@@ -1,0 +1,290 @@
+"""Bookmark parser and non-technical visual setup wizard integration."""
+
+import json
+from dataclasses import dataclass, field
+from enum import Enum, auto
+from pathlib import Path
+
+from bs4 import BeautifulSoup
+
+from notebooklm.gui.wizard import SetupWizardController, WizardConfiguration, WizardStep
+from notebooklm.services.validation import PreflightValidator
+
+
+class VisualStep(Enum):
+    """Steps for non-technical visual setup wizard flow."""
+
+    WELCOME = auto()
+    ACCOUNT_CREDENTIALS = auto()
+    BOOKMARK_IMPORT = auto()
+    STATE_STORAGE = auto()
+    HEALTH_PREFLIGHT = auto()
+    COMPLETE = auto()
+
+
+@dataclass
+class BookmarkItem:
+    """Dataclass representing a parsed browser bookmark."""
+
+    url: str
+    title: str
+    folder: str = "Bookmarks"
+
+
+class BookmarkImporter:
+    """Parses Netscape HTML and Chrome JSON browser bookmark files."""
+
+    def parse_html_bookmarks(self, content: str) -> list[dict[str, str]]:
+        """Parse Netscape HTML format browser bookmark export (Chrome/Firefox/Safari).
+
+        Args:
+            content: Netscape HTML string.
+
+        Returns:
+            List of bookmark dicts with url, title, and folder.
+        """
+        if not content or not content.strip():
+            return []
+
+        soup = BeautifulSoup(content, "html.parser")
+        bookmarks: list[dict[str, str]] = []
+
+        for a_tag in soup.find_all("a"):
+            raw_href = a_tag.get("href", "")
+            href_str = raw_href if isinstance(raw_href, str) else ""
+            url = href_str.strip()
+            if not url or not url.startswith(("http://", "https://", "ftp://")):
+                continue
+
+            title = a_tag.get_text().strip() or url
+            folder = "Bookmarks"
+
+            # Determine parent folder from preceding h3 tag in DOM tree
+            parent = a_tag.parent
+            while parent:
+                prev_h3 = parent.find_previous_sibling("h3")
+                if prev_h3:
+                    folder = prev_h3.get_text().strip() or "Bookmarks"
+                    break
+                parent_h3 = parent.find("h3")
+                if parent_h3 and parent_h3 != a_tag:
+                    folder = parent_h3.get_text().strip() or "Bookmarks"
+                    break
+                parent = parent.parent
+
+            bookmarks.append({"url": url, "title": title, "folder": folder})
+
+        return bookmarks
+
+    def parse_json_bookmarks(self, content: str) -> list[dict[str, str]]:  # noqa: C901
+        """Parse Chrome JSON bookmark export files.
+
+        Args:
+            content: JSON string representing browser bookmarks.
+
+        Returns:
+            List of bookmark dicts with url, title, and folder.
+        """
+        if not content or not content.strip():
+            return []
+
+        try:
+            data = json.loads(content)
+        except json.JSONDecodeError:
+            return []
+
+        bookmarks: list[dict[str, str]] = []
+
+        def _traverse(node: object, current_folder: str = "Bookmarks") -> None:
+            if isinstance(node, dict):
+                node_type = str(node.get("type", ""))
+                name = str(node.get("name") or node.get("title") or "")
+                url = str(node.get("url") or "")
+
+                valid_type = node_type in ("url", "")
+                if url and valid_type and url.startswith(("http://", "https://", "ftp://")):
+                    title = name or url
+                    bookmarks.append({"url": url, "title": title, "folder": current_folder})
+
+                roots = node.get("roots")
+                if isinstance(roots, dict):
+                    for root_key, root_val in roots.items():
+                        root_folder = (
+                            root_val.get("name", root_key)
+                            if isinstance(root_val, dict)
+                            else root_key
+                        )
+                        _traverse(root_val, str(root_folder))
+
+                children = node.get("children")
+                next_folder = name if node_type == "folder" and name else current_folder
+                if isinstance(children, list):
+                    for child in children:
+                        _traverse(child, next_folder)
+
+            elif isinstance(node, list):
+                for item in node:
+                    _traverse(item, current_folder)
+
+        _traverse(data)
+        return bookmarks
+
+
+@dataclass
+class VisualWizardConfiguration(WizardConfiguration):
+    """Extended wizard configuration output including imported bookmark queue."""
+
+    imported_bookmarks: list[dict[str, str]] = field(default_factory=list)
+    queued_urls: list[str] = field(default_factory=list)
+
+
+class VisualSetupWizard(SetupWizardController):
+    """Step-by-step visual setup wizard for non-technical users."""
+
+    def __init__(self, validator: PreflightValidator | None = None) -> None:
+        super().__init__(validator=validator)
+        self.importer = BookmarkImporter()
+        self.imported_bookmarks: list[dict[str, str]] = []
+        self.queued_urls: list[str] = []
+        self.current_visual_step: VisualStep = VisualStep.WELCOME
+
+        self._instructions: dict[VisualStep, str] = {
+            VisualStep.WELCOME: (
+                "Welcome to NotebookLM! Click 'Next' to begin step-by-step installation."
+            ),
+            VisualStep.ACCOUNT_CREDENTIALS: (
+                "Enter your primary account email address to connect NotebookLM services."
+            ),
+            VisualStep.BOOKMARK_IMPORT: (
+                "Import browser bookmarks (HTML or Chrome JSON) to populate your initial "
+                "NotebookBridge processing queue."
+            ),
+            VisualStep.STATE_STORAGE: (
+                "Choose the location on your computer where NotebookLM state files will be saved."
+            ),
+            VisualStep.HEALTH_PREFLIGHT: (
+                "System health preflight checks are verifying your setup environment."
+            ),
+            VisualStep.COMPLETE: (
+                "Setup complete! Your NotebookLM desktop environment is fully configured."
+            ),
+        }
+
+    def get_step_instructions(self, step: VisualStep | None = None) -> str:
+        """Get non-technical guidance text for the current or specified setup step.
+
+        Args:
+            step: Optional specific VisualStep. Defaults to current step.
+
+        Returns:
+            Instructional message string.
+        """
+        target_step = step or self.current_visual_step
+        return self._instructions.get(target_step, "")
+
+    def import_html_bookmarks(self, content: str) -> list[dict[str, str]]:
+        """Parse and store bookmarks from Netscape HTML export string.
+
+        Args:
+            content: Netscape HTML text.
+
+        Returns:
+            List of parsed bookmark dicts.
+        """
+        parsed = self.importer.parse_html_bookmarks(content)
+        self.imported_bookmarks.extend(parsed)
+        return parsed
+
+    def import_json_bookmarks(self, content: str) -> list[dict[str, str]]:
+        """Parse and store bookmarks from Chrome JSON export string.
+
+        Args:
+            content: JSON string.
+
+        Returns:
+            List of parsed bookmark dicts.
+        """
+        parsed = self.importer.parse_json_bookmarks(content)
+        self.imported_bookmarks.extend(parsed)
+        return parsed
+
+    def import_bookmarks_file(self, file_path: str | Path) -> list[dict[str, str]]:
+        """Parse and store bookmarks from file path.
+
+        Args:
+            file_path: Path to bookmark file (.html or .json).
+
+        Returns:
+            List of parsed bookmark dicts.
+        """
+        path = Path(file_path)
+        content = path.read_text(encoding="utf-8")
+        if path.suffix.lower() == ".json":
+            return self.import_json_bookmarks(content)
+        return self.import_html_bookmarks(content)
+
+    def queue_imported_bookmarks(self) -> int:
+        """Add all imported bookmark URLs to the NotebookBridge processing queue.
+
+        Returns:
+            Number of newly queued bookmark URLs.
+        """
+        count = 0
+        for bm in self.imported_bookmarks:
+            url = bm.get("url", "")
+            if url and url not in self.queued_urls:
+                self.queued_urls.append(url)
+                count += 1
+        return count
+
+    def advance_visual_step(self) -> bool:
+        """Advance to next visual setup step after validating current step.
+
+        Returns:
+            True if step advanced successfully, False otherwise.
+        """
+        if self.current_step == WizardStep.ACCOUNT_CREDENTIALS:
+            valid, _ = self.validate_current_step()
+            if not valid:
+                return False
+
+        step_order = [
+            VisualStep.WELCOME,
+            VisualStep.ACCOUNT_CREDENTIALS,
+            VisualStep.BOOKMARK_IMPORT,
+            VisualStep.STATE_STORAGE,
+            VisualStep.HEALTH_PREFLIGHT,
+            VisualStep.COMPLETE,
+        ]
+        curr_idx = step_order.index(self.current_visual_step)
+        if curr_idx < len(step_order) - 1:
+            self.current_visual_step = step_order[curr_idx + 1]
+            # Keep base SetupWizardController current_step roughly in sync
+            if self.current_visual_step == VisualStep.ACCOUNT_CREDENTIALS:
+                self.current_step = WizardStep.ACCOUNT_CREDENTIALS
+            elif self.current_visual_step == VisualStep.STATE_STORAGE:
+                self.current_step = WizardStep.STATE_STORAGE
+            elif self.current_visual_step == VisualStep.HEALTH_PREFLIGHT:
+                self.current_step = WizardStep.HEALTH_PREFLIGHT
+            elif self.current_visual_step == VisualStep.COMPLETE:
+                self.current_step = WizardStep.COMPLETE
+        return True
+
+    def complete_visual_setup(self) -> VisualWizardConfiguration:
+        """Finalize visual wizard setup and return extended configuration.
+
+        Returns:
+            VisualWizardConfiguration object.
+        """
+        base_config = self.complete_setup()
+        self.queue_imported_bookmarks()
+        self.current_visual_step = VisualStep.COMPLETE
+
+        return VisualWizardConfiguration(
+            profile=base_config.profile,
+            state_file_path=base_config.state_file_path,
+            headless_browser=base_config.headless_browser,
+            workspace_dir=base_config.workspace_dir,
+            imported_bookmarks=self.imported_bookmarks,
+            queued_urls=self.queued_urls,
+        )
