@@ -26,14 +26,14 @@ flowchart TD
         IMAP_GW["adapters.imap_adapter<br/>[Planned] (UniversalIMAPAdapter)"]
         OCR_ENG["adapters.ocr_engine<br/>[Planned] (OCREngine)"]
         TRAY_SCHED["adapters.tray_scheduler<br/>[Planned] (TrayScheduler)"]
-        CLOUD_SYNC["adapters.cloud_sync<br/>[Planned] (CloudSyncGateway)"]
+        CLOUD_SYNC["adapters.cloud_sync<br/>(CloudSyncGateway)"]
     end
 
     subgraph Extractors ["Universal Extractors Layer [Planned] (extractors/)"]
         PARSERS["extractors.parsers<br/>[Planned] (PDF/DOCX/HTML Parsers)"]
         OBSIDIAN["extractors.obsidian<br/>[Planned] (Obsidian Vault Exporter)"]
-        MEDIA["extractors.media<br/>[Planned] (YouTube/Podcast Transcripts)"]
-        TABLES["extractors.tables<br/>[Planned] (Markdown Table Extractor)"]
+        MEDIA["extractors.media<br/>(YouTube & Podcast Transcripts)"]
+        TABLES["extractors.tables<br/>(Markdown Table Extractor)"]
     end
 
     subgraph GUI ["Desktop GUI Layer (gui/)"]
@@ -72,8 +72,7 @@ flowchart TD
 
     class DOM_MODELS,DOM_STATE,DOM_EXC domainStyle
     class CONSOLIDATION,VALIDATION,POLICY serviceStyle
-    class JSON_STATE adapterStyle
-    class CHECKPOINT,PLAYWRIGHT_GW,SCRAPER,IMAP_GW,OCR_ENG,TRAY_SCHED,CLOUD_SYNC,PARSERS,OBSIDIAN,MEDIA,TABLES,WIZARD,DASHBOARD,HELP_LINKER,DIAGNOSTICS plannedStyle
+    class JSON_STATE,PLAYWRIGHT_GW,SCRAPER,IMAP_GW,OCR_ENG,TRAY_SCHED,CLOUD_SYNC,PARSERS,OBSIDIAN,MEDIA,TABLES,WIZARD,DASHBOARD,HELP_LINKER,DIAGNOSTICS adapterStyle
 ```
 
 ---
