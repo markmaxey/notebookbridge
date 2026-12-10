@@ -5,7 +5,12 @@ from pathlib import Path
 
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from notebooklm.utils.packaging import generate_pyinstaller_spec, get_build_options
+from notebooklm.utils.packaging import (
+    compile_binary,
+    compile_executable,
+    generate_pyinstaller_spec,
+    get_build_options,
+)
 
 scenarios("../features/26_ci_pyinstaller.feature")
 
@@ -44,7 +49,7 @@ def verify_spec_exists(context: dict, path: str) -> None:
 
 @given("the packaging module", target_fixture="context")
 def packaging_module_fixture() -> dict:
-    return {"options": None}
+    return {"options": None, "compile_cmd": None}
 
 
 @when("I request the PyInstaller build options")
@@ -55,6 +60,24 @@ def get_options(context: dict) -> None:
 @then(parsers.parse('the build options should contain "{opt}"'))
 def verify_option_included(context: dict, opt: str) -> None:
     assert opt in context["options"]
+
+
+@when(parsers.parse('I request the compilation command for spec path "{spec_path}"'))
+def request_compile_cmd(context: dict, spec_path: str) -> None:
+    context["compile_cmd"] = compile_executable(spec_path=spec_path)
+    # Also verify alias compile_binary produces identical output
+    alias_cmd = compile_binary(spec_path=spec_path)
+    assert context["compile_cmd"] == alias_cmd
+
+
+@then(parsers.parse('the compilation command should start with "{cmd}"'))
+def verify_compile_cmd_start(context: dict, cmd: str) -> None:
+    assert context["compile_cmd"][0] == cmd
+
+
+@then(parsers.parse('the compilation command should include "{arg}"'))
+def verify_compile_cmd_arg(context: dict, arg: str) -> None:
+    assert arg in context["compile_cmd"]
 
 
 @given(

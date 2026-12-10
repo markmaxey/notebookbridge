@@ -6,8 +6,15 @@ from pathlib import Path
 block_cipher = None
 
 spec_dir = Path(SPECPATH)
-entrypoint = str((spec_dir.parent / "src" / "notebooklm" / "cli.py").resolve())
-src_dir = str((spec_dir.parent / "src").resolve())
+if (spec_dir / "src" / "notebooklm" / "cli.py").exists():
+    root_dir = spec_dir
+elif (spec_dir.parent / "src" / "notebooklm" / "cli.py").exists():
+    root_dir = spec_dir.parent
+else:
+    root_dir = spec_dir
+
+entrypoint = str((root_dir / "src" / "notebooklm" / "cli.py").resolve())
+src_dir = str((root_dir / "src").resolve())
 
 a = Analysis(
     [entrypoint],
@@ -28,6 +35,7 @@ a = Analysis(
         "notebooklm.domain",
         "notebooklm.utils",
         "notebooklm.utils.packaging",
+        "notebooklm.utils.diagnostics",
     ],
     hookspath=[],
     hooksconfig={},
