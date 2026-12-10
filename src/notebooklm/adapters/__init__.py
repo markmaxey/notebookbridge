@@ -20,6 +20,7 @@ from notebooklm.adapters.ocr_engine import (
     sanitize_ocr_text,
 )
 from notebooklm.adapters.playwright_gateway import PlaywrightNotebookLMGateway
+from notebooklm.adapters.sqlite_vector_store import SQLiteVecStore, SQLiteVectorStore
 from notebooklm.adapters.vector_store import InMemoryVectorStore, calculate_cosine_similarity
 from notebooklm.adapters.web_clipper import ClipperPayload, WebClipperEndpoint
 
@@ -40,6 +41,8 @@ __all__ = [
     "OCRError",
     "OCRExtractionError",
     "PlaywrightNotebookLMGateway",
+    "SQLiteVecStore",
+    "SQLiteVectorStore",
     "VerificationCodeNotFoundError",
     "WebClipperEndpoint",
     "calculate_cosine_similarity",
