@@ -13,6 +13,7 @@ from notebooklm.domain.models import (
     GatedRegistrationProfile,
     Notebook,
     SourceDocument,
+    TopicCluster,
 )
 from notebooklm.domain.state import (
     IngestionState,
@@ -35,5 +36,6 @@ __all__ = [
     "StateError",
     "StateRepository",
     "TargetProvider",
+    "TopicCluster",
     "ValidationError",
 ]

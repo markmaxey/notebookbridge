@@ -208,3 +208,26 @@ class Notebook:
     name: str
     description: str = ""
     sources: tuple[ConsolidatedSource, ...] = field(default_factory=tuple)
+
+
+@dataclass(frozen=True)
+class TopicCluster:
+    """Domain representation of a semantic topic cluster of SourceDocuments."""
+
+    cluster_id: str
+    title: str
+    documents: tuple[SourceDocument, ...] = field(default_factory=tuple)
+
+    def __post_init__(self) -> None:
+        if isinstance(self.documents, list):
+            object.__setattr__(self, "documents", tuple(self.documents))
+
+    @property
+    def document_count(self) -> int:
+        """Returns the number of documents in the cluster."""
+        return len(self.documents)
+
+    @property
+    def source_ids(self) -> tuple[str, ...]:
+        """Returns the tuple of source IDs included in this cluster."""
+        return tuple(doc.id or doc.source_id for doc in self.documents)

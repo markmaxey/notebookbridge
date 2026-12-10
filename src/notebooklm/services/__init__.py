@@ -8,6 +8,8 @@ from notebooklm.services.event_hub import EventHub, PipelineEvent
 from notebooklm.services.hardened_event_hub import HardenedEventHub
 from notebooklm.services.metrics_service import SystemMetrics, SystemMetricsCollector
 from notebooklm.services.policy import EthicalCrawlingPolicy
+from notebooklm.services.pruning_service import SourcePruningEngine
+from notebooklm.services.semantic_clustering import SemanticClusteringEngine
 from notebooklm.services.subprocess_guard import (
     SubprocessExecutionError,
     SubprocessGuard,
@@ -28,6 +30,8 @@ __all__ = [
     "HardenedEventHub",
     "PipelineEvent",
     "PreflightValidator",
+    "SemanticClusteringEngine",
+    "SourcePruningEngine",
     "SubprocessExecutionError",
     "SubprocessGuard",
     "SubprocessGuardError",

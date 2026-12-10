@@ -158,6 +158,7 @@ Where:
 | **12.3** | **Bidirectional Multi-Target Sync & Webhook Relay Hub (`webhook_relay.py`)** | 32 | 2 | **16.00** | Planned |
 | **12.4** | **Encrypted Team Bundle Exporter & RBAC Workspace Vault (`encrypted_vault.py`)** | 28 | 2 | **14.00** | Planned |
 | **12.5** | **Source Pruning & Automatic Bundle Compaction Engine (`pruning_service.py`)** | 30 | 2 | **15.00** | Planned |
+| **12.6** | **Resumable Session Checkpoint & Interrupted Run Recovery Engine (`session_recovery.py`)** | 36 | 2 | **18.00** | Planned |
 
 ## Status
 Accepted (Updated for v2.1.0 Layer 12 feature intake).

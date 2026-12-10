@@ -36,6 +36,15 @@ from notebooklm.adapters.ocr_engine import (
 from notebooklm.adapters.playwright_gateway import PlaywrightNotebookLMGateway
 from notebooklm.adapters.target_provider import NotebookLMTargetProvider
 from notebooklm.adapters.web_clipper import ClipperPayload, WebClipperEndpoint
+from notebooklm.adapters.webhook_relay import (
+    RetryPolicy,
+    WebhookDispatchResult,
+    WebhookEndpoint,
+    WebhookEvent,
+    WebhookRelayHub,
+    compute_signature,
+    verify_signature,
+)
 
 __all__ = [
     "AtomicJsonStateRepository",
@@ -64,7 +73,14 @@ __all__ = [
     "OCRExtractionError",
     "OneDriveScraper",
     "PlaywrightNotebookLMGateway",
+    "RetryPolicy",
     "VerificationCodeNotFoundError",
     "WebClipperEndpoint",
+    "WebhookDispatchResult",
+    "WebhookEndpoint",
+    "WebhookEvent",
+    "WebhookRelayHub",
+    "compute_signature",
     "sanitize_ocr_text",
+    "verify_signature",
 ]

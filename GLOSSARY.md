@@ -64,6 +64,18 @@ A 3-tier document filtering component that evaluates extracted content against m
 
 A post-pruning consolidation process that re-packages remaining valid `SourceDocument` entities into size-optimized `ConsolidatedSource` bundles and updates composite `ContentHash` state tracking.
 
+#### Resumable Session Checkpoint Engine (Domain Service / Fault Tolerance)
+
+A session state recovery component that saves granular document processing checkpoints during ingestion runs, detects interrupted execution states (due to network drops, system restarts, or user pauses), and allows users to resume from the exact point of interruption.
+
+#### Paywall & Gated Content Detector (Domain Service)
+
+A content analysis strategy that inspects extracted HTML payloads for login forms, subscription wall markers, and low text-to-code ratios masquerading as valid 200 OK responses.
+
+#### Friendly Error Translator (GUI Component / Diagnostics)
+
+A diagnostic component that translates raw system exceptions and network timeouts into plain-language actionable advice with 1-click PII-scrubbed bug reporting.
+
 #### Ingestion State (Aggregate / State Store)
 
 The persisted minimal domain state (stored in `state.json`) recording only the essential idempotency metadata (`source_id`, `payload_hash`, `notebooklm_source_id`, `last_updated_at`) required for delta syncs and crash recovery.
