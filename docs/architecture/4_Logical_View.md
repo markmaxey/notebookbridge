@@ -380,3 +380,6 @@ classDiagram
 | `CitationTracker` | Services (Layer 4) | `notebooklm.services.rag_service` | Implemented | Source citation extraction tracker |
 | `EventHub` | Services (Layer 4) | `notebooklm.services.event_hub` | Implemented | Async/sync pipeline event distribution hub |
 | `WebDashboard` | GUI (Layer 5) | `notebooklm.gui.web_dashboard` | Implemented | FastAPI Web Dashboard, WebSockets & RAG REST API |
+| `WebSocketRouter` | Adapters (Layer 5) | `notebooklm.adapters.web.routers.ws` | Implemented | Asynchronous WebSockets Status Stream Endpoint |
+| `BenchmarkResult` | Services (Layer 5) | `notebooklm.services.benchmarks` | Implemented | System benchmark execution metrics dataclass |
+| `SystemBenchmarkRunner` | Services (Layer 5) | `notebooklm.services.benchmarks` | Implemented | End-to-end RAG, REST API & system benchmark runner |
