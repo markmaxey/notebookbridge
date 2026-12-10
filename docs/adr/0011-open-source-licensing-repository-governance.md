@@ -16,7 +16,7 @@ Chosen Options:
    - `README.md`: Badges, feature summary, quick start, architecture links.
    - `CONTRIBUTING.md`: Contribution guide and development setup.
    - `.github/ISSUE_TEMPLATE/`: Structured forms for bug reports and feature requests.
-3. **Multi-OS GitHub Actions CI/CD Pipeline (`.github/workflows/ci-cd.yml`)**:
+3. **Multi-OS GitHub Actions CI/CD Pipeline (`.github/workflows/ci.yml` and `.github/workflows/release.yml`)**:
    - Matrix build across `windows-latest`, `macos-latest`, and `ubuntu-latest`.
    - Runs `pytest` unit tests, packages PyInstaller executables, and attaches binary releases to GitHub Releases when tags (e.g. `v1.0.0`) are pushed.
 

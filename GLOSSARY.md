@@ -130,7 +130,7 @@ The MIT License governing the repository (`https://github.com/markmaxey/notebook
 
 #### Automated CI/CD Release Pipeline (Infrastructure / Release)
 
-A GitHub Actions matrix workflow (`.github/workflows/ci-cd.yml`) executing multi-OS builds (Windows, macOS, Linux), running unit tests (`pytest`), packaging single-file PyInstaller executables, and publishing GitHub Release assets automatically on tag push.
+A GitHub Actions matrix workflow (`.github/workflows/ci.yml` and `.github/workflows/release.yml`) executing multi-OS builds (Windows, macOS, Linux), running unit tests (`pytest`), packaging single-file PyInstaller executables, and publishing GitHub Release assets automatically on tag push.
 
 #### Pre-Flight Validator (Domain Service / Diagnostics)
 
