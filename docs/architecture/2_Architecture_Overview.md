@@ -39,6 +39,8 @@ graph TB
         OCR["Tesseract OCR & OpenCV Engine<br/>(adapters/ocr_engine.py)"]
         Gateway["Playwright Gateway Adapter<br/>(adapters/playwright_gateway.py)"]
         IMAP["Universal IMAP Adapter<br/>(adapters/imap_adapter.py)"]
+        Gmail["Gmail Attachment Scraper<br/>(adapters/gmail_scraper.py)"]
+        CloudStorage["Cloud Storage Scrapers<br/>(adapters/cloud_storage.py)"]
         Scheduler["System Tray Scheduler<br/>(adapters/tray_scheduler.py)"]
         CloudSync["Cloud Sync Gateway<br/>(adapters/cloud_sync.py)"]
     end
@@ -73,12 +75,16 @@ graph TB
         Checkpoint["checkpoint.py<br/>(CheckpointService)"]
     end
 
-    subgraph "Infrastructure Adapters Layer"
+    subgraph "Infrastructure Adapters & GUI Layer"
         JsonState["json_state.py<br/>(JsonStateRepository)"]
         PWGateway["playwright_gateway.py<br/>(PlaywrightNotebookLMGateway)"]
         DynScraper["dynamic_scraper.py<br/>(DynamicWebScraper)"]
         HTMLCleaner["extractors/html_cleaner.py<br/>(clean_html_to_markdown, discover_rss_feeds)"]
         IMAPAdapter["imap_adapter.py<br/>(UniversalImapAdapter)"]
+        GmailScraper["gmail_scraper.py<br/>(GmailAttachmentScraper)"]
+        CloudStorage["cloud_storage.py<br/>(CloudStorageFactory)"]
+        BookmarkWizard["gui/bookmark_wizard.py<br/>(BookmarkImporter)"]
+        DesktopInstaller["gui/desktop_installer.py<br/>(DesktopInstallerGenerator)"]
     end
 
     Consolidation --> Models
