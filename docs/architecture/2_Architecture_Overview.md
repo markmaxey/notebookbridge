@@ -30,6 +30,7 @@ graph TB
         CLI["NotebookLM CLI / GUI Launcher<br/>(cli.py / gui/)"]
         DomainCore["Core Ingestion Engine<br/>(domain/ & services/)"]
         StateStore["JsonStateRepository<br/>(state.json)"]
+        Diagnostics["Diagnostic Support Exporter<br/>(utils/diagnostics.py)"]
     end
 
     subgraph AdaptersLayer["Adapters & Extractor Layer"]
@@ -38,15 +39,18 @@ graph TB
         OCR["Tesseract OCR & OpenCV Engine<br/>(adapters/ocr_engine.py)"]
         Gateway["Playwright Gateway Adapter<br/>(adapters/playwright_gateway.py)"]
         IMAP["Universal IMAP Adapter<br/>(adapters/imap_adapter.py)"]
+        Scheduler["System Tray Scheduler<br/>(adapters/tray_scheduler.py)"]
+        CloudSync["Cloud Sync Gateway<br/>(adapters/cloud_sync.py)"]
     end
 
     CLI --> DomainCore
+    CLI --> Diagnostics
     DomainCore --> StateStore
     DomainCore --> Parsers
     DomainCore --> Scraper
     DomainCore --> Gateway
-    Parsers --> OCR
-    Scraper --> IMAP
+    Scheduler --> DomainCore
+    CloudSync --> StateStore
 ```
 
 ---
