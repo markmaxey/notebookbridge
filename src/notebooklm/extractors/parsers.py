@@ -46,12 +46,7 @@ def _sanitize_extracted_text(text: str) -> str:
         text,
     )
     # Strip null bytes and non-printable control characters except \n, \r, \t
-    cleaned = []
-    for char in text:
-        code = ord(char)
-        if char in ("\n", "\r", "\t") or (code >= _MIN_PRINTABLE_ASCII and code != _DEL_ASCII):
-            cleaned.append(char)
-    return "".join(cleaned)
+    return re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", text)
 
 
 def _read_source_content(source: bytes | str | Path) -> tuple[str, str | None]:
@@ -680,13 +675,10 @@ class CompositeDocumentParser(BaseParser):
         if isinstance(source, Path):
             return source.suffix.lstrip(".")
 
-        if (
-            isinstance(source, str)
-            and len(source) < _MAX_PATH_LEN
-            and "\n" not in source
-            and Path(source).suffix
-        ):
-            return Path(source).suffix.lstrip(".")
+        if isinstance(source, str) and len(source) < _MAX_PATH_LEN and "\n" not in source:
+            path_obj = Path(source)
+            if path_obj.suffix and path_obj.is_file():
+                return path_obj.suffix.lstrip(".")
 
         return None
 

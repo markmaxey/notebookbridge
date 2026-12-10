@@ -86,14 +86,18 @@ from typing import Any
 from notebooklm.domain.models import ContextMetadata, SourceDocument
 from notebooklm.extractors.html_cleaner import clean_html_to_markdown
 
+
 class ParserError(Exception):
     """Base exception for all document parser errors."""
+
 
 class UnsupportedFormatError(ParserError):
     """Raised when an unsupported file format or extension is encountered."""
 
+
 class DocumentCorruptedError(ParserError):
     """Raised when a document cannot be parsed due to corruption or syntax errors."""
+
 
 class BaseParser(ABC):
     """Abstract base class for document parsing strategies."""
@@ -110,12 +114,16 @@ class BaseParser(ABC):
     def supports(self, fmt: str) -> bool:
         """Check if this parser supports the given format extension or mime type."""
 
+
 class TextParser(BaseParser):
     """Parser for plain text and Markdown files."""
+
     ...
+
 
 class HTMLParserStrategy(BaseParser):
     """Parser strategy for HTML documents utilizing HTMLCleaner."""
+
     ...
 ```
 

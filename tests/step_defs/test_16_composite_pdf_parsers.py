@@ -1,7 +1,7 @@
 """BDD step definitions for PDFParser, CompositeDocumentParser, and text sanitization."""
 
 from pathlib import Path
-from typing import Any
+from typing import Any, Self
 
 import docx
 import pytest
@@ -43,7 +43,7 @@ class MockPDF:
         self.pages = pages
         self.metadata = metadata or {}
 
-    def __enter__(self) -> "MockPDF":
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, exc_type: object, exc_val: object, exc_tb: object) -> None:
