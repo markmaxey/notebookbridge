@@ -18,9 +18,9 @@ Where:
 
 | Rank | Feature / Epic | CoD | Job Size | WSJF | Status |
 | :---: | :--- | :---: | :---: | :---: | :--- |
-| **0.1** | **Consolidation Service & Idempotent State Store (`state.json`)** | 34 | 3 | **11.33** | Completed (v1.0.0) |
-| **0.2** | **Pre-Flight Health & PII Format Validator** | 26 | 3 | **8.67** | Completed (v1.0.0) |
-| **0.3** | **Ethical Crawling & Rate Throttling Policy (`robots.txt`)** | 21 | 2 | **10.50** | Completed (v1.0.0) |
+| **0.1** | **Consolidation Service & Idempotent State Store (`state.json`)** | 34 | 3 | **11.33** | Completed (`feat/layer0-1-consolidation-state-store` @ `33f942f`) |
+| **0.2** | **Pre-Flight Health & PII Format Validator** | 26 | 3 | **8.67** | Completed (`feat/layer0-2-preflight-pii-validator` @ `9c3267a`) |
+| **0.3** | **Ethical Crawling & Rate Throttling Policy (`robots.txt`)** | 21 | 2 | **10.50** | Completed (`feat/layer0-3-ethical-crawling-policy` @ `338ade4`) |
 
 ---
 
@@ -29,9 +29,9 @@ Where:
 
 | Rank | Feature / Epic | CoD | Job Size | WSJF | Status |
 | :---: | :--- | :---: | :---: | :---: | :--- |
-| **1.1** | **Fault Tolerance, Retries (`tenacity`) & Atomic Checkpoints** | 34 | 3 | **11.33** | Completed (v1.0.0) |
-| **1.2** | **Core Playwright Gateway Adapter (Google Auth & Uploads)** | 39 | 5 | **7.80** | Completed (v1.0.0) |
-| **1.3** | **Dynamic Web Scraper (JS Rendering & Blog Feed Discovery)** | 26 | 3 | **8.67** | Completed (v1.0.0) |
+| **1.1** | **Fault Tolerance, Retries (`tenacity`) & Atomic Checkpoints** | 34 | 3 | **11.33** | Completed (`feat/layer1-1-resilience-checkpoints` @ `e59def0`) |
+| **1.2** | **Core Playwright Gateway Adapter (Google Auth & Uploads)** | 39 | 5 | **7.80** | Completed (`feat/layer1-2-playwright-gateway` @ `e86665f`) |
+| **1.3** | **Dynamic Web Scraper (JS Rendering & Blog Feed Discovery)** | 26 | 3 | **8.67** | Completed (`feat/layer1-3-dynamic-web-scraper` @ `ab7db7c`) |
 
 ---
 
@@ -40,12 +40,12 @@ Where:
 
 | Rank | Feature / Epic | CoD | Job Size | WSJF | Status |
 | :---: | :--- | :---: | :---: | :---: | :--- |
-| **2.1** | **Multi-Format Parsers (PDF, DOCX, PPTX, XLSX, HTML)** | 24 | 3 | **8.00** | Completed (v1.0.0) |
-| **2.2** | **Obsidian Vault Compatible Archive Exporter** | 16 | 2 | **8.00** | Completed (v1.0.0) |
-| **2.3** | **Desktop GUI & First-Run Setup Wizard** | 26 | 5 | **5.20** | Completed (v1.0.0) |
-| **2.4** | **GUI Help & Documentation Linker (`docs/USER_GUIDE.md`)** | 13 | 1 | **13.00** | Completed (v1.0.0) |
-| **2.5** | **Universal IMAP Adapter (Gmail, AOL, Outlook, Custom)** | 16 | 3 | **5.33** | Completed (v1.0.0) |
-| **2.6** | **Bundled Tesseract OCR & OpenCV Engine** | 21 | 5 | **4.20** | Completed (v1.0.0) |
+| **2.1** | **Multi-Format Parsers (PDF, DOCX, PPTX, XLSX, HTML)** | 24 | 3 | **8.00** | Completed (`feat/layer2-1-multiformat-parsers` @ `4003a1f`) |
+| **2.2** | **Obsidian Vault Compatible Archive Exporter** | 16 | 2 | **8.00** | Completed (`feat/layer2-2-obsidian-exporter` @ `0f9da35`) |
+| **2.3** | **Desktop GUI & First-Run Setup Wizard** | 26 | 5 | **5.20** | Completed (`feat/layer2-3-desktop-gui-setup-wizard` @ `6cc750f`) |
+| **2.4** | **GUI Help & Documentation Linker (`docs/USER_GUIDE.md`)** | 13 | 1 | **13.00** | Completed (`feat/layer2-4-gui-help-linker` @ `81b9fda`) |
+| **2.5** | **Universal IMAP Adapter (Gmail, AOL, Outlook, Custom)** | 16 | 3 | **5.33** | Completed (`feat/layer2-5-universal-imap-adapter` @ `c6ec6e2`) |
+| **2.6** | **Bundled Tesseract OCR & OpenCV Engine** | 21 | 5 | **4.20** | Completed (`feat/layer2-6-tesseract-ocr-adapter` @ `4b088a8`) |
 
 ---
 
@@ -54,11 +54,11 @@ Where:
 
 | Rank | Feature / Epic | CoD | Job Size | WSJF | Status |
 | :---: | :--- | :---: | :---: | :---: | :--- |
-| **3.1** | **1-Click PII-Free Diagnostic Support Exporter** | 13 | 2 | **6.50** | Completed (v1.0.0) |
-| **3.2** | **System Tray Background Scheduler** | 13 | 3 | **4.33** | Completed (v1.0.0) |
-| **3.3** | **PyInstaller & GitHub Actions CI/CD Pipeline** | 19 | 5 | **3.80** | Completed (v1.0.0) |
-| **3.4** | **Source Inspector & Sync History Dashboards** | 10 | 3 | **3.33** | Completed (v1.0.0) |
-| **3.5** | **Optional Cloud Sync & Multi-Account Switcher** | 7 | 3 | **2.33** | Completed (v1.0.0) |
+| **3.1** | **1-Click PII-Free Diagnostic Support Exporter** | 13 | 2 | **6.50** | Completed (`feat/layer3-1-pii-free-diagnostics` @ `d73dd82`) |
+| **3.2** | **System Tray Background Scheduler** | 13 | 3 | **4.33** | Completed (`feat/layer3-2-background-scheduler` @ `fdbc1ad`) |
+| **3.3** | **PyInstaller & GitHub Actions CI/CD Pipeline** | 19 | 5 | **3.80** | Completed (`feat/layer3-3-pyinstaller-ci-cd` @ `c528e81`) |
+| **3.4** | **Source Inspector & Sync History Dashboards** | 10 | 3 | **3.33** | Completed (`feat/layer3-4-source-inspector-dashboard` @ `cd0ad55`) |
+| **3.5** | **Optional Cloud Sync & Multi-Account Switcher** | 7 | 3 | **2.33** | Completed (`feat/layer3-5-cloud-sync-multiaccount` @ `081620c`) |
 
 ---
 
@@ -67,9 +67,9 @@ Where:
 
 | Rank | Feature / Epic | CoD | Job Size | WSJF | Status |
 | :---: | :--- | :---: | :---: | :---: | :--- |
-| **4.1** | **Recursive Document Chunking & Vector Models (`domain/vector.py`)** | 38 | 3 | **12.67** | Completed (`da88c3c`) |
-| **4.2** | **Local Vector Store & Similarity Search Engine (`services/vector_search.py`)** | 34 | 3 | **11.33** | Completed (`da88c3c`) |
-| **4.3** | **Local RAG Context Builder & Synthesis Pipeline (`services/rag_service.py`)** | 31 | 3 | **10.33** | Completed (`da88c3c`) |
+| **4.1** | **Recursive Document Chunking & Vector Models (`domain/vector.py`)** | 38 | 3 | **12.67** | Completed (`feat/layer4-1-vector-models` @ `c0516ef`) |
+| **4.2** | **Local Vector Store & Similarity Search Engine (`services/vector_search.py`)** | 34 | 3 | **11.33** | Completed (`feat/layer4-2-vector-store-search` @ `e86665f`) |
+| **4.3** | **Local RAG Context Builder & Synthesis Pipeline (`services/rag_service.py`)** | 31 | 3 | **10.33** | Completed (`feat/layer4-3-rag-pipeline` @ `2ef2822`) |
 
 ---
 
@@ -78,9 +78,9 @@ Where:
 
 | Rank | Feature / Epic | CoD | Job Size | WSJF | Status |
 | :---: | :--- | :---: | :---: | :---: | :--- |
-| **5.1** | **Async FastAPI REST Gateway & Control Router (`web_dashboard.py`)** | 34 | 3 | **11.33** | Completed (`da88c3c`) |
-| **5.2** | **Real-Time WebSockets Status Stream & Event Hub (`routers/ws.py`)** | 26 | 2 | **13.00** | Completed (`da88c3c`) |
-| **5.3** | **Interactive Web Dashboard UI & System Benchmarks (`benchmarks.py`)** | 28 | 4 | **7.00** | Completed (`da88c3c`) |
+| **5.1** | **Async FastAPI REST Gateway & Control Router (`web_dashboard.py`)** | 34 | 3 | **11.33** | Completed (`feat/layer5-1-fastapi-dashboard` @ `a21d99d`) |
+| **5.2** | **Real-Time WebSockets Status Stream & Event Hub (`routers/ws.py`)** | 26 | 2 | **13.00** | Completed (`feat/layer5-2-websockets-event-hub` @ `cf2a40d`) |
+| **5.3** | **Interactive Web Dashboard UI & System Benchmarks (`benchmarks.py`)** | 28 | 4 | **7.00** | Completed (`feat/layer5-3-system-benchmarks` @ `59d093c`) |
 
 ---
 
@@ -89,8 +89,8 @@ Where:
 
 | Rank | Feature / Epic | CoD | Job Size | WSJF | Status |
 | :---: | :--- | :---: | :---: | :---: | :--- |
-| **6.1** | **Disk-Backed SQLite Vector Store (`sqlite_vector_store.py`)** | 36 | 3 | **12.00** | Completed (`master`) |
-| **6.2** | **Vectorized Similarity Computation & Batch Ingestion** | 33 | 3 | **11.00** | Completed (`master`) |
+| **6.1** | **Disk-Backed SQLite Vector Store (`sqlite_vector_store.py`)** | 36 | 3 | **12.00** | Completed (`feat/layer6-1-sqlite-vector-store` @ `5dd8e8e`) |
+| **6.2** | **Vectorized Similarity Computation & Batch Ingestion** | 33 | 3 | **11.00** | Completed (`feat/layer6-2-batch-ingestion` @ `5dd8e8e`) |
 
 ---
 
@@ -99,8 +99,8 @@ Where:
 
 | Rank | Feature / Epic | CoD | Job Size | WSJF | Status |
 | :---: | :--- | :---: | :---: | :---: | :--- |
-| **7.1** | **Hardened Async Subscriber Event Hub (`hardened_event_hub.py`)** | 30 | 2 | **15.00** | Completed (`master`) |
-| **7.2** | **System Metrics Collector & REST/WS Metrics Router (`routers/metrics.py`)** | 26 | 2 | **13.00** | Completed (`master`) |
+| **7.1** | **Hardened Async Subscriber Event Hub (`hardened_event_hub.py`)** | 30 | 2 | **15.00** | Completed (`feat/layer7-1-hardened-event-hub` @ `f2846f0`) |
+| **7.2** | **System Metrics Collector & REST/WS Metrics Router (`routers/metrics.py`)** | 26 | 2 | **13.00** | Completed (`feat/layer7-2-system-metrics-router` @ `e4bc8a1`) |
 
 ---
 
@@ -109,8 +109,8 @@ Where:
 
 | Rank | Feature / Epic | CoD | Job Size | WSJF | Status |
 | :---: | :--- | :---: | :---: | :---: | :--- |
-| **8.1** | **Atomic File State Persistence (`atomic_json_state.py`)** | 32 | 2 | **16.00** | Completed (`master`) |
-| **8.2** | **Subprocess Execution Guard with Timeouts (`ocr_engine.py`)** | 24 | 2 | **12.00** | Completed (`master`) |
+| **8.1** | **Atomic File State Persistence (`atomic_json_state.py`)** | 32 | 2 | **16.00** | Completed (`feat/layer8-1-atomic-json-state` @ `e2974d8`) |
+| **8.2** | **Subprocess Execution Guard with Timeouts (`ocr_engine.py`)** | 24 | 2 | **12.00** | Completed (`feat/layer8-2-subprocess-guard` @ `fa367d0`) |
 
 ## Status
 Accepted (Updated for v1.1.0 & v1.2.0 Roadmap).
