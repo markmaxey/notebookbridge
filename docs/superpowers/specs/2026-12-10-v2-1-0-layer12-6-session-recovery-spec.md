@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from typing import Optional, List, Dict, Any
 import time
 
+
 @dataclass
 class SessionCheckpoint:
     session_id: str

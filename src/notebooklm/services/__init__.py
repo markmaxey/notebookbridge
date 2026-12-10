@@ -10,6 +10,7 @@ from notebooklm.services.metrics_service import SystemMetrics, SystemMetricsColl
 from notebooklm.services.policy import EthicalCrawlingPolicy
 from notebooklm.services.pruning_service import SourcePruningEngine
 from notebooklm.services.semantic_clustering import SemanticClusteringEngine
+from notebooklm.services.session_recovery import SessionCheckpoint, SessionRecoveryEngine
 from notebooklm.services.subprocess_guard import (
     SubprocessExecutionError,
     SubprocessGuard,
@@ -31,6 +32,8 @@ __all__ = [
     "PipelineEvent",
     "PreflightValidator",
     "SemanticClusteringEngine",
+    "SessionCheckpoint",
+    "SessionRecoveryEngine",
     "SourcePruningEngine",
     "SubprocessExecutionError",
     "SubprocessGuard",
