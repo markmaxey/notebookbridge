@@ -10,6 +10,12 @@ from notebooklm.services.rag_service import (
     PromptBuilder,
     RAGPipelineService,
 )
+from notebooklm.services.subprocess_guard import (
+    SubprocessExecutionError,
+    SubprocessGuard,
+    SubprocessGuardError,
+    SubprocessTimeoutError,
+)
 from notebooklm.services.validation import PreflightValidator, ValidationResult
 from notebooklm.services.vector_search import VectorSearchEngine, default_embedding_generator
 
@@ -24,6 +30,10 @@ __all__ = [
     "PreflightValidator",
     "PromptBuilder",
     "RAGPipelineService",
+    "SubprocessExecutionError",
+    "SubprocessGuard",
+    "SubprocessGuardError",
+    "SubprocessTimeoutError",
     "SystemBenchmarkRunner",
     "ValidationResult",
     "VectorSearchEngine",
