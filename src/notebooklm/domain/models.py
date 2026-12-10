@@ -140,6 +140,26 @@ class ConsolidatedSource:
         """Returns the total word count of the consolidated bundle."""
         return len(self.content.split())
 
+    @property
+    def consolidated_id(self) -> str:
+        """Alias for id."""
+        return self.id
+
+    @property
+    def combined_content(self) -> str:
+        """Alias for content."""
+        return self.content
+
+    @property
+    def total_word_count(self) -> int:
+        """Alias for word_count."""
+        return self.word_count
+
+    @property
+    def payload_hash(self) -> str:
+        """Alias for composite_hash hash_value string."""
+        return self.composite_hash.hash_value if self.composite_hash else ""
+
 
 @dataclass(frozen=True)
 class Notebook:

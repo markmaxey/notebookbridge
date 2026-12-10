@@ -1,6 +1,7 @@
 """Domain services module."""
 
 from notebooklm.services.benchmarks import BenchmarkResult, SystemBenchmarkRunner
+from notebooklm.services.bundle_optimizer import BundleOptimizer
 from notebooklm.services.consolidation import ConsolidationService
 from notebooklm.services.deduplication_service import DeduplicationService
 from notebooklm.services.event_hub import EventHub, PipelineEvent
@@ -23,6 +24,7 @@ from notebooklm.services.vector_search import VectorSearchEngine, default_embedd
 
 __all__ = [
     "BenchmarkResult",
+    "BundleOptimizer",
     "CitationTracker",
     "ConsolidationService",
     "DeduplicationService",
