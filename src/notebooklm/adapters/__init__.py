@@ -2,6 +2,12 @@
 
 from notebooklm.adapters.atomic_json_state import AtomicJsonStateRepository
 from notebooklm.adapters.dynamic_scraper import DynamicWebScraper
+from notebooklm.adapters.gmail_scraper import (
+    GmailAttachmentScraper,
+    GmailAuthenticationError,
+    GmailConnectionError,
+    GmailScraperError,
+)
 from notebooklm.adapters.imap_adapter import (
     EmailMessageSummary,
     IMAPAdapterError,
@@ -29,6 +35,10 @@ __all__ = [
     "ClipperPayload",
     "DynamicWebScraper",
     "EmailMessageSummary",
+    "GmailAttachmentScraper",
+    "GmailAuthenticationError",
+    "GmailConnectionError",
+    "GmailScraperError",
     "IMAPAdapterError",
     "IMAPAuthenticationError",
     "IMAPConnectionError",
