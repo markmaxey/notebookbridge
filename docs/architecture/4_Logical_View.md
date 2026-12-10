@@ -10,8 +10,8 @@ The domain layer (`src/notebooklm/domain/`) contains pure domain models and aggr
 classDiagram
     class ContentHash {
         +hash_value: str
-        +from_payload(payload): ContentHash
-        +from_string(hash_str: str): ContentHash
+        +from_payload(): ContentHash
+        +from_string(): ContentHash
         +__str__(): str
     }
 
@@ -67,24 +67,24 @@ classDiagram
 
     class IngestionState {
         +entries: dict
-        +register_source(source_id, content_hash, notebooklm_id, last_synced_at): StateEntry
-        +is_present(source_id: str): bool
-        +has_source(source_id: str): bool
-        +get_entry(source_id: str): StateEntry
-        +is_synced(source_id, content_hash): bool
-        +__contains__(source_id: str): bool
+        +register_source(): StateEntry
+        +is_present(): bool
+        +has_source(): bool
+        +get_entry(): StateEntry
+        +is_synced(): bool
+        +__contains__(): bool
     }
 
     class StateRepository {
         <<Protocol>>
         +load(): IngestionState
-        +save(state: IngestionState): None
+        +save(): None
     }
 
     class JsonStateRepository {
         +file_path: Path
         +load(): IngestionState
-        +save(state: IngestionState): None
+        +save(): None
     }
 
     SourceDocument *-- ContextMetadata
@@ -107,9 +107,9 @@ Services (`src/notebooklm/services/`) encapsulate business logic and orchestrati
 classDiagram
     class PreflightValidator {
         +min_disk_gb: float
-        +validate_profile(profile): ValidationResult
-        +check_environment_health(path, min_disk_gb): ValidationResult
-        +validate_all(profile, path, min_disk_gb): ValidationResult
+        +validate_profile(): ValidationResult
+        +check_environment_health(): ValidationResult
+        +validate_all(): ValidationResult
     }
 
     class ValidationResult {
@@ -122,87 +122,132 @@ classDiagram
 
     class ConsolidationService {
         +default_max_words: int
-        +consolidate(documents, notebook_name, max_words): list
-        +process_documents(documents, notebook_name, max_words): list
+        +consolidate(): list
+        +process_documents(): list
     }
 
     class EthicalCrawlingPolicy {
         +default_delay_seconds: float
         +user_agent: str
         +respect_robotstxt: bool
-        +get_crawl_delay(url): float
-        +can_fetch(url, user_agent): bool
+        +get_crawl_delay(): float
+        +can_fetch(): bool
         +get_headers(): dict
     }
 
-    class CheckpointService {
-        <<Planned>>
-        +checkpoint_file: str
-        +save_checkpoint(batch_id, status): None
-        +resume_checkpoint(batch_id): dict
+    class ObsidianExporter {
+        +sanitize_wikilinks: bool
+        +sanitize_filename(): str
+        +format_front_matter(): str
+        +convert_wikilinks(): str
+        +format_document(): str
+        +export_document(): Path
+        +export_vault(): list
+    }
+
+    class SetupWizardController {
+        +current_step: WizardStep
+        +validator: PreflightValidator
+        +validate_current_step(): tuple
+        +next_step(): bool
+        +previous_step(): bool
+        +complete_setup(): WizardConfiguration
+    }
+
+    class SourceInspectorDashboard {
+        +state: IngestionState
+        +load_state(): None
+        +get_stats(): DashboardStats
+        +get_sources(): list
+        +get_source_details(): dict
+    }
+
+    class HelpLinker {
+        +docs_dir: Path
+        +get_documentation_url(): str
+        +get_help_markdown(): str
+        +open_help_in_browser(): bool
+    }
+
+    class IMAPEmailAdapter {
+        +username: str
+        +provider: IMAPProvider
+        +connect(): None
+        +disconnect(): None
+        +search_inbox(): list
+        +extract_verification_code(): str
+        +extract_magic_link(): str
+        +convert_to_source_documents(): list
+    }
+
+    class OCREngineAdapter {
+        +tesseract_cmd: str
+        +is_available(): bool
+        +preprocess_image(): bytes
+        +extract_text(): str
+        +extract_to_source_document(): SourceDocument
     }
 
     class PlaywrightNotebookLMGateway {
-        <<Planned>>
-        +login(credentials): None
-        +upload_source(notebook_id, content): str
-        +delete_source(notebook_id, source_id): None
+        +login(): None
+        +upload_source(): str
+        +delete_source(): None
     }
 
     class DynamicWebScraper {
         +policy: EthicalCrawlingPolicy
-        +scrape_url(url): SourceDocument
-        +discover_feeds(url): list
+        +scrape_url(): SourceDocument
+        +discover_feeds(): list
         +close(): None
         +__enter__(): DynamicWebScraper
-        +__exit__(args): None
+        +__exit__(): None
     }
 
     class HTMLCleaner {
-        +clean_html_to_markdown(raw_html, url): str
-        +discover_rss_feeds(raw_html, base_url): list
+        +clean_html_to_markdown(): str
+        +discover_rss_feeds(): list
     }
 
     class BaseParser {
         <<Abstract>>
-        +parse(source, metadata): SourceDocument
-        +supports(fmt): bool
+        +parse(): SourceDocument
+        +supports(): bool
     }
 
     class TextParser {
-        +parse(source, metadata): SourceDocument
-        +supports(fmt): bool
+        +parse(): SourceDocument
+        +supports(): bool
     }
 
     class HTMLParserStrategy {
-        +parse(source, metadata): SourceDocument
-        +supports(fmt): bool
+        +parse(): SourceDocument
+        +supports(): bool
     }
 
     class DocxParser {
-        +parse(source, metadata): SourceDocument
-        +supports(fmt): bool
+        +parse(): SourceDocument
+        +supports(): bool
     }
 
     class PptxParser {
-        +parse(source, metadata): SourceDocument
-        +supports(fmt): bool
+        +parse(): SourceDocument
+        +supports(): bool
     }
 
     class XlsxParser {
-        +parse(source, metadata): SourceDocument
-        +supports(fmt): bool
+        +parse(): SourceDocument
+        +supports(): bool
     }
 
     class PDFParser {
-        +parse(source, metadata): SourceDocument
-        +supports(fmt): bool
+        +parse(): SourceDocument
+        +supports(): bool
     }
 
     class CompositeDocumentParser {
-        +register(parser): None
-        +parse(source, format_hint, metadata): SourceDocument
-        +supports(fmt): bool
+        +register(): None
+        +parse(): SourceDocument
+        +supports(): bool
     }
 
     PreflightValidator ..> ValidationResult : produces
@@ -311,11 +356,15 @@ classDiagram
 | `EthicalCrawlingPolicy` | Services (Layer 0) | `notebooklm.services.policy` | Implemented | Rate throttling & crawl policy |
 | `JsonStateRepository` | Adapters (Layer 0) | `notebooklm.adapters.json_state` | Implemented | Atomic file-backed state repository |
 | `CLI Dispatcher` | Application | `notebooklm.cli` | Implemented | Entrypoint CLI subcommands |
-| `CheckpointService` | Services (Layer 1) | `notebooklm.services.checkpoint` | `[Planned]` | Batch checkpoint & recovery manager |
+| `CheckpointService` | Services (Layer 1) | `notebooklm.services.checkpoint` | Implemented | Batch checkpoint & recovery manager |
 | `NotebookLMGateway` | Domain (Layer 1) | `notebooklm.domain.protocols` | Implemented | Abstract protocol for NotebookLM remote gateways |
 | `PlaywrightNotebookLMGateway` | Adapters (Layer 1) | `notebooklm.adapters.playwright_gateway` | Implemented | Playwright browser automation gateway |
-| `DynamicWebScraper` | Adapters (Layer 1) | `notebooklm.adapters.dynamic_scraper` | `[Planned]` | Headless DOM crawler & RSS scraper |
-| `UniversalIMAPAdapter` | Adapters (Layer 2) | `notebooklm.adapters.imap_adapter` | `[Planned]` | Email verification code extractor |
-| `OCREngine` | Adapters (Layer 2) | `notebooklm.adapters.ocr_engine` | `[Planned]` | Tesseract & OpenCV document parser |
+| `DynamicWebScraper` | Adapters (Layer 1) | `notebooklm.adapters.dynamic_scraper` | Implemented | Headless DOM crawler & RSS scraper |
+| `ObsidianExporter` | Extractors (Layer 2) | `notebooklm.extractors.obsidian` | Implemented | Obsidian Vault Markdown & Wikilink Exporter |
+| `SetupWizardController` | GUI (Layer 2) | `notebooklm.gui.wizard` | Implemented | First-run setup wizard controller |
+| `SourceInspectorDashboard` | GUI (Layer 2) | `notebooklm.gui.dashboard` | Implemented | Source inspector & sync history view model |
+| `HelpLinker` | GUI (Layer 2) | `notebooklm.gui.help_linker` | Implemented | GUI help linker to documentation |
+| `IMAPEmailAdapter` | Adapters (Layer 2) | `notebooklm.adapters.imap_adapter` | Implemented | Universal IMAP email gateway adapter |
+| `OCREngineAdapter` | Adapters (Layer 2) | `notebooklm.adapters.ocr_engine` | Implemented | Tesseract OCR & OpenCV image preprocessor |
 | `TrayScheduler` | Adapters (Layer 3) | `notebooklm.adapters.tray_scheduler` | `[Planned]` | System tray background runner |
 | `CloudSyncGateway` | Adapters (Layer 3) | `notebooklm.adapters.cloud_sync` | `[Planned]` | Optional multi-account cloud sync |

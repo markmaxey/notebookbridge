@@ -26,25 +26,32 @@ The **NotebookLM Ingestion Software Factory** (`notebooklm`) is a modular Python
 src/notebooklm/
 ├── __init__.py
 ├── py.typed
-├── cli.py                     # Entrypoint CLI dispatcher [Planned - Stage 1]
+├── cli.py                     # Entrypoint CLI dispatcher
 ├── domain/                    # Pure Domain Layer (Zero third-party imports)
-│   ├── models.py              # Core entities & VOs [Planned - Stage 1]
-│   ├── state.py               # IngestionState & StateRepository Protocol [Planned - Stage 1]
-│   └── exceptions.py          # Domain Exceptions [Planned - Stage 1]
+│   ├── models.py              # Core entities & VOs
+│   ├── state.py               # IngestionState & StateRepository Protocol
+│   └── exceptions.py          # Domain Exceptions
 ├── services/                  # Business Logic & Core Domain Services
-│   ├── consolidation.py       # ConsolidationService [Planned - Stage 1]
-│   ├── validation.py          # PreflightValidator [Planned - Stage 1]
-│   ├── policy.py              # EthicalCrawlingPolicy [Planned - Stage 1]
-│   └── checkpoint.py          # Checkpoint & Recovery [Planned - Stage 1]
-├── extractors/                # Multi-Format Parsers & Vault Exporters [Planned - Stage 1]
+│   ├── consolidation.py       # ConsolidationService
+│   ├── validation.py          # PreflightValidator
+│   ├── policy.py              # EthicalCrawlingPolicy
+│   ├── resilience.py          # Tenacity Retry Policies
+│   └── checkpoint.py          # Checkpoint & Recovery
+├── extractors/                # Multi-Format Parsers & Vault Exporters
+│   ├── parsers.py             # PDF, DOCX, PPTX, XLSX, HTML, TXT Parsers
+│   ├── obsidian.py            # Obsidian Vault Markdown & Wikilink Exporter
+│   └── html_cleaner.py        # Trafilatura HTML & RSS cleaner
 ├── adapters/                  # Infrastructure & Automation Adapters
-│   ├── json_state.py          # JsonStateRepository [Planned - Stage 1]
-│   ├── playwright_gateway.py  # Playwright NotebookLM Gateway [Planned - Stage 1]
-│   ├── dynamic_scraper.py     # Playwright Web Crawler [Planned - Stage 1]
-│   ├── imap_adapter.py        # Universal IMAP Adapter [Planned - Stage 1]
-│   ├── ocr_engine.py          # Tesseract OCR & OpenCV Adapter [Planned - Stage 1]
-│   ├── tray_scheduler.py      # System Tray Scheduler [Planned - Stage 1]
-│   └── cloud_sync.py          # Optional Cloud Sync [Planned - Stage 1]
-├── gui/                       # Desktop GUI Wizard & Dashboards [Planned - Stage 1]
-└── utils/                     # Diagnostic Bundle Exporter [Planned - Stage 1]
+│   ├── json_state.py          # JsonStateRepository
+│   ├── playwright_gateway.py  # Playwright NotebookLM Gateway
+│   ├── dynamic_scraper.py     # Playwright Web Crawler
+│   ├── imap_adapter.py        # Universal IMAP Adapter
+│   ├── ocr_engine.py          # Tesseract OCR & OpenCV Adapter
+│   ├── tray_scheduler.py      # System Tray Scheduler [Planned - Layer 3]
+│   └── cloud_sync.py          # Optional Cloud Sync [Planned - Layer 3]
+├── gui/                       # Desktop GUI Wizard & Dashboards
+│   ├── wizard.py              # First-Run Setup Wizard
+│   ├── dashboard.py           # Source Inspector Dashboard
+│   └── help_linker.py         # Documentation Help Linker
+└── utils/                     # Diagnostic Bundle Exporter [Planned - Layer 3]
 ```
