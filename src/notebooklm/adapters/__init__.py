@@ -11,6 +11,14 @@ from notebooklm.adapters.imap_adapter import (
     VerificationCodeNotFoundError,
 )
 from notebooklm.adapters.json_state import JsonStateRepository
+from notebooklm.adapters.ocr_engine import (
+    ImagePreprocessingOptions,
+    OCREngineAdapter,
+    OCREngineUnavailableError,
+    OCRError,
+    OCRExtractionError,
+    sanitize_ocr_text,
+)
 from notebooklm.adapters.playwright_gateway import PlaywrightNotebookLMGateway
 
 __all__ = [
@@ -21,7 +29,13 @@ __all__ = [
     "IMAPConnectionError",
     "IMAPEmailAdapter",
     "IMAPProvider",
+    "ImagePreprocessingOptions",
     "JsonStateRepository",
+    "OCREngineAdapter",
+    "OCREngineUnavailableError",
+    "OCRError",
+    "OCRExtractionError",
     "PlaywrightNotebookLMGateway",
     "VerificationCodeNotFoundError",
+    "sanitize_ocr_text",
 ]

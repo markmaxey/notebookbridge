@@ -1,0 +1,154 @@
+"""Bundled Tesseract OCR & OpenCV Image Preprocessing Adapter."""
+
+import io
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+from PIL import Image, ImageEnhance
+
+from notebooklm.domain.models import ContextMetadata, SourceDocument
+
+try:
+    import pytesseract
+
+    PYTESSERACT_AVAILABLE = True
+except ImportError:
+    PYTESSERACT_AVAILABLE = False
+    pytesseract = None  # type: ignore[assignment]
+
+DEFAULT_BINARIZE_THRESHOLD = 128
+
+
+class OCRError(Exception):
+    """Base exception for OCR processing errors."""
+
+
+class OCREngineUnavailableError(OCRError):
+    """Raised when Tesseract OCR system binary or pytesseract library is not available."""
+
+
+class OCRExtractionError(OCRError):
+    """Raised when text extraction fails from an image."""
+
+
+def sanitize_ocr_text(text: str) -> str:
+    """Sanitize raw OCR output by removing non-printable ASCII control characters.
+
+    Keeps standard whitespace (newlines, tabs, space) and valid printable characters.
+    """
+    # Remove control characters except \t (0x09), \n (0x0A), \r (0x0D)
+    sanitized = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", text)
+    return sanitized.strip()
+
+
+@dataclass
+class ImagePreprocessingOptions:
+    """Configuration options for OCR image preprocessing."""
+
+    grayscale: bool = True
+    binarize: bool = True
+    deskew: bool = False
+    contrast_factor: float = 1.5
+
+
+class OCREngineAdapter:
+    """Adapter wrapping PyTesseract OCR and image preprocessing."""
+
+    def __init__(self, tesseract_cmd: str | None = None) -> None:
+        self.tesseract_cmd = tesseract_cmd
+
+    def is_available(self) -> bool:
+        """Check if pytesseract and Tesseract OS binary are available."""
+        if not PYTESSERACT_AVAILABLE or pytesseract is None:
+            return False
+        try:
+            if self.tesseract_cmd:
+                setattr(pytesseract.pytesseract, "tesseract_cmd", self.tesseract_cmd)  # noqa: B010
+            pytesseract.get_tesseract_version()
+        except Exception:  # noqa: BLE001
+            return False
+        else:
+            return True
+
+    def preprocess_image(
+        self,
+        image_bytes: bytes,
+        options: ImagePreprocessingOptions | None = None,
+    ) -> bytes:
+        """Apply grayscale, contrast enhancement, and binarization to image bytes."""
+        options = options or ImagePreprocessingOptions()
+        img = Image.open(io.BytesIO(image_bytes))
+
+        if options.grayscale and img.mode != "L":
+            img = img.convert("L")
+
+        if options.contrast_factor != 1.0:
+            enhancer = ImageEnhance.Contrast(img)
+            img = enhancer.enhance(options.contrast_factor)
+
+        if options.binarize:
+            if img.mode != "L":
+                img = img.convert("L")
+            img = img.point(lambda p: 255 if p > DEFAULT_BINARIZE_THRESHOLD else 0, mode="L")
+
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        return buf.getvalue()
+
+    def extract_text(
+        self,
+        image: bytes | Path,
+        options: ImagePreprocessingOptions | None = None,
+    ) -> str:
+        """Extract plain text from image source using OCR."""
+        if not self.is_available() or pytesseract is None:
+            msg = "Tesseract OCR binary or pytesseract library is not available on this system."
+            raise OCREngineUnavailableError(msg)
+
+        if isinstance(image, str | Path):
+            path = Path(image)
+            image_bytes = path.read_bytes()
+        else:
+            image_bytes = image
+
+        if options:
+            image_bytes = self.preprocess_image(image_bytes, options)
+
+        try:
+            pil_img = Image.open(io.BytesIO(image_bytes))
+            raw_text = pytesseract.image_to_string(pil_img)
+        except Exception as err:
+            msg = f"Failed to extract text via PyTesseract: {err}"
+            raise OCRExtractionError(msg) from err
+
+        return sanitize_ocr_text(raw_text)
+
+    def extract_to_source_document(
+        self,
+        image: bytes | Path,
+        metadata: ContextMetadata | None = None,
+        options: ImagePreprocessingOptions | None = None,
+    ) -> SourceDocument:
+        """Extract scanned image text into a SourceDocument entity."""
+        text = self.extract_text(image, options=options)
+
+        if isinstance(image, Path):
+            default_title = image.name
+            default_url = f"file://{image.resolve()}"
+        else:
+            default_title = "Scanned Document"
+            default_url = "ocr://image"
+
+        if metadata is None:
+            metadata = ContextMetadata(title=default_title, source_url=default_url)
+
+        title = metadata.title or default_title
+        doc_id = f"ocr_{hash(image) & 0xFFFFFFFF:08x}"
+
+        return SourceDocument(
+            id=doc_id,
+            title=title,
+            content=text,
+            metadata=metadata,
+        )
