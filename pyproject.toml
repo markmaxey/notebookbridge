@@ -84,6 +84,10 @@ ignore = [
 "src/notebooklm/adapters/web_clipper.py" = [
     "N802",     # do_GET and do_POST overrides for BaseHTTPRequestHandler
 ]
+"src/notebooklm/gui/desktop_installer.py" = [
+    "PLR0913",  # installer generator configuration options
+    "PLR0917",
+]
 "src/notebooklm/__init__.py" = [
     "T201",     # print allowed in demo main
 ]
