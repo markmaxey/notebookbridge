@@ -1,0 +1,64 @@
+"""PII-free diagnostic support bundle exporter."""
+
+import json
+import platform
+import re
+import sys
+import zipfile
+from pathlib import Path
+from typing import Any
+
+EMAIL_REGEX = re.compile(r"[\w\.-]+@[\w\.-]+\.\w+")
+TOKEN_REGEX = re.compile(r"Bearer\s+[A-Za-z0-9_\-\.]+", re.IGNORECASE)
+PATH_REGEX = re.compile(
+    r"(/home/[a-zA-Z0-9_\-]+(?:/[^\s,;'\"]*)?|[A-Za-z]:\\[Uu]sers\\[a-zA-Z0-9_\-]+(?:\\[^\s,;'\"]*)?)"
+)
+SECRET_KEY_REGEX = re.compile(
+    r"(?:password|passwd|secret|api_key|token)\s*[:=]\s*[^\s,;'\"]+", re.IGNORECASE
+)
+
+
+def sanitize_pii(text: str) -> str:
+    """Scrub sensitive PII (emails, tokens, passwords, user home paths) from text."""
+    sanitized = EMAIL_REGEX.sub("[REDACTED_EMAIL]", text)
+    sanitized = TOKEN_REGEX.sub("[REDACTED_TOKEN]", sanitized)
+    sanitized = PATH_REGEX.sub("[REDACTED_PATH]", sanitized)
+    return SECRET_KEY_REGEX.sub(
+        lambda m: m.group(0).split("=")[0].split(":")[0] + "=[REDACTED_SECRET]",
+        sanitized,
+    )
+
+
+class DiagnosticExporter:
+    """Exporter that packages system metadata and sanitized logs into a diagnostic zip bundle."""
+
+    def collect_system_info(self) -> dict[str, Any]:
+        """Collect non-PII system runtime information."""
+        return {
+            "python_version": sys.version,
+            "platform": platform.platform(),
+            "architecture": platform.architecture()[0],
+            "system": platform.system(),
+            "package": "notebooklm",
+            "version": "0.1.0",
+        }
+
+    def export_bundle(self, output_zip_path: Path, log_file_path: Path | None = None) -> Path:
+        """Export system metadata and sanitized log entries to a target zip bundle file."""
+        output_zip_path.parent.mkdir(parents=True, exist_ok=True)
+        sys_info = self.collect_system_info()
+
+        with zipfile.ZipFile(output_zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr(
+                "system_info.json",
+                json.dumps(sys_info, indent=2).encode("utf-8"),
+            )
+
+            if log_file_path and log_file_path.exists():
+                raw_logs = log_file_path.read_text(encoding="utf-8", errors="replace")
+                sanitized_logs = sanitize_pii(raw_logs)
+                zf.writestr("errors.log", sanitized_logs.encode("utf-8"))
+            else:
+                zf.writestr("errors.log", "No error log file recorded.\n")
+
+        return output_zip_path
