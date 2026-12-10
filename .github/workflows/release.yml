@@ -1,0 +1,33 @@
+name: Release Multi-Platform Executables
+
+on:
+  push:
+    tags: [ 'v*' ]
+
+permissions:
+  contents: read
+
+jobs:
+  release-build:
+    name: Build Standalone Binary (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Set up Python
+        run: uv python install
+      - name: Install dependencies
+        run: uv sync --all-groups
+      - name: Build PyInstaller Binary
+        run: uv run pyinstaller packaging/notebooklm.spec --noconfirm --clean
+      - name: Upload Release Executable Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: notebooklm-release-${{ matrix.os }}
+          path: dist/notebooklm*
