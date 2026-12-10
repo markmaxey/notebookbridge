@@ -389,3 +389,6 @@ classDiagram
 | `MetricsRouter` | Adapters (Layer 7) | `notebooklm.adapters.web.routers.metrics` | Implemented | REST `/api/v1/metrics` & WebSockets `/ws/metrics` observability router |
 | `AtomicJsonStateRepository` | Adapters (Layer 8) | `notebooklm.adapters.atomic_json_state` | Implemented | Atomic file replacement state repository |
 | `SubprocessGuard` | Services (Layer 8) | `notebooklm.services.subprocess_guard` | Implemented | Thread-safe timeout guard and domain exception mapping for CLI tools |
+| `BoilerplateFilter` | Extractors (Layer 9) | `notebooklm.extractors.boilerplate_filter` | Implemented | Automated web layout noise, navbar, footer & ad scrubber |
+| `DeduplicationService` | Services (Layer 9) | `notebooklm.services.deduplication_service` | Implemented | Cross-run SHA-256 payload & canonical URL deduplication engine |
+| `BundleOptimizer` | Services (Layer 9) | `notebooklm.services.bundle_optimizer` | Implemented | Smart NotebookLM capacity bundle optimizer (~450k words) |
