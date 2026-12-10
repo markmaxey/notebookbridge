@@ -148,17 +148,17 @@ Where:
 
 ---
 
-### Layer 12: Recursive Scraping, Topic Clustering, Sync Webhooks & RBAC Vault (v2.1.0 Planned)
-*Extends NotebookBridge with document URL recursive link crawling, semantic topic clustering, multi-target webhooks, and client-side encrypted vault sharing.*
+### Layer 12: Recursive Scraping, Topic Clustering, Sync Webhooks, RBAC Vault & Pruning (v2.1.0 Completed)
+*Extends NotebookBridge with document URL recursive link crawling, semantic topic clustering, multi-target webhooks, client-side encrypted vault sharing, and source pruning with compaction.*
 
 | Rank | Feature / Epic | CoD | Job Size | WSJF | Status |
 | :---: | :--- | :---: | :---: | :---: | :--- |
-| **12.1** | **Recursive Document URL Link Scraper & Loop Protection Engine (`recursive_url_crawler.py`)** | 38 | 2 | **19.00** | Planned |
-| **12.2** | **Semantic Topic Clustering & Auto-Categorization Pipeline (`semantic_clustering.py`)** | 36 | 2 | **18.00** | Planned |
-| **12.3** | **Bidirectional Multi-Target Sync & Webhook Relay Hub (`webhook_relay.py`)** | 32 | 2 | **16.00** | Planned |
-| **12.4** | **Encrypted Team Bundle Exporter & RBAC Workspace Vault (`encrypted_vault.py`)** | 28 | 2 | **14.00** | Planned |
-| **12.5** | **Source Pruning & Automatic Bundle Compaction Engine (`pruning_service.py`)** | 30 | 2 | **15.00** | Planned |
+| **12.1** | **Recursive Document URL Link Scraper & Loop Protection Engine (`recursive_url_crawler.py`)** | 38 | 2 | **19.00** | Completed (`feat/layer12-1-recursive-crawler` @ `7cae5ae`) |
+| **12.2** | **Semantic Topic Clustering & Auto-Categorization Pipeline (`semantic_clustering.py`)** | 36 | 2 | **18.00** | Completed (`feat/layer12-2-semantic-clustering` @ `b4c4e2c`) |
+| **12.3** | **Bidirectional Multi-Target Sync & Webhook Relay Hub (`webhook_relay.py`)** | 32 | 2 | **16.00** | Completed (`feat/layer12-3-webhook-relay` @ `a6e9ea3`) |
+| **12.4** | **Encrypted Team Bundle Exporter & RBAC Workspace Vault (`encrypted_vault.py`)** | 28 | 2 | **14.00** | Completed (`feat/layer12-4-encrypted-vault` @ `5208837`) |
+| **12.5** | **Source Pruning & Automatic Bundle Compaction Engine (`pruning_service.py`)** | 30 | 2 | **15.00** | Completed (`feat/layer12-5-source-pruning` @ `8ddb578`) |
 | **12.6** | **Resumable Session Checkpoint & Interrupted Run Recovery Engine (`session_recovery.py`)** | 36 | 2 | **18.00** | Planned |
 
 ## Status
-Accepted (Updated for v2.1.0 Layer 12 feature intake).
+Accepted (Updated for v2.1.0 Layer 12 implemented features).
