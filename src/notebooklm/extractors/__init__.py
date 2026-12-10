@@ -18,6 +18,11 @@ from notebooklm.extractors.parsers import (
     XlsxParser,
     parse_document,
 )
+from notebooklm.extractors.recursive_url_crawler import (
+    RecursiveUrlCrawler,
+    canonicalize_url,
+    extract_anchor_links,
+)
 from notebooklm.extractors.tables import MarkdownTableConverter, TableExtractor
 
 __all__ = [
@@ -33,11 +38,14 @@ __all__ = [
     "PDFParser",
     "ParserError",
     "PptxParser",
+    "RecursiveUrlCrawler",
     "TableExtractor",
     "TextParser",
     "UnsupportedFormatError",
     "XlsxParser",
+    "canonicalize_url",
     "clean_html_to_markdown",
     "discover_rss_feeds",
+    "extract_anchor_links",
     "parse_document",
 ]
