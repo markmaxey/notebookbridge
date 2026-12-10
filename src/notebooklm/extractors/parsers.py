@@ -9,6 +9,7 @@ from typing import ClassVar
 
 import docx.document
 import openpyxl
+import pdfplumber
 from bs4 import BeautifulSoup
 from docx.table import Table
 from docx.text.paragraph import Paragraph
@@ -18,6 +19,7 @@ from notebooklm.domain.models import ContextMetadata, SourceDocument
 from notebooklm.extractors.html_cleaner import clean_html_to_markdown
 
 _MIN_PRINTABLE_ASCII = 32
+_DEL_ASCII = 127
 _MAX_PATH_LEN = 4096
 
 
@@ -47,7 +49,7 @@ def _sanitize_extracted_text(text: str) -> str:
     cleaned = []
     for char in text:
         code = ord(char)
-        if char in ("\n", "\r", "\t") or code >= _MIN_PRINTABLE_ASCII:
+        if char in ("\n", "\r", "\t") or (code >= _MIN_PRINTABLE_ASCII and code != _DEL_ASCII):
             cleaned.append(char)
     return "".join(cleaned)
 
@@ -92,6 +94,7 @@ class BaseParser(ABC):
     def parse(
         self,
         source: bytes | str | Path,
+        format_hint: str | None = None,
         metadata: ContextMetadata | None = None,
     ) -> SourceDocument:
         """Parse source content into a SourceDocument."""
@@ -122,6 +125,7 @@ class TextParser(BaseParser):
     def parse(
         self,
         source: bytes | str | Path,
+        format_hint: str | None = None,  # noqa: ARG002
         metadata: ContextMetadata | None = None,
     ) -> SourceDocument:
         raw_text, stem = _read_source_content(source)
@@ -183,6 +187,7 @@ class HTMLParserStrategy(BaseParser):
     def parse(
         self,
         source: bytes | str | Path,
+        format_hint: str | None = None,  # noqa: ARG002
         metadata: ContextMetadata | None = None,
     ) -> SourceDocument:
         raw_html, stem = _read_source_content(source)
@@ -333,6 +338,7 @@ class DocxParser(BaseParser):
     def parse(
         self,
         source: bytes | str | Path,
+        format_hint: str | None = None,  # noqa: ARG002
         metadata: ContextMetadata | None = None,
     ) -> SourceDocument:
         stream, stem = _get_binary_stream_and_stem(source)
@@ -444,6 +450,7 @@ class PptxParser(BaseParser):
     def parse(
         self,
         source: bytes | str | Path,
+        format_hint: str | None = None,  # noqa: ARG002
         metadata: ContextMetadata | None = None,
     ) -> SourceDocument:
         stream, stem = _get_binary_stream_and_stem(source)
@@ -526,6 +533,7 @@ class XlsxParser(BaseParser):
     def parse(
         self,
         source: bytes | str | Path,
+        format_hint: str | None = None,  # noqa: ARG002
         metadata: ContextMetadata | None = None,
     ) -> SourceDocument:
         stream, stem = _get_binary_stream_and_stem(source)
@@ -563,3 +571,180 @@ class XlsxParser(BaseParser):
         except Exception as exc:
             msg = "Failed to parse XLSX workbook"
             raise DocumentCorruptedError(msg) from exc
+
+
+class PDFParser(BaseParser):
+    """Parser for Portable Document Format (.pdf) files."""
+
+    SUPPORTED_FORMATS: ClassVar[set[str]] = {
+        "pdf",
+        "application/pdf",
+    }
+
+    def supports(self, fmt: str) -> bool:
+        if not fmt:
+            return False
+        cleaned_fmt = fmt.lstrip(".").lower().strip()
+        return cleaned_fmt in self.SUPPORTED_FORMATS
+
+    def parse(
+        self,
+        source: bytes | str | Path,
+        format_hint: str | None = None,  # noqa: ARG002
+        metadata: ContextMetadata | None = None,
+    ) -> SourceDocument:
+        stream, stem = _get_binary_stream_and_stem(source)
+        try:
+            with pdfplumber.open(stream) as pdf:
+                extracted_pages: list[str] = []
+                for idx, page in enumerate(pdf.pages, start=1):
+                    page_text = page.extract_text() or ""
+                    stripped = page_text.strip()
+                    if stripped:
+                        extracted_pages.append(f"## Page {idx}\n\n{stripped}")
+                raw_content = "\n\n".join(extracted_pages)
+                sanitized_content = _sanitize_extracted_text(raw_content)
+
+                pdf_meta_title = ""
+                if getattr(pdf, "metadata", None):
+                    pdf_meta_title = str(
+                        pdf.metadata.get("Title") or pdf.metadata.get("title") or ""
+                    ).strip()
+
+                title = metadata.title if metadata and metadata.title else pdf_meta_title
+                if not title and stem:
+                    title = stem
+                if not title:
+                    title = "Untitled PDF Document"
+
+                if metadata is None:
+                    metadata = ContextMetadata(title=title)
+                elif metadata.title != title:
+                    metadata = ContextMetadata(
+                        source_url=metadata.source_url,
+                        title=title,
+                        author=metadata.author,
+                        created_at=metadata.created_at,
+                        breadcrumbs=metadata.breadcrumbs,
+                    )
+
+                doc_id = f"doc_{hashlib.sha256(sanitized_content.encode('utf-8')).hexdigest()[:12]}"
+                return SourceDocument(
+                    id=doc_id,
+                    title=title,
+                    content=sanitized_content,
+                    metadata=metadata,
+                )
+        except ParserError:
+            raise
+        except Exception as exc:
+            msg = "Failed to parse PDF document"
+            raise DocumentCorruptedError(msg) from exc
+
+
+class CompositeDocumentParser(BaseParser):
+    """Composite parser that auto-detects format and dispatches strategy."""
+
+    def __init__(self, parsers: list[BaseParser] | None = None) -> None:
+        self._parsers: list[BaseParser]
+        if parsers is not None:
+            self._parsers = list(parsers)
+        else:
+            self._parsers = [
+                TextParser(),
+                HTMLParserStrategy(),
+                DocxParser(),
+                PptxParser(),
+                XlsxParser(),
+                PDFParser(),
+            ]
+
+    def register(self, parser: BaseParser) -> None:
+        """Register a new parser strategy at the front of the parser list."""
+        self._parsers.insert(0, parser)
+
+    def supports(self, fmt: str) -> bool:
+        if not fmt:
+            return False
+        return any(p.supports(fmt) for p in self._parsers)
+
+    def _detect_format(
+        self,
+        source: bytes | str | Path,
+        format_hint: str | None = None,
+    ) -> str | None:
+        """Helper to determine candidate format extension from hint or source path."""
+        if format_hint and format_hint.strip():
+            return format_hint.strip()
+
+        if isinstance(source, Path):
+            return source.suffix.lstrip(".")
+
+        if (
+            isinstance(source, str)
+            and len(source) < _MAX_PATH_LEN
+            and "\n" not in source
+            and Path(source).suffix
+        ):
+            return Path(source).suffix.lstrip(".")
+
+        return None
+
+    def _fallback_parse_str(
+        self,
+        source: str,
+        metadata: ContextMetadata | None = None,
+    ) -> SourceDocument:
+        lowered = source.strip().lower()
+        fmt = "html" if lowered.startswith(("<html", "<!doctype html", "<head", "<body")) else "txt"
+        for parser in self._parsers:
+            if parser.supports(fmt):
+                return parser.parse(source, metadata=metadata)
+        msg = f"Unsupported fallback format: {fmt}"
+        raise UnsupportedFormatError(msg)
+
+    def _fallback_parse_bytes(
+        self,
+        source: bytes,
+        metadata: ContextMetadata | None = None,
+    ) -> SourceDocument:
+        try:
+            decoded = source.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            msg = "Cannot auto-detect format for non-UTF8 raw bytes without format_hint"
+            raise UnsupportedFormatError(msg) from exc
+
+        return self._fallback_parse_str(decoded, metadata=metadata)
+
+    def parse(
+        self,
+        source: bytes | str | Path,
+        format_hint: str | None = None,
+        metadata: ContextMetadata | None = None,
+    ) -> SourceDocument:
+        candidate_format = self._detect_format(source, format_hint=format_hint)
+
+        if candidate_format:
+            for parser in self._parsers:
+                if parser.supports(candidate_format):
+                    return parser.parse(source, metadata=metadata)
+            msg = f"Unsupported format or extension: {candidate_format}"
+            raise UnsupportedFormatError(msg)
+
+        if isinstance(source, str):
+            return self._fallback_parse_str(source, metadata=metadata)
+
+        if isinstance(source, bytes):
+            return self._fallback_parse_bytes(source, metadata=metadata)
+
+        msg = "Unsupported format or extension: unknown"
+        raise UnsupportedFormatError(msg)
+
+
+def parse_document(
+    source: bytes | str | Path,
+    format_hint: str | None = None,
+    metadata: ContextMetadata | None = None,
+) -> SourceDocument:
+    """Parse a document using CompositeDocumentParser auto-detection."""
+    return CompositeDocumentParser().parse(source, format_hint=format_hint, metadata=metadata)
