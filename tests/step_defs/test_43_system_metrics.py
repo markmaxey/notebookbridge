@@ -38,23 +38,8 @@ def given_web_dashboard_with_metrics(context: dict[str, Any]) -> None:
     context["client"] = client
 
 
-@when(parsers.parse("search latency is recorded as {latency:f} milliseconds"))
-@given(parsers.parse("search latency is recorded as {latency:f} milliseconds"))
-def when_record_search_latency(context: dict[str, Any], latency: float) -> None:
-    """Record search latency measurement."""
-    collector: SystemMetricsCollector = context["collector"]
-    collector.record_search_latency(latency)
-
-
-@when(parsers.parse("vector count is set to {count:d}"))
-@given(parsers.parse("vector count is set to {count:d}"))
-def when_set_vector_count(context: dict[str, Any], count: int) -> None:
-    """Set manual vector count."""
-    collector: SystemMetricsCollector = context["collector"]
-    collector.set_vector_count(count)
-
-
 @when(parsers.parse("CPU percent is set to {cpu:f}"))
+@given(parsers.parse("CPU percent is set to {cpu:f}"))
 def when_set_cpu_percent(context: dict[str, Any], cpu: float) -> None:
     """Set manual CPU percent."""
     collector: SystemMetricsCollector = context["collector"]
@@ -62,28 +47,20 @@ def when_set_cpu_percent(context: dict[str, Any], cpu: float) -> None:
 
 
 @when(parsers.parse("RAM usage MB is set to {ram:f}"))
+@given(parsers.parse("RAM usage MB is set to {ram:f}"))
 def when_set_ram_usage_mb(context: dict[str, Any], ram: float) -> None:
     """Set manual RAM usage in MB."""
     collector: SystemMetricsCollector = context["collector"]
     collector.set_ram_usage_mb(ram)
 
 
-@then(
-    parsers.parse(
-        "the collected metrics should reflect CPU {cpu:f}, RAM {ram:f}, "
-        "vector count {count:d}, and latency {latency:f}"
-    )
-)
-def then_verify_collected_metrics(
-    context: dict[str, Any], cpu: float, ram: float, count: int, latency: float
-) -> None:
+@then(parsers.parse("the collected metrics should reflect CPU {cpu:f} and RAM {ram:f}"))
+def then_verify_collected_metrics(context: dict[str, Any], cpu: float, ram: float) -> None:
     """Assert collected metrics fields match expected values."""
     collector: SystemMetricsCollector = context["collector"]
     metrics = collector.collect_metrics()
     assert metrics.cpu_percent == cpu
     assert metrics.ram_usage_mb == ram
-    assert metrics.vector_count == count
-    assert metrics.search_latency_ms == latency
 
 
 @when(parsers.parse('requesting "{method}" "{path}"'))
@@ -101,20 +78,13 @@ def then_rest_response_status(context: dict[str, Any], status_code: int) -> None
     assert response.status_code == status_code
 
 
-@then(
-    parsers.parse(
-        "the response metrics JSON should contain vector count {count:d} "
-        "and search latency {latency:f}"
-    )
-)
-def then_verify_metrics_json(context: dict[str, Any], count: int, latency: float) -> None:
+@then(parsers.parse("the response metrics JSON should contain CPU {cpu:f} and RAM {ram:f}"))
+def then_verify_metrics_json(context: dict[str, Any], cpu: float, ram: float) -> None:
     """Verify JSON metrics response payload."""
     response = context["response"]
     data = response.json()
-    assert data["vector_count"] == count
-    assert data["search_latency_ms"] == latency
-    assert "cpu_percent" in data
-    assert "ram_usage_mb" in data
+    assert data["cpu_percent"] == cpu
+    assert data["ram_usage_mb"] == ram
     assert "timestamp" in data
 
 
@@ -136,18 +106,17 @@ def when_ws_metrics_connected(context: dict[str, Any], ws_path: str) -> None:
 
 @then(
     parsers.parse(
-        "the WebSocket client should receive a metrics JSON payload with vector count {count:d}"
+        "the WebSocket client should receive a metrics JSON payload "
+        "with CPU {cpu:f} and RAM {ram:f}"
     )
 )
-def then_websocket_receives_metrics(context: dict[str, Any], count: int) -> None:
-    """Assert WebSocket client receives metrics payload matching vector count."""
+def then_websocket_receives_metrics(context: dict[str, Any], cpu: float, ram: float) -> None:
+    """Assert WebSocket client receives metrics payload matching CPU and RAM."""
     websocket = context["websocket"]
     ws_context = context["ws_context"]
     try:
         data = websocket.receive_json()
-        assert data["vector_count"] == count
-        assert "cpu_percent" in data
-        assert "ram_usage_mb" in data
-        assert "search_latency_ms" in data
+        assert data["cpu_percent"] == cpu
+        assert data["ram_usage_mb"] == ram
     finally:
         ws_context.__exit__(None, None, None)

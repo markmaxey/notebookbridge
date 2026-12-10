@@ -18,7 +18,7 @@ router = APIRouter()
 
 @router.get("/api/v1/metrics")
 async def get_system_metrics(request: Request) -> dict[str, Any]:
-    """Retrieve current system metrics (CPU, RAM, vector count, search latency)."""
+    """Retrieve current system metrics (CPU, RAM)."""
     collector: SystemMetricsCollector = request.app.state.metrics_collector
     metrics = collector.collect_metrics()
     return metrics.to_dict()
