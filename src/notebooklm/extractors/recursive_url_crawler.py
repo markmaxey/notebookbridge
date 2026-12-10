@@ -4,6 +4,7 @@ import logging
 import re
 from collections import defaultdict, deque
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from http import HTTPStatus
 from urllib.parse import parse_qsl, urlencode, urljoin, urlparse, urlunparse
 
@@ -15,6 +16,14 @@ from notebooklm.domain.models import ContextMetadata, SourceDocument
 from notebooklm.services.policy import EthicalCrawlingPolicy
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass
+class _CrawlState:
+    visited: set[str] = field(default_factory=set)
+    domain_counts: dict[str, int] = field(default_factory=lambda: defaultdict(int))
+    queue: deque[tuple[str, int]] = field(default_factory=deque)
+    results: list[SourceDocument] = field(default_factory=list)
 
 
 def _normalize_path(path: str) -> str:
@@ -192,9 +201,7 @@ class RecursiveUrlCrawler:
         doc: SourceDocument,
         current_url: str,
         current_depth: int,
-        visited: set[str],
-        domain_counts: dict[str, int],
-        queue: deque[tuple[str, int]],
+        state: _CrawlState,
     ) -> None:
         """Extract and enqueue discovered links within depth and domain limits."""
         if current_depth >= self.max_depth:
@@ -202,11 +209,11 @@ class RecursiveUrlCrawler:
 
         links = extract_anchor_links(doc.content, base_url=current_url)
         for link in links:
-            if link not in visited:
+            if link not in state.visited:
                 link_domain = urlparse(link).netloc
-                if domain_counts[link_domain] < self.max_pages_per_domain:
-                    visited.add(link)
-                    queue.append((link, current_depth + 1))
+                if state.domain_counts[link_domain] < self.max_pages_per_domain:
+                    state.visited.add(link)
+                    state.queue.append((link, current_depth + 1))
 
     def crawl(self, seed_url: str | list[str]) -> list[SourceDocument]:
         """Recursively crawl document URLs starting from seed URL(s).
@@ -231,28 +238,24 @@ class RecursiveUrlCrawler:
             msg = f"No valid HTTP/HTTPS seed URLs provided: {seed_url!r}"
             raise ValidationError(msg)
 
-        visited: set[str] = set()
-        domain_counts: dict[str, int] = defaultdict(int)
-        results: list[SourceDocument] = []
-        queue: deque[tuple[str, int]] = deque()
-
+        state = _CrawlState()
         for canon_seed in valid_seeds:
-            visited.add(canon_seed)
-            queue.append((canon_seed, 0))
+            state.visited.add(canon_seed)
+            state.queue.append((canon_seed, 0))
 
-        while queue:
-            current_url, current_depth = queue.popleft()
+        while state.queue:
+            current_url, current_depth = state.queue.popleft()
             domain = urlparse(current_url).netloc
 
-            if domain_counts[domain] >= self.max_pages_per_domain:
+            if state.domain_counts[domain] >= self.max_pages_per_domain:
                 continue
 
             doc = self._fetch_and_wrap(current_url)
             if doc is None:
                 continue
 
-            domain_counts[domain] += 1
-            results.append(doc)
-            self._enqueue_links(doc, current_url, current_depth, visited, domain_counts, queue)
+            state.domain_counts[domain] += 1
+            state.results.append(doc)
+            self._enqueue_links(doc, current_url, current_depth, state)
 
-        return results
+        return state.results
