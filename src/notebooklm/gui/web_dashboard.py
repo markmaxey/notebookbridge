@@ -9,8 +9,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
+from notebooklm.adapters.web.routers.metrics import router as metrics_router
 from notebooklm.adapters.web.routers.ws import router as ws_router
 from notebooklm.services.event_hub import EventHub
+from notebooklm.services.metrics_service import SystemMetricsCollector
 from notebooklm.services.rag_service import RAGPipelineService
 from notebooklm.services.vector_search import VectorSearchEngine
 
@@ -46,15 +48,18 @@ class WebDashboard:
         event_hub: EventHub | None = None,
         rag_service: RAGPipelineService | None = None,
         vector_engine: VectorSearchEngine | None = None,
+        metrics_collector: SystemMetricsCollector | None = None,
     ) -> None:
         """Initialize WebDashboard with dependencies and FastAPI app instance."""
         self.event_hub: EventHub = event_hub or EventHub()
         self.rag_service: RAGPipelineService | None = rag_service
         self.vector_engine: VectorSearchEngine | None = vector_engine
+        self.metrics_collector: SystemMetricsCollector | None = metrics_collector
         self.app: FastAPI = create_app(
             event_hub=self.event_hub,
             rag_service=self.rag_service,
             vector_engine=self.vector_engine,
+            metrics_collector=self.metrics_collector,
         )
 
 
@@ -62,12 +67,18 @@ def create_app(
     event_hub: EventHub | None = None,
     rag_service: RAGPipelineService | None = None,
     vector_engine: VectorSearchEngine | None = None,
+    metrics_collector: SystemMetricsCollector | None = None,
 ) -> FastAPI:
     """Create and configure FastAPI application for NotebookLM Web Dashboard."""
     hub = event_hub if event_hub is not None else EventHub()
     vec_engine = vector_engine if vector_engine is not None else VectorSearchEngine()
     rag_svc = (
         rag_service if rag_service is not None else RAGPipelineService(vector_engine=vec_engine)
+    )
+    metrics_coll = (
+        metrics_collector
+        if metrics_collector is not None
+        else SystemMetricsCollector(vector_engine=vec_engine)
     )
 
     app = FastAPI(title="NotebookLM Web Dashboard", version="1.1.0")
@@ -83,8 +94,10 @@ def create_app(
     app.state.event_hub = hub
     app.state.vector_engine = vec_engine
     app.state.rag_service = rag_svc
+    app.state.metrics_collector = metrics_coll
 
     app.include_router(ws_router)
+    app.include_router(metrics_router)
 
     @app.get("/health")
     async def health_check() -> dict[str, str]:

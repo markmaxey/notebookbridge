@@ -4,6 +4,7 @@ from notebooklm.services.benchmarks import BenchmarkResult, SystemBenchmarkRunne
 from notebooklm.services.consolidation import ConsolidationService
 from notebooklm.services.event_hub import EventHub, PipelineEvent
 from notebooklm.services.hardened_event_hub import HardenedEventHub
+from notebooklm.services.metrics_service import SystemMetrics, SystemMetricsCollector
 from notebooklm.services.policy import EthicalCrawlingPolicy
 from notebooklm.services.rag_service import (
     CitationTracker,
@@ -25,6 +26,8 @@ __all__ = [
     "PromptBuilder",
     "RAGPipelineService",
     "SystemBenchmarkRunner",
+    "SystemMetrics",
+    "SystemMetricsCollector",
     "ValidationResult",
     "VectorSearchEngine",
     "default_embedding_generator",
