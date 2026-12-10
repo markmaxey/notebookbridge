@@ -137,8 +137,8 @@ Where:
 
 | Rank | Feature / Epic | CoD | Job Size | WSJF | Status |
 | :---: | :--- | :---: | :---: | :---: | :--- |
-| **11.1** | **TargetProvider Interface & Auto-Create Notebook Engine** | 36 | 2 | **18.00** | Planned (`feat/layer11-1-target-provider-autocreate`) |
-| **11.2** | **Unmocked Live Acceptance Test Suite & Zero-PII Config Helper** | 34 | 2 | **17.00** | Planned (`feat/layer11-2-zero-pii-live-acceptance-tests`) |
+| **11.1** | **TargetProvider Interface & Auto-Create Notebook Engine** | 36 | 2 | **18.00** | Completed (`feat/layer11-1-target-provider-autocreate` @ `8491d6b`) |
+| **11.2** | **Unmocked Live Acceptance Test Suite & Zero-PII Config Helper** | 34 | 2 | **17.00** | Completed (`feat/layer11-2-zero-pii-live-acceptance-tests` @ `5aa2182`) |
 | **11.3** | **Multi-Mode Consolidation (`consolidate_only`, `fill_capacity`) & Gmail Sent/Attachment Scraper** | 32 | 2 | **16.00** | Planned (`feat/layer11-3-consolidation-modes-gmail-attachments`) |
 | **11.4** | **Non-Technical Desktop UX: OS Installers (.msi, .dmg), Desktop Icons & Visual Bookmark Wizard** | 30 | 2 | **15.00** | Planned (`feat/layer11-4-non-tech-desktop-ux-wizard`) |
 | **11.5** | **Cloud Storage Scrapers (Google Drive, OneDrive, Dropbox)** | 28 | 2 | **14.00** | Planned (`feat/layer11-5-cloud-storage-scrapers`) |

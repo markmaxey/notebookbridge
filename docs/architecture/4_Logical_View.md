@@ -381,3 +381,7 @@ classDiagram
 | `BoilerplateFilter` | Extractors (Layer 9) | `notebooklm.extractors.boilerplate_filter` | Implemented | Automated web layout noise, navbar, footer & ad scrubber |
 | `DeduplicationService` | Services (Layer 9) | `notebooklm.services.deduplication_service` | Implemented | Cross-run SHA-256 payload & canonical URL deduplication engine |
 | `BundleOptimizer` | Services (Layer 9) | `notebooklm.services.bundle_optimizer` | Implemented | Smart NotebookLM capacity bundle optimizer (~450k words) |
+| `TargetProvider` | Domain (Layer 11) | `notebooklm.domain.target` | Implemented | Multi-target backend protocol (`ensure_notebook_exists`, `upload_document`) |
+| `NotebookLMTargetProvider` | Adapters (Layer 11) | `notebooklm.adapters.target_provider` | Implemented | Playwright-backed target provider adapter with auto-create capabilities |
+| `TargetProviderRegistry` | Services (Layer 11) | `notebooklm.services.target_engine` | Implemented | Dynamic target provider registry and auto-create dispatch service |
+| `TestConfigAutomator` | Scripts (Layer 11) | `scripts.setup_test_config` | Implemented | Zero-PII `.env.test` configuration automator script |
