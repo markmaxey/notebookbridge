@@ -1,12 +1,18 @@
 """Document parsing strategy hierarchy and base implementations."""
 
 import hashlib
+import io
 import re
 from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import ClassVar
 
+import docx.document
+import openpyxl
 from bs4 import BeautifulSoup
+from docx.table import Table
+from docx.text.paragraph import Paragraph
+from pptx import Presentation
 
 from notebooklm.domain.models import ContextMetadata, SourceDocument
 from notebooklm.extractors.html_cleaner import clean_html_to_markdown
@@ -217,3 +223,343 @@ class HTMLParserStrategy(BaseParser):
             content=sanitized_content,
             metadata=metadata,
         )
+
+
+def _format_markdown_table(rows: list[list[str]]) -> str:
+    """Format a 2D list of row strings into a Markdown table."""
+    if not rows:
+        return ""
+    cleaned_rows = [[cell.strip().replace("\n", " ") for cell in row] for row in rows]
+    non_empty_rows = [r for r in cleaned_rows if any(cell for cell in r)]
+    if not non_empty_rows:
+        return ""
+    max_cols = max(len(r) for r in non_empty_rows)
+    if max_cols == 0:
+        return ""
+    padded_rows = [r + [""] * (max_cols - len(r)) for r in non_empty_rows]
+    header = padded_rows[0]
+    header_line = "| " + " | ".join(header) + " |"
+    separator_line = "| " + " | ".join(["---"] * max_cols) + " |"
+    data_lines = ["| " + " | ".join(r) + " |" for r in padded_rows[1:]]
+    return "\n".join([header_line, separator_line, *data_lines])
+
+
+def _get_binary_stream_and_stem(source: bytes | str | Path) -> tuple[io.BytesIO, str | None]:
+    """Helper to convert input source to BytesIO binary stream and optional file stem."""
+    if isinstance(source, Path):
+        try:
+            data = source.read_bytes()
+        except Exception as exc:
+            msg = f"Failed to read file from path {source}"
+            raise DocumentCorruptedError(msg) from exc
+        return io.BytesIO(data), source.stem
+
+    if isinstance(source, bytes):
+        return io.BytesIO(source), None
+
+    if isinstance(source, str):
+        if len(source) < _MAX_PATH_LEN and "\n" not in source:
+            path_obj = Path(source)
+            if path_obj.is_file():
+                try:
+                    data = path_obj.read_bytes()
+                except Exception as exc:
+                    msg = f"Failed to read file from path {source}"
+                    raise DocumentCorruptedError(msg) from exc
+                return io.BytesIO(data), path_obj.stem
+        return io.BytesIO(source.encode("latin-1")), None
+
+    msg = f"Unsupported source type: {type(source)}"
+    raise ParserError(msg)
+
+
+def _format_docx_paragraph(p: Paragraph) -> tuple[str, str]:
+    """Extract markdown formatted line and optional title hint from a DOCX paragraph."""
+    text = p.text.strip()
+    if not text:
+        return "", ""
+    style_name = p.style.name if p.style else ""
+    if style_name == "Title":
+        return f"# {text}", text
+    if style_name == "Subtitle":
+        return f"## {text}", ""
+    if style_name.startswith("Heading "):
+        try:
+            level = int(style_name.replace("Heading ", "").strip())
+        except ValueError:
+            return f"# {text}", text
+        else:
+            hashes = "#" * max(1, min(level, 6))
+            return f"{hashes} {text}", text
+    return text, text
+
+
+def _extract_docx_content(doc: docx.document.Document) -> tuple[str, str]:
+    """Extract markdown content lines and title hint from a DOCX document."""
+    extracted_lines: list[str] = []
+    first_heading = ""
+    for child in doc.element.body:
+        if child.tag.endswith("p"):
+            line, title_hint = _format_docx_paragraph(Paragraph(child, doc))
+            if line:
+                if title_hint and not first_heading:
+                    first_heading = title_hint
+                extracted_lines.append(line)
+        elif child.tag.endswith("tbl"):
+            t = Table(child, doc)
+            rows = [[cell.text for cell in row.cells] for row in t.rows]
+            tbl_md = _format_markdown_table(rows)
+            if tbl_md:
+                extracted_lines.append(tbl_md)
+    return "\n\n".join(extracted_lines), first_heading
+
+
+class DocxParser(BaseParser):
+    """Parser for Microsoft Word (.docx) documents."""
+
+    SUPPORTED_FORMATS: ClassVar[set[str]] = {
+        "docx",
+        "doc",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application/msword",
+    }
+
+    def supports(self, fmt: str) -> bool:
+        if not fmt:
+            return False
+        cleaned_fmt = fmt.lstrip(".").lower().strip()
+        return cleaned_fmt in self.SUPPORTED_FORMATS
+
+    def parse(
+        self,
+        source: bytes | str | Path,
+        metadata: ContextMetadata | None = None,
+    ) -> SourceDocument:
+        stream, stem = _get_binary_stream_and_stem(source)
+        try:
+            doc = docx.Document(stream)
+            raw_text, first_heading = _extract_docx_content(doc)
+            cleaned_text = _sanitize_extracted_text(raw_text)
+
+            title = metadata.title if metadata and metadata.title else first_heading
+            if not title and stem:
+                title = stem
+            if not title:
+                title = "Untitled Word Document"
+
+            if metadata is None:
+                metadata = ContextMetadata(title=title)
+            elif metadata.title != title:
+                metadata = ContextMetadata(
+                    source_url=metadata.source_url,
+                    title=title,
+                    author=metadata.author,
+                    created_at=metadata.created_at,
+                    breadcrumbs=metadata.breadcrumbs,
+                )
+
+            doc_id = f"doc_{hashlib.sha256(cleaned_text.encode('utf-8')).hexdigest()[:12]}"
+            return SourceDocument(
+                id=doc_id,
+                title=title,
+                content=cleaned_text,
+                metadata=metadata,
+            )
+        except ParserError:
+            raise
+        except Exception as exc:
+            msg = "Failed to parse DOCX document"
+            raise DocumentCorruptedError(msg) from exc
+
+
+def _extract_pptx_shape_content(shape: object, slide_title: str) -> list[str]:
+    """Extract text lines or tables from a PowerPoint shape."""
+    lines: list[str] = []
+    has_text_frame = getattr(shape, "has_text_frame", False)
+    has_table = getattr(shape, "has_table", False)
+
+    if has_text_frame:
+        text_frame = getattr(shape, "text_frame", None)
+        if text_frame:
+            for paragraph in text_frame.paragraphs:
+                text = paragraph.text.strip()
+                if text and text != slide_title:
+                    formatted = text if text.startswith(("- ", "* ")) else f"- {text}"
+                    lines.append(formatted)
+    elif has_table:
+        table = getattr(shape, "table", None)
+        if table:
+            rows = [[cell.text for cell in row.cells] for row in table.rows]
+            tbl_md = _format_markdown_table(rows)
+            if tbl_md:
+                lines.append(tbl_md)
+    return lines
+
+
+def _extract_pptx_content(prs: object) -> tuple[str, str]:
+    """Extract markdown content and title hint from a PPTX presentation."""
+    extracted_sections: list[str] = []
+    first_title = ""
+    slides = getattr(prs, "slides", [])
+    for idx, slide in enumerate(slides, start=1):
+        slide_lines: list[str] = []
+        slide_title = ""
+        shapes = getattr(slide, "shapes", [])
+        title_shape = getattr(shapes, "title", None)
+        if title_shape and getattr(title_shape, "text", None):
+            slide_title = title_shape.text.strip()
+
+        if slide_title:
+            slide_lines.append(f"# Slide {idx}: {slide_title}")
+            if not first_title:
+                first_title = slide_title
+        else:
+            slide_lines.append(f"# Slide {idx}")
+
+        for shape in shapes:
+            if title_shape and shape == title_shape:
+                continue
+            slide_lines.extend(_extract_pptx_shape_content(shape, slide_title))
+
+        extracted_sections.append("\n".join(slide_lines))
+    return "\n\n".join(extracted_sections), first_title
+
+
+class PptxParser(BaseParser):
+    """Parser for Microsoft PowerPoint (.pptx) presentations."""
+
+    SUPPORTED_FORMATS: ClassVar[set[str]] = {
+        "pptx",
+        "ppt",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "application/vnd.ms-powerpoint",
+    }
+
+    def supports(self, fmt: str) -> bool:
+        if not fmt:
+            return False
+        cleaned_fmt = fmt.lstrip(".").lower().strip()
+        return cleaned_fmt in self.SUPPORTED_FORMATS
+
+    def parse(
+        self,
+        source: bytes | str | Path,
+        metadata: ContextMetadata | None = None,
+    ) -> SourceDocument:
+        stream, stem = _get_binary_stream_and_stem(source)
+        try:
+            prs = Presentation(stream)
+            raw_text, first_title = _extract_pptx_content(prs)
+            cleaned_text = _sanitize_extracted_text(raw_text)
+
+            title = metadata.title if metadata and metadata.title else first_title
+            if not title and stem:
+                title = stem
+            if not title:
+                title = "Untitled Presentation"
+
+            if metadata is None:
+                metadata = ContextMetadata(title=title)
+            elif metadata.title != title:
+                metadata = ContextMetadata(
+                    source_url=metadata.source_url,
+                    title=title,
+                    author=metadata.author,
+                    created_at=metadata.created_at,
+                    breadcrumbs=metadata.breadcrumbs,
+                )
+
+            doc_id = f"doc_{hashlib.sha256(cleaned_text.encode('utf-8')).hexdigest()[:12]}"
+            return SourceDocument(
+                id=doc_id,
+                title=title,
+                content=cleaned_text,
+                metadata=metadata,
+            )
+        except ParserError:
+            raise
+        except Exception as exc:
+            msg = "Failed to parse PPTX presentation"
+            raise DocumentCorruptedError(msg) from exc
+
+
+def _extract_xlsx_content(wb: openpyxl.Workbook) -> tuple[str, str]:
+    """Extract markdown tabular content and title hint from an XLSX workbook."""
+    sheet_blocks: list[str] = []
+    first_sheet_title = ""
+    for sheet in wb.worksheets:
+        if sheet.sheet_state != "visible":
+            continue
+        rows: list[list[str]] = []
+        for row in sheet.iter_rows(values_only=True):
+            row_strs = [str(cell) if cell is not None else "" for cell in row]
+            if any(cell.strip() for cell in row_strs):
+                rows.append(row_strs)
+
+        if rows:
+            if not first_sheet_title:
+                first_sheet_title = sheet.title
+            tbl_md = _format_markdown_table(rows)
+            sheet_block = f"## {sheet.title}\n\n{tbl_md}"
+            sheet_blocks.append(sheet_block)
+    return "\n\n".join(sheet_blocks), first_sheet_title
+
+
+class XlsxParser(BaseParser):
+    """Parser for Microsoft Excel (.xlsx) workbooks."""
+
+    SUPPORTED_FORMATS: ClassVar[set[str]] = {
+        "xlsx",
+        "xlsm",
+        "xltx",
+        "xltm",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "application/vnd.ms-excel",
+    }
+
+    def supports(self, fmt: str) -> bool:
+        if not fmt:
+            return False
+        cleaned_fmt = fmt.lstrip(".").lower().strip()
+        return cleaned_fmt in self.SUPPORTED_FORMATS
+
+    def parse(
+        self,
+        source: bytes | str | Path,
+        metadata: ContextMetadata | None = None,
+    ) -> SourceDocument:
+        stream, stem = _get_binary_stream_and_stem(source)
+        try:
+            wb = openpyxl.load_workbook(stream, data_only=True)
+            raw_text, first_sheet_title = _extract_xlsx_content(wb)
+            cleaned_text = _sanitize_extracted_text(raw_text)
+
+            title = metadata.title if metadata and metadata.title else first_sheet_title
+            if not title and stem:
+                title = stem
+            if not title:
+                title = "Untitled Workbook"
+
+            if metadata is None:
+                metadata = ContextMetadata(title=title)
+            elif metadata.title != title:
+                metadata = ContextMetadata(
+                    source_url=metadata.source_url,
+                    title=title,
+                    author=metadata.author,
+                    created_at=metadata.created_at,
+                    breadcrumbs=metadata.breadcrumbs,
+                )
+
+            doc_id = f"doc_{hashlib.sha256(cleaned_text.encode('utf-8')).hexdigest()[:12]}"
+            return SourceDocument(
+                id=doc_id,
+                title=title,
+                content=cleaned_text,
+                metadata=metadata,
+            )
+        except ParserError:
+            raise
+        except Exception as exc:
+            msg = "Failed to parse XLSX workbook"
+            raise DocumentCorruptedError(msg) from exc
