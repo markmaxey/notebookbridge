@@ -1,0 +1,149 @@
+"""Obsidian-compatible Markdown vault exporter with YAML front matter and wikilinks."""
+
+import re
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from notebooklm.domain.models import ConsolidatedSource, SourceDocument
+
+
+class ObsidianExporter:
+    """Exporter for generating Obsidian-compatible Markdown files.
+
+    Includes YAML front matter and wikilinks formatting.
+    """
+
+    def __init__(self, sanitize_wikilinks: bool = True) -> None:  # noqa: FBT001, FBT002
+        self.sanitize_wikilinks = sanitize_wikilinks
+
+    def sanitize_filename(self, title: str, hash_prefix: str = "") -> str:
+        """Sanitize title into filesystem and Obsidian safe note name."""
+        cleaned = re.sub(r"[^\w\s-]", "", title)
+        cleaned = re.sub(r"[-\s]+", "_", cleaned).strip("_").lower()
+        if not cleaned:
+            cleaned = "untitled_note"
+        if hash_prefix:
+            cleaned = f"{cleaned}_{hash_prefix[:8]}"
+        return f"{cleaned}.md"
+
+    def _sanitize_data_uris(self, content: str) -> str:
+        """Strip or truncate embedded base64 data URIs to protect against token overflow."""
+        content = re.sub(
+            r"data:image/[^;]+;base64,[A-Za-z0-9+/=]+",
+            "[Embedded Image Data Truncated]",
+            content,
+        )
+        return re.sub(
+            r"data:[^;]+;base64,[A-Za-z0-9+/=]{100,}",
+            "[Data URI Truncated]",
+            content,
+        )
+
+    def convert_wikilinks(self, text: str) -> str:
+        """Convert breadcrumbs and chapter markers into Obsidian [[wikilink]] syntax."""
+        # Convert breadcrumbs like "Section A > Topic B" to "[[Section A]] > [[Topic B]]"
+        text = re.sub(
+            r"\b([A-Za-z0-9_-]+(?:\s+[A-Za-z0-9_-]+)*)\s*>\s*([A-Za-z0-9_-]+(?:\s+[A-Za-z0-9_-]+)*)\b",
+            r"[[\1]] > [[\2]]",
+            text,
+        )
+        # Convert references like "See Chapter 1" or "See Section 2" or "See 'Title'"
+        return re.sub(
+            r"\bSee\s+(Chapter\s+\d+|Section\s+\d+|[A-Z][a-zA-Z0-9_]*(?:\s+[A-Z0-9][a-zA-Z0-9_]*)*)",
+            r"See [[\1]]",
+            text,
+        )
+
+    def format_front_matter(self, doc: SourceDocument | ConsolidatedSource) -> str:
+        """Format document metadata into YAML front matter block."""
+        front_matter_data: dict[str, Any] = {
+            "title": doc.title,
+            "word_count": doc.word_count,
+        }
+
+        if isinstance(doc, SourceDocument):
+            hash_val = doc.content_hash.hash_value if doc.content_hash else ""
+            front_matter_data["content_hash"] = hash_val
+            front_matter_data["author"] = doc.metadata.author
+            front_matter_data["source_url"] = doc.metadata.source_url
+            front_matter_data["created_at"] = doc.metadata.created_at
+            front_matter_data["breadcrumbs"] = list(doc.metadata.breadcrumbs)
+        elif isinstance(doc, ConsolidatedSource):
+            hash_val = doc.composite_hash.hash_value if doc.composite_hash else ""
+            front_matter_data["content_hash"] = hash_val
+            front_matter_data["source_ids"] = list(doc.source_ids)
+
+        dumped = yaml.safe_dump(front_matter_data, sort_keys=False)
+        return f"---\n{dumped}---\n"
+
+    def format_document(self, doc: SourceDocument | ConsolidatedSource) -> str:
+        """Format complete Markdown document with front matter and body."""
+        front_matter = self.format_front_matter(doc)
+        content = self._sanitize_data_uris(doc.content)
+        if self.sanitize_wikilinks:
+            content = self.convert_wikilinks(content)
+
+        return f"{front_matter}\n# {doc.title}\n\n{content}\n"
+
+    def export_document(
+        self,
+        doc: SourceDocument | ConsolidatedSource,
+        vault_dir: Path | str,
+        hash_prefix: str = "",
+    ) -> Path:
+        """Export a single document to the specified vault directory."""
+        vault_path = Path(vault_dir)
+        vault_path.mkdir(parents=True, exist_ok=True)
+
+        filename = self.sanitize_filename(doc.title, hash_prefix=hash_prefix)
+        file_path = vault_path / filename
+
+        formatted_content = self.format_document(doc)
+        file_path.write_text(formatted_content, encoding="utf-8")
+        return file_path
+
+    def export_vault(
+        self,
+        documents: list[SourceDocument | ConsolidatedSource],
+        vault_dir: Path | str,
+        generate_index: bool = True,  # noqa: FBT001, FBT002
+    ) -> list[Path]:
+        """Export multiple documents to vault directory and optionally generate index."""
+        vault_path = Path(vault_dir)
+        vault_path.mkdir(parents=True, exist_ok=True)
+
+        exported_paths: list[Path] = []
+        used_filenames: set[str] = set()
+
+        for doc in documents:
+            base_filename = self.sanitize_filename(doc.title)
+            if base_filename in used_filenames:
+                h_val = (
+                    doc.content_hash.hash_value
+                    if isinstance(doc, SourceDocument) and doc.content_hash
+                    else (
+                        doc.composite_hash.hash_value
+                        if isinstance(doc, ConsolidatedSource) and doc.composite_hash
+                        else doc.id
+                    )
+                )
+                exported = self.export_document(doc, vault_path, hash_prefix=h_val)
+            else:
+                exported = self.export_document(doc, vault_path)
+            used_filenames.add(exported.name)
+            exported_paths.append(exported)
+
+        if generate_index:
+            index_path = vault_path / "_Vault_Index.md"
+            index_front_matter = yaml.safe_dump(
+                {"title": "Vault Index", "doc_count": len(documents)},
+                sort_keys=False,
+            )
+            links = "\n".join(f"- [[{doc.title}]]" for doc in documents)
+            index_content = f"---\n{index_front_matter}---\n\n# Vault Index\n\n{links}\n"
+            index_path.write_text(index_content, encoding="utf-8")
+            exported_paths.append(index_path)
+
+        return exported_paths
