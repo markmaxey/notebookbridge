@@ -84,33 +84,33 @@ Where:
 
 ---
 
-### Layer 6: Disk-Backed Persistent Vector Store & Batch Ingestion (v1.2.0 Planned)
+### Layer 6: Disk-Backed Persistent Vector Store & Batch Ingestion (v1.2.0 Completed)
 *Depends on Layer 4 vector models.*
 
 | Rank | Feature / Epic | CoD | Job Size | WSJF | Status |
 | :---: | :--- | :---: | :---: | :---: | :--- |
-| **6.1** | **Disk-Backed SQLite Vector Store (`sqlite_vector_store.py`)** | 36 | 3 | **12.00** | Planned (v1.2.0 Task 1) |
-| **6.2** | **Vectorized Similarity Computation & Batch Ingestion** | 33 | 3 | **11.00** | Planned (v1.2.0 Task 1) |
+| **6.1** | **Disk-Backed SQLite Vector Store (`sqlite_vector_store.py`)** | 36 | 3 | **12.00** | Completed (`master`) |
+| **6.2** | **Vectorized Similarity Computation & Batch Ingestion** | 33 | 3 | **11.00** | Completed (`master`) |
 
 ---
 
-### Layer 7: Hardened WebSockets Hub & Real-Time Metrics Gateway (v1.2.0 Planned)
+### Layer 7: Hardened WebSockets Hub & Real-Time Metrics Gateway (v1.2.0 Completed)
 *Depends on Layer 5 WebSockets hub.*
 
 | Rank | Feature / Epic | CoD | Job Size | WSJF | Status |
 | :---: | :--- | :---: | :---: | :---: | :--- |
-| **7.1** | **Hardened Async Subscriber Event Hub (`hardened_event_hub.py`)** | 30 | 2 | **15.00** | Planned (v1.2.0 Task 2) |
-| **7.2** | **System Metrics Collector & REST/WS Metrics Router (`routers/metrics.py`)** | 26 | 2 | **13.00** | Planned (v1.2.0 Task 2) |
+| **7.1** | **Hardened Async Subscriber Event Hub (`hardened_event_hub.py`)** | 30 | 2 | **15.00** | Completed (`master`) |
+| **7.2** | **System Metrics Collector & REST/WS Metrics Router (`routers/metrics.py`)** | 26 | 2 | **13.00** | Completed (`master`) |
 
 ---
 
-### Layer 8: Infrastructure Resilience & Atomic State Hardening (v1.2.0 Planned)
+### Layer 8: Infrastructure Resilience & Atomic State Hardening (v1.2.0 Completed)
 *Depends on Layer 0 state store and Layer 2 OCR engine.*
 
 | Rank | Feature / Epic | CoD | Job Size | WSJF | Status |
 | :---: | :--- | :---: | :---: | :---: | :--- |
-| **8.1** | **Atomic File State Persistence (`atomic_json_state.py`)** | 32 | 2 | **16.00** | Planned (v1.2.0 Task 3) |
-| **8.2** | **Subprocess Execution Guard with Timeouts (`ocr_engine.py`)** | 24 | 2 | **12.00** | Planned (v1.2.0 Task 3) |
+| **8.1** | **Atomic File State Persistence (`atomic_json_state.py`)** | 32 | 2 | **16.00** | Completed (`master`) |
+| **8.2** | **Subprocess Execution Guard with Timeouts (`ocr_engine.py`)** | 24 | 2 | **12.00** | Completed (`master`) |
 
 ## Status
 Accepted (Updated for v1.1.0 & v1.2.0 Roadmap).
