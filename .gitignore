@@ -42,3 +42,8 @@ htmlcov/
 # Worktrees
 .worktrees/
 worktrees/
+
+# Test env & credentials (Zero-PII)
+.env.test
+.env.live
+*.credential.json
