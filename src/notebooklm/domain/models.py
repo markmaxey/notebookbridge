@@ -50,6 +50,15 @@ class ContextMetadata:
     author: str = ""
     created_at: str = ""
     breadcrumbs: tuple[str, ...] = field(default_factory=tuple)
+    filename: str = ""
+    content_type: str = ""
+    file_size: int = 0
+    sender: str = ""
+    subject: str = ""
+    date: str = ""
+    is_attachment: bool = False
+    is_cached: bool = False
+    is_local: bool = False
 
     def __post_init__(self) -> None:
         if not self.created_at:
@@ -118,6 +127,36 @@ class SourceDocument:
     def word_count(self) -> int:
         """Returns the word count of the document content."""
         return len(self.content.split())
+
+    @property
+    def is_attachment(self) -> bool:
+        """Returns True if the document is an email attachment."""
+        return self.metadata.is_attachment if self.metadata else False
+
+    @property
+    def filename(self) -> str:
+        """Returns the attachment filename if present."""
+        return self.metadata.filename if self.metadata else ""
+
+    @property
+    def content_type(self) -> str:
+        """Returns the MIME content type if present."""
+        return self.metadata.content_type if self.metadata else ""
+
+    @property
+    def file_size(self) -> int:
+        """Returns the attachment file size in bytes if present."""
+        return self.metadata.file_size if self.metadata else 0
+
+    @property
+    def is_cached(self) -> bool:
+        """Returns True if document is cached."""
+        return self.metadata.is_cached if self.metadata else False
+
+    @property
+    def is_local(self) -> bool:
+        """Returns True if document is stored locally."""
+        return self.metadata.is_local if self.metadata else False
 
 
 @dataclass(frozen=True)

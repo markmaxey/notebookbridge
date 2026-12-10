@@ -2,7 +2,7 @@
 
 from notebooklm.services.benchmarks import BenchmarkResult, SystemBenchmarkRunner
 from notebooklm.services.bundle_optimizer import BundleOptimizer
-from notebooklm.services.consolidation import ConsolidationService
+from notebooklm.services.consolidation import ConsolidationMode, ConsolidationService
 from notebooklm.services.deduplication_service import DeduplicationService
 from notebooklm.services.event_hub import EventHub, PipelineEvent
 from notebooklm.services.hardened_event_hub import HardenedEventHub
@@ -20,6 +20,7 @@ from notebooklm.services.validation import PreflightValidator, ValidationResult
 __all__ = [
     "BenchmarkResult",
     "BundleOptimizer",
+    "ConsolidationMode",
     "ConsolidationService",
     "DeduplicationService",
     "EthicalCrawlingPolicy",

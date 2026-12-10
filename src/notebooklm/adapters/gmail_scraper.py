@@ -1,0 +1,273 @@
+"""Gmail Sent Mail & Attachment Scraper for extracting emails into SourceDocument objects."""
+
+import contextlib
+import email
+import imaplib
+import mimetypes
+from email.message import Message
+from typing import Any
+
+from notebooklm.domain.models import ContextMetadata, SourceDocument
+from notebooklm.extractors.html_cleaner import clean_html_to_markdown
+
+MIN_TUPLE_LEN = 2
+
+
+class GmailScraperError(Exception):
+    """Base exception for Gmail attachment scraper errors."""
+
+
+class GmailAuthenticationError(GmailScraperError):
+    """Raised when Gmail IMAP authentication fails."""
+
+
+class GmailConnectionError(GmailScraperError):
+    """Raised when Gmail IMAP connection fails."""
+
+
+class GmailAttachmentScraper:
+    """IMAP/Gmail scraper for selecting folders/labels and extracting email body and attachments."""
+
+    DEFAULT_HOST = "imap.gmail.com"
+    DEFAULT_PORT = 993
+
+    def __init__(
+        self,
+        username: str,
+        password: str,
+        host: str = DEFAULT_HOST,
+        port: int = DEFAULT_PORT,
+        client: Any | None = None,  # noqa: ANN401
+    ) -> None:
+        self.username = username
+        self.password = password
+        self.host = host
+        self.port = port
+        self._client = client
+
+    def connect(self) -> None:
+        """Establish IMAP SSL connection and authenticate with Gmail."""
+        if self._client is None:
+            try:
+                self._client = imaplib.IMAP4_SSL(self.host, self.port)
+            except (imaplib.IMAP4.error, OSError) as exc:
+                msg = f"Failed to connect to IMAP server {self.host}:{self.port}"
+                raise GmailConnectionError(msg) from exc
+
+        try:
+            if hasattr(self._client, "login"):
+                self._client.login(self.username, self.password)
+        except imaplib.IMAP4.error as exc:
+            msg = f"Authentication failed for user {self.username}"
+            raise GmailAuthenticationError(msg) from exc
+        except OSError as exc:
+            msg = f"Connection error during login: {exc}"
+            raise GmailConnectionError(msg) from exc
+
+    def disconnect(self) -> None:
+        """Close mailbox and logout from IMAP server."""
+        if self._client is not None:
+            with contextlib.suppress(Exception):
+                self._client.close()
+            with contextlib.suppress(Exception):
+                self._client.logout()
+            self._client = None
+
+    def select_folder(self, folder_name: str = "[Gmail]/Sent Mail") -> bool:
+        """Select an IMAP folder or label.
+
+        Args:
+            folder_name: Target folder or label (e.g. '[Gmail]/Sent Mail', 'INBOX').
+
+        Returns:
+            True if folder selection succeeded, False otherwise.
+        """
+        if self._client is None:
+            self.connect()
+
+        if self._client is None:
+            msg = "IMAP client connection could not be established."
+            raise GmailConnectionError(msg)
+
+        formatted_folder = (
+            folder_name
+            if (folder_name.startswith('"') and folder_name.endswith('"'))
+            else f'"{folder_name}"'
+        )
+
+        status, _ = self._client.select(formatted_folder)
+        if status != "OK":
+            status, _ = self._client.select(folder_name)
+        return status == "OK"
+
+    def fetch_attachments(
+        self,
+        folder_name: str = "[Gmail]/Sent Mail",
+        query: str = "ALL",
+        limit: int | None = None,
+        *,
+        include_body: bool = True,
+    ) -> list[SourceDocument]:
+        """Fetch email messages from specified folder/label and parse into SourceDocuments.
+
+        Args:
+            folder_name: Folder or label to scrape.
+            query: IMAP search criteria string.
+            limit: Maximum number of messages to process.
+            include_body: Whether to include the main email body text as a document.
+
+        Returns:
+            List of SourceDocument instances representing email body and attachments.
+        """
+        if not self.select_folder(folder_name):
+            return []
+
+        if self._client is None:
+            return []
+
+        status, data = self._client.search(None, query)
+        if status != "OK" or not data or not data[0]:
+            return []
+
+        msg_ids = data[0].split()
+        if limit is not None:
+            msg_ids = msg_ids[:limit]
+
+        documents: list[SourceDocument] = []
+        for msg_id_bytes in msg_ids:
+            msg_id = (
+                msg_id_bytes.decode("utf-8")
+                if isinstance(msg_id_bytes, bytes)
+                else str(msg_id_bytes)
+            )
+            fetch_status, fetch_data = self._client.fetch(msg_id, "(RFC822)")
+            if fetch_status != "OK" or not fetch_data:
+                continue
+
+            raw_bytes: bytes | None = None
+            for item in fetch_data:
+                if (
+                    isinstance(item, tuple)
+                    and len(item) >= MIN_TUPLE_LEN
+                    and isinstance(item[1], bytes)
+                ):
+                    raw_bytes = item[1]
+                    break
+
+            if raw_bytes:
+                docs = self.parse_raw_email(
+                    raw_bytes,
+                    message_id=msg_id,
+                    folder_name=folder_name,
+                    include_body=include_body,
+                )
+                documents.extend(docs)
+
+        return documents
+
+    def parse_raw_email(
+        self,
+        raw_mime: str | bytes,
+        message_id: str = "",
+        folder_name: str = "[Gmail]/Sent Mail",
+        *,
+        include_body: bool = True,
+    ) -> list[SourceDocument]:
+        """Parse raw MIME payload into SourceDocument instances for body and attachments."""
+        msg = (
+            email.message_from_string(raw_mime)
+            if isinstance(raw_mime, str)
+            else email.message_from_bytes(raw_mime)
+        )
+
+        sender = msg.get("From", "")
+        subject = msg.get("Subject", "")
+        date_str = msg.get("Date", "")
+        msg_id = message_id or msg.get("Message-ID", "msg")
+
+        body_text, body_html, attachment_parts = self._extract_parts(msg)
+        docs: list[SourceDocument] = []
+
+        if include_body:
+            content = body_text or (clean_html_to_markdown(body_html) if body_html else "")
+            body_meta = ContextMetadata(
+                source_url=f"gmail://{folder_name}/{msg_id}",
+                title=subject or f"Email from {sender}",
+                author=sender,
+                created_at=date_str,
+                sender=sender,
+                subject=subject,
+                date=date_str,
+                is_attachment=False,
+            )
+            docs.append(
+                SourceDocument(
+                    id=f"gmail_{msg_id}_body",
+                    title=subject or f"Email from {sender}",
+                    content=content or f"Subject: {subject}",
+                    metadata=body_meta,
+                )
+            )
+
+        for idx, (att_name, c_type, payload) in enumerate(attachment_parts, start=1):
+            file_size = len(payload)
+            att_content = (
+                payload.decode("utf-8", errors="replace")
+                if c_type.startswith("text/")
+                else f"Attachment binary content for {att_name} ({c_type}, {file_size} bytes)"
+            )
+            att_meta = ContextMetadata(
+                source_url=f"gmail://{folder_name}/{msg_id}/{att_name}",
+                title=att_name,
+                author=sender,
+                created_at=date_str,
+                filename=att_name,
+                content_type=c_type,
+                file_size=file_size,
+                sender=sender,
+                subject=subject,
+                date=date_str,
+                is_attachment=True,
+            )
+            docs.append(
+                SourceDocument(
+                    id=f"gmail_{msg_id}_att_{idx}",
+                    title=att_name,
+                    content=att_content,
+                    metadata=att_meta,
+                )
+            )
+
+        return docs
+
+    @staticmethod
+    def _extract_parts(msg: Message) -> tuple[str, str, list[tuple[str, str, bytes]]]:
+        body_text = ""
+        body_html = ""
+        attachments: list[tuple[str, str, bytes]] = []
+
+        for part in msg.walk():
+            content_type = part.get_content_type()
+            disposition = str(part.get("Content-Disposition", ""))
+            filename = part.get_filename()
+
+            if part.is_multipart():
+                continue
+
+            payload = part.get_payload(decode=True)
+            if not isinstance(payload, bytes):
+                continue
+
+            if "attachment" in disposition or filename:
+                att_name = filename or "attachment"
+                guessed_type, _ = mimetypes.guess_type(att_name)
+                c_type = content_type or guessed_type or "application/octet-stream"
+                attachments.append((att_name, c_type, payload))
+            elif content_type == "text/plain" and not body_text:
+                charset = part.get_content_charset() or "utf-8"
+                body_text = payload.decode(charset, errors="replace")
+            elif content_type == "text/html" and not body_html:
+                charset = part.get_content_charset() or "utf-8"
+                body_html = payload.decode(charset, errors="replace")
+
+        return body_text, body_html, attachments

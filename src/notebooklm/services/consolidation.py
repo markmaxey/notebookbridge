@@ -3,9 +3,18 @@
 import hashlib
 import re
 from collections.abc import Sequence
+from enum import Enum
 
 from notebooklm.domain.exceptions import ConsolidationError
 from notebooklm.domain.models import ConsolidatedSource, SourceDocument
+
+
+class ConsolidationMode(Enum):
+    """Execution mode for consolidating source documents."""
+
+    CONSOLIDATE_ONLY = "consolidate_only"
+    FILL_CAPACITY = "fill_capacity"
+    FULL_SYNC = "full_sync"
 
 
 class ConsolidationService:
@@ -26,6 +35,8 @@ class ConsolidationService:
         documents: Sequence[SourceDocument],
         notebook_name: str = "default",
         max_words: int | None = None,
+        mode: ConsolidationMode = ConsolidationMode.FULL_SYNC,
+        target_capacity: int = 50,
     ) -> list[ConsolidatedSource]:
         """Consolidate source documents into one or more ConsolidatedSource aggregate bundles.
 
@@ -33,6 +44,8 @@ class ConsolidationService:
             documents: Sequence of SourceDocument items to consolidate.
             notebook_name: Target notebook name for naming bundles.
             max_words: Maximum word count cap per bundle. Defaults to self.default_max_words.
+            mode: Consolidation execution mode (CONSOLIDATE_ONLY, FILL_CAPACITY, FULL_SYNC).
+            target_capacity: Maximum number of raw sources to include when in FILL_CAPACITY mode.
 
         Returns:
             List of ConsolidatedSource aggregate objects.
@@ -46,6 +59,10 @@ class ConsolidationService:
             raise ConsolidationError(msg)
 
         if not documents:
+            return []
+
+        target_docs = self._filter_documents_by_mode(documents, mode, target_capacity)
+        if not target_docs:
             return []
 
         bundles: list[ConsolidatedSource] = []
@@ -76,7 +93,7 @@ class ConsolidationService:
             current_parts = []
             current_word_count = 0
 
-        for doc in documents:
+        for doc in target_docs:
             formatted_doc = self._format_doc_markdown(doc)
             doc_words = len(formatted_doc.split())
 
@@ -109,14 +126,46 @@ class ConsolidationService:
         flush_bundle()
         return bundles
 
+    @classmethod
+    def _filter_documents_by_mode(
+        cls,
+        documents: Sequence[SourceDocument],
+        mode: ConsolidationMode,
+        target_capacity: int,
+    ) -> list[SourceDocument]:
+        if mode == ConsolidationMode.CONSOLIDATE_ONLY:
+            return [doc for doc in documents if cls._is_local_or_cached(doc)]
+        if mode == ConsolidationMode.FILL_CAPACITY:
+            return list(documents)[:target_capacity]
+        return list(documents)
+
     def process_documents(
         self,
         documents: Sequence[SourceDocument],
         notebook_name: str = "default",
         max_words: int | None = None,
+        mode: ConsolidationMode = ConsolidationMode.FULL_SYNC,
+        target_capacity: int = 50,
     ) -> list[ConsolidatedSource]:
         """Alias for consolidate to support process_documents terminology."""
-        return self.consolidate(documents, notebook_name=notebook_name, max_words=max_words)
+        return self.consolidate(
+            documents,
+            notebook_name=notebook_name,
+            max_words=max_words,
+            mode=mode,
+            target_capacity=target_capacity,
+        )
+
+    @staticmethod
+    def _is_local_or_cached(doc: SourceDocument) -> bool:
+        if doc.is_cached or doc.is_local:
+            return True
+        url = (doc.url or (doc.metadata.source_url if doc.metadata else "")).lower()
+        if not url:
+            return True
+        if url.startswith(("file://", "local://", "cache://")):
+            return True
+        return not url.startswith(("http://", "https://", "imap://", "email://", "ftp://"))
 
     @staticmethod
     def _format_doc_markdown(doc: SourceDocument) -> str:
