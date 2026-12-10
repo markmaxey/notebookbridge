@@ -1,5 +1,7 @@
 """Local RAG Pipeline Service for context retrieval, prompt construction, and answer synthesis."""
 
+from __future__ import annotations
+
 from typing import Any
 
 from notebooklm.domain.vector import (
@@ -51,8 +53,11 @@ class CitationTracker:
                     "source_id": chunk.source_id,
                     "chunk_id": chunk.chunk_id,
                     "score": res.score,
+                    "chunk_index": chunk.chunk_index,
                     "start_char": chunk.start_char,
                     "end_char": chunk.end_char,
+                    "token_count": chunk.token_count,
+                    "metadata": chunk.metadata,
                 }
             )
         return citations
@@ -61,13 +66,22 @@ class CitationTracker:
 class RAGPipelineService:
     """Orchestrates vector retrieval, prompt building, citation tracking, and answer synthesis."""
 
-    def __init__(self, vector_engine: VectorSearchEngine | None = None) -> None:
-        """Initialize RAGPipelineService with an optional VectorSearchEngine."""
+    def __init__(
+        self,
+        vector_engine: VectorSearchEngine | None = None,
+        prompt_builder: PromptBuilder | None = None,
+        citation_tracker: CitationTracker | None = None,
+    ) -> None:
+        """Initialize RAGPipelineService with optional VectorSearchEngine and helpers."""
         self.vector_engine: VectorSearchEngine = (
             vector_engine if vector_engine is not None else VectorSearchEngine()
         )
-        self.prompt_builder = PromptBuilder()
-        self.citation_tracker = CitationTracker()
+        self.prompt_builder: PromptBuilder = (
+            prompt_builder if prompt_builder is not None else PromptBuilder()
+        )
+        self.citation_tracker: CitationTracker = (
+            citation_tracker if citation_tracker is not None else CitationTracker()
+        )
 
     def build_prompt(self, query: str, context_chunks: list[SearchResult]) -> str:
         """Delegate prompt construction to PromptBuilder."""
@@ -76,7 +90,7 @@ class RAGPipelineService:
     def synthesize_answer(self, query: str, context_chunks: list[SearchResult]) -> str:
         """Synthesize answer text based on query and retrieved context chunks."""
         if not context_chunks:
-            return f"No relevant context found to answer the query: '{query}'."
+            return f"No relevant context found for query '{query}'."
 
         summaries: list[str] = [
             f"[{res.chunk.source_id}] {res.chunk.text}" for res in context_chunks
