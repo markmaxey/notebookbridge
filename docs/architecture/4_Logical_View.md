@@ -116,6 +116,11 @@ classDiagram
         +encrypt_preset(preset_json: str, passphrase: str) bytes
         +decrypt_preset(vault_bytes: bytes, passphrase: str) str
     }
+
+    class SourcePruningEngine {
+        +min_relevance_score: float
+        +prune_and_compact(documents: list, config: dict) list
+    }
 ```
 
 ---

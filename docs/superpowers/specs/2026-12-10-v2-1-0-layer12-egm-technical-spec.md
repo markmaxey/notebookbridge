@@ -7,6 +7,7 @@ Layer 12 introduces four major features to NotebookBridge:
 2. **Semantic Topic Clustering & Auto-Categorization Pipeline (`12.2`)**: Groups extracted `SourceDocument` entities into thematic sub-bundles based on term-frequency vector similarity before consolidation into target notebooks.
 3. **Bidirectional Multi-Target Sync & Webhook Relay Hub (`12.3`)**: Dispatches async webhooks and sync events to remote endpoints (Obsidian, Notion, GitHub, custom HTTP webhooks) on source consolidation.
 4. **Encrypted Team Bundle Exporter & RBAC Workspace Vault (`12.4`)**: Client-side AES-256 / Fernet encrypted packaging for preset bundles and shared team workspace configurations with role-based access control metadata.
+5. **Source Pruning & Automatic Bundle Compaction Engine (`12.5`)**: 3-tier content filtering pipeline (metadata rules, pattern scrubbing, semantic relevance filtering) that purges unwanted content and automatically re-packs/compacts remaining sources into size-optimized consolidated bundles.
 
 ---
 
@@ -42,6 +43,14 @@ Layer 12 introduces four major features to NotebookBridge:
   - Encrypt preset pipeline configurations and consolidated archive bundles using `Fernet` / `AES-256` key derivation (PBKDF2 HMAC SHA-256).
   - Embed RBAC permissions metadata (`owner`, `read_only`, `allowed_roles`) into the `.vault` envelope header.
   - Provide safe decrypt and load methods with passkey validation.
+
+### 12.5 Source Pruning & Compaction Engine (`src/notebooklm/services/pruning_service.py`)
+
+- **Domain Responsibilities**:
+  - Filter `SourceDocument` collections using metadata filters (domain blacklists, age bounds, word count/boilerplate ratios).
+  - Scrub regex noise patterns from text bodies.
+  - Filter documents by semantic relevance threshold (`min_relevance_score: float = 0.4`).
+  - Automatically invoke `ConsolidationService.consolidate()` to re-compact valid documents into size-optimized bundles and update state hashes.
 
 ---
 
