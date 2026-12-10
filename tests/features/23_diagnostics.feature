@@ -7,3 +7,11 @@ Feature: PII-Free Diagnostic Support Exporter
     And errors.log inside the archive should have "user@example.com" replaced with "[REDACTED_EMAIL]"
     And errors.log inside the archive should have "Bearer secret123" replaced with "[REDACTED_TOKEN]"
     And errors.log inside the archive should have "/home/testuser/secret" replaced with "[REDACTED_PATH]"
+
+  Scenario: Sanitizer scrubs quoted JSON passwords, macOS home paths, tagged emails, and base64 tokens
+    Given raw log text containing quoted password '"secret": "dummy_value_123"', macOS path '/Users/macuser/docs', tagged email 'john+dev@example.com', and base64 token 'Bearer abc+def/123==' # pragma: allowlist secret
+    When I sanitize the raw log text
+    Then the sanitized text should not contain "dummy_value_123"
+    And the sanitized text should not contain "/Users/macuser/docs"
+    And the sanitized text should not contain "john+dev@example.com"
+    And the sanitized text should not contain "abc+def/123=="

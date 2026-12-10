@@ -92,6 +92,28 @@ def verify_cloud_files(context: dict) -> None:
     assert "Archive content" in synced_file.read_text(encoding="utf-8")
 
 
+@given(
+    parsers.parse('a symlink pointing outside the archive directory exists for "{account_id}"'),
+)
+def create_external_symlink(context: dict, account_id: str) -> None:  # noqa: ARG001
+    temp_dir = context["temp_dir"]
+    archive_dir = context["profile"].archive_dir
+
+    secret_file = temp_dir / "secret.txt"
+    secret_file.write_text("SENSITIVE_DATA", encoding="utf-8")
+
+    symlink_path = archive_dir / "symlink_secret.txt"
+    symlink_path.symlink_to(secret_file)
+
+
+@then("the symlinked external file should not be copied to the cloud target directory")
+def verify_symlink_not_copied(context: dict) -> None:
+    cloud_dir = context["profile"].cloud_target_dir
+    assert cloud_dir is not None
+    copied_symlink = cloud_dir / "symlink_secret.txt"
+    assert not copied_symlink.exists()
+
+
 @then(parsers.parse('switching active profile to "{account_id}" should update active_profile'))
 def switch_active_profile(context: dict, account_id: str) -> None:
     gateway = context["gateway"]

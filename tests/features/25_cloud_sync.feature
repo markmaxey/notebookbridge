@@ -12,3 +12,9 @@ Feature: Optional Cloud Sync and Multi-Account Profile Gateway
     Then the sync result status should be "SUCCESS"
     And the files should exist in the cloud target directory
     And switching active profile to "personal_acc" should update active_profile
+
+  Scenario: Cloud sync ignores symlinks and prevents path traversal
+    Given an account profile "secure_acc" with cloud sync enabled and target folder set
+    And a symlink pointing outside the archive directory exists for "secure_acc"
+    When I trigger cloud sync for "secure_acc"
+    Then the symlinked external file should not be copied to the cloud target directory

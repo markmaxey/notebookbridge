@@ -30,6 +30,7 @@ class TrayScheduler:
         self._status = TraySchedulerStatus.STOPPED
         self._sync_count = 0
         self._lock = threading.Lock()
+        self._exec_lock = threading.Lock()
         self._stop_event = threading.Event()
         self._pause_event = threading.Event()
         self._thread: threading.Thread | None = None
@@ -82,12 +83,15 @@ class TrayScheduler:
             self._stop_event.set()
             self._pause_event.clear()
 
-        if self._thread and self._thread.is_alive():
+        if self._thread and self._thread.is_alive() and threading.current_thread() != self._thread:
             self._thread.join(timeout=2.0)
 
     def trigger_now(self) -> bool:
-        """Trigger immediate sync execution outside interval timer."""
+        """Trigger immediate sync execution outside interval timer using execution lock."""
         if not self.sync_callback:
+            return False
+        if not self._exec_lock.acquire(blocking=False):
+            logger.info("Sync execution already in progress, skipping trigger_now.")
             return False
         try:
             self.sync_callback()
@@ -98,6 +102,8 @@ class TrayScheduler:
             with self._lock:
                 self._sync_count += 1
             return True
+        finally:
+            self._exec_lock.release()
 
     def _run_loop(self) -> None:
         """Background thread execution loop."""
@@ -106,6 +112,7 @@ class TrayScheduler:
                 not self._pause_event.is_set()
                 and self.status == TraySchedulerStatus.RUNNING
                 and self.sync_callback
+                and self._exec_lock.acquire(blocking=False)
             ):
                 try:
                     self.sync_callback()
@@ -113,6 +120,8 @@ class TrayScheduler:
                         self._sync_count += 1
                 except Exception as err:  # noqa: BLE001
                     logger.warning("Error in background scheduler execution loop: %s", err)
+                finally:
+                    self._exec_lock.release()
             # Sleep in short increments to allow rapid responsive shutdown
             step = 0.02
             elapsed = 0.0
@@ -133,9 +142,17 @@ class SystemTrayAdapter:
         self.notification_handler = notification_handler
 
     def notify(self, title: str, message: str) -> None:
-        """Dispatch desktop notification via handler or stdout fallback."""
+        """Dispatch desktop notification via handler or logger fallback."""
         if self.notification_handler:
-            self.notification_handler(title, message)
+            try:
+                self.notification_handler(title, message)
+            except Exception as err:  # noqa: BLE001
+                logger.warning(
+                    "Notification handler raised exception, falling back to logger: %s", err
+                )
+                logger.info("Notification: %s - %s", title, message)
+        else:
+            logger.info("Notification: %s - %s", title, message)
 
     def get_menu_actions(self) -> list[str]:
         """Return system tray menu options list."""

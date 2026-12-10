@@ -73,3 +73,25 @@ def verify_redacted_text(context: dict, original: str, redacted: str) -> None:
         content = zf.read("errors.log").decode("utf-8")
         assert original not in content
         assert redacted in content
+
+
+@given(
+    parsers.parse(
+        "raw log text containing quoted password '{pass_text}', macOS path '{mac_path}', "
+        "tagged email '{tagged_email}', and base64 token '{token_text}'"
+    ),
+    target_fixture="context",
+)
+def create_raw_log_text(pass_text: str, mac_path: str, tagged_email: str, token_text: str) -> dict:
+    raw = f"Log entry: {pass_text}, location: {mac_path}, user: {tagged_email}, auth: {token_text}"
+    return {"raw": raw, "sanitized": None}
+
+
+@when("I sanitize the raw log text")
+def sanitize_log_text(context: dict) -> None:
+    context["sanitized"] = sanitize_pii(context["raw"])
+
+
+@then(parsers.parse('the sanitized text should not contain "{text}"'))
+def verify_text_not_present(context: dict, text: str) -> None:
+    assert text not in context["sanitized"]

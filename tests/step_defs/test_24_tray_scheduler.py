@@ -99,3 +99,37 @@ def verify_menu_actions(context: dict, a1: str, a2: str, a3: str, a4: str) -> No
     actions = context["adapter"].get_menu_actions()
     for expected in [a1, a2, a3, a4]:
         assert expected in actions
+
+
+@given("a system tray adapter without a notification handler", target_fixture="context")
+def create_headless_tray_adapter() -> dict:
+    scheduler = TrayScheduler(interval_seconds=1.0, sync_callback=lambda: None)
+    adapter = SystemTrayAdapter(scheduler=scheduler, notification_handler=None)
+    return {"adapter": adapter, "no_exception": True}
+
+
+@given("a background tray scheduler with a sync callback", target_fixture="context")
+def create_scheduler_for_trigger() -> dict:
+    counter = {"count": 0}
+
+    def cb() -> None:
+        counter["count"] += 1
+
+    scheduler = TrayScheduler(interval_seconds=10.0, sync_callback=cb)
+    return {"scheduler": scheduler, "counter": counter}
+
+
+@when("trigger_now is invoked")
+def invoke_trigger_now(context: dict) -> None:
+    context["result"] = context["scheduler"].trigger_now()
+
+
+@then("no exception should be raised")
+def verify_no_exception(context: dict) -> None:
+    assert context.get("no_exception", True) is True
+
+
+@then("trigger_now should return true and increment sync count")
+def verify_trigger_now_success(context: dict) -> None:
+    assert context["result"] is True
+    assert context["scheduler"].sync_count == 1

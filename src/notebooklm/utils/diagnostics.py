@@ -8,13 +8,14 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
-EMAIL_REGEX = re.compile(r"[\w\.-]+@[\w\.-]+\.\w+")
-TOKEN_REGEX = re.compile(r"Bearer\s+[A-Za-z0-9_\-\.]+", re.IGNORECASE)
+EMAIL_REGEX = re.compile(r"[a-zA-Z0-9_\-\.\+]+@[a-zA-Z0-9_\-\.]+\.[a-zA-Z]+")
+TOKEN_REGEX = re.compile(r"Bearer\s+[A-Za-z0-9_\-\.\+\/=]+", re.IGNORECASE)
 PATH_REGEX = re.compile(
-    r"(/home/[a-zA-Z0-9_\-]+(?:/[^\s,;'\"]*)?|[A-Za-z]:\\[Uu]sers\\[a-zA-Z0-9_\-]+(?:\\[^\s,;'\"]*)?)"
+    r"((?:/home|/Users)/[a-zA-Z0-9_\-\.]+(?:/[^\s,;'\"]*)?|[A-Za-z]:\\[Uu]sers\\[a-zA-Z0-9_\-\.]+(?:\\[^\s,;'\"]*)?)"
 )
 SECRET_KEY_REGEX = re.compile(
-    r"(?:password|passwd|secret|api_key|token)\s*[:=]\s*[^\s,;'\"]+", re.IGNORECASE
+    r'((?:(?:"?\b(?:password|passwd|secret|api_key|token)"?))\s*[:=]\s*)(?:"[^"]*"|\'[^\']*\'|[^\s,;]+)',
+    re.IGNORECASE,
 )
 
 
@@ -23,10 +24,7 @@ def sanitize_pii(text: str) -> str:
     sanitized = EMAIL_REGEX.sub("[REDACTED_EMAIL]", text)
     sanitized = TOKEN_REGEX.sub("[REDACTED_TOKEN]", sanitized)
     sanitized = PATH_REGEX.sub("[REDACTED_PATH]", sanitized)
-    return SECRET_KEY_REGEX.sub(
-        lambda m: m.group(0).split("=")[0].split(":")[0] + "=[REDACTED_SECRET]",
-        sanitized,
-    )
+    return SECRET_KEY_REGEX.sub(r"\1[REDACTED_SECRET]", sanitized)
 
 
 class DiagnosticExporter:

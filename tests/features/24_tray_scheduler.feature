@@ -16,3 +16,13 @@ Feature: System Tray Adapter and Background Scheduler
     When a notification is dispatched with title "Sync Complete" and message "Synced 5 files"
     Then the notification handler should receive title "Sync Complete" and message "Synced 5 files"
     And the menu actions list should contain "Start/Pause", "Sync Now", "Export Diagnostics", and "Exit"
+
+  Scenario: System tray adapter falls back gracefully when handler is missing or throws error
+    Given a system tray adapter without a notification handler
+    When a notification is dispatched with title "Sync Alert" and message "Headless run"
+    Then no exception should be raised
+
+  Scenario: Trigger now uses execution mutex to prevent concurrent sync callback execution
+    Given a background tray scheduler with a sync callback
+    When trigger_now is invoked
+    Then trigger_now should return true and increment sync count

@@ -85,17 +85,26 @@ class CloudSyncGateway:
         target_dir = profile.cloud_target_dir
         target_dir.mkdir(parents=True, exist_ok=True)
 
+        resolved_archive = profile.archive_dir.resolve()
+        resolved_target = target_dir.resolve()
+
         synced_files: list[str] = []
         total_bytes = 0
 
         for file_path in profile.archive_dir.rglob("*"):
-            if file_path.is_file():
-                rel_path = file_path.relative_to(profile.archive_dir)
-                dest_path = target_dir / rel_path
-                dest_path.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(file_path, dest_path)
-                synced_files.append(str(rel_path))
-                total_bytes += file_path.stat().st_size
+            if file_path.is_symlink() or not file_path.is_file():
+                continue
+            real_file = file_path.resolve()
+            if not real_file.is_relative_to(resolved_archive):
+                continue
+            rel_path = file_path.relative_to(profile.archive_dir)
+            dest_path = (target_dir / rel_path).resolve()
+            if not dest_path.is_relative_to(resolved_target):
+                continue
+            dest_path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(real_file, dest_path)
+            synced_files.append(str(rel_path))
+            total_bytes += real_file.stat().st_size
 
         return CloudSyncResult(
             synced_files=synced_files,
