@@ -1,15 +1,16 @@
 # 1. Project Overview
 
-## What is NotebookLM Ingestion Software Factory?
+## What is NotebookBridge?
 
-The **NotebookLM Ingestion Software Factory** (`notebooklm`) is a modular Python package designed to extract, clean, consolidate, and synchronize external content (Bible research, bookmark collections, text dumps, emails, media transcripts) into Google NotebookLM workspaces automatically and idempotently.
+**NotebookBridge** (formerly NotebookLM Ingestion Software Factory) is a modular Python application and Desktop suite designed to extract, clean, consolidate, and synchronize external content (Bible research, bookmark collections, text dumps, emails, media transcripts, cloud storage) into Google NotebookLM and alternative AI knowledge tools automatically and idempotently.
 
 ## Core Purpose
 
-- **Idempotent Ingestion & Delta Sync:** Track document content hashes (`SHA-256`) in an atomic state store (`state.json`) to upload only added or modified content.
-- **Source Consolidation:** Bundle individual documents into composite Markdown files staying within NotebookLM per-source word limits (~500,000 words max).
-- **Zero-Touch Automation:** Handle Google authentication, dynamic web crawling, gated site registration, and IMAP email verification.
-- **Privacy & Ethical Compliance:** Enforce `robots.txt` rate delays and sanitize PII from diagnostic reports (`user@example.com`, `user2@example.com`).
+- **Multi-Target Ingestion & Delta Sync:** Track document content hashes (`SHA-256`) in an atomic state store (`state.json`) to upload added or modified content to Google NotebookLM or alternative `TargetProvider` backends (e.g. AnythingLLM, local vector stores).
+- **Consolidation Modes & Capacity Management:** Support `full_sync`, `consolidate_only`, and `fill_capacity` to bundle documents staying within NotebookLM capacity limits (~500,000 words max).
+- **Non-Technical Desktop Accessibility:** Desktop installers (`.msi`, `.dmg`), Start Menu shortcuts, and visual setup wizards guiding bookmark and credential procurement.
+- **Unmocked Zero-PII Acceptance Testing:** Live acceptance tests backed by automated config helpers (`scripts/setup_test_config.py`), strictly guaranteeing zero PII or credentials committed to Git.
+- **Privacy & Ethical Compliance:** Enforce `robots.txt` rate delays, scrub PII from diagnostic reports, and provide 1-click GitHub bug reporting.
 
 ## Technology Stack
 

@@ -130,5 +130,21 @@ Where:
 | :---: | :--- | :---: | :---: | :---: | :--- |
 | **10.1** | **Complete Removal of Local Vector DB, Vector Search & RAG Pipeline** | 40 | 2 | **20.00** | Completed (`feat/remove-local-vector-rag` @ `58a75b8`) |
 
+---
+
+### Layer 11: NotebookBridge Multi-Target Engine, Non-Tech Desktop UX & Package Matrix (v2.0.0 Planned)
+*Extends NotebookBridge with multi-backend targets, non-technical OS installers, unmocked zero-PII live acceptance tests, cloud storage scrapers, and package matrix distribution.*
+
+| Rank | Feature / Epic | CoD | Job Size | WSJF | Status |
+| :---: | :--- | :---: | :---: | :---: | :--- |
+| **11.1** | **TargetProvider Interface & Auto-Create Notebook Engine** | 36 | 2 | **18.00** | Planned (`feat/layer11-1-target-provider-autocreate`) |
+| **11.2** | **Unmocked Live Acceptance Test Suite & Zero-PII Config Helper** | 34 | 2 | **17.00** | Planned (`feat/layer11-2-zero-pii-live-acceptance-tests`) |
+| **11.3** | **Multi-Mode Consolidation (`consolidate_only`, `fill_capacity`) & Gmail Sent/Attachment Scraper** | 32 | 2 | **16.00** | Planned (`feat/layer11-3-consolidation-modes-gmail-attachments`) |
+| **11.4** | **Non-Technical Desktop UX: OS Installers (.msi, .dmg), Desktop Icons & Visual Bookmark Wizard** | 30 | 2 | **15.00** | Planned (`feat/layer11-4-non-tech-desktop-ux-wizard`) |
+| **11.5** | **Cloud Storage Scrapers (Google Drive, OneDrive, Dropbox)** | 28 | 2 | **14.00** | Planned (`feat/layer11-5-cloud-storage-scrapers`) |
+| **11.6** | **1-Click PII-Scrubbed GitHub Bug Reporter** | 26 | 2 | **13.00** | Planned (`feat/layer11-6-one-click-github-bug-reporter`) |
+| **11.7** | **Package Distribution Matrix (Docker, RPM, DEB, NPM) & SPDX SBOM Generation** | 24 | 2 | **12.00** | Planned (`feat/layer11-7-package-matrix-sbom`) |
+| **11.8** | **NotebookBridge Presets Library & Virality Share Engine** | 22 | 2 | **11.00** | Planned (`feat/layer11-8-presets-virality-share-engine`) |
+
 ## Status
-Accepted (Updated for v1.4.0 Vector/RAG Removal).
+Accepted (Updated for v2.0.0 Layer 11 NotebookBridge roadmap).

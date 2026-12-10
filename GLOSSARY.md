@@ -1,6 +1,6 @@
 # Glossary & Domain Model
 
-## Bounded Context: NotebookLM Ingestion Software Factory
+## Bounded Context: NotebookBridge Content Ingestion & AI Knowledge Factory
 
 ### Core Domain Concepts
 
@@ -71,6 +71,38 @@ A local filesystem backup directory containing structured, metadata-enriched Mar
 #### Auto-Update Service (Infrastructure Adapter)
 
 A background update checker that queries `https://github.com/markmaxey` releases and notifies Desktop GUI users when a new binary update is available.
+
+#### Target Provider (Domain Service / Interface)
+
+A polymorphic backend adapter interface (`NotebookLMProvider`, `AnythingLLMProvider`, `LocalRAGProvider`) enabling document consolidation and upload to Google NotebookLM as well as alternative AI knowledge stores.
+
+#### NotebookBridge (Bounded Context / Brand)
+
+The unified product brand and application suite (formerly `notebooklm-ingest`) bridging multi-source external content into NotebookLM and AI knowledge tools.
+
+#### Ingestion Mode (Value Object)
+
+An execution mode setting (`full_sync`, `consolidate_only`, `fill_capacity`) controlling whether new remote content is fetched and how existing NotebookLM source capacities are filled.
+
+#### Cloud Storage Adapter (Infrastructure Adapter)
+
+Extraction adapters (`GoogleDriveAdapter`, `OneDriveAdapter`, `DropboxAdapter`) designed to scan, parse, and ingest documents from cloud storage folders.
+
+#### Zero-PII Test Config Automator (Infrastructure / Testing)
+
+An automated helper tool (`scripts/setup_test_config.py` / CLI setup wizard) and Gherkin BDD test runner that reads isolated local environment secrets (`.env` excluded from version control via `.gitignore`) to generate non-committed acceptance test configurations with zero PII or credentials in git.
+
+#### Package Distribution Matrix (Infrastructure / Release)
+
+A multi-platform distribution engine packaging Docker images (`ghcr.io`), native Linux `.deb`/`.rpm` packages, `npm` binary installers, Windows `.msi` / macOS `.dmg` desktop launchers, and SPDX/CycloneDX JSON SBOM artifacts.
+
+#### Preset Pipeline Library (Value Object / Preset)
+
+A curated collection of zero-PII pipeline templates (*Bible Study Vault*, *Gmail Research Sync*, *Tech Docs Collector*) enabling 1-click configuration imports and viral community sharing.
+
+#### One-Click Bug Reporter (GUI Component / Diagnostic)
+
+A GUI menu action and CLI command (`notebooklm bug-report`) that scrubs PII from diagnostics logs and pre-fills GitHub issue submission forms automatically.
 
 #### Source Inspector Dashboard (GUI Component)
 
