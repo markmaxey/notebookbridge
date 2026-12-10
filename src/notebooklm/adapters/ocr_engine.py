@@ -8,6 +8,11 @@ from pathlib import Path
 from PIL import Image, ImageEnhance
 
 from notebooklm.domain.models import ContextMetadata, SourceDocument
+from notebooklm.services.subprocess_guard import (
+    SubprocessExecutionError,
+    SubprocessGuard,
+    SubprocessTimeoutError,
+)
 
 try:
     import pytesseract
@@ -55,8 +60,19 @@ class ImagePreprocessingOptions:
 class OCREngineAdapter:
     """Adapter wrapping PyTesseract OCR and image preprocessing."""
 
-    def __init__(self, tesseract_cmd: str | None = None) -> None:
+    def __init__(
+        self,
+        tesseract_cmd: str | None = None,
+        subprocess_guard: SubprocessGuard | None = None,
+        default_timeout: float = 30.0,
+    ) -> None:
         self.tesseract_cmd = tesseract_cmd
+        self.default_timeout = default_timeout
+        self.subprocess_guard = (
+            subprocess_guard
+            if subprocess_guard is not None
+            else SubprocessGuard(default_timeout=default_timeout)
+        )
 
     def is_available(self) -> bool:
         """Check if pytesseract and Tesseract OS binary are available."""
@@ -100,6 +116,7 @@ class OCREngineAdapter:
         self,
         image: bytes | Path,
         options: ImagePreprocessingOptions | None = None,
+        timeout: float | None = None,
     ) -> str:
         """Extract plain text from image source using OCR."""
         if not self.is_available() or pytesseract is None:
@@ -115,10 +132,21 @@ class OCREngineAdapter:
         if options:
             image_bytes = self.preprocess_image(image_bytes, options)
 
+        effective_timeout = timeout if timeout is not None else self.default_timeout
+
         try:
             pil_img = Image.open(io.BytesIO(image_bytes))
-            raw_text = pytesseract.image_to_string(pil_img)
-        except Exception as err:
+            raw_text = self.subprocess_guard.run_func(
+                pytesseract.image_to_string,
+                pil_img,
+                timeout=effective_timeout,
+            )
+        except SubprocessTimeoutError as err:
+            msg = f"Failed to extract text via PyTesseract: timed out after {effective_timeout}s"
+            raise OCRExtractionError(msg) from err
+        except (SubprocessExecutionError, Exception) as err:
+            if isinstance(err, OCRError):
+                raise
             msg = f"Failed to extract text via PyTesseract: {err}"
             raise OCRExtractionError(msg) from err
 
@@ -129,9 +157,10 @@ class OCREngineAdapter:
         image: bytes | Path,
         metadata: ContextMetadata | None = None,
         options: ImagePreprocessingOptions | None = None,
+        timeout: float | None = None,
     ) -> SourceDocument:
         """Extract scanned image text into a SourceDocument entity."""
-        text = self.extract_text(image, options=options)
+        text = self.extract_text(image, options=options, timeout=timeout)
 
         if isinstance(image, Path):
             default_title = image.name
