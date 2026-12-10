@@ -1,7 +1,7 @@
 """NotebookLM package root."""
 
-from notebooklm.cli import main
-
 __version__ = "1.0.0"
+
+from notebooklm.cli import main
 
 __all__ = ["__version__", "main"]

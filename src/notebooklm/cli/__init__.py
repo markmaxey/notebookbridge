@@ -7,7 +7,10 @@ from collections.abc import Callable
 from pathlib import Path
 
 from notebooklm.adapters.json_state import JsonStateRepository
+from notebooklm.cli.bug_reporter import GitHubBugReporter, create_bug_report
 from notebooklm.domain.models import SourceDocument
+
+__all__ = ["GitHubBugReporter", "create_bug_report", "main"]
 from notebooklm.services.consolidation import ConsolidationService
 from notebooklm.services.validation import PreflightValidator
 
@@ -55,6 +58,14 @@ def build_parser() -> argparse.ArgumentParser:
     state_parser.add_argument("--source-id", help="Source ID to register or update")
     state_parser.add_argument("--content-hash", help="Content SHA-256 hash value")
     state_parser.add_argument("--notebooklm-id", help="NotebookLM remote ID")
+
+    # bug-report subcommand
+    bug_parser = subparsers.add_parser(
+        "bug-report", help="Generate 1-click PII-scrubbed bug report"
+    )
+    bug_parser.add_argument("--message", default="Unexpected error", help="Error message")
+    bug_parser.add_argument("--traceback", default="", help="Error traceback text")
+    bug_parser.add_argument("--out", help="Output Markdown report file path")
 
     return parser
 
@@ -119,10 +130,25 @@ def handle_sync_state(args: argparse.Namespace) -> int:
     return 0
 
 
+def handle_bug_report(args: argparse.Namespace) -> int:
+    """Handle bug-report subcommand execution."""
+    out_path = Path(args.out) if args.out else None
+    markdown_body, github_url = create_bug_report(
+        error_message=args.message,
+        traceback_str=args.traceback,
+        output_path=out_path,
+    )
+    print("Generated Bug Report:")
+    print(markdown_body)
+    print(f"\nGitHub Issue URL: {github_url}")
+    return 0
+
+
 COMMAND_HANDLERS: dict[str, Callable[[argparse.Namespace], int]] = {
     "test-health": handle_test_health,
     "consolidate": handle_consolidate,
     "sync-state": handle_sync_state,
+    "bug-report": handle_bug_report,
 }
 
 

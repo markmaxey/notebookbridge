@@ -15,6 +15,7 @@ TOKEN_REGEX = re.compile(r"Bearer\s+[A-Za-z0-9_\-\.\+\/=]+", re.IGNORECASE)
 PATH_REGEX = re.compile(
     r"((?:/home|/Users)/[a-zA-Z0-9_\-\.]+(?:/[^\s,;'\"]*)?|[A-Za-z]:\\[Uu]sers\\[a-zA-Z0-9_\-\.]+(?:\\[^\s,;'\"]*)?)"
 )
+IP_REGEX = re.compile(r"\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b")
 SECRET_KEY_REGEX = re.compile(
     r'((?:(?:"?\b(?:password|passwd|passphrase|pass_phrase|secret|api_key|apikey|user_key|private_key|key|token|pin|pin_number|pincode|auth|credential|creds)"?))\s*[:=]\s*)(?:"[^"]*"|\'[^\']*\'|[^\s,;]+)',
     re.IGNORECASE,
@@ -22,10 +23,11 @@ SECRET_KEY_REGEX = re.compile(
 
 
 def sanitize_pii(text: str) -> str:
-    """Scrub sensitive PII (emails, tokens, passwords, user home paths) from text."""
+    """Scrub sensitive PII (emails, tokens, passwords, user home paths, IPs) from text."""
     sanitized = EMAIL_REGEX.sub("[REDACTED_EMAIL]", text)
     sanitized = TOKEN_REGEX.sub("[REDACTED_TOKEN]", sanitized)
     sanitized = PATH_REGEX.sub("[REDACTED_PATH]", sanitized)
+    sanitized = IP_REGEX.sub("[REDACTED_IP]", sanitized)
     return SECRET_KEY_REGEX.sub(r"\1[REDACTED_SECRET]", sanitized)
 
 

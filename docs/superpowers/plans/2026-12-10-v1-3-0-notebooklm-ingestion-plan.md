@@ -57,7 +57,11 @@ from notebooklm.extractors.boilerplate_filter import BoilerplateFilter
 
 scenarios("../features/42_boilerplate_filter.feature")
 
-@given("a raw web HTML string with navbars, cookie banners, and article text", target_fixture="raw_html")
+
+@given(
+    "a raw web HTML string with navbars, cookie banners, and article text",
+    target_fixture="raw_html",
+)
 def raw_html_fixture() -> str:
     return """
     <html>
@@ -71,15 +75,18 @@ def raw_html_fixture() -> str:
     </html>
     """
 
+
 @when("the BoilerplateFilter cleans the HTML payload", target_fixture="clean_text")
 def clean_html_payload(raw_html: str) -> str:
     filter_instance = BoilerplateFilter()
     return filter_instance.clean_html(raw_html)
 
+
 @then("the resulting text should contain the core article paragraphs")
 def verify_core_content(clean_text: str) -> None:
     assert "Core Knowledge Title" in clean_text
     assert "This is high density content for NotebookLM." in clean_text
+
 
 @then("the navigation menus and cookie banners should be completely removed")
 def verify_noise_stripped(clean_text: str) -> None:
@@ -104,7 +111,15 @@ class BoilerplateFilter:
     """Strips HTML clutter (navbars, footers, cookie banners, scripts) from raw text."""
 
     def __init__(self, noise_tags: list[str] | None = None) -> None:
-        self.noise_tags = noise_tags or ["nav", "footer", "header", "script", "style", "aside", "noscript"]
+        self.noise_tags = noise_tags or [
+            "nav",
+            "footer",
+            "header",
+            "script",
+            "style",
+            "aside",
+            "noscript",
+        ]
 
     def clean_html(self, raw_html: str, url: str | None = None) -> str:
         """Returns cleaned text from raw HTML payload."""
@@ -119,7 +134,11 @@ class BoilerplateFilter:
                 match.decompose()
 
         # Strip common noise classes/ids
-        for match in soup.find_all(class_=lambda c: c and any(n in str(c).lower() for n in ["cookie", "banner", "ad-", "popup"])):
+        for match in soup.find_all(
+            class_=lambda c: (
+                c and any(n in str(c).lower() for n in ["cookie", "banner", "ad-", "popup"])
+            )
+        ):
             match.decompose()
 
         # Extract text or fallback to body text
@@ -176,15 +195,17 @@ from notebooklm.services.deduplication_service import DeduplicationService
 
 scenarios("../features/43_deduplication_service.feature")
 
+
 @given("an IngestionState with recorded payload hashes", target_fixture="state")
 def state_fixture() -> IngestionState:
     state = IngestionState()
     state.sources["doc1"] = SourceState(
         source_id="doc1",
         payload_hash="e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",  # pragma: allowlist secret
-        last_updated_at="2026-12-10T00:00:00Z"
+        last_updated_at="2026-12-10T00:00:00Z",
     )
     return state
+
 
 @given("a new SourceDocument with matching payload hash", target_fixture="doc")
 def doc_fixture() -> SourceDocument:
@@ -192,13 +213,15 @@ def doc_fixture() -> SourceDocument:
         source_id="doc2_copy",
         title="Duplicate Doc",
         content="Same Content",
-        url="https://example.com/doc1"
+        url="https://example.com/doc1",
     )
+
 
 @when("the DeduplicationService checks the document", target_fixture="is_dup")
 def check_document(doc: SourceDocument, state: IngestionState) -> bool:
     service = DeduplicationService()
     return service.is_duplicate(doc, state)
+
 
 @then("the document should be identified as a duplicate")
 def verify_duplicate(is_dup: bool) -> None:
@@ -287,6 +310,7 @@ from notebooklm.services.bundle_optimizer import BundleOptimizer
 
 scenarios("../features/44_bundle_optimizer.feature")
 
+
 @given("a list of 10 individual Markdown source documents", target_fixture="docs")
 def docs_fixture() -> list[SourceDocument]:
     return [
@@ -294,15 +318,20 @@ def docs_fixture() -> list[SourceDocument]:
             source_id=f"doc_{i}",
             title=f"Article {i}",
             content=f"This is article text number {i}. " * 10,
-            url=f"https://example.com/art{i}"
+            url=f"https://example.com/art{i}",
         )
         for i in range(10)
     ]
 
-@when("the BundleOptimizer generates consolidated sources with a 500,000-word limit", target_fixture="bundles")
+
+@when(
+    "the BundleOptimizer generates consolidated sources with a 500,000-word limit",
+    target_fixture="bundles",
+)
 def generate_bundles(docs: list[SourceDocument]) -> list[ConsolidatedSource]:
     optimizer = BundleOptimizer()
     return optimizer.create_optimal_bundles(docs, max_words_per_bundle=500000)
+
 
 @then("all 10 documents should be packaged into a single consolidated source bundle")
 def verify_single_bundle(bundles: list[ConsolidatedSource]) -> None:
@@ -358,7 +387,9 @@ class BundleOptimizer:
 
         return bundles
 
-    def _build_consolidated_source(self, index: int, docs: list[SourceDocument]) -> ConsolidatedSource:
+    def _build_consolidated_source(
+        self, index: int, docs: list[SourceDocument]
+    ) -> ConsolidatedSource:
         combined_content = "\n\n---\n\n".join(
             f"# {d.title}\nSource URL: {d.url or 'N/A'}\n\n{d.content}" for d in docs
         )
@@ -371,7 +402,7 @@ class BundleOptimizer:
             source_ids=source_ids,
             combined_content=combined_content,
             payload_hash=payload_hash,
-            total_word_count=len(combined_content.split())
+            total_word_count=len(combined_content.split()),
         )
 ```
 
