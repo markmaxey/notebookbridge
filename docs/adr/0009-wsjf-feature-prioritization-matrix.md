@@ -146,5 +146,17 @@ Where:
 | **11.7** | **Package Distribution Matrix (Docker, RPM, DEB, NPM) & SPDX SBOM Generation** | 24 | 2 | **12.00** | Completed (`feat/layer11-7-package-matrix-sbom` @ `639cfd9`) |
 | **11.8** | **NotebookBridge Presets Library & Virality Share Engine** | 22 | 2 | **11.00** | Completed (`feat/layer11-8-presets-virality-share-engine` @ `80e95b4`) |
 
+---
+
+### Layer 12: Recursive Scraping, Topic Clustering, Sync Webhooks & RBAC Vault (v2.1.0 Planned)
+*Extends NotebookBridge with document URL recursive link crawling, semantic topic clustering, multi-target webhooks, and client-side encrypted vault sharing.*
+
+| Rank | Feature / Epic | CoD | Job Size | WSJF | Status |
+| :---: | :--- | :---: | :---: | :---: | :--- |
+| **12.1** | **Recursive Document URL Link Scraper & Loop Protection Engine (`recursive_url_crawler.py`)** | 38 | 2 | **19.00** | Planned |
+| **12.2** | **Semantic Topic Clustering & Auto-Categorization Pipeline (`semantic_clustering.py`)** | 36 | 2 | **18.00** | Planned |
+| **12.3** | **Bidirectional Multi-Target Sync & Webhook Relay Hub (`webhook_relay.py`)** | 32 | 2 | **16.00** | Planned |
+| **12.4** | **Encrypted Team Bundle Exporter & RBAC Workspace Vault (`encrypted_vault.py`)** | 28 | 2 | **14.00** | Planned |
+
 ## Status
-Accepted (Updated for v2.0.0 Layer 11 NotebookBridge roadmap).
+Accepted (Updated for v2.1.0 Layer 12 feature intake).

@@ -40,6 +40,22 @@ An Optical Character Recognition component using PyTesseract bundled with `tessd
 
 A standalone cross-platform executable distribution (built using PyInstaller, bundling Tesseract OCR binaries, and published via GitHub Actions CI/CD to https://github.com/markmaxey) enabling non-technical users on Windows (`.exe`), macOS, and Linux to run the tool with a desktop GUI launcher without installing Python, Tesseract, or dependencies manually.
 
+#### Recursive URL Scanning Engine (Domain Service)
+
+An automated link discovery and crawling component that extracts embedded URLs from processed documents, detects infinite loop cycles (via URL canonicalization, anchor filtering, and visited graph tracking), and enforces domain-level page caps (`max_pages_per_domain`).
+
+#### Semantic Topic Clustering Engine (Domain Service)
+
+A content analysis component that groups extracted documents into thematic sub-bundles based on semantic similarity before consolidation into target notebooks.
+
+#### Bidirectional Sync & Webhook Relay Hub (Infrastructure Adapter)
+
+An event-driven relay adapter sending update events, status notifications, and payload hashes to external webhook targets (Obsidian, Notion, GitHub) upon source consolidation.
+
+#### Encrypted Team Vault & RBAC Engine (Infrastructure Adapter)
+
+A client-side cryptographic packaging and role-based access control engine for exported preset bundles and shared team workspace configurations.
+
 #### Ingestion State (Aggregate / State Store)
 
 The persisted minimal domain state (stored in `state.json`) recording only the essential idempotency metadata (`source_id`, `payload_hash`, `notebooklm_source_id`, `last_updated_at`) required for delta syncs and crash recovery.
