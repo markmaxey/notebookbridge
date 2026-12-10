@@ -1,186 +1,268 @@
-# NotebookLM Ingestion Software Factory — User Guide & Setup Manual
+# NotebookLM Ingestion Software Factory — User Guide & Setup Manual (v1.0.0)
 
-Welcome to the **NotebookLM Ingestion Software Factory**! This guide walks you through installing the application, setting up your configuration, connecting email providers (Gmail, AOL, Outlook), and running automated, idempotent ingestion pipelines for NotebookLM.
+Welcome to the **NotebookLM Ingestion Software Factory** (v1.0.0). This manual provides end-to-end instructions for installing, configuring, operating, and automating production ingestion pipelines for Google NotebookLM.
 
 ---
 
 ## 📋 Table of Contents
 1. [Overview & Key Features](#-overview--key-features)
-2. [Installation Guide](#-installation-guide)
-   - [Windows (Executable)](#windows-standalone-exe)
-   - [macOS (Standalone Binary/App)](#macos-standalone-binaryapp)
-   - [Linux (Executable Binary)](#linux-executable-binary)
-   - [Python Source Installation](#python-source-installation)
-3. [First-Run Setup Wizard & Configuration](#-first-run-setup-wizard--configuration)
-   - [Configuring Personal Details & PII Safety](#configuring-personal-details--pii-safety)
-   - [Setting Up Email Verification (Gmail, AOL, Outlook)](#setting-up-email-verification)
-   - [Adding Input Sources (Bookmarks, Directories, URLs)](#adding-input-sources)
-4. [Using the Desktop GUI & Pre-Flight Check](#-using-the-desktop-gui--pre-flight-check)
-5. [Command Line Interface (CLI) Examples](#-command-line-interface-cli-examples)
-6. [Local Markdown Archive & Obsidian Vault Compatibility](#-local-markdown-archive--obsidian-vault-compatibility)
-7. [Legal, Ethical & Privacy Compliance](#-legal-ethical--privacy-compliance)
-8. [Troubleshooting & Diagnostic Log Exporter](#-troubleshooting--diagnostic-log-exporter)
+2. [Architecture Overview & Component Boundaries](#-architecture-overview--component-boundaries)
+3. [Installation Guide](#-installation-guide)
+   - [Windows Standalone Executable](#windows-standalone-executable)
+   - [macOS Standalone Binary / DMG](#macos-standalone-binary--dmg)
+   - [Linux Standalone Binary](#linux-standalone-binary)
+   - [Python Source Installation (uv)](#python-source-installation-uv)
+4. [First-Run Setup Wizard & Configuration](#-first-run-setup-wizard--configuration)
+   - [Configuring Profiles & PII Safety](#configuring-profiles--pii-safety)
+   - [Connecting Email Providers (Gmail, AOL, Outlook, Yahoo)](#connecting-email-providers)
+   - [Configuring Input Sources](#configuring-input-sources)
+5. [Desktop GUI User Guide](#-desktop-gui-user-guide)
+   - [Pre-Flight System Check](#pre-flight-system-check)
+   - [Source Inspector & Token Estimator](#source-inspector--token-estimator)
+   - [System Tray Scheduler](#system-tray-scheduler)
+6. [Command-Line Interface (CLI) Guide](#-command-line-interface-cli-guide)
+   - [Full Ingestion Sync](#full-ingestion-sync)
+   - [Dry-Run Inspection](#dry-run-inspection)
+   - [Diagnostic & Subsystem Testing](#diagnostic--subsystem-testing)
+7. [Production Deployment & Scheduling](#-production-deployment--scheduling)
+   - [Cron & Task Scheduler Integration](#cron--task-scheduler-integration)
+   - [Multi-Notebook Pipelines](#multi-notebook-pipelines)
+8. [Obsidian & Logseq Vault Export](#-obsidian--logseq-vault-export)
+9. [Security, Privacy & Legal Compliance](#-security-privacy--legal-compliance)
+10. [Troubleshooting & Support Bundle Exporter](#-troubleshooting--support-bundle-exporter)
 
 ---
 
 ## 🚀 Overview & Key Features
 
-- **Automated NotebookLM Ingestion**: Uploads web pages, documents, podcasts, and emails directly to NotebookLM notebooks without manual copying and pasting.
-- **Zero Gemini API Costs**: Runs via local Playwright web automation—incurs **$0.00** in token charges on your Google account.
-- **Universal Input Extraction**:
-  - Local folders scanned recursively for files (PDF, DOCX, PPTX, XLSX, HTML, TXT, MD).
-  - Chrome / Firefox browser bookmark export HTML files.
-  - Seed URLs with dynamic JavaScript/CSS rendering and automatic blog feed detection.
-  - Universal IMAP email servers (Gmail, AOL, Outlook, Yahoo) for Sent emails and gated site verification.
-  - YouTube & Podcast audio transcripts.
-- **Tesseract OCR Integration**: High-fidelity text extraction from images and embedded document figures using `tessdata_best` and OpenCV.
-- **Smart Boilerplate Removal**: Strips cookie banners, headers, sidebars, and ads via `trafilatura`.
-- **Fault-Tolerant & Idempotent**: Atomic state checkpoints (`state.json`) and exponential backoff retries (`tenacity`) ensure crashed or interrupted runs resume seamlessly without duplicating content.
-- **Obsidian & Logseq Compatible**: Generates clean local Markdown archives (`~/NotebookLM_Archives/`) formatted for Obsidian and Logseq knowledge vaults.
-- **100% PII Safe**: Personal information stays local; anonymized example templates (`examples/*.json`) ensure zero PII is ever committed or shared.
+The NotebookLM Ingestion Software Factory is an automated, fault-tolerant, idempotent pipeline for populating Google NotebookLM notebooks from diverse input sources.
+
+### Core v1.0.0 Capabilities:
+- **$0.00 Gemini Token Cost**: Uses local Playwright browser automation on your desktop—no API token costs on your Google account.
+- **Universal Input Extractors**:
+  - **Local Directory Trees**: Recursively parses PDF, DOCX, PPTX, XLSX, HTML, TXT, and MD files.
+  - **Browser Bookmarks**: Ingests Chrome and Firefox `bookmarks.html` exports.
+  - **Dynamic Web Scraper**: Renders JavaScript/CSS pages via Playwright and auto-detects RSS/Atom blog feeds.
+  - **Universal IMAP Email**: Connects to Gmail, AOL, Outlook, and Yahoo for Sent emails and automated gated registration links.
+  - **Media Transcripts**: Extracts YouTube closed-caption transcripts and RSS podcast show notes/transcripts.
+- **Tesseract OCR + OpenCV Engine**: High-fidelity text extraction from images and embedded document figures using `pytesseract` (`tessdata_best`) with grayscale, adaptive thresholding, and deskew pre-processing.
+- **Boilerplate Reduction**: Strips cookie banners, sidebars, headers, footers, and ads using `trafilatura` and `beautifulsoup4`.
+- **Fault-Tolerant Checkpoints**: Saves atomic progress states (`state.json`) and retries failed web requests using exponential backoff (`tenacity`) and circuit breakers.
+- **Obsidian & Logseq Compatible**: Formats output Markdown files with YAML front matter, sanitized filenames, and Obsidian `[[wikilinks]]`.
+
+---
+
+## 🏗️ Architecture Overview & Component Boundaries
+
+The software factory follows a clean modular architecture:
+
+1. **Core Domain Layer (`notebooklm.domain`)**:
+   - Entities (`SourceDocument`, `ConsolidatedSource`, `IngestionConfig`, `IMAPConfig`, `GatedAuthConfig`, `SourceType`).
+   - State Manager (`state.json`) for atomic progress checkpoints and crash recovery.
+   - Domain Exception hierarchy (`NotebookLMError`, `OCREngineUnavailableError`, etc.).
+2. **Extractor Suite (`notebooklm.extractors`)**:
+   - Document Parsers (`parsers.py`), Boilerplate Cleaner (`html_cleaner.py`), Table Extractor (`tables.py`), Media Transcripts (`media.py`), and Obsidian Exporter (`obsidian.py`).
+3. **Adapters & System Services (`notebooklm.adapters`, `notebooklm.services`)**:
+   - Playwright Web Gateway, OCR Engine, IMAP Email Adapter, Web Clipper HTTP Server, Consolidation Service, Policy Engine (`robots.txt`, crawl delays, PII scrubbing), and Resilience retries.
+4. **Presentation & Interface (`notebooklm.gui`, `notebooklm.cli`)**:
+   - Desktop GUI Dashboard, First-Run Setup Wizard, System Tray Scheduler, and CLI subcommands.
+
+Detailed C4 diagrams and 4+1 View Models are maintained in `docs/architecture/`.
 
 ---
 
 ## 📦 Installation Guide
 
-### Windows (Standalone Executable)
+### Windows Standalone Executable
 1. Download `notebooklm-ingest-windows-x64.exe` from [GitHub Releases](https://github.com/markmaxey/notebooklm-ingest/releases).
 2. Double-click `notebooklm-ingest-windows-x64.exe` to launch the Desktop GUI.
-   *(No Python or Tesseract installation required! All dependencies and OCR engines are pre-packaged).*
+   *(All runtime dependencies, Playwright drivers, and OCR engines are pre-bundled).*
 
-### macOS (Standalone Binary/App)
-1. Download `notebooklm-ingest-macos.dmg` or binary from [GitHub Releases](https://github.com/markmaxey/notebooklm-ingest/releases).
-2. Move the application to your `Applications` folder and open it.
+### macOS Standalone Binary / DMG
+1. Download `notebooklm-ingest-macos.dmg` from [GitHub Releases](https://github.com/markmaxey/notebooklm-ingest/releases).
+2. Open the DMG image and drag `NotebookLM Ingest` to your `Applications` folder.
 
-### Linux (Executable Binary)
+### Linux Standalone Binary
 1. Download `notebooklm-ingest-linux-x64` from [GitHub Releases](https://github.com/markmaxey/notebooklm-ingest/releases).
-2. Make it executable and run:
+2. Mark executable and run:
    ```bash
    chmod +x notebooklm-ingest-linux-x64
    ./notebooklm-ingest-linux-x64
    ```
 
-### Python Source Installation
-If you prefer running from source:
+### Python Source Installation (uv)
+For developers running from source, install dependencies using `uv`:
+
 ```bash
+# Clone repository
 git clone https://github.com/markmaxey/notebooklm-ingest.git
 cd notebooklm-ingest
-python3 -m venv venv
-source venv/bin/activate
-pip install -r requirements.txt
-playwright install
+
+# Synchronize dependencies with uv
+uv sync --all-groups
+
+# Install Playwright browser engines
+uv run playwright install
+
+# Verify setup
+uv run pytest
+uv run ty check
+uv run ruff check .
 ```
 
 ---
 
 ## ⚙️ First-Run Setup Wizard & Configuration
 
-When you open the application for the first time, the **First-Run Setup Wizard** guides you through creating your `config.json` profile.
+Launch the setup wizard from the Desktop GUI or CLI:
+```bash
+uv run notebooklm wizard
+```
 
-### Configuring Personal Details & PII Safety
-Enter your primary name and email address for automated registration on gated download websites:
+### Configuring Profiles & PII Safety
+The wizard creates a local `config.json` profile:
 - **Primary Name**: `Mark Maxey`
 - **Primary Email**: `user@example.com`
 - **Secondary Email**: `user2@example.com`
 
-> **Note on PII Safety**: Your credentials and personal info are saved strictly to your local `config.json` file. When using the "Export Configuration" feature to share setups with colleagues, all PII fields are automatically scrubbed and replaced with placeholders (`YOUR_NAME`, `YOUR_EMAIL`).
+> **PII Protection**: Your credentials and personal info remain strictly local in your private `config.json`. When exporting configurations for template sharing, all PII fields are sanitized with placeholders (`YOUR_NAME`, `YOUR_EMAIL`).
 
 ---
 
-### Setting Up Email Verification
+### Connecting Email Providers
 
-#### 🟢 Connecting Gmail (`imap.gmail.com`:993)
-To fetch sent emails or automate email confirmation links via Gmail:
-1. Enable 2-Step Verification in your [Google Account Security Settings](https://myaccount.google.com/security).
-2. Navigate to **App Passwords** and generate a new 16-character App Password (select App: *Other / Custom* -> name it `NotebookLM Ingest`).
-3. In the Setup Wizard, select Provider: **Gmail**, enter your Gmail address, and paste the 16-character App Password.
+#### 🟢 Gmail (`imap.gmail.com`:993)
+1. Enable 2-Step Verification in your [Google Security Settings](https://myaccount.google.com/security).
+2. Create an **App Password** (Select App: *Custom* -> `NotebookLM Ingest`).
+3. In the Setup Wizard, select provider **Gmail**, enter your email, and paste the 16-character App Password.
 
-#### 🟡 Connecting AOL Email (`imap.aol.com`:993)
+#### 🟡 AOL Email (`imap.aol.com`:993)
 1. Log into your AOL Account Security page.
 2. Generate an **AOL App Password**.
-3. In the Setup Wizard, select Provider: **AOL**, enter `user@example.com`, and paste your AOL App Password.
+3. In the Setup Wizard, select provider **AOL** and enter your credentials.
+
+#### 🔵 Outlook / Office 365 (`outlook.office365.com`:993)
+1. Ensure IMAP access is enabled in Outlook settings.
+2. Enter your Outlook credentials or App Password.
 
 ---
 
-### Adding Input Sources
+### Configuring Input Sources
 
-You can add four types of input providers to your notebooks:
-
-1. **Local File Directory**: Select any folder on your computer (e.g., `C:\Documents\MyTexts` or `/home/user/iPhoneDump`). The crawler scans all subdirectories recursively.
-2. **Browser Bookmarks HTML**: Export your bookmarks from Chrome or Firefox (`bookmarks.html`) and select the file in the GUI.
-3. **Seed URLs / Blogs**: Enter website URLs (e.g., `https://example.com/blog`). The dynamic Playwright scraper renders JavaScript/CSS and auto-detects embedded blog feeds.
-4. **RSS / Atom Feeds**: Enter public blog feed URLs for automatic zero-cost background tracking.
-
----
-
-## 🖥️ Using the Desktop GUI & Pre-Flight Check
-
-1. **Pre-Flight Check**: Click the **Run Pre-Flight Check** button before starting. Green checkmarks verify:
-   - ✅ Network connectivity & Google reachability
-   - ✅ Playwright browser engine initialization
-   - ✅ Tesseract OCR & OpenCV readiness
-   - ✅ IMAP server credentials & email format validation
-   - ✅ Disk space availability
-2. **Source Inspector**: Preview consolidated text, word counts, token estimates, and metadata headers before syncing to NotebookLM.
-3. **Start Sync**: Click **Start Ingestion Sync**. Playwright opens an automated browser session to log into Google and sync your sources idempotently.
-4. **System Tray Mode**: Enable **Run in System Tray** to minimize the app to your taskbar/menu bar for automated background syncs.
+You can add four primary source types:
+1. **Local File Folders**: Specify local directories (e.g., `C:\Documents\Research` or `/home/user/Notes`). Scanned recursively.
+2. **Browser Bookmarks**: Select export `.html` files from Chrome or Firefox.
+3. **Seed URLs / Web Scraper**: Provide website URLs. Playwright renders dynamic JavaScript content and auto-detects RSS feeds.
+4. **Podcast & Media Feeds**: Provide YouTube video URLs or podcast RSS feeds for transcript extraction.
 
 ---
 
-## 💻 Command Line Interface (CLI) Examples
+## 🖥️ Desktop GUI User Guide
 
-### Run Full Sync
+Launch the Desktop GUI:
 ```bash
-notebooklm-ingest sync --config config.json --notebook bible
+uv run notebooklm
 ```
 
-### Dry-Run Test (Non-Destructive Inspection)
+### Pre-Flight System Check
+Click **Run Pre-Flight Check** to verify environment readiness before syncing:
+- ✅ Network & Google NotebookLM reachability
+- ✅ Playwright browser engine initialization
+- ✅ Tesseract OCR & OpenCV library status
+- ✅ IMAP server login validation
+- ✅ Local storage space availability
+
+### Source Inspector & Token Estimator
+Preview all parsed files before uploading:
+- Inspect cleaned body text and stripped boilerplate.
+- View document metadata, word counts, and estimated Gemini token counts.
+
+### System Tray Scheduler
+Enable **Run in System Tray** to minimize the GUI into your OS taskbar. The application runs scheduled background syncs silently without interrupting your workflow.
+
+---
+
+## 💻 Command-Line Interface (CLI) Guide
+
+### Full Ingestion Sync
 ```bash
-notebooklm-ingest sync --config config.json --dry-run
+# Execute sync with a specific profile and notebook target
+uv run notebooklm sync --config config.json --notebook research_vault
 ```
 
-### Run Specific Diagnostic Tests
+### Dry-Run Inspection
 ```bash
-# Test Google NotebookLM Login
-notebooklm-ingest test auth
+# Parse, clean, and estimate token counts without saving checkpoints or uploading
+uv run notebooklm sync --config config.json --dry-run
+```
 
-# Test Gated Website Registration & IMAP Verification
-notebooklm-ingest test gated --url "https://example.com/gated-whitepaper"
+### Diagnostic & Subsystem Testing
+```bash
+# Test Playwright browser automation & NotebookLM authentication
+uv run notebooklm test auth
 
-# Test Universal IMAP Connection
-notebooklm-ingest test imap --provider gmail
+# Test gated registration forms and automated email confirmation link handling
+uv run notebooklm test gated --url "https://example.com/gated-paper"
+
+# Test IMAP connection for an email provider
+uv run notebooklm test imap --provider gmail
+
+# Export sanitized diagnostic bundle
+uv run notebooklm export-diagnostics --output diagnostics.zip
 ```
 
 ---
 
-## 📁 Local Markdown Archive & Obsidian Vault Compatibility
+## 🚀 Production Deployment & Scheduling
 
-Every ingestion run automatically packages clean Markdown files into your local archive directory (`~/NotebookLM_Archives/`).
+### Cron & Task Scheduler Integration
+To run automated daily ingestion on Linux/macOS, add a crontab entry:
 
-### Opening in Obsidian or Logseq
+```bash
+# Run daily at 02:00 AM
+0 2 * * * cd /home/user/notebooklm-ingest && uv run notebooklm sync --config config.json >> ~/ingest.log 2>&1
+```
+
+For Windows, set up a Scheduled Task executing `notebooklm-ingest-windows-x64.exe sync --config config.json`.
+
+### Multi-Notebook Pipelines
+Maintain separate configuration files for different research projects:
+```bash
+uv run notebooklm sync --config configs/tech_research.json --notebook tech_ai
+uv run notebooklm sync --config configs/history_project.json --notebook history_docs
+```
+
+---
+
+## 📁 Obsidian & Logseq Vault Export
+
+All extracted and cleaned documents are automatically saved to your local archive folder (`~/NotebookLM_Archives/`).
+
+### Opening in Obsidian or Logseq:
 1. Open **Obsidian** or **Logseq**.
 2. Select **Open folder as vault**.
 3. Choose `~/NotebookLM_Archives/`.
-4. Browse your fully tagged, metadata-rich Markdown documents complete with inter-document wikilinks (`[[Source Title]]`) and YAML Front Matter!
+4. Browse fully formatted Markdown files complete with YAML Front Matter metadata, source URLs, tag structures, and `[[Source Title]]` wikilinks!
 
 ---
 
-## ⚖️ Legal, Ethical & Privacy Compliance
+## ⚖️ Security, Privacy & Legal Compliance
 
-- **Robots.txt Respect**: Automatically checks and honors `robots.txt` web crawler rules.
-- **Polite Crawling Throttling**: Throttles web requests with a default 1.5-second crawl delay.
-- **Fair Use Protection (17 U.S.C. § 107)**: Strictly intended for private personal study, research, and non-commercial knowledge synthesis.
-- **Local-First Privacy**: Email credentials, texts, and personal files remain 100% local on your computer.
-
----
-
-## 🛠️ Troubleshooting & Diagnostic Log Exporter
-
-If you encounter an error during ingestion:
-1. Click the **Generate Support Bundle** button in the Desktop GUI header (or run `notebooklm-ingest export-diagnostics`).
-2. The tool creates a `diagnostics.zip` file containing sanitised `errors.log` and environment checks (strictly scrubbed of all PII, emails, and personal document text).
-3. Attach `diagnostics.zip` when creating an issue at [https://github.com/markmaxey/notebooklm-ingest/issues](https://github.com/markmaxey/notebooklm-ingest/issues).
+- **Local-First Privacy**: All credentials, raw document text, and personal data remain strictly on your machine.
+- **PII Scrubbing**: Diagnostic exporters run `sanitize_pii()` to scrub email addresses, authorization tokens, passwords, and file paths.
+- **Robots.txt Enforcement**: Web scrapers parse and respect site `robots.txt` directives.
+- **Polite Crawl Delays**: Throttles web requests with a default 1.5-second crawl delay.
+- **Fair Use Compliance (17 U.S.C. § 107)**: Designed for personal research, study, and knowledge synthesis.
 
 ---
 
-*Enjoy building your automated NotebookLM knowledge factory!*
+## 🛠️ Troubleshooting & Support Bundle Exporter
+
+If an error occurs during execution:
+1. Open the Desktop GUI and click **Generate Support Bundle** (or run `uv run notebooklm export-diagnostics`).
+2. The tool creates a PII-scrubbed `diagnostics.zip` file containing sanitized `errors.log` entries and system environment details.
+3. Attach `diagnostics.zip` when creating an issue at [GitHub Issues](https://github.com/markmaxey/notebooklm-ingest/issues).
+
+---
+
+*Thank you for using the NotebookLM Ingestion Software Factory v1.0.0!*

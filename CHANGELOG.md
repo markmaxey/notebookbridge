@@ -1,0 +1,57 @@
+# Changelog
+
+All notable changes to the **NotebookLM Ingestion Software Factory** will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+---
+
+## [1.0.0] - 2026-12-09
+
+### Added
+
+#### Core Domain & State Architecture
+- **Domain Data Models**: Created immutable `SourceDocument`, `ConsolidatedSource`, `IngestionConfig`, `IMAPConfig`, `GatedAuthConfig`, `CleanedContent`, and `SourceType` entities in `notebooklm.domain.models`.
+- **Atomic State Management**: Added `JSONStateManager` (`notebooklm.domain.state` / `notebooklm.adapters.json_state`) for atomic state persistence (`state.json`), enabling idempotent execution, crash recovery, and task resume.
+- **Domain Exceptions**: Implemented structured exception hierarchy in `notebooklm.domain.exceptions` including `NotebookLMError`, `OCREngineUnavailableError`, `IMAPAuthenticationError`, `GatedSiteAuthError`, and `RateLimitExceededError`.
+- **Abstract Protocols**: Defined core extension interfaces in `notebooklm.domain.protocols` for extractors, scrapers, state managers, exporters, and diagnostic utilities.
+
+#### Extractor & Content Processing Engine
+- **Multi-Format Document Extractor**: Built `DocumentParser` (`notebooklm.extractors.parsers`) supporting PDF (`pdfplumber`), DOCX (`python-docx`), PPTX (`python-pptx`), XLSX (`openpyxl`), HTML, and plain text formats with metadata extraction.
+- **Boilerplate Cleaner**: Integrated `HTMLCleaner` (`notebooklm.extractors.html_cleaner`) powered by `trafilatura` and `beautifulsoup4` to strip cookie consent banners, sidebars, headers, footers, and advertising boilerplate.
+- **Tabular Data Extractor**: Implemented `TableExtractor` (`notebooklm.extractors.tables`) for extracting tabular data structures into clean Markdown tables.
+- **Media Transcript Extractor**: Implemented `MediaExtractor` (`notebooklm.extractors.media`) for fetching YouTube closed-caption transcripts and RSS podcast audio feed metadata/show notes.
+- **Obsidian & Logseq Exporter**: Created `ObsidianExporter` (`notebooklm.extractors.obsidian`) to format extracted documents into an Obsidian-compatible Markdown vault with YAML front matter, sanitized filenames, `[[wikilinks]]`, and automated index generation.
+
+#### Adapters & System Integrations
+- **High-Fidelity OCR Engine**: Implemented `OCREngineAdapter` (`notebooklm.adapters.ocr_engine`) combining `pytesseract` (`tessdata_best`) with OpenCV pre-processing (grayscale conversion, adaptive thresholding, and deskew rotation).
+- **Playwright Scraper Gateway**: Implemented `PlaywrightGateway` and `DynamicScraper` (`notebooklm.adapters.playwright_gateway`, `notebooklm.adapters.dynamic_scraper`) for zero-cost web scraping, dynamic JavaScript rendering, and blog RSS feed auto-detection.
+- **Universal IMAP Email Adapter**: Implemented `IMAPAdapter` (`notebooklm.adapters.imap_adapter`) supporting Gmail (`imap.gmail.com`), AOL (`imap.aol.com`), Outlook (`outlook.office365.com`), and Yahoo (`imap.mail.yahoo.com`) for sent mail collection and gated verification link handling.
+- **Web Clipper Endpoint**: Added `WebClipperAdapter` (`notebooklm.adapters.web_clipper`) operating a local HTTP server for browser extension bookmark and page clippings.
+- **Cloud Sync Adapter**: Added `CloudSyncAdapter` (`notebooklm.adapters.cloud_sync`) for syncing Markdown vault archives to remote storage endpoints.
+- **System Tray Scheduler**: Added `TrayScheduler` (`notebooklm.adapters.tray_scheduler`) providing background task scheduling and system tray status notifications.
+
+#### Services & Governance Policy Engine
+- **Content Consolidation Service**: Implemented `ConsolidationService` (`notebooklm.services.consolidation`) to aggregate multi-source documents into unified NotebookLM payload packages with token and word count estimation.
+- **Governance & Policy Engine**: Built `PolicyEngine` (`notebooklm.services.policy`) enforcing `robots.txt` compliance, polite crawl delay (1.5s throttling), and automated PII scrubbing.
+- **Resilience & Circuit Breakers**: Implemented `ResilienceService` (`notebooklm.services.resilience`) using `tenacity` exponential backoff retries and isolated `errors.log` quarantine for failed requests.
+- **Validation & Checkpoint Services**: Implemented `ValidationService` (`notebooklm.services.validation`) and `CheckpointService` (`notebooklm.services.checkpoint`) for schema validation, pre-flight checks, and savepoint management.
+
+#### Desktop GUI & Setup Wizard
+- **Desktop GUI Dashboard**: Built Tkinter-based Desktop GUI (`notebooklm.gui.dashboard`) featuring Pre-Flight check indicators, Source Inspector with token preview, execution progress bar, log viewer, and System Tray controls.
+- **First-Run Setup Wizard**: Created interactive Setup Wizard (`notebooklm.gui.wizard`) guiding users through path selection, email credentials, PII scrubbing, and NotebookLM profile setup.
+- **Diagnostic Support Bundle Exporter**: Implemented `DiagnosticExporter` (`notebooklm.utils.diagnostics`, `notebooklm.gui.diagnostics`) for generating sanitized, PII-free `diagnostics.zip` support bundles.
+
+#### Command-Line Interface (CLI)
+- **CLI Entrypoint**: Implemented full-featured CLI (`notebooklm.cli`) with subcommands:
+  - `sync`: Execute ingestion pipeline (`--config`, `--notebook`, `--dry-run`).
+  - `test auth`: Verify Google authentication and Playwright browser initialization.
+  - `test gated`: Test registration forms and email confirmation flow.
+  - `test imap`: Test connection and login for IMAP email providers.
+  - `export-diagnostics`: Generate anonymized `diagnostics.zip` bundle.
+  - `wizard`: Launch interactive setup wizard.
+
+#### Toolchain & Packaging
+- **Modern Python Architecture**: Configured modern Python project using `uv`, Python 3.11+ type annotations, `ruff` for linting/formatting, `ty` for type checking, and `pytest-bdd` for executable specification testing.
+- **PyInstaller Executables**: Added PyInstaller packaging helpers (`notebooklm.utils.packaging`) for standalone Windows (`.exe`), macOS (`.dmg`), and Linux executable distributions.
