@@ -56,6 +56,14 @@ An event-driven relay adapter sending update events, status notifications, and p
 
 A client-side cryptographic packaging and role-based access control engine for exported preset bundles and shared team workspace configurations.
 
+#### Content Pruning Engine (Domain Service)
+
+A 3-tier document filtering component that evaluates extracted content against metadata rules (URL patterns, date ranges, word count/boilerplate ratios), pattern scrubbing rules, and semantic relevance scores to purge unwanted content prior to packaging.
+
+#### Automatic Source Compaction Service (Domain Service)
+
+A post-pruning consolidation process that re-packages remaining valid `SourceDocument` entities into size-optimized `ConsolidatedSource` bundles and updates composite `ContentHash` state tracking.
+
 #### Ingestion State (Aggregate / State Store)
 
 The persisted minimal domain state (stored in `state.json`) recording only the essential idempotency metadata (`source_id`, `payload_hash`, `notebooklm_source_id`, `last_updated_at`) required for delta syncs and crash recovery.
