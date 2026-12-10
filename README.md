@@ -2,7 +2,7 @@
 
 [![Release](https://img.shields.io/badge/version-1.0.0-blue.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Build Status](https://img.shields.io/github/actions/workflow/status/markmaxey/notebooklm-ingest/ci-cd.yml)](https://github.com/markmaxey/notebooklm-ingest/actions)
+[![Build Status](https://img.shields.io/github/actions/workflow/status/markmaxey/notebooklm-ingest/ci.yml)](https://github.com/markmaxey/notebooklm-ingest/actions)
 
 An automated, fault-tolerant, idempotent software factory for populating Google NotebookLM notebooks from local directories, browser bookmark HTML files, dynamic JavaScript web pages, universal IMAP emails (Gmail, AOL, Outlook, Yahoo), YouTube/Podcast transcripts, and multi-format documents (PDF, DOCX, PPTX, XLSX, HTML, images).
 
