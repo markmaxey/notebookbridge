@@ -383,3 +383,6 @@ classDiagram
 | `WebSocketRouter` | Adapters (Layer 5) | `notebooklm.adapters.web.routers.ws` | Implemented | Asynchronous WebSockets Status Stream Endpoint |
 | `BenchmarkResult` | Services (Layer 5) | `notebooklm.services.benchmarks` | Implemented | System benchmark execution metrics dataclass |
 | `SystemBenchmarkRunner` | Services (Layer 5) | `notebooklm.services.benchmarks` | Implemented | End-to-end RAG, REST API & system benchmark runner |
+| `SQLiteVecStore` | Adapters (Layer 6) | `notebooklm.adapters.sqlite_vector_store` | [Planned - v1.2.0] | Disk-backed SQLite vector store with vector indexing |
+| `HardenedEventHub` | Services (Layer 7) | `notebooklm.services.hardened_event_hub` | [Planned - v1.2.0] | Thread-safe async event hub with subscriber auto-pruning |
+| `AtomicJsonStateRepository` | Adapters (Layer 8) | `notebooklm.adapters.atomic_json_state` | [Planned - v1.2.0] | Atomic file replacement state repository |
