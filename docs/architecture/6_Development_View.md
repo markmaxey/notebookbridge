@@ -36,14 +36,15 @@ flowchart TD
         TABLES["extractors.tables<br/>[Planned] (Markdown Table Extractor)"]
     end
 
-    subgraph GUI ["Desktop GUI Layer [Planned] (gui/)"]
-        WIZARD["gui.wizard<br/>[Planned] (Setup Wizard)"]
-        DASHBOARD["gui.dashboard<br/>[Planned] (Source Inspector)"]
-        HELP_LINKER["gui.help_linker<br/>[Planned] (Help Linker)"]
+    subgraph GUI ["Desktop GUI Layer (gui/)"]
+        WIZARD["gui.wizard<br/>(Setup Wizard)"]
+        DASHBOARD["gui.dashboard<br/>(Source Inspector & Sync History)"]
+        HELP_LINKER["gui.help_linker<br/>(Help Linker)"]
     end
 
-    subgraph Utils ["Support Utilities Layer [Planned] (utils/)"]
-        DIAGNOSTICS["utils.diagnostics<br/>[Planned] (Diagnostic Exporter)"]
+    subgraph Utils ["Support Utilities Layer (utils/)"]
+        DIAGNOSTICS["utils.diagnostics<br/>(Diagnostic Exporter)"]
+        PACKAGING["utils.packaging<br/>(PyInstaller Spec Generator)"]
     end
 
     subgraph Domain ["Pure Core Domain Layer (domain/) -- ZERO Third-Party Dependencies"]
@@ -64,15 +65,15 @@ flowchart TD
     Utils --> Domain
 
     %% Layer isolation styling
-    classDef domainStyle fill:#1b4332,stroke:#2d6a4f,color:#fff,stroke-width:2px;
-    classDef serviceStyle fill:#1d3557,stroke:#457b9d,color:#fff,stroke-width:1px;
-    classDef adapterStyle fill:#3d5a80,stroke:#98c1d9,color:#fff,stroke-width:1px;
-    classDef plannedStyle fill:#333333,stroke:#666666,color:#aaa,stroke-dasharray: 5 5;
+    classDef domainStyle fill:#1b4332,stroke:#2d6a4f,color:#fff,stroke-width:2px
+    classDef serviceStyle fill:#1d3557,stroke:#457b9d,color:#fff,stroke-width:1px
+    classDef adapterStyle fill:#3d5a80,stroke:#98c1d9,color:#fff,stroke-width:1px
+    classDef plannedStyle fill:#333333,stroke:#666666,color:#aaa,stroke-dasharray: 5 5
 
-    class DOM_MODELS,DOM_STATE,DOM_EXC domainStyle;
-    class CONSOLIDATION,VALIDATION,POLICY serviceStyle;
-    class JSON_STATE adapterStyle;
-    class CHECKPOINT,PLAYWRIGHT_GW,SCRAPER,IMAP_GW,OCR_ENG,TRAY_SCHED,CLOUD_SYNC,PARSERS,OBSIDIAN,MEDIA,TABLES,WIZARD,DASHBOARD,HELP_LINKER,DIAGNOSTICS plannedStyle;
+    class DOM_MODELS,DOM_STATE,DOM_EXC domainStyle
+    class CONSOLIDATION,VALIDATION,POLICY serviceStyle
+    class JSON_STATE adapterStyle
+    class CHECKPOINT,PLAYWRIGHT_GW,SCRAPER,IMAP_GW,OCR_ENG,TRAY_SCHED,CLOUD_SYNC,PARSERS,OBSIDIAN,MEDIA,TABLES,WIZARD,DASHBOARD,HELP_LINKER,DIAGNOSTICS plannedStyle
 ```
 
 ---

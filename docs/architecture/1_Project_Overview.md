@@ -47,11 +47,14 @@ src/notebooklm/
 │   ├── dynamic_scraper.py     # Playwright Web Crawler
 │   ├── imap_adapter.py        # Universal IMAP Adapter
 │   ├── ocr_engine.py          # Tesseract OCR & OpenCV Adapter
-│   ├── tray_scheduler.py      # System Tray Scheduler [Planned - Layer 3]
-│   └── cloud_sync.py          # Optional Cloud Sync [Planned - Layer 3]
+│   ├── tray_scheduler.py      # System Tray Scheduler
+│   ├── cloud_sync.py          # Optional Cloud Sync
+│   └── web_clipper.py         # Lightweight Web Clipper Endpoint
 ├── gui/                       # Desktop GUI Wizard & Dashboards
 │   ├── wizard.py              # First-Run Setup Wizard
-│   ├── dashboard.py           # Source Inspector Dashboard
+│   ├── dashboard.py           # Source Inspector & Sync History Dashboard
 │   └── help_linker.py         # Documentation Help Linker
-└── utils/                     # Diagnostic Bundle Exporter [Planned - Layer 3]
+└── utils/                     # Diagnostic & Packaging Utilities
+    ├── diagnostics.py         # Diagnostic Bundle Exporter
+    └── packaging.py           # PyInstaller Specification Generator
 ```
