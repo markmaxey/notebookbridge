@@ -95,6 +95,27 @@ classDiagram
     StateEntry *-- ContentHash
     StateRepository <|.. JsonStateRepository : implements
     StateRepository ..> IngestionState : persistence
+
+    class RecursiveUrlCrawler {
+        +max_pages_per_domain: int
+        +max_depth: int
+        +crawl(root_url: str) list
+    }
+
+    class SemanticClusteringEngine {
+        +similarity_threshold: float
+        +cluster(documents: list) list
+    }
+
+    class WebhookRelayHub {
+        +endpoints: list
+        +dispatch_event(event_type: str, payload: dict) bool
+    }
+
+    class EncryptedVault {
+        +encrypt_preset(preset_json: str, passphrase: str) bytes
+        +decrypt_preset(vault_bytes: bytes, passphrase: str) str
+    }
 ```
 
 ---
