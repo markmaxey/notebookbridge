@@ -150,9 +150,17 @@ classDiagram
     }
 
     class DynamicWebScraper {
-        <<[Planned]>>
-        +crawl(target_url: str) list[SourceDocument]
-        +clean_dom(html: str) str
+        +EthicalCrawlingPolicy policy
+        +scrape_url(url: str) SourceDocument
+        +discover_feeds(url: str) list[str]
+        +close() None
+        +__enter__() DynamicWebScraper
+        +__exit__(*args) None
+    }
+
+    class HTMLCleaner {
+        +clean_html_to_markdown(raw_html: str, url: str) str$
+        +discover_rss_feeds(raw_html: str, base_url: str) list[str]$
     }
 
     class UniversalIMAPAdapter {
@@ -165,6 +173,9 @@ classDiagram
     PreflightValidator ..> GatedRegistrationProfile : validates
     ConsolidationService ..> SourceDocument : consumes
     ConsolidationService ..> ConsolidatedSource : produces
+    DynamicWebScraper ..> EthicalCrawlingPolicy : enforces
+    DynamicWebScraper ..> SourceDocument : produces
+    DynamicWebScraper ..> HTMLCleaner : uses
 ```
 
 ---

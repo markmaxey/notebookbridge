@@ -72,6 +72,8 @@ graph TB
     subgraph "Infrastructure Adapters Layer"
         JsonState["json_state.py<br/>(JsonStateRepository)"]
         PWGateway["playwright_gateway.py<br/>(PlaywrightNotebookLMGateway)"]
+        DynScraper["dynamic_scraper.py<br/>(DynamicWebScraper)"]
+        HTMLCleaner["extractors/html_cleaner.py<br/>(clean_html_to_markdown, discover_rss_feeds)"]
         IMAPAdapter["imap_adapter.py<br/>(UniversalImapAdapter)"]
     end
 
@@ -80,6 +82,9 @@ graph TB
     Validation --> Models
     Checkpoint --> JsonState
     PWGateway --> Models
+    DynScraper --> Policy
+    DynScraper --> HTMLCleaner
+    DynScraper --> Models
 ```
 
 ---
