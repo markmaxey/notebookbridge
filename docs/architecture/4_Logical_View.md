@@ -366,5 +366,13 @@ classDiagram
 | `HelpLinker` | GUI (Layer 2) | `notebooklm.gui.help_linker` | Implemented | GUI help linker to documentation |
 | `IMAPEmailAdapter` | Adapters (Layer 2) | `notebooklm.adapters.imap_adapter` | Implemented | Universal IMAP email gateway adapter |
 | `OCREngineAdapter` | Adapters (Layer 2) | `notebooklm.adapters.ocr_engine` | Implemented | Tesseract OCR & OpenCV image preprocessor |
-| `TrayScheduler` | Adapters (Layer 3) | `notebooklm.adapters.tray_scheduler` | `[Planned]` | System tray background runner |
-| `CloudSyncGateway` | Adapters (Layer 3) | `notebooklm.adapters.cloud_sync` | `[Planned]` | Optional multi-account cloud sync |
+| `TrayScheduler` | Adapters (Layer 3) | `notebooklm.adapters.tray_scheduler` | Implemented | System tray background runner |
+| `CloudSyncGateway` | Adapters (Layer 3) | `notebooklm.adapters.cloud_sync` | Implemented | Optional multi-account cloud sync |
+| `DocumentChunk` | Domain (Layer 4) | `notebooklm.domain.vector` | Implemented | Vector document chunk entity |
+| `VectorEmbedding` | Domain (Layer 4) | `notebooklm.domain.vector` | Implemented | Dense vector embedding representation |
+| `SearchResult` | Domain (Layer 4) | `notebooklm.domain.vector` | Implemented | Ranked similarity search result hit |
+| `VectorStoreProtocol` | Domain (Layer 4) | `notebooklm.domain.vector` | Implemented | Abstract vector persistence protocol |
+| `InMemoryVectorStore` | Adapters (Layer 4) | `notebooklm.adapters.vector_store` | Implemented | Vector store adapter with cosine similarity |
+| `VectorSearchEngine` | Services (Layer 4) | `notebooklm.services.vector_search` | Implemented | High-level vector search & chunking engine |
+| `EventHub` | Services (Layer 4) | `notebooklm.services.event_hub` | Implemented | Async/sync pipeline event distribution hub |
+| `WebDashboard` | GUI (Layer 4) | `notebooklm.gui.web_dashboard` | Implemented | FastAPI Web Dashboard & WebSockets server |

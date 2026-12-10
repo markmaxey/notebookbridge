@@ -20,6 +20,7 @@ from notebooklm.adapters.ocr_engine import (
     sanitize_ocr_text,
 )
 from notebooklm.adapters.playwright_gateway import PlaywrightNotebookLMGateway
+from notebooklm.adapters.vector_store import InMemoryVectorStore, calculate_cosine_similarity
 from notebooklm.adapters.web_clipper import ClipperPayload, WebClipperEndpoint
 
 __all__ = [
@@ -32,6 +33,7 @@ __all__ = [
     "IMAPEmailAdapter",
     "IMAPProvider",
     "ImagePreprocessingOptions",
+    "InMemoryVectorStore",
     "JsonStateRepository",
     "OCREngineAdapter",
     "OCREngineUnavailableError",
@@ -40,5 +42,6 @@ __all__ = [
     "PlaywrightNotebookLMGateway",
     "VerificationCodeNotFoundError",
     "WebClipperEndpoint",
+    "calculate_cosine_similarity",
     "sanitize_ocr_text",
 ]
