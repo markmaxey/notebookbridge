@@ -10,8 +10,15 @@ from pathlib import Path
 block_cipher = None
 
 spec_dir = Path(SPECPATH)
-entrypoint = str((spec_dir.parent / "src" / "notebooklm" / "cli.py").resolve())
-src_dir = str((spec_dir.parent / "src").resolve())
+if (spec_dir / "src" / "notebooklm" / "cli.py").exists():
+    root_dir = spec_dir
+elif (spec_dir.parent / "src" / "notebooklm" / "cli.py").exists():
+    root_dir = spec_dir.parent
+else:
+    root_dir = spec_dir
+
+entrypoint = str((root_dir / "src" / "notebooklm" / "cli.py").resolve())
+src_dir = str((root_dir / "src").resolve())
 
 a = Analysis(
     [entrypoint],
@@ -32,6 +39,7 @@ a = Analysis(
         "notebooklm.domain",
         "notebooklm.utils",
         "notebooklm.utils.packaging",
+        "notebooklm.utils.diagnostics",
     ],
     hookspath=[],
     hooksconfig={},
@@ -79,7 +87,8 @@ def generate_pyinstaller_spec(output_path: str = "packaging/notebooklm.spec") ->
     """
     if output_path:
         path = Path(output_path)
-        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.parent and str(path.parent) != ".":
+            path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(DEFAULT_SPEC_CONTENT, encoding="utf-8")
 
     return DEFAULT_SPEC_CONTENT
@@ -92,3 +101,32 @@ def get_build_options() -> list[str]:
         List of command-line arguments for PyInstaller execution.
     """
     return ["packaging/notebooklm.spec", "--noconfirm", "--clean"]
+
+
+def compile_executable(
+    spec_path: str = "packaging/notebooklm.spec",
+    *,
+    clean: bool = True,
+) -> list[str]:
+    """Get CLI command arguments for compiling NotebookLM CLI executable.
+
+    Args:
+        spec_path: Path to the PyInstaller spec file.
+        clean: Whether to include --clean flag.
+
+    Returns:
+        List of command argument strings for PyInstaller execution.
+    """
+    cmd = ["pyinstaller", spec_path, "--noconfirm"]
+    if clean:
+        cmd.append("--clean")
+    return cmd
+
+
+def compile_binary(
+    spec_path: str = "packaging/notebooklm.spec",
+    *,
+    clean: bool = True,
+) -> list[str]:
+    """Alias for compile_executable."""
+    return compile_executable(spec_path=spec_path, clean=clean)
