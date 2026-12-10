@@ -19,29 +19,19 @@ from notebooklm.domain.state import (
     StateEntry,
     StateRepository,
 )
-from notebooklm.domain.vector import (
-    DocumentChunk,
-    SearchResult,
-    VectorEmbedding,
-    VectorStoreProtocol,
-)
 
 __all__ = [
     "ConsolidatedSource",
     "ConsolidationError",
     "ContentHash",
     "ContextMetadata",
-    "DocumentChunk",
     "DomainError",
     "GatedRegistrationProfile",
     "IngestionState",
     "Notebook",
-    "SearchResult",
     "SourceDocument",
     "StateEntry",
     "StateError",
     "StateRepository",
     "ValidationError",
-    "VectorEmbedding",
-    "VectorStoreProtocol",
 ]
