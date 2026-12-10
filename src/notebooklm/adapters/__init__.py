@@ -1,5 +1,6 @@
 """Adapters layer for NotebookLM infrastructure implementations."""
 
+from notebooklm.adapters.atomic_json_state import AtomicJsonStateRepository
 from notebooklm.adapters.dynamic_scraper import DynamicWebScraper
 from notebooklm.adapters.imap_adapter import (
     EmailMessageSummary,
@@ -24,6 +25,7 @@ from notebooklm.adapters.vector_store import InMemoryVectorStore, calculate_cosi
 from notebooklm.adapters.web_clipper import ClipperPayload, WebClipperEndpoint
 
 __all__ = [
+    "AtomicJsonStateRepository",
     "ClipperPayload",
     "DynamicWebScraper",
     "EmailMessageSummary",
