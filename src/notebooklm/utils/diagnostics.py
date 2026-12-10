@@ -8,6 +8,8 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
+from notebooklm import __version__
+
 EMAIL_REGEX = re.compile(r"[a-zA-Z0-9_\-\.\+]+@[a-zA-Z0-9_\-\.]+\.[a-zA-Z]+")
 TOKEN_REGEX = re.compile(r"Bearer\s+[A-Za-z0-9_\-\.\+\/=]+", re.IGNORECASE)
 PATH_REGEX = re.compile(
@@ -38,7 +40,7 @@ class DiagnosticExporter:
             "architecture": platform.architecture()[0],
             "system": platform.system(),
             "package": "notebooklm",
-            "version": "0.1.0",
+            "version": __version__,
         }
 
     def export_bundle(self, output_zip_path: Path, log_file_path: Path | None = None) -> Path:
