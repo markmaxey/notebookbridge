@@ -1,6 +1,13 @@
 """Adapters layer for NotebookLM infrastructure implementations."""
 
 from notebooklm.adapters.atomic_json_state import AtomicJsonStateRepository
+from notebooklm.adapters.cloud_storage import (
+    CloudStorageFactory,
+    CloudStorageScraper,
+    DropboxScraper,
+    GoogleDriveScraper,
+    OneDriveScraper,
+)
 from notebooklm.adapters.dynamic_scraper import DynamicWebScraper
 from notebooklm.adapters.imap_adapter import (
     EmailMessageSummary,
@@ -27,8 +34,12 @@ from notebooklm.adapters.web_clipper import ClipperPayload, WebClipperEndpoint
 __all__ = [
     "AtomicJsonStateRepository",
     "ClipperPayload",
+    "CloudStorageFactory",
+    "CloudStorageScraper",
+    "DropboxScraper",
     "DynamicWebScraper",
     "EmailMessageSummary",
+    "GoogleDriveScraper",
     "IMAPAdapterError",
     "IMAPAuthenticationError",
     "IMAPConnectionError",
@@ -41,6 +52,7 @@ __all__ = [
     "OCREngineUnavailableError",
     "OCRError",
     "OCRExtractionError",
+    "OneDriveScraper",
     "PlaywrightNotebookLMGateway",
     "VerificationCodeNotFoundError",
     "WebClipperEndpoint",
