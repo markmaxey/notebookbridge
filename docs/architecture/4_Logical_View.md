@@ -374,5 +374,9 @@ classDiagram
 | `VectorStoreProtocol` | Domain (Layer 4) | `notebooklm.domain.vector` | Implemented | Abstract vector persistence protocol |
 | `InMemoryVectorStore` | Adapters (Layer 4) | `notebooklm.adapters.vector_store` | Implemented | Vector store adapter with cosine similarity |
 | `VectorSearchEngine` | Services (Layer 4) | `notebooklm.services.vector_search` | Implemented | High-level vector search & chunking engine |
+| `RAGResponse` | Domain (Layer 4) | `notebooklm.domain.vector` | Implemented | Structured RAG query response & citations |
+| `RAGPipelineService` | Services (Layer 4) | `notebooklm.services.rag_service` | Implemented | Retrieval-Augmented Generation synthesis pipeline |
+| `PromptBuilder` | Services (Layer 4) | `notebooklm.services.rag_service` | Implemented | Structured context prompt builder |
+| `CitationTracker` | Services (Layer 4) | `notebooklm.services.rag_service` | Implemented | Source citation extraction tracker |
 | `EventHub` | Services (Layer 4) | `notebooklm.services.event_hub` | Implemented | Async/sync pipeline event distribution hub |
-| `WebDashboard` | GUI (Layer 4) | `notebooklm.gui.web_dashboard` | Implemented | FastAPI Web Dashboard & WebSockets server |
+| `WebDashboard` | GUI (Layer 5) | `notebooklm.gui.web_dashboard` | Implemented | FastAPI Web Dashboard, WebSockets & RAG REST API |
