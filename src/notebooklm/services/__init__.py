@@ -9,6 +9,7 @@ from notebooklm.services.hardened_event_hub import HardenedEventHub
 from notebooklm.services.metrics_service import SystemMetrics, SystemMetricsCollector
 from notebooklm.services.policy import EthicalCrawlingPolicy
 from notebooklm.services.pruning_service import SourcePruningEngine
+from notebooklm.services.redundancy_pruning import RedundancyPruningService
 from notebooklm.services.semantic_clustering import SemanticClusteringEngine
 from notebooklm.services.session_recovery import SessionCheckpoint, SessionRecoveryEngine
 from notebooklm.services.subprocess_guard import (
@@ -19,6 +20,7 @@ from notebooklm.services.subprocess_guard import (
 )
 from notebooklm.services.target_engine import TargetProviderRegistry
 from notebooklm.services.validation import PreflightValidator, ValidationResult
+from notebooklm.services.web_discovery import WebCandidateResource, WebResourceDiscoveryService
 
 __all__ = [
     "BenchmarkResult",
@@ -31,6 +33,7 @@ __all__ = [
     "HardenedEventHub",
     "PipelineEvent",
     "PreflightValidator",
+    "RedundancyPruningService",
     "SemanticClusteringEngine",
     "SessionCheckpoint",
     "SessionRecoveryEngine",
@@ -44,4 +47,6 @@ __all__ = [
     "SystemMetricsCollector",
     "TargetProviderRegistry",
     "ValidationResult",
+    "WebCandidateResource",
+    "WebResourceDiscoveryService",
 ]
