@@ -158,7 +158,7 @@ Where:
 | **12.3** | **Bidirectional Multi-Target Sync & Webhook Relay Hub (`webhook_relay.py`)** | 32 | 2 | **16.00** | Completed (`feat/layer12-3-webhook-relay` @ `a6e9ea3`) |
 | **12.4** | **Encrypted Team Bundle Exporter & RBAC Workspace Vault (`encrypted_vault.py`)** | 28 | 2 | **14.00** | Completed (`feat/layer12-4-encrypted-vault` @ `5208837`) |
 | **12.5** | **Source Pruning & Automatic Bundle Compaction Engine (`pruning_service.py`)** | 30 | 2 | **15.00** | Completed (`feat/layer12-5-source-pruning` @ `8ddb578`) |
-| **12.6** | **Resumable Session Checkpoint & Interrupted Run Recovery Engine (`session_recovery.py`)** | 36 | 2 | **18.00** | Planned |
+| **12.6** | **Resumable Session Checkpoint & Interrupted Run Recovery Engine (`session_recovery.py`)** | 36 | 2 | **18.00** | Completed (`feat/layer12-6-session-recovery` @ `a379fef`) |
 
 ## Status
 Accepted (Updated for v2.1.0 Layer 12 implemented features).
