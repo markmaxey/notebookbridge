@@ -3,7 +3,7 @@ from typing import Any
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from notebooklm.gui.bookmark_wizard import BookmarkImporter, VisualSetupWizard, VisualStep
+from notebookbridge.gui.bookmark_wizard import BookmarkImporter, VisualSetupWizard, VisualStep
 
 scenarios("../features/layer11_4_bookmark_wizard.feature")
 

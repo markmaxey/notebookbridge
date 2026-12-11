@@ -6,7 +6,7 @@ from typing import Any
 
 import yaml
 
-from notebooklm.domain.models import ConsolidatedSource, SourceDocument
+from notebookbridge.domain.models import ConsolidatedSource, SourceDocument
 
 
 class ObsidianExporter:

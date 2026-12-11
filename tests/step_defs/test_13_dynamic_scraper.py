@@ -5,10 +5,10 @@ from unittest.mock import MagicMock
 
 from pytest_bdd import given, scenarios, then, when
 
-from notebooklm.adapters.dynamic_scraper import DynamicWebScraper
-from notebooklm.domain.exceptions import ValidationError
-from notebooklm.domain.models import SourceDocument
-from notebooklm.services.policy import EthicalCrawlingPolicy
+from notebookbridge.adapters.dynamic_scraper import DynamicWebScraper
+from notebookbridge.domain.exceptions import ValidationError
+from notebookbridge.domain.models import SourceDocument
+from notebookbridge.services.policy import EthicalCrawlingPolicy
 
 scenarios("../features/13_dynamic_scraper.feature")
 

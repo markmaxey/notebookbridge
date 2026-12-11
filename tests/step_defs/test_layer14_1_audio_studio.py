@@ -1,12 +1,12 @@
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from notebooklm.adapters.playwright_gateway import PlaywrightGateway
-from notebooklm.domain.audio_studio import (
+from notebookbridge.adapters.playwright_gateway import PlaywrightGateway
+from notebookbridge.domain.audio_studio import (
     AudioGenerationState,
     AudioOverviewArtifactHandle,
     PodcastHostProfile,
 )
-from notebooklm.services.audio_studio_service import AudioStudioService
+from notebookbridge.services.audio_studio_service import AudioStudioService
 
 scenarios("../features/layer14_1_audio_studio.feature")
 

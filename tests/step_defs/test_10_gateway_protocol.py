@@ -4,8 +4,8 @@ from typing import Any
 
 from pytest_bdd import given, scenarios, then
 
-from notebooklm.domain.models import SourceDocument
-from notebooklm.domain.protocols import NotebookLMGateway
+from notebookbridge.domain.models import SourceDocument
+from notebookbridge.domain.protocols import NotebookLMGateway
 
 scenarios("../features/10_gateway_protocol.feature")
 

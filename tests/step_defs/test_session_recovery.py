@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from notebooklm.services.session_recovery import SessionCheckpoint, SessionRecoveryEngine
+from notebookbridge.services.session_recovery import SessionCheckpoint, SessionRecoveryEngine
 
 scenarios("../features/session_recovery.feature")
 

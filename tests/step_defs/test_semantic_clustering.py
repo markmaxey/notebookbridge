@@ -1,7 +1,7 @@
 from pytest_bdd import given, scenarios, then, when
 
-from notebooklm.domain.models import SourceDocument, TopicCluster
-from notebooklm.services.semantic_clustering import SemanticClusteringEngine
+from notebookbridge.domain.models import SourceDocument, TopicCluster
+from notebookbridge.services.semantic_clustering import SemanticClusteringEngine
 
 scenarios("../features/semantic_clustering.feature")
 

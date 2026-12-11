@@ -15,8 +15,8 @@ from docx.table import Table
 from docx.text.paragraph import Paragraph
 from pptx import Presentation
 
-from notebooklm.domain.models import ContextMetadata, SourceDocument
-from notebooklm.extractors.html_cleaner import clean_html_to_markdown
+from notebookbridge.domain.models import ContextMetadata, SourceDocument
+from notebookbridge.extractors.html_cleaner import clean_html_to_markdown
 
 _MIN_PRINTABLE_ASCII = 32
 _DEL_ASCII = 127

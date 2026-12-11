@@ -1,13 +1,13 @@
 import logging
 
-from notebooklm.domain.audio_studio import TranscriptSegment
-from notebooklm.domain.citation_lineage import (
+from notebookbridge.domain.audio_studio import TranscriptSegment
+from notebookbridge.domain.citation_lineage import (
     CitationEdge,
     CitationLinkType,
     CitationNode,
     SourceLineageGraph,
 )
-from notebooklm.domain.models import SourceDocument
+from notebookbridge.domain.models import SourceDocument
 
 logger = logging.getLogger(__name__)
 

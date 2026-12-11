@@ -4,7 +4,7 @@ from typing import Any
 
 from pytest_bdd import given, scenarios, then, when
 
-from notebooklm.extractors.parsers import HTMLParserStrategy, TextParser
+from notebookbridge.extractors.parsers import HTMLParserStrategy, TextParser
 
 scenarios("../features/14_base_parsers.feature")
 

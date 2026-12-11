@@ -2,7 +2,7 @@ import logging
 import pathlib
 from typing import Protocol
 
-from notebooklm.domain.audio_studio import (
+from notebookbridge.domain.audio_studio import (
     AudioDownloadArtifact,
     AudioOverviewArtifactHandle,
     TranscriptSegment,

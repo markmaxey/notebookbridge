@@ -6,8 +6,8 @@ from typing import Any
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from notebooklm.presets.library import BUILTIN_PRESETS, PresetLibrary
-from notebooklm.presets.virality import ViralityShareEngine
+from notebookbridge.presets.library import BUILTIN_PRESETS, PresetLibrary
+from notebookbridge.presets.virality import ViralityShareEngine
 
 scenarios("../features/layer11_8_presets_virality.feature")
 

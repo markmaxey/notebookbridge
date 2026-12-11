@@ -5,8 +5,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from notebooklm.domain.exceptions import ValidationError
-from notebooklm.domain.models import EMAIL_REGEX, GatedRegistrationProfile
+from notebookbridge.domain.exceptions import ValidationError
+from notebookbridge.domain.models import EMAIL_REGEX, GatedRegistrationProfile
 
 
 @dataclass(frozen=True)

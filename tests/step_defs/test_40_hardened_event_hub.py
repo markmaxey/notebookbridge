@@ -8,8 +8,8 @@ from typing import Any
 import pytest
 from pytest_bdd import given, scenarios, then, when
 
-from notebooklm.services.event_hub import PipelineEvent
-from notebooklm.services.hardened_event_hub import HardenedEventHub
+from notebookbridge.services.event_hub import PipelineEvent
+from notebookbridge.services.hardened_event_hub import HardenedEventHub
 
 scenarios("../features/40_hardened_event_hub.feature")
 

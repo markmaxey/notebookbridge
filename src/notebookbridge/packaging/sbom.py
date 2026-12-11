@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from notebooklm import __version__
+from notebookbridge import __version__
 
 
 class SPDXSBOMGenerator:

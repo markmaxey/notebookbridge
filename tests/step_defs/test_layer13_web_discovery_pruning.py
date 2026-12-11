@@ -4,9 +4,9 @@ from typing import Any
 
 from pytest_bdd import given, scenarios, then, when
 
-from notebooklm.domain.models import SourceDocument
-from notebooklm.services.redundancy_pruning import RedundancyPruningService
-from notebooklm.services.web_discovery import (
+from notebookbridge.domain.models import SourceDocument
+from notebookbridge.services.redundancy_pruning import RedundancyPruningService
+from notebookbridge.services.web_discovery import (
     WebCandidateResource,
     WebResourceDiscoveryService,
 )

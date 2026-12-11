@@ -1,6 +1,6 @@
 """Bundle optimizer for consolidating source documents into NotebookLM capacity bundles."""
 
-from notebooklm.domain.models import ConsolidatedSource, SourceDocument
+from notebookbridge.domain.models import ConsolidatedSource, SourceDocument
 
 
 class BundleOptimizer:

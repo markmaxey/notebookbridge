@@ -3,8 +3,8 @@ from typing import Any
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from notebooklm.domain.exceptions import DomainError, ValidationError
-from notebooklm.domain.models import (
+from notebookbridge.domain.exceptions import DomainError, ValidationError
+from notebookbridge.domain.models import (
     ConsolidatedSource,
     ContentHash,
     ContextMetadata,

@@ -4,7 +4,7 @@ from typing import Any
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from notebooklm.gui.wizard import SetupWizardController, WizardConfiguration, WizardStep
+from notebookbridge.gui.wizard import SetupWizardController, WizardConfiguration, WizardStep
 
 scenarios("../features/18_gui_wizard.feature")
 

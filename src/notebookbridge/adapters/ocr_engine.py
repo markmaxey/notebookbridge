@@ -7,8 +7,8 @@ from pathlib import Path
 
 from PIL import Image, ImageEnhance
 
-from notebooklm.domain.models import ContextMetadata, SourceDocument
-from notebooklm.services.subprocess_guard import (
+from notebookbridge.domain.models import ContextMetadata, SourceDocument
+from notebookbridge.services.subprocess_guard import (
     SubprocessExecutionError,
     SubprocessGuard,
     SubprocessTimeoutError,

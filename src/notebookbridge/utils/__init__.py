@@ -1,7 +1,7 @@
 """Diagnostic and system utilities for NotebookLM."""
 
-from notebooklm.utils.diagnostics import DiagnosticExporter, sanitize_pii
-from notebooklm.utils.packaging import (
+from notebookbridge.utils.diagnostics import DiagnosticExporter, sanitize_pii
+from notebookbridge.utils.packaging import (
     compile_binary,
     compile_executable,
     generate_pyinstaller_spec,

@@ -1,8 +1,8 @@
 from pytest_bdd import given, scenarios, then, when
 
-from notebooklm.domain.exceptions import ValidationError
-from notebooklm.domain.models import ConsolidatedSource, ContextMetadata, SourceDocument
-from notebooklm.services.pruning_service import SourcePruningEngine, parse_datetime
+from notebookbridge.domain.exceptions import ValidationError
+from notebookbridge.domain.models import ConsolidatedSource, ContextMetadata, SourceDocument
+from notebookbridge.services.pruning_service import SourcePruningEngine, parse_datetime
 
 scenarios("../features/pruning_service.feature")
 

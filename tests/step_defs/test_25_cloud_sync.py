@@ -5,7 +5,7 @@ from pathlib import Path
 
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from notebooklm.adapters.cloud_sync import AccountProfile, CloudSyncGateway
+from notebookbridge.adapters.cloud_sync import AccountProfile, CloudSyncGateway
 
 scenarios("../features/25_cloud_sync.feature")
 

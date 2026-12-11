@@ -4,7 +4,7 @@ from pathlib import Path
 
 import yaml
 
-import notebooklm  # noqa: F401
+import notebookbridge  # noqa: F401
 
 
 def test_ci_workflow_structure():

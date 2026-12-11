@@ -1,21 +1,21 @@
 """Adapters layer for NotebookLM infrastructure implementations."""
 
-from notebooklm.adapters.atomic_json_state import AtomicJsonStateRepository
-from notebooklm.adapters.cloud_storage import (
+from notebookbridge.adapters.atomic_json_state import AtomicJsonStateRepository
+from notebookbridge.adapters.cloud_storage import (
     CloudStorageFactory,
     CloudStorageScraper,
     DropboxScraper,
     GoogleDriveScraper,
     OneDriveScraper,
 )
-from notebooklm.adapters.dynamic_scraper import DynamicWebScraper
-from notebooklm.adapters.gmail_scraper import (
+from notebookbridge.adapters.dynamic_scraper import DynamicWebScraper
+from notebookbridge.adapters.gmail_scraper import (
     GmailAttachmentScraper,
     GmailAuthenticationError,
     GmailConnectionError,
     GmailScraperError,
 )
-from notebooklm.adapters.imap_adapter import (
+from notebookbridge.adapters.imap_adapter import (
     EmailMessageSummary,
     IMAPAdapterError,
     IMAPAuthenticationError,
@@ -24,8 +24,8 @@ from notebooklm.adapters.imap_adapter import (
     IMAPProvider,
     VerificationCodeNotFoundError,
 )
-from notebooklm.adapters.json_state import JsonStateRepository
-from notebooklm.adapters.ocr_engine import (
+from notebookbridge.adapters.json_state import JsonStateRepository
+from notebookbridge.adapters.ocr_engine import (
     ImagePreprocessingOptions,
     OCREngineAdapter,
     OCREngineUnavailableError,
@@ -33,13 +33,13 @@ from notebooklm.adapters.ocr_engine import (
     OCRExtractionError,
     sanitize_ocr_text,
 )
-from notebooklm.adapters.playwright_gateway import (
+from notebookbridge.adapters.playwright_gateway import (
     PlaywrightGateway,
     PlaywrightNotebookLMGateway,
 )
-from notebooklm.adapters.target_provider import NotebookLMTargetProvider
-from notebooklm.adapters.web_clipper import ClipperPayload, WebClipperEndpoint
-from notebooklm.adapters.webhook_relay import (
+from notebookbridge.adapters.target_provider import NotebookLMTargetProvider
+from notebookbridge.adapters.web_clipper import ClipperPayload, WebClipperEndpoint
+from notebookbridge.adapters.webhook_relay import (
     RetryPolicy,
     WebhookDispatchResult,
     WebhookEndpoint,

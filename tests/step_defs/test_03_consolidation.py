@@ -3,9 +3,9 @@ from typing import Any
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from notebooklm.domain.exceptions import ConsolidationError
-from notebooklm.domain.models import ContextMetadata, SourceDocument
-from notebooklm.services.consolidation import ConsolidationService
+from notebookbridge.domain.exceptions import ConsolidationError
+from notebookbridge.domain.models import ContextMetadata, SourceDocument
+from notebookbridge.services.consolidation import ConsolidationService
 
 scenarios("../features/03_consolidation.feature")
 

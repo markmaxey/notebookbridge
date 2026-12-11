@@ -3,7 +3,7 @@ from typing import Any
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from notebooklm.domain.state import IngestionState
+from notebookbridge.domain.state import IngestionState
 
 scenarios("../features/02_domain_state.feature")
 

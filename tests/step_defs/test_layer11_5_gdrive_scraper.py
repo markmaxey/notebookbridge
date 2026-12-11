@@ -5,9 +5,9 @@ from typing import Any
 
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from notebooklm.adapters.cloud_storage import GoogleDriveScraper
-from notebooklm.domain.exceptions import ValidationError
-from notebooklm.domain.models import SourceDocument
+from notebookbridge.adapters.cloud_storage import GoogleDriveScraper
+from notebookbridge.domain.exceptions import ValidationError
+from notebookbridge.domain.models import SourceDocument
 
 scenarios("../features/layer11_5_gdrive_scraper.feature")
 

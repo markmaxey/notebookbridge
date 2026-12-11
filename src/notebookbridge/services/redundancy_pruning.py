@@ -6,8 +6,8 @@ import re
 from collections.abc import Sequence
 from dataclasses import replace
 
-from notebooklm.domain.models import SourceDocument
-from notebooklm.services.pruning_service import DEFAULT_STOP_WORDS
+from notebookbridge.domain.models import SourceDocument
+from notebookbridge.services.pruning_service import DEFAULT_STOP_WORDS
 
 logger = logging.getLogger(__name__)
 

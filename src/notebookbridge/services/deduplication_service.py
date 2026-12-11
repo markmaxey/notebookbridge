@@ -2,8 +2,8 @@
 
 import hashlib
 
-from notebooklm.domain.models import SourceDocument
-from notebooklm.domain.state import IngestionState
+from notebookbridge.domain.models import SourceDocument
+from notebookbridge.domain.state import IngestionState
 
 
 class DeduplicationService:

@@ -1,26 +1,26 @@
 """Domain services module."""
 
-from notebooklm.services.benchmarks import BenchmarkResult, SystemBenchmarkRunner
-from notebooklm.services.bundle_optimizer import BundleOptimizer
-from notebooklm.services.consolidation import ConsolidationMode, ConsolidationService
-from notebooklm.services.deduplication_service import DeduplicationService
-from notebooklm.services.event_hub import EventHub, PipelineEvent
-from notebooklm.services.hardened_event_hub import HardenedEventHub
-from notebooklm.services.metrics_service import SystemMetrics, SystemMetricsCollector
-from notebooklm.services.policy import EthicalCrawlingPolicy
-from notebooklm.services.pruning_service import SourcePruningEngine
-from notebooklm.services.redundancy_pruning import RedundancyPruningService
-from notebooklm.services.semantic_clustering import SemanticClusteringEngine
-from notebooklm.services.session_recovery import SessionCheckpoint, SessionRecoveryEngine
-from notebooklm.services.subprocess_guard import (
+from notebookbridge.services.benchmarks import BenchmarkResult, SystemBenchmarkRunner
+from notebookbridge.services.bundle_optimizer import BundleOptimizer
+from notebookbridge.services.consolidation import ConsolidationMode, ConsolidationService
+from notebookbridge.services.deduplication_service import DeduplicationService
+from notebookbridge.services.event_hub import EventHub, PipelineEvent
+from notebookbridge.services.hardened_event_hub import HardenedEventHub
+from notebookbridge.services.metrics_service import SystemMetrics, SystemMetricsCollector
+from notebookbridge.services.policy import EthicalCrawlingPolicy
+from notebookbridge.services.pruning_service import SourcePruningEngine
+from notebookbridge.services.redundancy_pruning import RedundancyPruningService
+from notebookbridge.services.semantic_clustering import SemanticClusteringEngine
+from notebookbridge.services.session_recovery import SessionCheckpoint, SessionRecoveryEngine
+from notebookbridge.services.subprocess_guard import (
     SubprocessExecutionError,
     SubprocessGuard,
     SubprocessGuardError,
     SubprocessTimeoutError,
 )
-from notebooklm.services.target_engine import TargetProviderRegistry
-from notebooklm.services.validation import PreflightValidator, ValidationResult
-from notebooklm.services.web_discovery import WebCandidateResource, WebResourceDiscoveryService
+from notebookbridge.services.target_engine import TargetProviderRegistry
+from notebookbridge.services.validation import PreflightValidator, ValidationResult
+from notebookbridge.services.web_discovery import WebCandidateResource, WebResourceDiscoveryService
 
 __all__ = [
     "BenchmarkResult",

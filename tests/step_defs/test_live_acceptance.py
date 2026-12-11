@@ -6,9 +6,9 @@ import pytest
 from pytest_bdd import given, scenarios, then, when
 from scripts.setup_test_config import verify_git_ignored
 
-from notebooklm.adapters.atomic_json_state import AtomicJsonStateRepository
-from notebooklm.domain.models import ContentHash, SourceDocument
-from notebooklm.services.consolidation import ConsolidationService
+from notebookbridge.adapters.atomic_json_state import AtomicJsonStateRepository
+from notebookbridge.domain.models import ContentHash, SourceDocument
+from notebookbridge.services.consolidation import ConsolidationService
 
 scenarios("../features/live_acceptance.feature")
 

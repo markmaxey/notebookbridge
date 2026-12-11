@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Protocol, runtime_checkable
 
-from notebooklm.domain.models import HASH_HEX_REGEX, ContentHash
+from notebookbridge.domain.models import HASH_HEX_REGEX, ContentHash
 
 
 def _coerce_content_hash(val: ContentHash | str) -> ContentHash:

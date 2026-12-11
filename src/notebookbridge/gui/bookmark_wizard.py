@@ -7,8 +7,8 @@ from pathlib import Path
 
 from bs4 import BeautifulSoup
 
-from notebooklm.gui.wizard import SetupWizardController, WizardConfiguration, WizardStep
-from notebooklm.services.validation import PreflightValidator
+from notebookbridge.gui.wizard import SetupWizardController, WizardConfiguration, WizardStep
+from notebookbridge.services.validation import PreflightValidator
 
 
 class VisualStep(Enum):

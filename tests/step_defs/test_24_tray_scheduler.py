@@ -4,7 +4,7 @@ import time
 
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from notebooklm.adapters.tray_scheduler import (
+from notebookbridge.adapters.tray_scheduler import (
     SystemTrayAdapter,
     TrayScheduler,
 )

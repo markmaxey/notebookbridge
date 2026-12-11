@@ -1,7 +1,7 @@
 from pytest_bdd import given, scenarios, then, when
 
-from notebooklm.domain.models import ConsolidatedSource, SourceDocument
-from notebooklm.services.bundle_optimizer import BundleOptimizer
+from notebookbridge.domain.models import ConsolidatedSource, SourceDocument
+from notebookbridge.services.bundle_optimizer import BundleOptimizer
 
 scenarios("../features/44_bundle_optimizer.feature")
 

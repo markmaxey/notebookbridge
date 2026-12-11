@@ -1,6 +1,6 @@
 import pytest
 
-from notebooklm import main
+from notebookbridge import main
 
 
 def test_main(capsys: pytest.CaptureFixture[str]) -> None:

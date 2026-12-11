@@ -3,9 +3,9 @@
 import pytest
 from pytest_bdd import given, scenarios, then, when
 
-from notebooklm.domain.exceptions import ValidationError
-from notebooklm.domain.models import ContextMetadata, SourceDocument
-from notebooklm.extractors.recursive_url_crawler import (
+from notebookbridge.domain.exceptions import ValidationError
+from notebookbridge.domain.models import ContextMetadata, SourceDocument
+from notebookbridge.extractors.recursive_url_crawler import (
     RecursiveUrlCrawler,
     extract_anchor_links,
 )

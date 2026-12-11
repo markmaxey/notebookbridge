@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from notebooklm.utils.diagnostics import DiagnosticExporter
+from notebookbridge.utils.diagnostics import DiagnosticExporter
 
 
 def export_diagnostics_gui_action(destination_dir: Path) -> Path:

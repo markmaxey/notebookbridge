@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
-from notebooklm.domain.exceptions import ValidationError
+from notebookbridge.domain.exceptions import ValidationError
 
 EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 HASH_HEX_REGEX = re.compile(r"^[0-9a-f]{64}$")

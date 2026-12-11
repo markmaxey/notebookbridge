@@ -6,8 +6,8 @@ from typing import Any
 import yaml
 from pytest_bdd import given, scenarios, then, when
 
-from notebooklm.domain.models import ContextMetadata, SourceDocument
-from notebooklm.extractors.obsidian import ObsidianExporter
+from notebookbridge.domain.models import ContextMetadata, SourceDocument
+from notebookbridge.extractors.obsidian import ObsidianExporter
 
 scenarios("../features/17_obsidian_exporter.feature")
 

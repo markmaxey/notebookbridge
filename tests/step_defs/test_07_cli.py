@@ -5,7 +5,7 @@ from typing import Any
 import pytest
 from pytest_bdd import given, scenarios, then, when
 
-from notebooklm.cli import main
+from notebookbridge.cli import main
 
 scenarios("../features/07_cli.feature")
 

@@ -4,9 +4,9 @@ from typing import Any
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from notebooklm.domain.models import ContentHash
-from notebooklm.domain.state import IngestionState
-from notebooklm.gui.dashboard import SourceInspectorDashboard
+from notebookbridge.domain.models import ContentHash
+from notebookbridge.domain.state import IngestionState
+from notebookbridge.gui.dashboard import SourceInspectorDashboard
 
 scenarios("../features/27_source_inspector_dashboard.feature")
 

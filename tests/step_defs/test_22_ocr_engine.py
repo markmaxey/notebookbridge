@@ -8,14 +8,14 @@ from unittest.mock import patch
 from PIL import Image, ImageDraw
 from pytest_bdd import given, scenarios, then, when
 
-from notebooklm.adapters.ocr_engine import (
+from notebookbridge.adapters.ocr_engine import (
     ImagePreprocessingOptions,
     OCREngineAdapter,
     OCREngineUnavailableError,
     OCRExtractionError,
     sanitize_ocr_text,
 )
-from notebooklm.domain.models import ContextMetadata, SourceDocument
+from notebookbridge.domain.models import ContextMetadata, SourceDocument
 
 scenarios("../features/22_ocr_engine.feature")
 

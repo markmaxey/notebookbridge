@@ -8,8 +8,8 @@ from typing import Any
 import pytest
 from pytest_bdd import given, scenarios, then, when
 
-from notebooklm.adapters.web_clipper import WebClipperEndpoint
-from notebooklm.domain.state import IngestionState
+from notebookbridge.adapters.web_clipper import WebClipperEndpoint
+from notebookbridge.domain.state import IngestionState
 
 scenarios("../features/28_web_clipper.feature")
 

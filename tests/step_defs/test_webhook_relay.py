@@ -9,7 +9,7 @@ import httpx
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from notebooklm.adapters.webhook_relay import (
+from notebookbridge.adapters.webhook_relay import (
     RetryPolicy,
     WebhookDispatchResult,
     WebhookEndpoint,

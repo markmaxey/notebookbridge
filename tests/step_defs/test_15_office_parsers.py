@@ -11,8 +11,8 @@ from pptx import Presentation
 from pptx.util import Inches
 from pytest_bdd import given, scenarios, then, when
 
-from notebooklm.domain.models import ContextMetadata
-from notebooklm.extractors.parsers import (
+from notebookbridge.domain.models import ContextMetadata
+from notebookbridge.extractors.parsers import (
     DocumentCorruptedError,
     DocxParser,
     ParserError,

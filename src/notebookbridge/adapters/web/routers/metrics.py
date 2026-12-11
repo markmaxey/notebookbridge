@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
 
 if TYPE_CHECKING:
-    from notebooklm.services.metrics_service import SystemMetricsCollector
+    from notebookbridge.services.metrics_service import SystemMetricsCollector
 
 logger = logging.getLogger(__name__)
 

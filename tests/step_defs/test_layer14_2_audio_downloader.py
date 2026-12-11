@@ -2,13 +2,13 @@ import pathlib
 
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from notebooklm.domain.audio_studio import (
+from notebookbridge.domain.audio_studio import (
     AudioGenerationState,
     AudioOverviewArtifactHandle,
     PodcastHostProfile,
     TranscriptSegment,
 )
-from notebooklm.services.audio_downloader import AudioDownloaderService
+from notebookbridge.services.audio_downloader import AudioDownloaderService
 
 scenarios("../features/layer14_2_audio_downloader.feature")
 

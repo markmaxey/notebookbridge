@@ -4,7 +4,7 @@ from typing import Any
 
 from pytest_bdd import given, scenarios, then, when
 
-from notebooklm.extractors.html_cleaner import clean_html_to_markdown, discover_rss_feeds
+from notebookbridge.extractors.html_cleaner import clean_html_to_markdown, discover_rss_feeds
 
 scenarios("../features/12_html_cleaner.feature")
 

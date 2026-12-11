@@ -11,9 +11,9 @@ from urllib.parse import parse_qsl, urlencode, urljoin, urlparse, urlunparse
 import httpx
 from bs4 import BeautifulSoup
 
-from notebooklm.domain.exceptions import ValidationError
-from notebooklm.domain.models import ContextMetadata, SourceDocument
-from notebooklm.services.policy import EthicalCrawlingPolicy
+from notebookbridge.domain.exceptions import ValidationError
+from notebookbridge.domain.models import ContextMetadata, SourceDocument
+from notebookbridge.services.policy import EthicalCrawlingPolicy
 
 logger = logging.getLogger(__name__)
 

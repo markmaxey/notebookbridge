@@ -6,7 +6,7 @@ from unittest.mock import MagicMock
 
 from pytest_bdd import given, scenarios, then, when
 
-from notebooklm.adapters.imap_adapter import (
+from notebookbridge.adapters.imap_adapter import (
     EmailMessageSummary,
     IMAPAdapterError,
     IMAPAuthenticationError,
@@ -14,7 +14,7 @@ from notebooklm.adapters.imap_adapter import (
     IMAPProvider,
     VerificationCodeNotFoundError,
 )
-from notebooklm.domain.models import SourceDocument
+from notebookbridge.domain.models import SourceDocument
 
 scenarios("../features/21_imap_adapter.feature")
 

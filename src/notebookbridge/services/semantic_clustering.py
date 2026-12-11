@@ -5,7 +5,7 @@ import re
 from collections import Counter
 from collections.abc import Sequence
 
-from notebooklm.domain.models import SourceDocument, TopicCluster
+from notebookbridge.domain.models import SourceDocument, TopicCluster
 
 DEFAULT_STOP_WORDS: set[str] = {
     "a",

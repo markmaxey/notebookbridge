@@ -7,9 +7,9 @@ import docx
 import pytest
 from pytest_bdd import given, scenarios, then, when
 
-import notebooklm.extractors.parsers as parsers_mod
-from notebooklm.domain.models import ContextMetadata, SourceDocument
-from notebooklm.extractors.parsers import (
+import notebookbridge.extractors.parsers as parsers_mod
+from notebookbridge.domain.models import ContextMetadata, SourceDocument
+from notebookbridge.extractors.parsers import (
     BaseParser,
     CompositeDocumentParser,
     DocumentCorruptedError,

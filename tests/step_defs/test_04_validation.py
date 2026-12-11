@@ -4,9 +4,9 @@ from typing import Any, NamedTuple
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from notebooklm.domain.exceptions import ValidationError
-from notebooklm.domain.models import GatedRegistrationProfile
-from notebooklm.services.validation import PreflightValidator, ValidationResult
+from notebookbridge.domain.exceptions import ValidationError
+from notebookbridge.domain.models import GatedRegistrationProfile
+from notebookbridge.services.validation import PreflightValidator, ValidationResult
 
 scenarios("../features/04_validation.feature")
 

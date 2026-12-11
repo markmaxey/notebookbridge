@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-import notebooklm  # noqa: F401
+import notebookbridge  # noqa: F401
 
 
 def test_readme_rebranding_and_badges():

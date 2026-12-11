@@ -4,7 +4,7 @@ from typing import Any
 
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from notebooklm.extractors.media import MediaTranscriptExtractor
+from notebookbridge.extractors.media import MediaTranscriptExtractor
 
 scenarios("../features/29_media_transcripts.feature")
 

@@ -5,7 +5,7 @@ from pathlib import Path
 
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from notebooklm.utils.packaging import (
+from notebookbridge.utils.packaging import (
     compile_binary,
     compile_executable,
     generate_pyinstaller_spec,

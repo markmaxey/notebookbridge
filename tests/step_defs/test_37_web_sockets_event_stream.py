@@ -8,8 +8,8 @@ import pytest
 from fastapi.testclient import TestClient
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from notebooklm.gui.web_dashboard import WebDashboard
-from notebooklm.services.event_hub import EventHub
+from notebookbridge.gui.web_dashboard import WebDashboard
+from notebookbridge.services.event_hub import EventHub
 
 scenarios("../features/37_web_sockets_event_stream.feature")
 

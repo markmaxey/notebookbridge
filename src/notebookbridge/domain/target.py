@@ -2,7 +2,7 @@
 
 from typing import Protocol, runtime_checkable
 
-from notebooklm.domain.models import SourceDocument
+from notebookbridge.domain.models import SourceDocument
 
 
 @runtime_checkable

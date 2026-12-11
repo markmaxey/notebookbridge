@@ -10,10 +10,10 @@ from unittest.mock import MagicMock
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from notebooklm.adapters.gmail_scraper import GmailAttachmentScraper
+from notebookbridge.adapters.gmail_scraper import GmailAttachmentScraper
 
 if TYPE_CHECKING:
-    from notebooklm.domain.models import SourceDocument
+    from notebookbridge.domain.models import SourceDocument
 
 scenarios("../features/layer11_3_gmail_attachments.feature")
 

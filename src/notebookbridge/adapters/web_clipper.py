@@ -9,9 +9,9 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from types import TracebackType
 from typing import Any, Self, cast
 
-from notebooklm.domain.models import ContentHash
-from notebooklm.domain.state import IngestionState
-from notebooklm.extractors.html_cleaner import clean_html_to_markdown
+from notebookbridge.domain.models import ContentHash
+from notebookbridge.domain.state import IngestionState
+from notebookbridge.extractors.html_cleaner import clean_html_to_markdown
 
 logger = logging.getLogger(__name__)
 

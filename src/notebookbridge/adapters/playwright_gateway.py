@@ -7,13 +7,13 @@ from typing import Any
 
 from playwright.sync_api import sync_playwright
 
-from notebooklm.domain.audio_studio import (
+from notebookbridge.domain.audio_studio import (
     AudioGenerationState,
     AudioOverviewArtifactHandle,
     PodcastHostProfile,
 )
-from notebooklm.domain.models import SourceDocument
-from notebooklm.domain.protocols import NotebookLMGateway
+from notebookbridge.domain.models import SourceDocument
+from notebookbridge.domain.protocols import NotebookLMGateway
 
 NOTEBOOKLM_BASE_URL = "https://notebooklm.google.com"
 

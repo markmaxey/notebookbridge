@@ -5,8 +5,8 @@ from typing import Any
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from notebooklm.packaging.distribution import PackageDistributionMatrix
-from notebooklm.packaging.sbom import SPDXSBOMGenerator
+from notebookbridge.packaging.distribution import PackageDistributionMatrix
+from notebookbridge.packaging.sbom import SPDXSBOMGenerator
 
 scenarios("../features/layer11_7_package_matrix_sbom.feature")
 

@@ -1,7 +1,7 @@
 """TargetProvider registry and auto-creation target engine service."""
 
-from notebooklm.domain.models import SourceDocument
-from notebooklm.domain.target import TargetProvider
+from notebookbridge.domain.models import SourceDocument
+from notebookbridge.domain.target import TargetProvider
 
 
 class TargetProviderRegistry:

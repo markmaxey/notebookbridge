@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 if TYPE_CHECKING:
-    from notebooklm.services.event_hub import EventHub, PipelineEvent
+    from notebookbridge.services.event_hub import EventHub, PipelineEvent
 
 logger = logging.getLogger(__name__)
 

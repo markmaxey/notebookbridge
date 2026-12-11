@@ -4,7 +4,7 @@ from typing import Any
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from notebooklm.gui.help_linker import HelpLinker
+from notebookbridge.gui.help_linker import HelpLinker
 
 scenarios("../features/20_gui_help_linker.feature")
 

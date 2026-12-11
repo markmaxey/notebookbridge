@@ -7,12 +7,12 @@ from typing import Any
 import pytest
 from pytest_bdd import given, scenarios, then, when
 
-from notebooklm.adapters.json_state import JsonStateRepository
-from notebooklm.domain.models import ContentHash, SourceDocument
-from notebooklm.domain.state import IngestionState
-from notebooklm.extractors.html_cleaner import clean_html_to_markdown
-from notebooklm.services.consolidation import ConsolidationService
-from notebooklm.utils.diagnostics import sanitize_pii
+from notebookbridge.adapters.json_state import JsonStateRepository
+from notebookbridge.domain.models import ContentHash, SourceDocument
+from notebookbridge.domain.state import IngestionState
+from notebookbridge.extractors.html_cleaner import clean_html_to_markdown
+from notebookbridge.services.consolidation import ConsolidationService
+from notebookbridge.utils.diagnostics import sanitize_pii
 
 scenarios("../features/32_e2e_benchmarks.feature")
 

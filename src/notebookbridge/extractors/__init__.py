@@ -1,10 +1,10 @@
 """Extractor modules for web scraping, media transcripts, tables, and content cleaning."""
 
-from notebooklm.extractors.boilerplate_filter import BoilerplateFilter
-from notebooklm.extractors.html_cleaner import clean_html_to_markdown, discover_rss_feeds
-from notebooklm.extractors.media import MediaTranscriptExtractor
-from notebooklm.extractors.obsidian import ObsidianExporter
-from notebooklm.extractors.parsers import (
+from notebookbridge.extractors.boilerplate_filter import BoilerplateFilter
+from notebookbridge.extractors.html_cleaner import clean_html_to_markdown, discover_rss_feeds
+from notebookbridge.extractors.media import MediaTranscriptExtractor
+from notebookbridge.extractors.obsidian import ObsidianExporter
+from notebookbridge.extractors.parsers import (
     BaseParser,
     CompositeDocumentParser,
     DocumentCorruptedError,
@@ -18,12 +18,12 @@ from notebooklm.extractors.parsers import (
     XlsxParser,
     parse_document,
 )
-from notebooklm.extractors.recursive_url_crawler import (
+from notebookbridge.extractors.recursive_url_crawler import (
     RecursiveUrlCrawler,
     canonicalize_url,
     extract_anchor_links,
 )
-from notebooklm.extractors.tables import MarkdownTableConverter, TableExtractor
+from notebookbridge.extractors.tables import MarkdownTableConverter, TableExtractor
 
 __all__ = [
     "BaseParser",

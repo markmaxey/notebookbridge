@@ -4,8 +4,8 @@ import json
 from pathlib import Path
 from uuid import uuid4
 
-from notebooklm.domain.exceptions import StateError
-from notebooklm.domain.state import IngestionState, StateEntry, StateRepository
+from notebookbridge.domain.exceptions import StateError
+from notebookbridge.domain.state import IngestionState, StateEntry, StateRepository
 
 
 class JsonStateRepository(StateRepository):

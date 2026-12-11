@@ -8,8 +8,8 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlparse
 
-from notebooklm.domain.models import SourceDocument
-from notebooklm.services.pruning_service import DEFAULT_STOP_WORDS
+from notebookbridge.domain.models import SourceDocument
+from notebookbridge.services.pruning_service import DEFAULT_STOP_WORDS
 
 logger = logging.getLogger(__name__)
 

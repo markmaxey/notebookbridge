@@ -1,12 +1,12 @@
 """Core domain models, aggregates, value objects, and domain exceptions."""
 
-from notebooklm.domain.exceptions import (
+from notebookbridge.domain.exceptions import (
     ConsolidationError,
     DomainError,
     StateError,
     ValidationError,
 )
-from notebooklm.domain.models import (
+from notebookbridge.domain.models import (
     ConsolidatedSource,
     ContentHash,
     ContextMetadata,
@@ -15,12 +15,12 @@ from notebooklm.domain.models import (
     SourceDocument,
     TopicCluster,
 )
-from notebooklm.domain.state import (
+from notebookbridge.domain.state import (
     IngestionState,
     StateEntry,
     StateRepository,
 )
-from notebooklm.domain.target import TargetProvider
+from notebookbridge.domain.target import TargetProvider
 
 __all__ = [
     "ConsolidatedSource",

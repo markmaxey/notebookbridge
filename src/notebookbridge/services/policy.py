@@ -3,7 +3,7 @@
 from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
-from notebooklm.domain.exceptions import ValidationError
+from notebookbridge.domain.exceptions import ValidationError
 
 if TYPE_CHECKING:
     from urllib.robotparser import RobotFileParser

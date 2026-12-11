@@ -6,8 +6,8 @@ from unittest.mock import MagicMock
 
 from pytest_bdd import given, scenarios, then, when
 
-from notebooklm.adapters.playwright_gateway import PlaywrightNotebookLMGateway
-from notebooklm.domain.models import SourceDocument
+from notebookbridge.adapters.playwright_gateway import PlaywrightNotebookLMGateway
+from notebookbridge.domain.models import SourceDocument
 
 scenarios("../features/11_playwright_gateway.feature")
 

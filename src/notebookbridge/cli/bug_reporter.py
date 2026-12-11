@@ -6,8 +6,8 @@ import urllib.parse
 from pathlib import Path
 from typing import Any
 
-from notebooklm import __version__
-from notebooklm.utils.diagnostics import sanitize_pii
+from notebookbridge import __version__
+from notebookbridge.utils.diagnostics import sanitize_pii
 
 
 class GitHubBugReporter:

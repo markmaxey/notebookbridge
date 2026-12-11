@@ -10,8 +10,8 @@ import pytest
 from PIL import Image, ImageDraw
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from notebooklm.adapters.ocr_engine import OCREngineAdapter, OCRExtractionError
-from notebooklm.services.subprocess_guard import (
+from notebookbridge.adapters.ocr_engine import OCREngineAdapter, OCRExtractionError
+from notebookbridge.services.subprocess_guard import (
     SubprocessExecutionError,
     SubprocessGuard,
     SubprocessTimeoutError,

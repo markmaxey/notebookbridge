@@ -4,7 +4,7 @@ from typing import Any
 
 from pytest_bdd import given, scenarios, then, when
 
-from notebooklm.extractors.tables import MarkdownTableConverter, TableExtractor
+from notebookbridge.extractors.tables import MarkdownTableConverter, TableExtractor
 
 scenarios("../features/30_table_extractor.feature")
 

@@ -5,9 +5,9 @@ from unittest.mock import patch
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from notebooklm.adapters.atomic_json_state import AtomicJsonStateRepository
-from notebooklm.domain.exceptions import StateError
-from notebooklm.domain.state import IngestionState, StateRepository
+from notebookbridge.adapters.atomic_json_state import AtomicJsonStateRepository
+from notebookbridge.domain.exceptions import StateError
+from notebookbridge.domain.state import IngestionState, StateRepository
 
 scenarios("../features/41_atomic_state_store.feature")
 

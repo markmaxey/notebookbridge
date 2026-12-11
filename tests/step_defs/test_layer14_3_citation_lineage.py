@@ -1,8 +1,8 @@
 from pytest_bdd import given, scenarios, then, when
 
-from notebooklm.domain.audio_studio import TranscriptSegment
-from notebooklm.domain.models import ContextMetadata, SourceDocument
-from notebooklm.services.citation_service import CitationVerificationService
+from notebookbridge.domain.audio_studio import TranscriptSegment
+from notebookbridge.domain.models import ContextMetadata, SourceDocument
+from notebookbridge.services.citation_service import CitationVerificationService
 
 scenarios("../features/layer14_3_citation_lineage.feature")
 

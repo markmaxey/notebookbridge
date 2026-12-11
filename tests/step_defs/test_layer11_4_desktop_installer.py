@@ -4,7 +4,7 @@ from typing import Any
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from notebooklm.gui.desktop_installer import DesktopInstallerGenerator
+from notebookbridge.gui.desktop_installer import DesktopInstallerGenerator
 
 scenarios("../features/layer11_4_desktop_installer.feature")
 

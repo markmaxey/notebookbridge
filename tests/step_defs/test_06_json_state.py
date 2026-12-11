@@ -4,9 +4,9 @@ from typing import Any
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from notebooklm.adapters.json_state import JsonStateRepository
-from notebooklm.domain.exceptions import StateError
-from notebooklm.domain.state import IngestionState, StateRepository
+from notebookbridge.adapters.json_state import JsonStateRepository
+from notebookbridge.domain.exceptions import StateError
+from notebookbridge.domain.state import IngestionState, StateRepository
 
 scenarios("../features/06_json_state.feature")
 

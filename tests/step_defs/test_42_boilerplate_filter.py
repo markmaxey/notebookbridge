@@ -1,6 +1,6 @@
 from pytest_bdd import given, scenarios, then, when
 
-from notebooklm.extractors.boilerplate_filter import BoilerplateFilter
+from notebookbridge.extractors.boilerplate_filter import BoilerplateFilter
 
 scenarios("../features/42_boilerplate_filter.feature")
 

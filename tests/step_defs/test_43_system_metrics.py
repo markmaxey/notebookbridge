@@ -8,8 +8,8 @@ import pytest
 from fastapi.testclient import TestClient
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from notebooklm.gui.web_dashboard import WebDashboard
-from notebooklm.services.metrics_service import SystemMetricsCollector
+from notebookbridge.gui.web_dashboard import WebDashboard
+from notebookbridge.services.metrics_service import SystemMetricsCollector
 
 scenarios("../features/43_system_metrics.feature")
 

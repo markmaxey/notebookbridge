@@ -7,8 +7,8 @@ import mimetypes
 from email.message import Message
 from typing import Any
 
-from notebooklm.domain.models import ContextMetadata, SourceDocument
-from notebooklm.extractors.html_cleaner import clean_html_to_markdown
+from notebookbridge.domain.models import ContextMetadata, SourceDocument
+from notebookbridge.extractors.html_cleaner import clean_html_to_markdown
 
 MIN_TUPLE_LEN = 2
 

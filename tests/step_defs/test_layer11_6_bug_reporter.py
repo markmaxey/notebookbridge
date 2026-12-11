@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from notebooklm.cli.bug_reporter import GitHubBugReporter, create_bug_report
+from notebookbridge.cli.bug_reporter import GitHubBugReporter, create_bug_report
 
 scenarios("../features/layer11_6_bug_reporter.feature")
 

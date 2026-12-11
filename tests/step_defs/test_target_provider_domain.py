@@ -3,7 +3,7 @@ from typing import Any
 import pytest
 from pytest_bdd import given, scenarios, then, when
 
-from notebooklm.domain import SourceDocument, TargetProvider
+from notebookbridge.domain import SourceDocument, TargetProvider
 
 scenarios("../features/target_provider_domain.feature")
 

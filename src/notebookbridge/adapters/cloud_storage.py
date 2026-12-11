@@ -9,8 +9,8 @@ from urllib.parse import urlparse
 import httpx
 from bs4 import BeautifulSoup
 
-from notebooklm.domain.exceptions import ValidationError
-from notebooklm.domain.models import ContextMetadata, SourceDocument
+from notebookbridge.domain.exceptions import ValidationError
+from notebookbridge.domain.models import ContextMetadata, SourceDocument
 
 
 class CloudStorageScraper(ABC):

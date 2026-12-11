@@ -8,10 +8,10 @@ from urllib.parse import urlparse
 
 from playwright.sync_api import sync_playwright
 
-from notebooklm.domain.exceptions import ValidationError
-from notebooklm.domain.models import ContextMetadata, SourceDocument
-from notebooklm.extractors.html_cleaner import clean_html_to_markdown, discover_rss_feeds
-from notebooklm.services.policy import EthicalCrawlingPolicy
+from notebookbridge.domain.exceptions import ValidationError
+from notebookbridge.domain.models import ContextMetadata, SourceDocument
+from notebookbridge.extractors.html_cleaner import clean_html_to_markdown, discover_rss_feeds
+from notebookbridge.services.policy import EthicalCrawlingPolicy
 
 
 class DynamicWebScraper:

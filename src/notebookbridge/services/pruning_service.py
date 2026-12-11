@@ -7,9 +7,9 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from urllib.parse import urlparse
 
-from notebooklm.domain.exceptions import ValidationError
-from notebooklm.domain.models import ConsolidatedSource, SourceDocument
-from notebooklm.services.consolidation import ConsolidationMode, ConsolidationService
+from notebookbridge.domain.exceptions import ValidationError
+from notebookbridge.domain.models import ConsolidatedSource, SourceDocument
+from notebookbridge.services.consolidation import ConsolidationMode, ConsolidationService
 
 DEFAULT_STOP_WORDS: set[str] = {
     "a",

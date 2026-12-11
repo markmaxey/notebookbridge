@@ -5,8 +5,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from notebooklm.domain.models import ContentHash
-from notebooklm.domain.state import IngestionState, StateEntry
+from notebookbridge.domain.models import ContentHash
+from notebookbridge.domain.state import IngestionState, StateEntry
 
 MAX_PREVIEW_CHARS = 200
 

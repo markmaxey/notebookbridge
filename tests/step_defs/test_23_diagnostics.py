@@ -7,8 +7,8 @@ from pathlib import Path
 
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from notebooklm.gui.diagnostics import export_diagnostics_gui_action
-from notebooklm.utils.diagnostics import DiagnosticExporter, sanitize_pii
+from notebookbridge.gui.diagnostics import export_diagnostics_gui_action
+from notebookbridge.utils.diagnostics import DiagnosticExporter, sanitize_pii
 
 scenarios("../features/23_diagnostics.feature")
 

@@ -5,8 +5,8 @@ import re
 from collections.abc import Sequence
 from enum import Enum
 
-from notebooklm.domain.exceptions import ConsolidationError
-from notebooklm.domain.models import ConsolidatedSource, SourceDocument
+from notebookbridge.domain.exceptions import ConsolidationError
+from notebookbridge.domain.models import ConsolidatedSource, SourceDocument
 
 
 class ConsolidationMode(Enum):

@@ -5,9 +5,9 @@ from dataclasses import dataclass, field
 from enum import Enum, auto
 from pathlib import Path
 
-from notebooklm.domain.exceptions import ValidationError
-from notebooklm.domain.models import EMAIL_REGEX, GatedRegistrationProfile
-from notebooklm.services.validation import PreflightValidator
+from notebookbridge.domain.exceptions import ValidationError
+from notebookbridge.domain.models import EMAIL_REGEX, GatedRegistrationProfile
+from notebookbridge.services.validation import PreflightValidator
 
 
 class WizardStep(Enum):

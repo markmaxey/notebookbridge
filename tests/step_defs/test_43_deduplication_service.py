@@ -1,8 +1,8 @@
 from pytest_bdd import given, scenarios, then, when
 
-from notebooklm.domain.models import SourceDocument
-from notebooklm.domain.state import IngestionState, SourceState
-from notebooklm.services.deduplication_service import DeduplicationService
+from notebookbridge.domain.models import SourceDocument
+from notebookbridge.domain.state import IngestionState, SourceState
+from notebookbridge.services.deduplication_service import DeduplicationService
 
 scenarios("../features/43_deduplication_service.feature")
 

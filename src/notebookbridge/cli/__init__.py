@@ -6,13 +6,13 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-from notebooklm.adapters.json_state import JsonStateRepository
-from notebooklm.cli.bug_reporter import GitHubBugReporter, create_bug_report
-from notebooklm.domain.models import SourceDocument
+from notebookbridge.adapters.json_state import JsonStateRepository
+from notebookbridge.cli.bug_reporter import GitHubBugReporter, create_bug_report
+from notebookbridge.domain.models import SourceDocument
 
 __all__ = ["GitHubBugReporter", "create_bug_report", "main"]
-from notebooklm.services.consolidation import ConsolidationService
-from notebooklm.services.validation import PreflightValidator
+from notebookbridge.services.consolidation import ConsolidationService
+from notebookbridge.services.validation import PreflightValidator
 
 
 def build_parser() -> argparse.ArgumentParser:

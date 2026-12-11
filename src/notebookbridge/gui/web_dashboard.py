@@ -9,10 +9,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
-from notebooklm.adapters.web.routers.metrics import router as metrics_router
-from notebooklm.adapters.web.routers.ws import router as ws_router
-from notebooklm.services.event_hub import EventHub
-from notebooklm.services.metrics_service import SystemMetricsCollector
+from notebookbridge.adapters.web.routers.metrics import router as metrics_router
+from notebookbridge.adapters.web.routers.ws import router as ws_router
+from notebookbridge.services.event_hub import EventHub
+from notebookbridge.services.metrics_service import SystemMetricsCollector
 
 
 class EventEmitRequest(BaseModel):

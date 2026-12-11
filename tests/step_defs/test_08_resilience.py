@@ -4,7 +4,7 @@ from typing import Any
 
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from notebooklm.services.resilience import ResilientExecutionEngine
+from notebookbridge.services.resilience import ResilientExecutionEngine
 
 scenarios("../features/08_resilience.feature")
 

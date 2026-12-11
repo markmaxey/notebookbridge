@@ -1,7 +1,7 @@
 import logging
 from typing import Protocol
 
-from notebooklm.domain.audio_studio import (
+from notebookbridge.domain.audio_studio import (
     AudioOverviewArtifactHandle,
     PodcastHostProfile,
 )

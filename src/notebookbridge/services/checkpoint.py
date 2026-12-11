@@ -3,9 +3,9 @@
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from notebooklm.domain.models import SourceDocument
-from notebooklm.domain.state import StateRepository
-from notebooklm.services.resilience import ResilientExecutionEngine
+from notebookbridge.domain.models import SourceDocument
+from notebookbridge.domain.state import StateRepository
+from notebookbridge.services.resilience import ResilientExecutionEngine
 
 
 class CheckpointService:

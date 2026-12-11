@@ -4,10 +4,10 @@ from unittest.mock import MagicMock
 import pytest
 from pytest_bdd import given, scenarios, then, when
 
-from notebooklm.adapters.target_provider import NotebookLMTargetProvider
-from notebooklm.domain import ContextMetadata, SourceDocument
-from notebooklm.domain.protocols import NotebookLMGateway
-from notebooklm.services.target_engine import TargetProviderRegistry
+from notebookbridge.adapters.target_provider import NotebookLMTargetProvider
+from notebookbridge.domain import ContextMetadata, SourceDocument
+from notebookbridge.domain.protocols import NotebookLMGateway
+from notebookbridge.services.target_engine import TargetProviderRegistry
 
 scenarios("../features/target_engine.feature")
 

@@ -7,7 +7,7 @@ import inspect
 import logging
 from typing import TYPE_CHECKING, Any
 
-from notebooklm.services.event_hub import EventHub, PipelineEvent
+from notebookbridge.services.event_hub import EventHub, PipelineEvent
 
 if TYPE_CHECKING:
     from collections.abc import Callable

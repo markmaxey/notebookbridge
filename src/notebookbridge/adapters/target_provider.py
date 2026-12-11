@@ -1,8 +1,8 @@
 """NotebookLM target provider adapter implementation."""
 
-from notebooklm.domain.models import SourceDocument
-from notebooklm.domain.protocols import NotebookLMGateway
-from notebooklm.domain.target import TargetProvider
+from notebookbridge.domain.models import SourceDocument
+from notebookbridge.domain.protocols import NotebookLMGateway
+from notebookbridge.domain.target import TargetProvider
 
 
 class NotebookLMTargetProvider(TargetProvider):

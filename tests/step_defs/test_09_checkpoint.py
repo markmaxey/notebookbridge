@@ -5,9 +5,9 @@ from typing import Any
 
 from pytest_bdd import given, scenarios, then, when
 
-from notebooklm.adapters.json_state import JsonStateRepository
-from notebooklm.domain.models import SourceDocument
-from notebooklm.services.checkpoint import CheckpointService
+from notebookbridge.adapters.json_state import JsonStateRepository
+from notebookbridge.domain.models import SourceDocument
+from notebookbridge.services.checkpoint import CheckpointService
 
 scenarios("../features/09_checkpoint.feature")
 

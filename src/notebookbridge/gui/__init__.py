@@ -1,13 +1,13 @@
 """Desktop GUI layer package for NotebookLM."""
 
-from notebooklm.gui.dashboard import (
+from notebookbridge.gui.dashboard import (
     DashboardStats,
     SourceInspectorDashboard,
     SourceItemViewModel,
 )
-from notebooklm.gui.help_linker import HelpLinker, HelpTopic
-from notebooklm.gui.web_dashboard import WebDashboard, create_app
-from notebooklm.gui.wizard import SetupWizardController, WizardConfiguration, WizardStep
+from notebookbridge.gui.help_linker import HelpLinker, HelpTopic
+from notebookbridge.gui.web_dashboard import WebDashboard, create_app
+from notebookbridge.gui.wizard import SetupWizardController, WizardConfiguration, WizardStep
 
 __all__ = [
     "DashboardStats",

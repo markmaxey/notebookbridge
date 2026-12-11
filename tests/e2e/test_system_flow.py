@@ -8,28 +8,28 @@ from typing import Any
 import pytest
 from pytest_bdd import given, scenarios, then, when
 
-from notebooklm.adapters.cloud_sync import AccountProfile, CloudSyncGateway
-from notebooklm.adapters.imap_adapter import IMAPEmailAdapter, IMAPProvider
-from notebooklm.adapters.json_state import JsonStateRepository
-from notebooklm.adapters.playwright_gateway import PlaywrightNotebookLMGateway
-from notebooklm.adapters.tray_scheduler import TrayScheduler, TraySchedulerStatus
-from notebooklm.adapters.web_clipper import WebClipperEndpoint
-from notebooklm.cli import main
-from notebooklm.domain.models import ContentHash, SourceDocument
-from notebooklm.domain.state import IngestionState
-from notebooklm.extractors.html_cleaner import clean_html_to_markdown
-from notebooklm.extractors.media import MediaTranscriptExtractor
-from notebooklm.extractors.parsers import CompositeDocumentParser
-from notebooklm.extractors.tables import MarkdownTableConverter
-from notebooklm.gui.dashboard import SourceInspectorDashboard
-from notebooklm.gui.help_linker import HelpLinker, HelpTopic
-from notebooklm.gui.wizard import SetupWizardController, WizardStep
-from notebooklm.services.consolidation import ConsolidationService
-from notebooklm.services.policy import EthicalCrawlingPolicy
-from notebooklm.services.resilience import ResilientExecutionEngine
-from notebooklm.services.validation import PreflightValidator
-from notebooklm.utils.diagnostics import DiagnosticExporter
-from notebooklm.utils.packaging import generate_pyinstaller_spec, get_build_options
+from notebookbridge.adapters.cloud_sync import AccountProfile, CloudSyncGateway
+from notebookbridge.adapters.imap_adapter import IMAPEmailAdapter, IMAPProvider
+from notebookbridge.adapters.json_state import JsonStateRepository
+from notebookbridge.adapters.playwright_gateway import PlaywrightNotebookLMGateway
+from notebookbridge.adapters.tray_scheduler import TrayScheduler, TraySchedulerStatus
+from notebookbridge.adapters.web_clipper import WebClipperEndpoint
+from notebookbridge.cli import main
+from notebookbridge.domain.models import ContentHash, SourceDocument
+from notebookbridge.domain.state import IngestionState
+from notebookbridge.extractors.html_cleaner import clean_html_to_markdown
+from notebookbridge.extractors.media import MediaTranscriptExtractor
+from notebookbridge.extractors.parsers import CompositeDocumentParser
+from notebookbridge.extractors.tables import MarkdownTableConverter
+from notebookbridge.gui.dashboard import SourceInspectorDashboard
+from notebookbridge.gui.help_linker import HelpLinker, HelpTopic
+from notebookbridge.gui.wizard import SetupWizardController, WizardStep
+from notebookbridge.services.consolidation import ConsolidationService
+from notebookbridge.services.policy import EthicalCrawlingPolicy
+from notebookbridge.services.resilience import ResilientExecutionEngine
+from notebookbridge.services.validation import PreflightValidator
+from notebookbridge.utils.diagnostics import DiagnosticExporter
+from notebookbridge.utils.packaging import generate_pyinstaller_spec, get_build_options
 
 scenarios("../features/31_e2e_system_flow.feature")
 
