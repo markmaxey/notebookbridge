@@ -17,6 +17,15 @@ class TraySchedulerStatus(StrEnum):
     PAUSED = "PAUSED"
 
 
+class TrayStatusIcon(StrEnum):
+    """Status icons for the system tray applet."""
+
+    IDLE = "IDLE"
+    SYNCING = "SYNCING"
+    PAUSED = "PAUSED"
+    ERROR = "ERROR"
+
+
 class TrayScheduler:
     """Thread-safe background scheduler for periodic document sync operations."""
 
@@ -29,6 +38,8 @@ class TrayScheduler:
         self.sync_callback = sync_callback
         self._status = TraySchedulerStatus.STOPPED
         self._sync_count = 0
+        self._is_syncing = False
+        self._last_error: Exception | None = None
         self._lock = threading.Lock()
         self._exec_lock = threading.Lock()
         self._stop_event = threading.Event()
@@ -46,6 +57,18 @@ class TrayScheduler:
         """Return total number of executed sync operations."""
         with self._lock:
             return self._sync_count
+
+    @property
+    def is_syncing(self) -> bool:
+        """Return True if a sync operation is currently in progress."""
+        with self._lock:
+            return self._is_syncing
+
+    @property
+    def last_error(self) -> Exception | None:
+        """Return the last exception encountered during background sync execution."""
+        with self._lock:
+            return self._last_error
 
     def start(self) -> None:
         """Start background scheduler loop in a dedicated daemon thread."""
@@ -94,8 +117,13 @@ class TrayScheduler:
             logger.info("Sync execution already in progress, skipping trigger_now.")
             return False
         try:
+            with self._lock:
+                self._is_syncing = True
+                self._last_error = None
             self.sync_callback()
         except Exception as err:  # noqa: BLE001
+            with self._lock:
+                self._last_error = err
             logger.warning("Error executing background sync callback: %s", err)
             return False
         else:
@@ -103,6 +131,8 @@ class TrayScheduler:
                 self._sync_count += 1
             return True
         finally:
+            with self._lock:
+                self._is_syncing = False
             self._exec_lock.release()
 
     def _run_loop(self) -> None:
@@ -115,12 +145,19 @@ class TrayScheduler:
                 and self._exec_lock.acquire(blocking=False)
             ):
                 try:
+                    with self._lock:
+                        self._is_syncing = True
+                        self._last_error = None
                     self.sync_callback()
                     with self._lock:
                         self._sync_count += 1
                 except Exception as err:  # noqa: BLE001
+                    with self._lock:
+                        self._last_error = err
                     logger.warning("Error in background scheduler execution loop: %s", err)
                 finally:
+                    with self._lock:
+                        self._is_syncing = False
                     self._exec_lock.release()
             # Sleep in short increments to allow rapid responsive shutdown
             step = 0.02
@@ -140,6 +177,24 @@ class SystemTrayAdapter:
     ) -> None:
         self.scheduler = scheduler
         self.notification_handler = notification_handler
+
+    @property
+    def current_status_icon(self) -> TrayStatusIcon:
+        """Return the current active tray status icon based on scheduler status."""
+        if self.scheduler.is_syncing:
+            return TrayStatusIcon.SYNCING
+        if self.scheduler.last_error is not None:
+            return TrayStatusIcon.ERROR
+        if self.scheduler.status == TraySchedulerStatus.PAUSED:
+            return TrayStatusIcon.PAUSED
+        return TrayStatusIcon.IDLE
+
+    def get_tooltip_text(self) -> str:
+        """Return formatted tooltip text for the system tray applet."""
+        return (
+            f"NotebookBridge: {self.current_status_icon} | "
+            f"Synced: {self.scheduler.sync_count} items"
+        )
 
     def notify(self, title: str, message: str) -> None:
         """Dispatch desktop notification via handler or logger fallback."""

@@ -5,6 +5,7 @@ from typing import Any
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
+from notebookbridge.adapters.tray_scheduler import SystemTrayAdapter, TrayScheduler
 from notebookbridge.gui.wizard import SetupWizardController, WizardConfiguration
 
 scenarios("../features/52_gui_live_monitor.feature")
@@ -64,3 +65,46 @@ def then_progress_bar_100_percent(context: dict[str, Any]) -> None:
     progress_calls: list[float] = context["progress_calls"]
     assert getattr(controller, "progress_percent", 0.0) == 100.0
     assert 100.0 in progress_calls
+
+
+@given("a TrayScheduler and SystemTrayAdapter with a registered sync callback")
+def given_scheduler_and_adapter(context: dict[str, Any]) -> None:
+    captured_icons: list[str] = []
+
+    def sync_callback() -> None:
+        if "adapter" in context:
+            adapter: SystemTrayAdapter = context["adapter"]
+            captured_icons.append(str(adapter.current_status_icon))
+
+    scheduler = TrayScheduler(interval_seconds=60.0, sync_callback=sync_callback)
+    adapter = SystemTrayAdapter(scheduler=scheduler)
+    context["scheduler"] = scheduler
+    context["adapter"] = adapter
+    context["captured_icons"] = captured_icons
+
+
+@when("the background scheduler transitions state to RUNNING and executes a sync operation")
+def when_scheduler_runs_and_syncs(context: dict[str, Any]) -> None:
+    scheduler: TrayScheduler = context["scheduler"]
+    scheduler.start()
+    scheduler.trigger_now()
+
+
+@then(parsers.parse('the system tray adapter updates its tray status icon to "{expected_icon}"'))
+def then_status_icon_during_sync(context: dict[str, Any], expected_icon: str) -> None:
+    captured_icons: list[str] = context["captured_icons"]
+    assert expected_icon in captured_icons
+
+
+@then(
+    parsers.parse(
+        'upon completion the tray status icon transitions to "{expected_icon}" '
+        "with an updated sync counter"
+    )
+)
+def then_status_icon_completed(context: dict[str, Any], expected_icon: str) -> None:
+    adapter: SystemTrayAdapter = context["adapter"]
+    scheduler: TrayScheduler = context["scheduler"]
+    assert str(adapter.current_status_icon) == expected_icon
+    assert scheduler.sync_count > 0
+    assert f"Synced: {scheduler.sync_count} items" in adapter.get_tooltip_text()
