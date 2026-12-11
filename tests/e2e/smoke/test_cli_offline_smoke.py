@@ -8,7 +8,7 @@ from pytest_bdd import given, scenario, then, when
 from notebookbridge.adapters.atomic_json_state import AtomicJsonStateRepository
 from notebookbridge.domain.models import ContentHash, SourceDocument
 from notebookbridge.extractors.boilerplate_filter import BoilerplateFilter
-from notebookbridge.extractors.parsers import parse_document
+from notebookbridge.extractors.parsers import DocumentCorruptedError, parse_document
 from notebookbridge.services.consolidation import ConsolidationService
 
 
@@ -96,7 +96,7 @@ def when_running_cli_offline_smoke(smoke_context: dict[str, Any]) -> None:
     try:
         # Attempt parsing fake pdf
         parse_document(invalid_pdf)
-    except (ValueError, OSError) as exc:
+    except (DocumentCorruptedError, ValueError, OSError) as exc:
         quarantine_logs.append(f"ERROR: Corrupt PDF header in {invalid_pdf.name}: {exc}")
 
     # Consolidate nominal and edge docs
