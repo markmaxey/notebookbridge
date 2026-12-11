@@ -1204,7 +1204,7 @@ wheels = [
 ]
 
 [[package]]
-name = "notebooklm"
+name = "notebookbridge"
 version = "2.3.0"
 source = { editable = "." }
 dependencies = [
