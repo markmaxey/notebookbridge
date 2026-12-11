@@ -582,5 +582,49 @@ Where:
     - `Scenario: Verify audio transcript citations against source document lineage graph`
 
 
+---
+
+### Capability 15: Enhanced Multi-Platform Media Scraping, Configurable Storage & Enriched Metadata Engine (v2.4.0 Planned)
+*Depends on Capability 2, 6, and 14 media and desktop GUI adapters.*
+- **Capability AC:** *Users can configure custom state and download directories via GUI/Wizard, scrape Apple Podcasts, YouTube, and Vimeo media (videos, shows, playlists, channels) with transcript-first priority and automatic speech-to-text fallback, and retain complete resource metadata (timestamps, dates, URLs/paths) formatted cleanly in all ingested sources.*
+
+| Rank | Feature | Feature AC | Gherkin Feature File(s) | CoD | Job Size | WSJF | Status |
+| :---: | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
+| **15.1** | **GUI Configurable State & Download Directories ([wizard.py](../../src/notebookbridge/gui/wizard.py))** | Desktop GUI and setup wizard allow non-technical users to select and validate separate target directories for state data persistence (`state.json`, session checkpoints) and downloaded media files (`downloads/`). | [tests/features/35_gui_storage_config.feature](../../tests/features/35_gui_storage_config.feature) | 21 | 2 | **10.50** | Planned |
+| **15.2** | **Apple Podcasts, YouTube & Vimeo Multi-Platform Scraper ([media.py](../../src/notebookbridge/extractors/media.py))** | Scrapes Apple Podcasts (episodes/shows), YouTube videos, and Vimeo videos/showcases, extracting existing native transcripts (captions, VTT, RSS transcript tags) directly. | [tests/features/36_multi_platform_media_scraper.feature](../../tests/features/36_multi_platform_media_scraper.feature) | 28 | 3 | **9.33** | Planned |
+| **15.3** | **Playlist & Series Bulk Ingestion Expansion ([media.py](../../src/notebookbridge/extractors/media.py))** | Automatically resolves and expands YouTube playlists/channels, Apple Podcast show feeds, and Vimeo showcases into queued episode batches for bulk ingestion. | [tests/features/45_playlist_series_expansion.feature](../../tests/features/45_playlist_series_expansion.feature) | 24 | 3 | **8.00** | Planned |
+| **15.4** | **Audio Download & Local STT Fallback Engine ([audio_downloader.py](../../src/notebookbridge/services/audio_downloader.py))** | When a podcast or video lacks a pre-existing native transcript, automatically downloads the audio file to `downloads_dir`, transcribes speech to text via local STT engine, and ingests the transcript. | [tests/features/46_audio_stt_fallback.feature](../../tests/features/46_audio_stt_fallback.feature) | 26 | 3 | **8.67** | Planned |
+| **15.5** | **Enriched Resource Metadata Retention & Header Injection ([models.py](../../src/notebookbridge/domain/models.py))** | Captures scrape timestamp, creation/modification dates, source URL/file path, author/channel, duration, and format in `ContextMetadata`, injecting a standardized YAML metadata header into ingested Markdown documents. | [tests/features/47_resource_metadata_retention.feature](../../tests/features/47_resource_metadata_retention.feature) | 24 | 2 | **12.00** | Planned |
+
+#### Gherkin Traceability Matrix
+- **Feature 15.1: GUI Configurable State & Download Directories ([wizard.py](../../src/notebookbridge/gui/wizard.py))**
+  - **File:** [tests/features/35_gui_storage_config.feature](../../tests/features/35_gui_storage_config.feature) (`Feature: Desktop GUI Configurable Storage Workspace`)
+    - `Scenario: Selecting custom state data and media download directories in Setup Wizard`
+    - `Scenario: Validating directory write permissions during desktop GUI setup`
+    - `Scenario: Persisting configured state and download paths across application restarts`
+- **Feature 15.2: Apple Podcasts, YouTube & Vimeo Multi-Platform Scraper ([media.py](../../src/notebookbridge/extractors/media.py))**
+  - **File:** [tests/features/36_multi_platform_media_scraper.feature](../../tests/features/36_multi_platform_media_scraper.feature) (`Feature: Multi-Platform Media Extractor (Apple Podcasts, YouTube, Vimeo)`)
+    - `Scenario: Extracting episode metadata and transcript from Apple Podcast URL or RSS feed`
+    - `Scenario: Extracting WebVTT caption track from Vimeo video URL`
+    - `Scenario: Extracting WebVTT caption track from Vimeo showcase playlist`
+    - `Scenario: Extracting native captions from YouTube video URL`
+- **Feature 15.3: Playlist & Series Bulk Ingestion Expansion ([media.py](../../src/notebookbridge/extractors/media.py))**
+  - **File:** [tests/features/45_playlist_series_expansion.feature](../../tests/features/45_playlist_series_expansion.feature) (`Feature: Playlist and Series Bulk Ingestion Expansion`)
+    - `Scenario: Expanding YouTube playlist URL into queued video batch`
+    - `Scenario: Expanding Apple Podcast show feed into episode batch queue`
+    - `Scenario: Expanding Vimeo showcase URL into video list queue`
+    - `Scenario: Enforcing maximum episode cap during series expansion`
+- **Feature 15.4: Audio Download & Local STT Fallback Engine ([audio_downloader.py](../../src/notebookbridge/services/audio_downloader.py))**
+  - **File:** [tests/features/46_audio_stt_fallback.feature](../../tests/features/46_audio_stt_fallback.feature) (`Feature: Audio Downloading and Local Speech-to-Text Fallback Engine`)
+    - `Scenario: Triggering audio download and speech-to-text transcription when native transcript is missing`
+    - `Scenario: Reusing cached transcript when audio file was previously transcribed`
+    - `Scenario: Reporting error when audio download fails or media is unaccessible`
+- **Feature 15.5: Enriched Resource Metadata Retention & Header Injection ([models.py](../../src/notebookbridge/domain/models.py))**
+  - **File:** [tests/features/47_resource_metadata_retention.feature](../../tests/features/47_resource_metadata_retention.feature) (`Feature: Enriched Resource Metadata Retention & Header Injection`)
+    - `Scenario: Preserving scrape timestamp, dates, and origin URL/path in ContextMetadata`
+    - `Scenario: Formatting ContextMetadata as YAML header in consolidated Markdown documents`
+    - `Scenario: Extracting resource creation and modification dates from web and local files`
+
+
 ## Status
-Accepted (Updated for Capabilities 0 through 14 alignment with Domain Taxonomy & Requirements Hierarchy).
+Accepted (Updated for Capabilities 0 through 15 alignment with Domain Taxonomy & Requirements Hierarchy).

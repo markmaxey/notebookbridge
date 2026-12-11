@@ -254,6 +254,26 @@ A structured, time-coded transcript accompanying an Audio Overview, mapping spea
 
 A traceability model connecting claims in synthesized Audio Overviews and transcripts back to original source document chunks and context metadata.
 
+#### Configurable Storage Workspace (Domain Service / UX)
+
+Configurable target directories (`state_dir` and `downloads_dir`) managed via the desktop setup wizard and GUI settings view, enabling users to choose custom locations for storing state data (`state.json`, session checkpoints) and downloaded audio/video media files and transcripts.
+
+#### Multi-Platform Media Extractor (Domain Service / Extractor)
+
+An extended media extraction service supporting Apple Podcasts (shows/episodes), YouTube videos, and Vimeo videos/showcases, prioritizing native captions (YouTube captions, Vimeo VTT, Apple Podcast transcript tags) to retrieve text directly.
+
+#### Playlist & Series Batch Processor (Domain Service / Automation)
+
+A batch queue manager that automatically resolves and expands YouTube playlists/channels, Apple Podcast show feeds, and Vimeo showcases into individual episode/video items for bulk ingestion into target notebooks.
+
+#### Audio STT Fallback Engine (Domain Service / Transcriber)
+
+An automated audio download and speech-to-text fallback service (`notebookbridge.services.audio_downloader`) that downloads media audio files when native transcripts are missing and transcribes speech into text using a local STT engine.
+
+#### Enriched Resource Metadata (Value Object / Format)
+
+Comprehensive resource origin attributes (`scraped_at` timestamp, `creation_date`, `modification_date`, `resource_location` URL or file path, `author`/`channel`, `duration_seconds`, `file_format`) captured in `ContextMetadata` and formatted as standardized YAML headers in ingested Markdown sources.
+
 ---
 
 ## Domain Architecture (DDD Contexts & Services)
