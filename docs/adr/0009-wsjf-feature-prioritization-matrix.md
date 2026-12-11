@@ -659,5 +659,23 @@ Where:
     - `Scenario: Compacting a notebook whose resources are already fully optimal`
 
 
+---
+
+### Capability 17: Hybrid Dual-Mode Smoke Suite & Real-World Resilience Engine (v2.6.0 Planned)
+*Depends on Capability 7 CLI, Capability 11 TargetProvider, and Capability 15 metadata engine.*
+- **Capability AC:** *Guarantees real-world reliability for non-technical users by running high-coverage offline CLI process smoke tests against nominal, edge, and exceptional input matrices, combined with an opt-in live Google NotebookLM canary probe.*
+
+| Rank | Feature | Feature AC | Gherkin Feature File(s) | CoD | Job Size | WSJF | Status |
+| :---: | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
+| **17.1** | **Hybrid Dual-Mode E2E Smoke Test Suite & Input Assertion Matrix** | Executes unmocked offline CLI process smoke tests (`pytest -m smoke`) covering nominal, edge, and exceptional input categories, paired with an opt-in live Google NotebookLM canary probe (`pytest -m live_smoke`). | [tests/features/51_hybrid_smoke_suite.feature](../../tests/features/51_hybrid_smoke_suite.feature) | 36 | 2 | **18.00** | Planned |
+
+#### Gherkin Traceability Matrix
+- **Feature 17.1: Hybrid Dual-Mode E2E Smoke Test Suite & Input Assertion Matrix**
+  - **File:** [tests/features/51_hybrid_smoke_suite.feature](../../tests/features/51_hybrid_smoke_suite.feature) (`Feature: 17.1 Hybrid Dual-Mode E2E Smoke Test Suite`)
+    - `Scenario: Execute offline CLI smoke suite across nominal, edge, and exceptional input matrix`
+    - `Scenario: Execute live Google NotebookLM canary probe with small data payload`
+    - `Scenario: Capture scrubbed diagnostic bundle on live probe failure`
+
+
 ## Status
-Accepted (Updated for Capabilities 0 through 16 alignment with Domain Taxonomy & Requirements Hierarchy).
+Accepted (Updated for Capabilities 0 through 17 alignment with Domain Taxonomy & Requirements Hierarchy).

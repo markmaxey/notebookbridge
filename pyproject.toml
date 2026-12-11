@@ -139,6 +139,8 @@ addopts = [
 ]
 markers = [
     "live: live unmocked acceptance tests",
+    "smoke: offline CLI process smoke tests across nominal, edge, and exceptional inputs",
+    "live_smoke: opt-in live Google NotebookLM canary probe",
 ]
 
 [tool.coverage.run]

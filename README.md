@@ -68,6 +68,7 @@ Detailed architectural documentation, C4 diagrams, and 4+1 View Models are locat
 ## 📖 Documentation Quick Links
 
 - [User Guide & Setup Manual](docs/USER_GUIDE.md)
+- [Acceptance Testing Scope & Execution Guide](docs/ACCEPTANCE_TESTING.md)
 - [Changelog (v2.5.0)](CHANGELOG.md)
 - [Domain Glossary & Concepts](GLOSSARY.md)
 - `C4 & 4+1 Architectural Views`
