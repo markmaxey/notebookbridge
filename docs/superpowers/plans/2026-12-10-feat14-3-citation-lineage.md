@@ -58,40 +58,54 @@ import pytest
 
 scenarios("../features/layer14_3_citation_lineage.feature")
 
-@given('a downloaded audio transcript with claims for notebook "Bible Research"', target_fixture="context")
+
+@given(
+    'a downloaded audio transcript with claims for notebook "Bible Research"',
+    target_fixture="context",
+)
 def step_given_transcript():
     from notebooklm.domain.audio_studio import TranscriptSegment
+
     segments = [
-        TranscriptSegment("Host 1", 0.0, 5.0, "The kingdom of God is a central topic in scripture."),
-        TranscriptSegment("Host 2", 5.0, 10.0, "Quantum computers use qubits for computation.")
+        TranscriptSegment(
+            "Host 1", 0.0, 5.0, "The kingdom of God is a central topic in scripture."
+        ),
+        TranscriptSegment("Host 2", 5.0, 10.0, "Quantum computers use qubits for computation."),
     ]
     return {"segments": segments}
+
 
 @given("canonical source documents stored in the notebook archive")
 def step_given_sources(context: dict):
     from notebooklm.domain.models import SourceDocument, ContextMetadata
+
     doc = SourceDocument(
         source_id="src-001",
         title="Kingdom Themes",
         content="The kingdom of God is discussed extensively throughout scripture.",
-        metadata=ContextMetadata(source_url="https://example.com/kingdom")
+        metadata=ContextMetadata(source_url="https://example.com/kingdom"),
     )
     context["sources"] = [doc]
+
 
 @when("the system builds the citation lineage graph for the transcript")
 def step_when_build_graph(context: dict):
     from notebooklm.services.citation_service import CitationVerificationService
+
     service = CitationVerificationService()
     context["graph"] = service.build_lineage_graph(context["segments"], context["sources"])
+
 
 @then("each transcript segment is mapped to one or more source document chunks")
 def step_then_mapped(context: dict):
     assert len(context["graph"].edges) >= 1
 
+
 @then("a confidence score between 0.0 and 1.0 is computed for each citation link")
 def step_then_confidence_score(context: dict):
     for edge in context["graph"].edges:
         assert 0.0 <= edge.confidence_score <= 1.0
+
 
 @then("unanchored claims are flagged with an unanchored status warning")
 def step_then_unanchored(context: dict):
@@ -172,7 +186,6 @@ logger = logging.getLogger(__name__)
 
 
 class CitationVerificationService:
-
     def compute_similarity(self, text_a: str, text_b: str) -> float:
         words_a = set(text_a.lower().split())
         words_b = set(text_b.lower().split())
@@ -204,9 +217,7 @@ class CitationVerificationService:
         # Add transcript nodes and map edges
         for idx, seg in enumerate(transcript_segments):
             tx_node_id = f"tx-{idx}"
-            graph.add_node(
-                CitationNode(node_id=tx_node_id, text_content=seg.text)
-            )
+            graph.add_node(CitationNode(node_id=tx_node_id, text_content=seg.text))
 
             best_match_score = 0.0
             best_src_id = None

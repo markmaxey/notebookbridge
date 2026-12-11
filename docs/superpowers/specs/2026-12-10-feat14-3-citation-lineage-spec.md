@@ -105,7 +105,6 @@ logger = logging.getLogger(__name__)
 
 
 class CitationVerificationService:
-
     def compute_similarity(self, text_a: str, text_b: str) -> float:
         words_a = set(text_a.lower().split())
         words_b = set(text_b.lower().split())
@@ -137,9 +136,7 @@ class CitationVerificationService:
         # Add transcript nodes and map edges
         for idx, seg in enumerate(transcript_segments):
             tx_node_id = f"tx-{idx}"
-            graph.add_node(
-                CitationNode(node_id=tx_node_id, text_content=seg.text)
-            )
+            graph.add_node(CitationNode(node_id=tx_node_id, text_content=seg.text))
 
             best_match_score = 0.0
             best_src_id = None
