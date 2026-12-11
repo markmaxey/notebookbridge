@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.7.0] - 2026-12-11
+
+### Added
+- **Desktop GUI Non-Technical Wizard & System Tray Live Monitor (v2.7.0 / Capability 18)**:
+  - Interactive setup wizard for non-technical users with step-by-step onboarding and visual configuration generation.
+  - Zero-PII config generator UI for 1-click configuration creation.
+  - Live system tray status monitor with real-time status icon updates.
+
 ## [1.0.0] - 2026-12-09
 
 ### Added
