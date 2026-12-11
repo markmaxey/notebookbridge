@@ -1,0 +1,2 @@
+NotebookBridge Live Canary Probe Test File.
+Content payload for zero-PII live smoke verification.

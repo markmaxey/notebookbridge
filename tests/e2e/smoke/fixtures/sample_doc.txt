@@ -1,0 +1,4 @@
+# Sample Test Document
+
+This is a nominal test document for NotebookBridge offline CLI smoke verification.
+Contains standard markdown formatting and clean article content.
