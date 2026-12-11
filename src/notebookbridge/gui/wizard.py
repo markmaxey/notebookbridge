@@ -1,6 +1,7 @@
 """Desktop GUI First-Run Setup Wizard Controller."""
 
 import os
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import Enum, auto
 from pathlib import Path
@@ -67,7 +68,11 @@ class WizardConfiguration:
 class SetupWizardController:
     """Controller managing the first-run desktop setup wizard workflow."""
 
-    def __init__(self, validator: PreflightValidator | None = None) -> None:
+    def __init__(
+        self,
+        validator: PreflightValidator | None = None,
+        on_progress: Callable[[float], None] | None = None,
+    ) -> None:
         self.current_step: WizardStep = WizardStep.WELCOME
         self.validator: PreflightValidator = validator or PreflightValidator()
         self.name: str = "User"
@@ -78,6 +83,14 @@ class SetupWizardController:
         self.workspace_dir: Path = Path.cwd()
         self.state_dir: Path = self.state_file_path.parent
         self.downloads_dir: Path = self.workspace_dir
+        self.progress_percent: float = 0.0
+        self.on_progress: Callable[[float], None] | None = on_progress
+
+    def set_progress(self, percent: float) -> None:
+        """Update wizard progress percentage and invoke callback if registered."""
+        self.progress_percent = max(0.0, min(100.0, float(percent)))
+        if self.on_progress is not None:
+            self.on_progress(self.progress_percent)
 
     def update_config(  # noqa: C901, PLR0913
         self,
@@ -185,7 +198,9 @@ class SetupWizardController:
         ]
         curr_idx = step_order.index(self.current_step)
         if curr_idx < len(step_order) - 1:
-            self.current_step = step_order[curr_idx + 1]
+            next_idx = curr_idx + 1
+            self.current_step = step_order[next_idx]
+            self.set_progress((next_idx / (len(step_order) - 1)) * 100.0)
         return True
 
     def previous_step(self) -> bool:
@@ -199,7 +214,9 @@ class SetupWizardController:
         ]
         curr_idx = step_order.index(self.current_step)
         if curr_idx > 0:
-            self.current_step = step_order[curr_idx - 1]
+            prev_idx = curr_idx - 1
+            self.current_step = step_order[prev_idx]
+            self.set_progress((prev_idx / (len(step_order) - 1)) * 100.0)
             return True
         return False
 
@@ -217,6 +234,43 @@ class SetupWizardController:
             raise ValidationError(err_msg)
 
         self.current_step = WizardStep.COMPLETE
+        self.set_progress(100.0)
+
+        return WizardConfiguration(
+            profile=profile,
+            state_file_path=self.state_file_path,
+            headless_browser=self.headless_browser,
+            workspace_dir=self.workspace_dir,
+            state_dir=self.state_dir,
+            downloads_dir=self.downloads_dir,
+        )
+
+    def generate_zero_pii_config(
+        self,
+        target_dir: Path | str | None = None,
+    ) -> WizardConfiguration:
+        """Populate default zero-PII profile settings and advance progress to 100.0%."""
+        self.set_progress(10.0)
+        if target_dir is not None:
+            target_path = Path(target_dir)
+            self.update_config(state_dir=target_path, workspace_dir=target_path)
+
+        self.set_progress(30.0)
+        if not self.primary_email:
+            self.primary_email = "zero-pii-user@example.com"
+        if not self.name:
+            self.name = "Zero-PII User"
+
+        self.set_progress(60.0)
+        profile = GatedRegistrationProfile(
+            name=self.name,
+            primary_email=self.primary_email,
+            secondary_email=self.secondary_email or None,
+        )
+
+        self.set_progress(90.0)
+        self.current_step = WizardStep.COMPLETE
+        self.set_progress(100.0)
 
         return WizardConfiguration(
             profile=profile,

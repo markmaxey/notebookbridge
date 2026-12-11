@@ -16,7 +16,7 @@ def fixtures_dir() -> Path:
 
 
 class QuietHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
-    def log_message(self, format_spec: str, *args: object) -> None:
+    def log_message(self, format: str, *args: object) -> None:  # noqa: A002
         pass  # Suppress HTTP server log output in test console
 
 
