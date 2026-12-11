@@ -33,3 +33,20 @@ class AudioOverviewArtifactHandle:
     state: AudioGenerationState
     audio_url: str | None = None
     generation_time_seconds: float = 0.0
+
+
+@dataclass(frozen=True)
+class TranscriptSegment:
+    speaker: str
+    start_time_seconds: float
+    end_time_seconds: float
+    text: str
+
+
+@dataclass(frozen=True)
+class AudioDownloadArtifact:
+    artifact_id: str
+    audio_path: str
+    transcript_path: str
+    file_size_bytes: int
+    transcript_segments: list[TranscriptSegment] = field(default_factory=list)
