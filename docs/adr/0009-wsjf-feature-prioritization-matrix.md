@@ -626,5 +626,38 @@ Where:
     - `Scenario: Extracting resource creation and modification dates from web and local files`
 
 
+---
+
+### Capability 16: Notebook Consolidation, Resource Compaction & Semantic Discovery Engine (v2.5.0 Planned)
+*Depends on Capability 9, 11, and 13 source optimization, TargetProvider, and web discovery engines.*
+- **Capability AC:** *Users can consolidate multiple NotebookLM notebooks into target notebooks with inline compaction, generate contextual resource recommendations using notebook topic vectors and user descriptions, and execute single-notebook resource compaction with local backups and dry-run previews.*
+
+| Rank | Feature | Feature AC | Gherkin Feature File(s) | CoD | Job Size | WSJF | Status |
+| :---: | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
+| **16.1** | **Multi-Notebook Consolidation & Compaction Engine** | Merges 2 or more source notebooks into an existing or new target notebook with inline paragraph deduplication and capacity compaction. | [tests/features/48_notebook_consolidation.feature](../../tests/features/48_notebook_consolidation.feature) | 34 | 2 | **17.00** | Planned |
+| **16.2** | **Description & Context-Based Resource Recommender** | Discovers candidate web resources matching combined notebook topic vectors and user descriptions with relevance ranking and policy filtering. | [tests/features/49_resource_recommender.feature](../../tests/features/49_resource_recommender.feature) | 32 | 2 | **16.00** | Planned |
+| **16.3** | **Single-Notebook Resource Compaction Engine** | Compacts all sources of an existing notebook to strip boilerplate noise and paragraph redundancy with local archive backups and dry-run previews. | [tests/features/50_notebook_compaction.feature](../../tests/features/50_notebook_compaction.feature) | 36 | 2 | **18.00** | Planned |
+
+#### Gherkin Traceability Matrix
+- **Feature 16.1: Multi-Notebook Consolidation & Compaction Engine**
+  - **File:** [tests/features/48_notebook_consolidation.feature](../../tests/features/48_notebook_consolidation.feature) (`Feature: 16.1 Multi-Notebook Consolidation & Compaction`)
+    - `Scenario: Merging multiple source notebooks into a new target notebook with compaction`
+    - `Scenario: Merging multiple source notebooks into an existing target notebook`
+    - `Scenario: Dry-run preview of multi-notebook merge and compaction stats`
+    - `Scenario: Handling empty source notebooks during multi-notebook consolidation`
+- **Feature 16.2: Description & Context-Based Resource Recommender**
+  - **File:** [tests/features/49_resource_recommender.feature](../../tests/features/49_resource_recommender.feature) (`Feature: 16.2 Description & Context-Based Resource Recommender`)
+    - `Scenario: Suggesting candidate web resources based on notebook topic vector and user description`
+    - `Scenario: Filtering candidate recommendations against domain blacklist and ethical crawling policy`
+    - `Scenario: Customizing max results and similarity threshold parameters for recommendation engine`
+    - `Scenario: Handling notebook with no existing sources when generating resource suggestions`
+- **Feature 16.3: Single-Notebook Resource Compaction Engine**
+  - **File:** [tests/features/50_notebook_compaction.feature](../../tests/features/50_notebook_compaction.feature) (`Feature: 16.3 Single-Notebook Resource Compaction Engine`)
+    - `Scenario: Compacting single notebook resources to eliminate paragraph redundancy and optimize capacity`
+    - `Scenario: Creating local timestamped archive backup prior to notebook compaction`
+    - `Scenario: Dry-run compaction preview of single notebook resources`
+    - `Scenario: Compacting a notebook whose resources are already fully optimal`
+
+
 ## Status
-Accepted (Updated for Capabilities 0 through 15 alignment with Domain Taxonomy & Requirements Hierarchy).
+Accepted (Updated for Capabilities 0 through 16 alignment with Domain Taxonomy & Requirements Hierarchy).

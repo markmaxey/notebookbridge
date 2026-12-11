@@ -274,6 +274,22 @@ An automated audio download and speech-to-text fallback service (`notebookbridge
 
 Comprehensive resource origin attributes (`scraped_at` timestamp, `creation_date`, `modification_date`, `resource_location` URL or file path, `author`/`channel`, `duration_seconds`, `file_format`) captured in `ContextMetadata` and formatted as standardized YAML headers in ingested Markdown sources.
 
+#### Multi-Notebook Consolidation Service (Domain Service)
+
+A multi-notebook aggregation process that extracts existing `SourceDocument` entities across two or more source notebooks, cleans boilerplate noise, prunes paragraph-level redundancies across notebooks, re-compacts content into size-optimized `ConsolidatedSource` bundles, and uploads them to an existing or newly auto-created destination notebook via `TargetProvider`.
+
+#### Contextual Resource Recommendation Engine (Domain Service)
+
+A semantic discovery component that synthesizes topic vectors from an existing notebook's sources alongside a user-provided description, queries web search services (`web_discovery.py`), ranks candidate URLs by semantic relevance while filtering out blacklisted domains and non-compliant URLs (`robots.txt`), and outputs an interactive checklist for one-click ingestion.
+
+#### Single-Notebook Resource Compaction Service (Domain Service)
+
+A post-ingestion optimization process that extracts all sources from a target notebook, strips boilerplate layout clutter, purges duplicated paragraphs across documents, re-chunks remaining text to fit `bundle_optimizer` word limits, creates a local timestamped backup of original sources, and updates the remote notebook via `TargetProvider`.
+
+#### Dry-Run Compaction Preview (Value Object / Diagnostic Mode)
+
+A non-destructive diagnostic execution mode that calculates projected compaction statistics (word count savings, paragraph deduplication rates, bundle count reduction) for single-notebook or multi-notebook consolidation without mutating local archives, `state.json`, or remote target notebooks.
+
 ---
 
 ## Domain Architecture (DDD Contexts & Services)
