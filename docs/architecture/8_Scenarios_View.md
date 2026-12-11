@@ -40,6 +40,11 @@ flowchart LR
         UC18("PyInstaller Executable Spec Generation")
     end
 
+    subgraph Layer18Cases ["Capability 18 Planned Use Cases"]
+        UC33("Non-technical Visual Setup Wizard & Zero-PII Config UI [Planned]")
+        UC34("Live System Tray Status Icons & Indicator Tooltips [Planned]")
+    end
+
     subgraph Layer14Cases ["Capability 14 Planned Use Cases"]
         UC30("Trigger Audio Overview & Host Profile Customization [Planned]")
         UC31("Download Audio Studio MP3 & Transcript [Planned]")
