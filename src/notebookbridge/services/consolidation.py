@@ -169,7 +169,28 @@ class ConsolidationService:
 
     @staticmethod
     def _format_doc_markdown(doc: SourceDocument) -> str:
-        return f"# {doc.title}\n\n{doc.content}"
+        meta = doc.metadata
+        yaml_lines = ["---"]
+        doc_title = doc.title or (meta.title if meta else "")
+        if doc_title:
+            yaml_lines.append(f"title: {doc_title}")
+        if meta:
+            location = meta.resource_location or meta.source_url
+            if location:
+                yaml_lines.append(f"resource_location: {location}")
+            if meta.scraped_at:
+                yaml_lines.append(f"scraped_at: {meta.scraped_at}")
+            if meta.creation_date:
+                yaml_lines.append(f"creation_date: {meta.creation_date}")
+            if meta.modification_date:
+                yaml_lines.append(f"modification_date: {meta.modification_date}")
+            if meta.author:
+                yaml_lines.append(f"author: {meta.author}")
+            if meta.file_format:
+                yaml_lines.append(f"file_format: {meta.file_format}")
+        yaml_lines.append("---\n")
+        header = "\n".join(yaml_lines)
+        return f"{header}\n# {doc.title}\n\n{doc.content}"
 
     @staticmethod
     def _format_chunk_header(title: str, chunk_idx: int) -> str:
