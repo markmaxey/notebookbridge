@@ -79,7 +79,6 @@ class AudioDownloadGatewayProtocol(Protocol):
 
 
 class AudioDownloaderService:
-
     def __init__(self, gateway: AudioDownloadGatewayProtocol) -> None:
         self._gateway = gateway
 
@@ -89,8 +88,8 @@ class AudioDownloaderService:
         target_path = pathlib.Path(output_dir).resolve()
         target_path.mkdir(parents=True, exist_ok=True)
 
-        audio_file, transcript_file, segments = (
-            self._gateway.download_audio_and_transcript(handle, target_path)
+        audio_file, transcript_file, segments = self._gateway.download_audio_and_transcript(
+            handle, target_path
         )
         file_size = audio_file.stat().st_size if audio_file.exists() else 0
 
