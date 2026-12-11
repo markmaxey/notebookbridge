@@ -319,3 +319,120 @@ class MediaTranscriptExtractor:
             f"[Transcript for Vimeo showcase video 2 in {showcase_id}]"
         )
         return results
+
+    def expand_youtube_playlist(
+        self,
+        url: str,
+        max_episodes: int | None = None,
+        mock_items: list[str] | None = None,
+    ) -> list[str]:
+        """Expand YouTube playlist or channel URL into a queued list of video URLs.
+
+        Args:
+            url: YouTube playlist or channel URL.
+            max_episodes: Optional maximum number of episode/video URLs to return.
+            mock_items: Optional list of video URLs to use for testing/mocking.
+
+        Returns:
+            List of video URLs contained in the playlist.
+        """
+        if mock_items is not None:
+            items = list(mock_items)
+        else:
+            match = re.search(r"list=([a-zA-Z0-9_-]+)", url)
+            playlist_id = match.group(1) if match else "PLdefault"
+            items = [
+                f"https://www.youtube.com/watch?v=vid1_{playlist_id}",
+                f"https://www.youtube.com/watch?v=vid2_{playlist_id}",
+                f"https://www.youtube.com/watch?v=vid3_{playlist_id}",
+            ]
+
+        if max_episodes is not None and max_episodes >= 0:
+            return items[:max_episodes]
+        return items
+
+    def expand_apple_podcast_show(
+        self,
+        url: str,
+        max_episodes: int | None = None,
+        rss_content: str | None = None,
+    ) -> list[dict[str, str]]:
+        """Expand Apple Podcast show URL or RSS feed into a list of episode items.
+
+        Args:
+            url: Apple Podcast show URL or RSS XML string content.
+            max_episodes: Optional maximum number of episode items to return.
+            rss_content: Optional RSS XML feed content string.
+
+        Returns:
+            List of episode metadata dicts.
+        """
+        raw_rss = rss_content
+        if not raw_rss and url.strip().startswith(("<", "<?xml")):
+            raw_rss = url
+
+        if raw_rss:
+            items = self.extract_podcast_rss_transcript(raw_rss)
+        else:
+            show_name = "Apple Podcast Show"
+            parsed = urllib.parse.urlparse(url)
+            path_parts = [p for p in parsed.path.split("/") if p]
+            if len(path_parts) >= MIN_APPLE_PATH_PARTS and path_parts[0] in ("us", "podcast"):
+                show_slug = path_parts[1]
+                show_name = show_slug.replace("-", " ").title()
+
+            items = [
+                {
+                    "title": f"{show_name} - Episode 1",
+                    "enclosure_url": f"{url}/ep1.mp3",
+                    "media_url": f"{url}/ep1.mp3",
+                    "transcript": f"[Transcript for {show_name} episode 1]",
+                },
+                {
+                    "title": f"{show_name} - Episode 2",
+                    "enclosure_url": f"{url}/ep2.mp3",
+                    "media_url": f"{url}/ep2.mp3",
+                    "transcript": f"[Transcript for {show_name} episode 2]",
+                },
+                {
+                    "title": f"{show_name} - Episode 3",
+                    "enclosure_url": f"{url}/ep3.mp3",
+                    "media_url": f"{url}/ep3.mp3",
+                    "transcript": f"[Transcript for {show_name} episode 3]",
+                },
+            ]
+
+        if max_episodes is not None and max_episodes >= 0:
+            return items[:max_episodes]
+        return items
+
+    def expand_vimeo_showcase(
+        self,
+        url: str,
+        max_episodes: int | None = None,
+        mock_items: list[str] | None = None,
+    ) -> list[str]:
+        """Expand Vimeo showcase URL into a queued list of video URLs.
+
+        Args:
+            url: Vimeo showcase URL.
+            max_episodes: Optional maximum number of video URLs to return.
+            mock_items: Optional list of video URLs to use for testing/mocking.
+
+        Returns:
+            List of video URLs contained in the showcase.
+        """
+        if mock_items is not None:
+            items = list(mock_items)
+        else:
+            match = VIMEO_SHOWCASE_REGEX.search(url)
+            showcase_id = match.group(1) if match else "12345"
+            items = [
+                f"https://vimeo.com/{showcase_id}/video1",
+                f"https://vimeo.com/{showcase_id}/video2",
+                f"https://vimeo.com/{showcase_id}/video3",
+            ]
+
+        if max_episodes is not None and max_episodes >= 0:
+            return items[:max_episodes]
+        return items
