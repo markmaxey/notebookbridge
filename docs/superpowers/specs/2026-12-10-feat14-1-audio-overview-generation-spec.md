@@ -99,8 +99,7 @@ logger = logging.getLogger(__name__)
 class AudioGatewayProtocol(Protocol):
     def trigger_audio_overview(
         self, notebook_id: str, host_profile: PodcastHostProfile
-    ) -> AudioOverviewArtifactHandle:
-        ...
+    ) -> AudioOverviewArtifactHandle: ...
 
 
 class AudioStudioService:
