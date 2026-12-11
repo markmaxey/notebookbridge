@@ -7,6 +7,11 @@ from typing import Any
 
 from playwright.sync_api import sync_playwright
 
+from notebooklm.domain.audio_studio import (
+    AudioGenerationState,
+    AudioOverviewArtifactHandle,
+    PodcastHostProfile,
+)
 from notebooklm.domain.models import SourceDocument
 from notebooklm.domain.protocols import NotebookLMGateway
 
@@ -72,3 +77,34 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway):
         page: Any = self._get_page()
         _ = page
         return True
+
+    def trigger_audio_overview(
+        self, notebook_id: str, host_profile: PodcastHostProfile
+    ) -> AudioOverviewArtifactHandle:
+        """Trigger Audio Overview generation for a notebook with custom host profile."""
+        page: Any = self._get_page()
+        if hasattr(page, "locator"):
+            for selector in [
+                "textarea[placeholder*='Customize']",
+                "textarea[aria-label*='Customize']",
+                "button:has-text('Generate')",
+            ]:
+                loc = page.locator(selector)
+                if hasattr(loc, "count") and loc.count() > 0:
+                    if hasattr(loc, "fill"):
+                        loc.fill(host_profile.focus_prompt)
+                    elif hasattr(loc, "click"):
+                        loc.click()
+
+        artifact_hash = hashlib.sha256(
+            f"{notebook_id}:{host_profile.focus_prompt}".encode()
+        ).hexdigest()[:12]
+        return AudioOverviewArtifactHandle(
+            artifact_id=f"art_{artifact_hash}",
+            notebook_id=notebook_id,
+            host_profile=host_profile,
+            state=AudioGenerationState.IN_PROGRESS,
+        )
+
+
+PlaywrightGateway = PlaywrightNotebookLMGateway

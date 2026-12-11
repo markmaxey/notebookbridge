@@ -33,7 +33,10 @@ from notebooklm.adapters.ocr_engine import (
     OCRExtractionError,
     sanitize_ocr_text,
 )
-from notebooklm.adapters.playwright_gateway import PlaywrightNotebookLMGateway
+from notebooklm.adapters.playwright_gateway import (
+    PlaywrightGateway,
+    PlaywrightNotebookLMGateway,
+)
 from notebooklm.adapters.target_provider import NotebookLMTargetProvider
 from notebooklm.adapters.web_clipper import ClipperPayload, WebClipperEndpoint
 from notebooklm.adapters.webhook_relay import (
@@ -72,6 +75,7 @@ __all__ = [
     "OCRError",
     "OCRExtractionError",
     "OneDriveScraper",
+    "PlaywrightGateway",
     "PlaywrightNotebookLMGateway",
     "RetryPolicy",
     "VerificationCodeNotFoundError",

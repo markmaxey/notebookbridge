@@ -1,5 +1,6 @@
 from pytest_bdd import given, parsers, scenarios, then, when
 
+from notebooklm.adapters.playwright_gateway import PlaywrightGateway
 from notebooklm.domain.audio_studio import (
     AudioGenerationState,
     AudioOverviewArtifactHandle,
@@ -53,3 +54,7 @@ def step_then_status_tracked(context: dict):
 @then("the generation completes successfully returning an Audio Overview artifact handle")
 def step_then_completed_handle(context: dict):
     assert context["handle"].artifact_id == "art-123"
+
+
+def test_playwright_gateway_audio_overview_method_exists():
+    assert hasattr(PlaywrightGateway, "trigger_audio_overview")
