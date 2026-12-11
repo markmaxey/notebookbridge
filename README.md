@@ -1,28 +1,31 @@
-# NotebookLM Ingestion Software Factory
+# NotebookBridge: Universal Knowledge Ingestion Software Factory
 
-[![Release](https://img.shields.io/badge/version-1.0.0-blue.svg)](CHANGELOG.md)
+[![Release](https://img.shields.io/badge/version-2.3.0-blue.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Build Status](https://img.shields.io/github/actions/workflow/status/markmaxey/notebooklm-ingest/ci.yml)](https://github.com/markmaxey/notebooklm-ingest/actions)
+[![Build Status](https://img.shields.io/github/actions/workflow/status/markmaxey/notebookbridge/ci.yml)](https://github.com/markmaxey/notebookbridge/actions)
 
-An automated, fault-tolerant, idempotent software factory for populating Google NotebookLM notebooks from local directories, browser bookmark HTML files, dynamic JavaScript web pages, universal IMAP emails (Gmail, AOL, Outlook, Yahoo), YouTube/Podcast transcripts, and multi-format documents (PDF, DOCX, PPTX, XLSX, HTML, images).
+An automated, fault-tolerant, idempotent software factory for populating Google NotebookLM, AnythingLLM, Local RAG vector stores, and multi-target AI knowledge bases from local directories, browser bookmark HTML files, dynamic JavaScript web pages, universal IMAP emails (Gmail, AOL, Outlook, Yahoo), YouTube/Podcast transcripts, cloud storage (Google Drive, OneDrive, Dropbox), and multi-format documents (PDF, DOCX, PPTX, XLSX, HTML, images).
 
 ---
 
-## ⚡ Key Features (v1.0.0)
+## ⚡ Key Features (v2.3.0)
 
+- **Pluggable Multi-Target AI Support**: Seamlessly ingest content into Google NotebookLM, AnythingLLM, Local RAG, or custom target platforms via the extensible `TargetProvider` protocol.
 - **$0.00 Gemini Token Cost**: Runs via local Playwright web automation on your machine—incurs zero token fees on your Google account.
-- **Universal Input Extraction**:
+- **Audio Overview & Multimodal Studio Generation (v2.3.0)**: Programmatically trigger NotebookLM Audio Overview generation with host focus prompts, local audio downloads (MP3/WAV), and source citation graph verification.
+- **Universal Input Extraction & Cloud Storage Scrapers**:
   - Local directory trees scanned recursively for documents (PDF, DOCX, PPTX, XLSX, HTML, TXT, MD).
-  - Chrome / Firefox browser bookmark export HTML files.
-  - Dynamic JavaScript web pages with RSS/Atom blog feed auto-detection.
-  - Universal IMAP email servers (Gmail, AOL, Outlook, Yahoo) for sent emails and gated site confirmation link handling.
+  - Cloud storage directory scraping for Google Drive, OneDrive, and Dropbox.
+  - Chrome / Firefox browser bookmark export HTML files with visual setup wizard.
+  - Dynamic JavaScript web pages with RSS/Atom blog feed auto-detection and recursive URL link crawling.
+  - Universal IMAP email servers (Gmail, AOL, Outlook, Yahoo) for sent emails, multipart attachments, and gated site confirmation link handling.
   - YouTube audio closed-captions and podcast RSS feed transcripts.
 - **High-Fidelity Tesseract OCR Engine**: Extracts text from scanned documents and images using `pytesseract` (`tessdata_best`) with OpenCV grayscale, adaptive thresholding, and deskew pre-processing.
-- **Smart Boilerplate Cleaner**: Strips cookie consent notices, sidebars, headers, footers, and advertising boilerplate via `trafilatura` and BeautifulSoup4.
+- **Smart Boilerplate & Logical Redundancy Cleaner**: Strips cookie consent notices, sidebars, headers, footers, and repeated paragraph clutter via `trafilatura` and BeautifulSoup4.
 - **Fault-Tolerant & Idempotent**: Atomic state checkpoints (`state.json`), exponential backoff retries (`tenacity`), circuit breakers, and an isolated `errors.log` quarantine ensure crashed runs resume cleanly.
-- **Obsidian & Logseq Vault Vault Export**: Generates structured, local Markdown archives (`~/NotebookLM_Archives/`) formatted with YAML front matter, sanitized filenames, and Obsidian `[[wikilinks]]`.
-- **100% PII Safe & Local-First**: Personal details remain local on your device; example templates (`examples/`) use placeholders (`YOUR_NAME`, `YOUR_EMAIL`), and support diagnostic logs are automatically scrubbed.
-- **Cross-Platform Executables**: Standalone binaries for Windows (`.exe`), macOS (`.dmg`), and Linux built via PyInstaller and CI/CD pipelines.
+- **Obsidian & Logseq Vault Export**: Generates structured, local Markdown archives (`~/NotebookLM_Archives/`) formatted with YAML front matter, sanitized filenames, and Obsidian `[[wikilinks]]`.
+- **100% PII Safe & Local-First**: Personal details remain local on your device; 1-click anonymized GitHub bug reporting URL generator with scrubbed support bundles (`diagnostics.zip`).
+- **Package Distribution Matrix**: Native executables (.exe, .dmg), Docker containers (`ghcr.io`), `.deb`/`.rpm` Linux packages, `npm` wrappers, and SPDX SBOM metadata.
 
 ---
 
@@ -39,17 +42,23 @@ The system is structured as a layered, modular architecture:
          ▼                           ▼                           ▼
 ┌──────────────────┐       ┌──────────────────┐       ┌──────────────────┐
 │ Services & Rules │       │ Extractor Suite  │       │ System Adapters  │
-│  - Consolidation │       │  - Document Parse│       │  - Playwright    │
-│  - Policy Engine │       │  - HTML Cleaner  │       │  - OCR (OpenCV)  │
-│  - Resilience    │       │  - Tables/Media  │       │  - IMAP Email    │
-│  - Validation    │       │  - Obsidian Expt │       │  - Web Clipper   │
+│  - Consolidation │       │  - Document Parse│       │  - Target Engine │
+│  - Policy Engine │       │  - HTML Cleaner  │       │  - Playwright    │
+│  - Resilience    │       │  - Tables/Media  │       │  - OCR (OpenCV)  │
+│  - Validation    │       │  - Obsidian Expt │       │  - IMAP Email    │
 └────────┬─────────┘       └────────┬─────────┘       └────────┬─────────┘
          │                          │                          │
          └──────────────────────────┼──────────────────────────┘
                                     ▼
                   ┌─────────────────────────────────────┐
                   │  Core Domain & State (state.json)   │
-                  └─────────────────────────────────────┘
+                  └──────────────────┬──────────────────┘
+                                     │
+         ┌───────────────────────────┼───────────────────────────┐
+         ▼                           ▼                           ▼
+┌──────────────────┐       ┌──────────────────┐       ┌──────────────────┐
+│ Google NotebookLM│       │   AnythingLLM    │       │ Custom Provider  │
+└──────────────────┘       └──────────────────┘       └──────────────────┘
 ```
 
 Detailed architectural documentation, C4 diagrams, and 4+1 View Models are located under [`docs/architecture/`](docs/architecture/).
@@ -59,7 +68,7 @@ Detailed architectural documentation, C4 diagrams, and 4+1 View Models are locat
 ## 📖 Documentation Quick Links
 
 - [User Guide & Setup Manual](docs/USER_GUIDE.md)
-- [Changelog (v1.0.0)](CHANGELOG.md)
+- [Changelog (v2.3.0)](CHANGELOG.md)
 - [Domain Glossary & Concepts](GLOSSARY.md)
 - [C4 & 4+1 Architectural Views](docs/architecture/)
 - [Architectural Decision Records (ADRs)](docs/adr/)
@@ -68,11 +77,11 @@ Detailed architectural documentation, C4 diagrams, and 4+1 View Models are locat
 
 ## 📦 Installation & Setup
 
-### Standalone Executables (Non-Technical Users)
-Download the latest v1.0.0 executable for your OS from [GitHub Releases](https://github.com/markmaxey/notebooklm-ingest/releases):
-- **Windows**: `notebooklm-ingest-windows-x64.exe`
-- **macOS**: `notebooklm-ingest-macos.dmg`
-- **Linux**: `notebooklm-ingest-linux-x64`
+### Standalone Executables & Packages (Non-Technical Users)
+Download the latest v2.3.0 executable or package for your OS from [GitHub Releases](https://github.com/markmaxey/notebookbridge/releases):
+- **Windows**: `notebookbridge-windows-x64.exe` / `.msi`
+- **macOS**: `notebookbridge-macos.dmg`
+- **Linux**: `notebookbridge-linux-x64` / `.deb` / `.rpm`
 
 ### Source Installation (`uv` Package Manager)
 
@@ -80,8 +89,8 @@ For developers building from source, this project uses [`uv`](https://github.com
 
 ```bash
 # Clone repository
-git clone https://github.com/markmaxey/notebooklm-ingest.git
-cd notebooklm-ingest
+git clone https://github.com/markmaxey/notebookbridge.git
+cd notebookbridge
 
 # Sync all dependency groups (dev, test, lint, audit)
 uv sync --all-groups
@@ -129,7 +138,7 @@ uv run notebooklm sync --config config.json --dry-run
 
 ### Component Testing & Diagnostics
 ```bash
-# Test Playwright browser automation and NotebookLM auth
+# Test Playwright browser automation and target auth
 uv run notebooklm test auth
 
 # Test gated registration forms and IMAP email verification
@@ -150,7 +159,7 @@ uv run notebooklm export-diagnostics --output diagnostics.zip
 Integrate with system schedulers (Cron, Windows Task Scheduler, or System Tray mode):
 ```bash
 # Cron entry for daily background ingestion at 02:00 AM
-0 2 * * * cd /path/to/notebooklm-ingest && uv run notebooklm sync --config config.json >> ~/ingest.log 2>&1
+0 2 * * * cd /path/to/notebookbridge && uv run notebooklm sync --config config.json >> ~/ingest.log 2>&1
 ```
 
 ### Knowledge Vault Integration
@@ -162,7 +171,7 @@ All processed files are exported to `~/NotebookLM_Archives/` in clean Markdown f
 
 If you encounter issues:
 1. Run `uv run notebooklm export-diagnostics` (or click **Generate Support Bundle** in the GUI).
-2. Attach the generated PII-scrubbed `diagnostics.zip` when opening an issue on [GitHub Issues](https://github.com/markmaxey/notebooklm-ingest/issues).
+2. Attach the generated PII-scrubbed `diagnostics.zip` when opening an issue on [GitHub Issues](https://github.com/markmaxey/notebookbridge/issues).
 
 ---
 
