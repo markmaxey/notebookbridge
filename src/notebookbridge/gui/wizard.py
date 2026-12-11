@@ -4,6 +4,7 @@ import os
 from dataclasses import dataclass, field
 from enum import Enum, auto
 from pathlib import Path
+from typing import Any
 
 from notebookbridge.domain.exceptions import ValidationError
 from notebookbridge.domain.models import EMAIL_REGEX, GatedRegistrationProfile
@@ -28,6 +29,39 @@ class WizardConfiguration:
     state_file_path: Path
     headless_browser: bool = True
     workspace_dir: Path = field(default_factory=Path.cwd)
+    state_dir: Path | None = None
+    downloads_dir: Path | None = None
+
+    def __post_init__(self) -> None:
+        if isinstance(self.state_file_path, str):
+            self.state_file_path = Path(self.state_file_path)
+        if isinstance(self.workspace_dir, str):
+            self.workspace_dir = Path(self.workspace_dir)
+
+        if self.state_dir is None:
+            self.state_dir = self.state_file_path.parent
+        elif isinstance(self.state_dir, str):
+            self.state_dir = Path(self.state_dir)
+
+        if self.downloads_dir is None:
+            self.downloads_dir = self.workspace_dir
+        elif isinstance(self.downloads_dir, str):
+            self.downloads_dir = Path(self.downloads_dir)
+
+    def export_settings(self) -> dict[str, Any]:
+        """Export configuration settings dictionary."""
+        return {
+            "state_file_path": self.state_file_path,
+            "state_dir": self.state_dir,
+            "workspace_dir": self.workspace_dir,
+            "downloads_dir": self.downloads_dir,
+            "headless_browser": self.headless_browser,
+            "profile": {
+                "name": self.profile.name,
+                "primary_email": self.profile.primary_email,
+                "secondary_email": self.profile.secondary_email,
+            },
+        }
 
 
 class SetupWizardController:
@@ -42,16 +76,20 @@ class SetupWizardController:
         self.state_file_path: Path = Path("state.json")
         self.headless_browser: bool = True
         self.workspace_dir: Path = Path.cwd()
+        self.state_dir: Path = self.state_file_path.parent
+        self.downloads_dir: Path = self.workspace_dir
 
-    def update_config(  # noqa: PLR0913
+    def update_config(  # noqa: C901, PLR0913
         self,
         *,
         name: str | None = None,
         primary_email: str | None = None,
         secondary_email: str | None = None,
         state_file_path: Path | str | None = None,
+        state_dir: Path | str | None = None,
         headless_browser: bool | None = None,
         workspace_dir: Path | str | None = None,
+        downloads_dir: Path | str | None = None,
     ) -> None:
         """Update wizard configuration settings."""
         if name is not None:
@@ -60,12 +98,26 @@ class SetupWizardController:
             self.primary_email = primary_email
         if secondary_email is not None:
             self.secondary_email = secondary_email
-        if state_file_path is not None:
-            self.state_file_path = Path(state_file_path)
         if headless_browser is not None:
             self.headless_browser = headless_browser
+
+        if state_dir is not None:
+            self.state_dir = Path(state_dir)
+            if state_file_path is None:
+                self.state_file_path = self.state_dir / "state.json"
+        if state_file_path is not None:
+            self.state_file_path = Path(state_file_path)
+            if state_dir is None:
+                self.state_dir = self.state_file_path.parent
+
+        if downloads_dir is not None:
+            self.downloads_dir = Path(downloads_dir)
+            if workspace_dir is None:
+                self.workspace_dir = self.downloads_dir
         if workspace_dir is not None:
             self.workspace_dir = Path(workspace_dir)
+            if downloads_dir is None:
+                self.downloads_dir = self.workspace_dir
 
     def _validate_credentials(self) -> tuple[bool, str]:
         if not self.primary_email or not EMAIL_REGEX.match(self.primary_email):
@@ -74,16 +126,28 @@ class SetupWizardController:
             return False, f"Invalid secondary email format: {self.secondary_email!r}"
         return True, ""
 
-    def _validate_state_storage(self) -> tuple[bool, str]:
-        parent_dir = self.state_file_path.parent
-        if parent_dir.exists():
-            if not os.access(parent_dir, os.W_OK):
-                return False, f"State file directory is not writable: {parent_dir}"
+    def _ensure_writable_directory(self, target_dir: Path, label: str) -> tuple[bool, str]:
+        if target_dir.exists():
+            if not os.access(target_dir, os.W_OK):
+                return False, f"{label} directory is not writable: {target_dir}"
         else:
             try:
-                parent_dir.mkdir(parents=True, exist_ok=True)
+                target_dir.mkdir(parents=True, exist_ok=True)
             except OSError as exc:
-                return False, f"Cannot create state file directory {parent_dir}: {exc}"
+                return False, f"Cannot create {label} directory {target_dir}: {exc}"
+        return True, ""
+
+    def _validate_state_storage(self) -> tuple[bool, str]:
+        state_target = self.state_dir or self.state_file_path.parent
+        valid, msg = self._ensure_writable_directory(state_target, "State file")
+        if not valid:
+            return valid, msg
+
+        download_target = self.downloads_dir or self.workspace_dir
+        valid, msg = self._ensure_writable_directory(download_target, "Download")
+        if not valid:
+            return valid, msg
+
         return True, ""
 
     def _validate_health(self) -> tuple[bool, str]:
@@ -159,4 +223,6 @@ class SetupWizardController:
             state_file_path=self.state_file_path,
             headless_browser=self.headless_browser,
             workspace_dir=self.workspace_dir,
+            state_dir=self.state_dir,
+            downloads_dir=self.downloads_dir,
         )
