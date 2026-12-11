@@ -11,7 +11,7 @@ Feature: 16.3 Single-Notebook Resource Compaction Engine
     Given an existing notebook "Legal Briefs" with 5 source documents
     When notebook compaction is executed
     Then a local timestamped backup of original Markdown sources should be created in the local archive directory
-    Before any remote source deletion or update occurs
+    And before any remote source deletion or update occurs
 
   Scenario: Dry-run compaction preview of single notebook resources
     Given an existing notebook "Tech Specs"
