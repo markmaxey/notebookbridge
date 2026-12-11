@@ -40,6 +40,12 @@ flowchart LR
         UC18("PyInstaller Executable Spec Generation")
     end
 
+    subgraph Layer14Cases ["Capability 14 Planned Use Cases"]
+        UC30("Trigger Audio Overview & Host Profile Customization [Planned]")
+        UC31("Download Audio Studio MP3 & Transcript [Planned]")
+        UC32("Verify Citation Lineage Graph [Planned]")
+    end
+
     User --> UC1
     User --> UC2
     User --> UC3
