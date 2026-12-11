@@ -238,6 +238,22 @@ The process of comparing current extracted content hashes against the `Ingestion
 
 A non-destructive test mode that verifies external integrations (Google auth, Playwright selectors, gated registration form filling, AOL IMAP verification polling, and document consolidation) and outputs diagnostic logs and screenshots without uploading files to NotebookLM or mutating `state.json`.
 
+#### Audio Overview Artifact (Entity / Asset)
+
+A generated audio file (e.g. MP3/WAV) produced by NotebookLM synthesizing consolidated sources into a conversational podcast overview.
+
+#### Podcast Host Profile (Value Object)
+
+A value object defining host focus prompts, tone, target audio length, and language parameters for Audio Overview studio generation.
+
+#### Studio Transcript Model (Entity / Text)
+
+A structured, time-coded transcript accompanying an Audio Overview, mapping speaker turns and text segments.
+
+#### Citation Lineage Graph (Domain Service / Lineage)
+
+A traceability model connecting claims in synthesized Audio Overviews and transcripts back to original source document chunks and context metadata.
+
 ---
 
 ## Domain Architecture (DDD Contexts & Services)

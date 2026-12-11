@@ -192,5 +192,17 @@ Where:
 | **13.1** | **Web Resource Discovery & Interactive Hyperlink Checklist Engine (`web_discovery.py`)** | Queries web search APIs for candidate source URLs and presents interactive checklists. | `Scenario: Discover web resource candidates and render interactive URL checklist` | 38 | 2 | **19.00** | Completed (`feat/layer13-1-web-discovery-redundancy-pruning` @ `4f73abf`) |
 | **13.2** | **Logical Redundancy & Paragraph-Level Deduplication Engine (`redundancy_pruning.py`)** | Detects and purges duplicated paragraphs across multiple ingested source documents. | `Scenario: Detect and purge paragraph-level redundant content across documents` | 36 | 2 | **18.00** | Completed (`feat/layer13-1-web-discovery-redundancy-pruning` @ `4f73abf`) |
 
+---
+
+### Capability 14: Audio Overview & Multimodal Studio Generation (v2.3.0 Planned)
+*Depends on Capability 1, 9, and 11 source packaging and NotebookLM gateway engine.*
+- **Capability AC:** *Users and background processes can programmatically trigger, customize, generate, download, and archive NotebookLM Audio Overviews and podcast studio transcripts with zero-PII source citation lineage and local audio asset backups.*
+
+| Rank | Feature | Feature AC | Gherkin Scenario Title(s) | CoD | Job Size | WSJF | Status |
+| :---: | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
+| **14.1** | **Audio Overview Generation & Custom Host Profile Adapter (`audio_studio.py`)** | Triggers NotebookLM Audio Overview generation with customizable host focus prompts and audio length parameters. | `Scenario: Trigger Audio Overview generation with custom host profile parameters` | 36 | 2 | **18.00** | Planned |
+| **14.2** | **Multimodal Studio Audio & Transcript Downloader (`audio_downloader.py`)** | Downloads generated audio assets (MP3/WAV) and synchronized transcripts to local archives. | `Scenario: Download generated studio audio and synchronized transcript files` | 32 | 2 | **16.00** | Planned |
+| **14.3** | **Source Lineage & Citation Verification Graph (`citation_lineage.py`)** | Maps audio/transcript claims back to original ingested source document segments for citation verification. | `Scenario: Verify audio transcript citations against source document lineage graph` | 28 | 2 | **14.00** | Planned |
+
 ## Status
-Accepted (Updated for Capabilities 0 through 13 alignment with Domain Taxonomy & Requirements Hierarchy).
+Accepted (Updated for Capabilities 0 through 14 alignment with Domain Taxonomy & Requirements Hierarchy).
