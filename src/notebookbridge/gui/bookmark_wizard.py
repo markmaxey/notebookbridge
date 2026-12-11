@@ -285,6 +285,8 @@ class VisualSetupWizard(SetupWizardController):
             state_file_path=base_config.state_file_path,
             headless_browser=base_config.headless_browser,
             workspace_dir=base_config.workspace_dir,
+            state_dir=base_config.state_dir,
+            downloads_dir=base_config.downloads_dir,
             imported_bookmarks=self.imported_bookmarks,
             queued_urls=self.queued_urls,
         )
