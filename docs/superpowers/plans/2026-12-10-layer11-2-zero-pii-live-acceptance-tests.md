@@ -2,13 +2,13 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Create a zero-PII live acceptance test configuration setup script ([scripts/setup_test_config.py](scripts/setup_test_config.py)) and unmocked acceptance test suite ([tests/step_defs/test_live_acceptance.py](tests/step_defs/test_live_acceptance.py)) ensuring zero secrets or PII are logged or committed.
+**Goal:** Create a zero-PII live acceptance test configuration setup script ([scripts/setup_test_config.py](../../../scripts/setup_test_config.py)) and unmocked acceptance test suite ([tests/step_defs/test_live_acceptance.py](../../../tests/step_defs/test_live_acceptance.py)) ensuring zero secrets or PII are logged or committed.
 
 **Architecture:** Environment configuration helper validating/generating `.env.test` templates with PII sanitization checks. Pytest live acceptance test suite guarded by environment flags and `.gitignore` safety assertions.
 
 **Tech Stack:** Python 3.11+, `pytest`, `pytest-bdd`, `pathlib`, `pydantic-settings`.
 
-**Spec:** [docs/adr/0013-notebookbridge-rebranding-multi-target-distribution-and-zero-pii-acceptance-testing.md](docs/adr/0013-notebookbridge-rebranding-multi-target-distribution-and-zero-pii-acceptance-testing.md) and [docs/adr/0009-wsjf-feature-prioritization-matrix.md](docs/adr/0009-wsjf-feature-prioritization-matrix.md).
+**Spec:** [docs/adr/0013-notebookbridge-rebranding-multi-target-distribution-and-zero-pii-acceptance-testing.md](../../adr/0013-notebookbridge-rebranding-multi-target-distribution-and-zero-pii-acceptance-testing.md) and [docs/adr/0009-wsjf-feature-prioritization-matrix.md](../../adr/0009-wsjf-feature-prioritization-matrix.md).
 
 ## Global Constraints
 
@@ -25,20 +25,20 @@
 
 ---
 
-### Task 1: Zero-PII Test Config Automator Script ([scripts/setup_test_config.py](scripts/setup_test_config.py))
+### Task 1: Zero-PII Test Config Automator Script ([scripts/setup_test_config.py](../../../scripts/setup_test_config.py))
 
 **Files:**
-- Create: [scripts/setup_test_config.py](scripts/setup_test_config.py)
+- Create: [scripts/setup_test_config.py](../../../scripts/setup_test_config.py)
 - Modify: `.gitignore`
-- Test: [tests/features/zero_pii_config.feature](tests/features/zero_pii_config.feature)
-- Test: [tests/step_defs/test_zero_pii_config.py](tests/step_defs/test_zero_pii_config.py)
+- Test: [tests/features/zero_pii_config.feature](../../../tests/features/zero_pii_config.feature)
+- Test: [tests/step_defs/test_zero_pii_config.py](../../../tests/step_defs/test_zero_pii_config.py)
 
 **Interfaces:**
-- Produces: [setup_test_config.py](scripts/setup_test_config.py) CLI script (`generate_config(target_path, dry_run=False) -> bool`, `verify_git_ignored(path) -> bool`)
+- Produces: [setup_test_config.py](../../../scripts/setup_test_config.py) CLI script (`generate_config(target_path, dry_run=False) -> bool`, `verify_git_ignored(path) -> bool`)
 
 - [ ] **Step 1: Write failing BDD feature test**
 
-Create [tests/features/zero_pii_config.feature](tests/features/zero_pii_config.feature):
+Create [tests/features/zero_pii_config.feature](../../../tests/features/zero_pii_config.feature):
 ```gherkin
 Feature: Zero-PII Test Config Automator
   As a developer
@@ -52,16 +52,16 @@ Feature: Zero-PII Test Config Automator
     And the configuration file is verified to be ignored by git
 ```
 
-Write step definitions in [tests/step_defs/test_zero_pii_config.py](tests/step_defs/test_zero_pii_config.py).
+Write step definitions in [tests/step_defs/test_zero_pii_config.py](../../../tests/step_defs/test_zero_pii_config.py).
 
 - [ ] **Step 2: Run test to verify it fails**
 
 Run: `uv run pytest tests/step_defs/test_zero_pii_config.py -v`
 Expected: FAIL (setup_test_config script not found)
 
-- [ ] **Step 3: Implement [scripts/setup_test_config.py](scripts/setup_test_config.py) and update `.gitignore`**
+- [ ] **Step 3: Implement [scripts/setup_test_config.py](../../../scripts/setup_test_config.py) and update `.gitignore`**
 
-Create [scripts/setup_test_config.py](scripts/setup_test_config.py) with PII sanitization and `.gitignore` validation logic. Update `.gitignore` with `.env.test`, `.env.live`, `*.credential.json`.
+Create [scripts/setup_test_config.py](../../../scripts/setup_test_config.py) with PII sanitization and `.gitignore` validation logic. Update `.gitignore` with `.env.test`, `.env.live`, `*.credential.json`.
 
 - [ ] **Step 4: Run verification suite**
 
@@ -80,17 +80,17 @@ git commit -m "feat(scripts): add zero-PII config automator and update gitignore
 ### Task 2: Unmocked Live Acceptance Test Suite
 
 **Files:**
-- Create: [tests/features/live_acceptance.feature](tests/features/live_acceptance.feature)
-- Create: [tests/step_defs/test_live_acceptance.py](tests/step_defs/test_live_acceptance.py)
-- Modify: [pyproject.toml](pyproject.toml) (add `live` mark to pytest configuration if needed)
+- Create: [tests/features/live_acceptance.feature](../../../tests/features/live_acceptance.feature)
+- Create: [tests/step_defs/test_live_acceptance.py](../../../tests/step_defs/test_live_acceptance.py)
+- Modify: [pyproject.toml](../../../pyproject.toml) (add `live` mark to pytest configuration if needed)
 
 **Interfaces:**
-- Consumes: [setup_test_config.py](scripts/setup_test_config.py), `TargetProviderRegistry`
+- Consumes: [setup_test_config.py](../../../scripts/setup_test_config.py), `TargetProviderRegistry`
 - Produces: Live acceptance test suite guarded by `NOTEBOOKLM_LIVE_TEST` env var
 
 - [ ] **Step 1: Write failing BDD live acceptance feature test**
 
-Create [tests/features/live_acceptance.feature](tests/features/live_acceptance.feature):
+Create [tests/features/live_acceptance.feature](../../../tests/features/live_acceptance.feature):
 ```gherkin
 Feature: Live Acceptance Test Suite
   As a QA engineer
@@ -103,7 +103,7 @@ Feature: Live Acceptance Test Suite
     Then the operation completes without exposing PII credentials in state logs
 ```
 
-Write step definitions in [tests/step_defs/test_live_acceptance.py](tests/step_defs/test_live_acceptance.py).
+Write step definitions in [tests/step_defs/test_live_acceptance.py](../../../tests/step_defs/test_live_acceptance.py).
 
 - [ ] **Step 2: Run test to verify it passes or skips gracefully**
 

@@ -2,13 +2,13 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Implement `IMAPEmailAdapter` in [src/notebooklm/adapters/imap_adapter.py](src/notebookbridge/adapters/imap_adapter.py) supporting Gmail, AOL, Outlook, and custom IMAP servers to authenticate, search inbox messages, parse MIME bodies/attachments, and extract verification magic links or OTP codes for gated registration handling.
+**Goal:** Implement `IMAPEmailAdapter` in [src/notebooklm/adapters/imap_adapter.py](../../../src/notebookbridge/adapters/imap_adapter.py) supporting Gmail, AOL, Outlook, and custom IMAP servers to authenticate, search inbox messages, parse MIME bodies/attachments, and extract verification magic links or OTP codes for gated registration handling.
 
 **Architecture:** `IMAPEmailAdapter` wraps Python's standard `imaplib` and `email` modules in an async/sync-compatible adapter. It connects over IMAP SSL, authenticates with account credentials, searches inbox messages using IMAP search criteria, parses MIME payloads to extract clean text/HTML and attachments into `SourceDocument` instances, and uses regex extractors to isolate 6-digit verification codes and magic confirmation links.
 
 **Tech Stack:** Python 3.11+, `imaplib`, `email`, `re`, `pytest-bdd`, `uv`.
 
-**Spec:** [docs/superpowers/specs/2026-12-09-egm-comprehensive-module-architecture.md](docs/superpowers/specs/2026-12-09-egm-comprehensive-module-architecture.md) (Layer 2.5)
+**Spec:** [docs/superpowers/specs/2026-12-09-egm-comprehensive-module-architecture.md](../specs/2026-12-09-egm-comprehensive-module-architecture.md) (Layer 2.5)
 
 ## Global Constraints
 
@@ -29,10 +29,10 @@
 ### Task 1: Implement `IMAPEmailAdapter`, MIME Email Parsing, and Verification Code Extraction
 
 **Files:**
-- Create: [src/notebooklm/adapters/imap_adapter.py](src/notebookbridge/adapters/imap_adapter.py)
-- Modify: [src/notebooklm/adapters/__init__.py](src/notebookbridge/adapters/__init__.py)
-- Create: [tests/features/21_imap_adapter.feature](tests/features/21_imap_adapter.feature)
-- Create: [tests/step_defs/test_21_imap_adapter.py](tests/step_defs/test_21_imap_adapter.py)
+- Create: [src/notebooklm/adapters/imap_adapter.py](../../../src/notebookbridge/adapters/imap_adapter.py)
+- Modify: [src/notebooklm/adapters/__init__.py](../../../src/notebookbridge/adapters/__init__.py)
+- Create: [tests/features/21_imap_adapter.feature](../../../tests/features/21_imap_adapter.feature)
+- Create: [tests/step_defs/test_21_imap_adapter.py](../../../tests/step_defs/test_21_imap_adapter.py)
 
 **Interfaces:**
 - Produces: `IMAPProvider(Enum)` (`GMAIL`, `AOL`, `OUTLOOK`, `CUSTOM`), `IMAPAdapterError(Exception)`, `IMAPAuthenticationError(IMAPAdapterError)`, `IMAPConnectionError(IMAPAdapterError)`, `VerificationCodeNotFoundError(IMAPAdapterError)`
@@ -41,7 +41,7 @@
 
 - [ ] **Step 1: Write failing BDD test feature for IMAP Email Gateway Adapter**
 
-Create [tests/features/21_imap_adapter.feature](tests/features/21_imap_adapter.feature):
+Create [tests/features/21_imap_adapter.feature](../../../tests/features/21_imap_adapter.feature):
 ```gherkin
 Feature: Universal IMAP Email Gateway Adapter
   Scenario: Parsing an email MIME message into EmailMessageSummary and SourceDocument
@@ -65,16 +65,16 @@ Feature: Universal IMAP Email Gateway Adapter
     Then it should raise VerificationCodeNotFoundError
 ```
 
-- [ ] **Step 2: Implement step definitions in [tests/step_defs/test_21_imap_adapter.py](tests/step_defs/test_21_imap_adapter.py)**
+- [ ] **Step 2: Implement step definitions in [tests/step_defs/test_21_imap_adapter.py](../../../tests/step_defs/test_21_imap_adapter.py)**
 
-Create [tests/step_defs/test_21_imap_adapter.py](tests/step_defs/test_21_imap_adapter.py) creating mock MIME messages, testing OTP regex matching, magic link extraction, and IMAP adapter connection/search behavior using mock `imaplib.IMAP4_SSL`.
+Create [tests/step_defs/test_21_imap_adapter.py](../../../tests/step_defs/test_21_imap_adapter.py) creating mock MIME messages, testing OTP regex matching, magic link extraction, and IMAP adapter connection/search behavior using mock `imaplib.IMAP4_SSL`.
 
 - [ ] **Step 3: Run test to verify it fails**
 
 Run: `uv run pytest tests/step_defs/test_21_imap_adapter.py`
 Expected: FAIL (module `notebooklm.adapters.imap_adapter` missing)
 
-- [ ] **Step 4: Implement `IMAPEmailAdapter` in [src/notebooklm/adapters/imap_adapter.py](src/notebookbridge/adapters/imap_adapter.py)**
+- [ ] **Step 4: Implement `IMAPEmailAdapter` in [src/notebooklm/adapters/imap_adapter.py](../../../src/notebookbridge/adapters/imap_adapter.py)**
 
 ```python
 import email
@@ -176,7 +176,7 @@ class IMAPEmailAdapter:
         ...
 ```
 
-- Update [src/notebooklm/adapters/__init__.py](src/notebookbridge/adapters/__init__.py) to export `IMAPEmailAdapter` and related exceptions.
+- Update [src/notebooklm/adapters/__init__.py](../../../src/notebookbridge/adapters/__init__.py) to export `IMAPEmailAdapter` and related exceptions.
 
 - [ ] **Step 5: Run verification gate**
 

@@ -19,12 +19,12 @@ Thank you for your interest in contributing!
    ```
 
 3. **Domain & Architecture Reference**:
-   - Before making structural changes, review [GLOSSARY.md](GLOSSARY.md) and [docs/adr/](docs/adr/).
-   - Maintain the DDD architecture (`extractors/`, `consolidator/`, `notebooklm/`, [cli.py](cli.py), `gui/`).
+   - Before making structural changes, review [GLOSSARY.md](GLOSSARY.md) and `docs/adr/`.
+   - Maintain the DDD architecture (`extractors/`, `consolidator/`, `notebooklm/`, `cli.py`, `gui/`).
 
 4. **PII Safety Rule**:
    - Never commit real names, email addresses, or API secrets to git.
-   - Place all personal configuration in local [config.json](config.json) (gitignored) or use anonymized placeholders (`YOUR_NAME`, `YOUR_EMAIL`) in `examples/`.
+   - Place all personal configuration in local `config.json` (gitignored) or use anonymized placeholders (`YOUR_NAME`, `YOUR_EMAIL`) in `examples/`.
 
 5. **Testing**:
    ```bash

@@ -2,13 +2,13 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Implement polymorphic document parsing strategies in [src/notebooklm/extractors/parsers.py](src/notebookbridge/extractors/parsers.py) supporting PDF (`pdfplumber`), DOCX (`python-docx`), PPTX (`python-pptx`), XLSX (`openpyxl`), HTML (`trafilatura`), and TXT/Markdown into clean `SourceDocument` domain entities with preserved `ContextMetadata`.
+**Goal:** Implement polymorphic document parsing strategies in [src/notebooklm/extractors/parsers.py](../../../src/notebookbridge/extractors/parsers.py) supporting PDF (`pdfplumber`), DOCX (`python-docx`), PPTX (`python-pptx`), XLSX (`openpyxl`), HTML (`trafilatura`), and TXT/Markdown into clean `SourceDocument` domain entities with preserved `ContextMetadata`.
 
 **Architecture:** A `CompositeDocumentParser` dispatches raw file content (bytes, str, or `Path`) to format-specific `BaseParser` implementations (`PDFParser`, `DocxParser`, `PptxParser`, `XlsxParser`, `HTMLParserStrategy`, `TextParser`). Formatted documents are cleaned of control characters, embedded base64 data URIs (preventing token window overflow per Pre-Mortem 4), and structured with origin URL, title, author, and breadcrumbs. Unsupported or corrupted files raise domain-specific exceptions (`UnsupportedFormatError`, `DocumentCorruptedError`) rather than silently failing (per Pre-Mortem 2).
 
 **Tech Stack:** Python 3.11+, `pdfplumber`, `python-docx`, `python-pptx`, `openpyxl`, `trafilatura`, `beautifulsoup4`, `pytest-bdd`, `uv`.
 
-**Spec:** [docs/superpowers/specs/2026-12-09-egm-comprehensive-module-architecture.md](docs/superpowers/specs/2026-12-09-egm-comprehensive-module-architecture.md) (Layer 2.1 & ADR 0002)
+**Spec:** [docs/superpowers/specs/2026-12-09-egm-comprehensive-module-architecture.md](../specs/2026-12-09-egm-comprehensive-module-architecture.md) (Layer 2.1 & ADR 0002)
 
 ## Global Constraints
 
@@ -30,11 +30,11 @@
 ### Task 1: Add Parsing Dependencies, Implement Strategy Base, Exception Hierarchy & Base Text/HTML Parsers
 
 **Files:**
-- Modify: [pyproject.toml](pyproject.toml)
-- Modify: [src/notebooklm/extractors/__init__.py](src/notebookbridge/extractors/__init__.py)
-- Create: [src/notebooklm/extractors/parsers.py](src/notebookbridge/extractors/parsers.py)
-- Create: [tests/features/14_base_parsers.feature](tests/features/14_base_parsers.feature)
-- Create: [tests/step_defs/test_14_base_parsers.py](tests/step_defs/test_14_base_parsers.py)
+- Modify: [pyproject.toml](../../../pyproject.toml)
+- Modify: [src/notebooklm/extractors/__init__.py](../../../src/notebookbridge/extractors/__init__.py)
+- Create: [src/notebooklm/extractors/parsers.py](../../../src/notebookbridge/extractors/parsers.py)
+- Create: [tests/features/14_base_parsers.feature](../../../tests/features/14_base_parsers.feature)
+- Create: [tests/step_defs/test_14_base_parsers.py](../../../tests/step_defs/test_14_base_parsers.py)
 
 **Interfaces:**
 - Produces: `ParserError(Exception)`, `UnsupportedFormatError(ParserError)`, `DocumentCorruptedError(ParserError)`
@@ -44,11 +44,11 @@
 - [ ] **Step 1: Add document parsing dependencies via `uv`**
 
 Run: `uv add pdfplumber python-docx python-pptx openpyxl`
-Expected: Dependencies added to [pyproject.toml](pyproject.toml) and `uv.lock`.
+Expected: Dependencies added to [pyproject.toml](../../../pyproject.toml) and `uv.lock`.
 
 - [ ] **Step 2: Write failing BDD test feature for base parsers and text/HTML extraction**
 
-Create [tests/features/14_base_parsers.feature](tests/features/14_base_parsers.feature):
+Create [tests/features/14_base_parsers.feature](../../../tests/features/14_base_parsers.feature):
 ```gherkin
 Feature: Base Document Parsing Strategies and Text/HTML Extraction
   Scenario: Parsing a plain text file into a SourceDocument
@@ -67,16 +67,16 @@ Feature: Base Document Parsing Strategies and Text/HTML Extraction
     Then it should return False
 ```
 
-- [ ] **Step 3: Implement step definitions in [tests/step_defs/test_14_base_parsers.py](tests/step_defs/test_14_base_parsers.py)**
+- [ ] **Step 3: Implement step definitions in [tests/step_defs/test_14_base_parsers.py](../../../tests/step_defs/test_14_base_parsers.py)**
 
-Create [tests/step_defs/test_14_base_parsers.py](tests/step_defs/test_14_base_parsers.py) defining steps for `given_plain_text_file`, `when_parsed_with_text_parser`, `then_check_text_doc`, `given_html_doc_string`, `when_parsed_with_html_parser`, `then_check_html_doc`, and `then_check_unsupported_format`.
+Create [tests/step_defs/test_14_base_parsers.py](../../../tests/step_defs/test_14_base_parsers.py) defining steps for `given_plain_text_file`, `when_parsed_with_text_parser`, `then_check_text_doc`, `given_html_doc_string`, `when_parsed_with_html_parser`, `then_check_html_doc`, and `then_check_unsupported_format`.
 
 - [ ] **Step 4: Run test to verify it fails**
 
 Run: `uv run pytest tests/step_defs/test_14_base_parsers.py`
 Expected: FAIL (module `notebooklm.extractors.parsers` not found or classes missing)
 
-- [ ] **Step 5: Implement `ParserError`, `UnsupportedFormatError`, `DocumentCorruptedError`, `BaseParser`, `TextParser`, and `HTMLParserStrategy` in [src/notebooklm/extractors/parsers.py](src/notebookbridge/extractors/parsers.py)**
+- [ ] **Step 5: Implement `ParserError`, `UnsupportedFormatError`, `DocumentCorruptedError`, `BaseParser`, `TextParser`, and `HTMLParserStrategy` in [src/notebooklm/extractors/parsers.py](../../../src/notebookbridge/extractors/parsers.py)**
 
 ```python
 from abc import ABC, abstractmethod
@@ -144,9 +144,9 @@ git commit -m "feat(extractors): add base parser hierarchy and text/HTML parser 
 ### Task 2: Implement Office Document Parsers (`DocxParser`, `PptxParser`, `XlsxParser`)
 
 **Files:**
-- Modify: [src/notebooklm/extractors/parsers.py](src/notebookbridge/extractors/parsers.py)
-- Create: [tests/features/15_office_parsers.feature](tests/features/15_office_parsers.feature)
-- Create: [tests/step_defs/test_15_office_parsers.py](tests/step_defs/test_15_office_parsers.py)
+- Modify: [src/notebooklm/extractors/parsers.py](../../../src/notebookbridge/extractors/parsers.py)
+- Create: [tests/features/15_office_parsers.feature](../../../tests/features/15_office_parsers.feature)
+- Create: [tests/step_defs/test_15_office_parsers.py](../../../tests/step_defs/test_15_office_parsers.py)
 
 **Interfaces:**
 - Consumes: `BaseParser`, `ParserError`, `DocumentCorruptedError`, `SourceDocument`, `ContextMetadata`
@@ -154,7 +154,7 @@ git commit -m "feat(extractors): add base parser hierarchy and text/HTML parser 
 
 - [ ] **Step 1: Write failing BDD test feature for Office parsers**
 
-Create [tests/features/15_office_parsers.feature](tests/features/15_office_parsers.feature):
+Create [tests/features/15_office_parsers.feature](../../../tests/features/15_office_parsers.feature):
 ```gherkin
 Feature: Office Document Extraction (DOCX, PPTX, XLSX)
   Scenario: Parsing a Word DOCX document into Markdown headings and paragraphs
@@ -178,16 +178,16 @@ Feature: Office Document Extraction (DOCX, PPTX, XLSX)
     Then it should raise DocumentCorruptedError
 ```
 
-- [ ] **Step 2: Implement step definitions in [tests/step_defs/test_15_office_parsers.py](tests/step_defs/test_15_office_parsers.py)**
+- [ ] **Step 2: Implement step definitions in [tests/step_defs/test_15_office_parsers.py](../../../tests/step_defs/test_15_office_parsers.py)**
 
-Create [tests/step_defs/test_15_office_parsers.py](tests/step_defs/test_15_office_parsers.py) generating in-memory sample `.docx`, `.pptx`, `.xlsx` files using `docx.Document`, `pptx.Presentation`, `openpyxl.Workbook`, and testing parsing outputs and error handling.
+Create [tests/step_defs/test_15_office_parsers.py](../../../tests/step_defs/test_15_office_parsers.py) generating in-memory sample `.docx`, `.pptx`, `.xlsx` files using `docx.Document`, `pptx.Presentation`, `openpyxl.Workbook`, and testing parsing outputs and error handling.
 
 - [ ] **Step 3: Run test to verify it fails**
 
 Run: `uv run pytest tests/step_defs/test_15_office_parsers.py`
 Expected: FAIL (classes `DocxParser`, `PptxParser`, `XlsxParser` not implemented)
 
-- [ ] **Step 4: Implement `DocxParser`, `PptxParser`, and `XlsxParser` in [src/notebooklm/extractors/parsers.py](src/notebookbridge/extractors/parsers.py)**
+- [ ] **Step 4: Implement `DocxParser`, `PptxParser`, and `XlsxParser` in [src/notebooklm/extractors/parsers.py](../../../src/notebookbridge/extractors/parsers.py)**
 
 - `DocxParser`: Reads docx paragraphs and tables, converts heading styles (`Heading 1` -> `#`, `Heading 2` -> `##`), formats tables as Markdown tables. Wraps `docx` exception into `DocumentCorruptedError`.
 - `PptxParser`: Iterates slides, extracts slide titles (`# Slide {idx}: {title}`), body text boxes, and table shapes. Wraps `pptx` exceptions into `DocumentCorruptedError`.
@@ -210,10 +210,10 @@ git commit -m "feat(extractors): implement DocxParser, PptxParser, and XlsxParse
 ### Task 3: Implement `PDFParser`, `CompositeDocumentParser`, Auto-Detection & Control-Char/Artifact Hardening
 
 **Files:**
-- Modify: [src/notebooklm/extractors/parsers.py](src/notebookbridge/extractors/parsers.py)
-- Modify: [src/notebooklm/extractors/__init__.py](src/notebookbridge/extractors/__init__.py)
-- Create: [tests/features/16_composite_pdf_parsers.feature](tests/features/16_composite_pdf_parsers.feature)
-- Create: [tests/step_defs/test_16_composite_pdf_parsers.py](tests/step_defs/test_16_composite_pdf_parsers.py)
+- Modify: [src/notebooklm/extractors/parsers.py](../../../src/notebookbridge/extractors/parsers.py)
+- Modify: [src/notebooklm/extractors/__init__.py](../../../src/notebookbridge/extractors/__init__.py)
+- Create: [tests/features/16_composite_pdf_parsers.feature](../../../tests/features/16_composite_pdf_parsers.feature)
+- Create: [tests/step_defs/test_16_composite_pdf_parsers.py](../../../tests/step_defs/test_16_composite_pdf_parsers.py)
 
 **Interfaces:**
 - Consumes: `BaseParser`, `TextParser`, `HTMLParserStrategy`, `DocxParser`, `PptxParser`, `XlsxParser`
@@ -221,7 +221,7 @@ git commit -m "feat(extractors): implement DocxParser, PptxParser, and XlsxParse
 
 - [ ] **Step 1: Write failing BDD test feature for PDFParser, Composite auto-detection, and artifact cleaning**
 
-Create [tests/features/16_composite_pdf_parsers.feature](tests/features/16_composite_pdf_parsers.feature):
+Create [tests/features/16_composite_pdf_parsers.feature](../../../tests/features/16_composite_pdf_parsers.feature):
 ```gherkin
 Feature: PDF Extraction, Composite Parser Dispatch, and Artifact Sanitization
   Scenario: Parsing a PDF document using PDFParser
@@ -245,22 +245,22 @@ Feature: PDF Extraction, Composite Parser Dispatch, and Artifact Sanitization
     Then the returned SourceDocument content should have non-printable control chars and large base64 data URIs stripped
 ```
 
-- [ ] **Step 2: Implement step definitions in [tests/step_defs/test_16_composite_pdf_parsers.py](tests/step_defs/test_16_composite_pdf_parsers.py)**
+- [ ] **Step 2: Implement step definitions in [tests/step_defs/test_16_composite_pdf_parsers.py](../../../tests/step_defs/test_16_composite_pdf_parsers.py)**
 
-Create [tests/step_defs/test_16_composite_pdf_parsers.py](tests/step_defs/test_16_composite_pdf_parsers.py) testing PDF extraction (using `pdfplumber` or mock/sample pdf bytes), auto-dispatch logic in `CompositeDocumentParser`, unsupported format errors, and control char / base64 data URI stripping.
+Create [tests/step_defs/test_16_composite_pdf_parsers.py](../../../tests/step_defs/test_16_composite_pdf_parsers.py) testing PDF extraction (using `pdfplumber` or mock/sample pdf bytes), auto-dispatch logic in `CompositeDocumentParser`, unsupported format errors, and control char / base64 data URI stripping.
 
 - [ ] **Step 3: Run test to verify it fails**
 
 Run: `uv run pytest tests/step_defs/test_16_composite_pdf_parsers.py`
 Expected: FAIL (`PDFParser`, `CompositeDocumentParser`, `parse_document` missing)
 
-- [ ] **Step 4: Implement `PDFParser`, `CompositeDocumentParser`, `parse_document`, and `_sanitize_extracted_text` in [src/notebooklm/extractors/parsers.py](src/notebookbridge/extractors/parsers.py)**
+- [ ] **Step 4: Implement `PDFParser`, `CompositeDocumentParser`, `parse_document`, and `_sanitize_extracted_text` in [src/notebooklm/extractors/parsers.py](../../../src/notebookbridge/extractors/parsers.py)**
 
 - `PDFParser`: Uses `pdfplumber` to extract text page-by-page. Formats output with page markers. Wraps `pdfplumber` errors in `DocumentCorruptedError`.
 - `_sanitize_extracted_text(text: str) -> str`: Removes null bytes `\x00` and non-printable control characters (except `\n`, `\r`, `\t`), and replaces embedded base64 data URIs (`data:image/...;base64,...`) with `[Embedded Image Omitted]` to prevent token window overflow (Pre-Mortem 4).
 - `CompositeDocumentParser`: Registers default parsers (`TextParser`, `HTMLParserStrategy`, `DocxParser`, `PptxParser`, `XlsxParser`, `PDFParser`). Auto-detects format from `Path` extension, format hint, or MIME type string. Raises `UnsupportedFormatError` if no parser matches.
 - `parse_document(...)`: Module-level helper function instantiating `CompositeDocumentParser().parse(...)`.
-- Update [src/notebooklm/extractors/__init__.py](src/notebookbridge/extractors/__init__.py) to export parser classes and `parse_document`.
+- Update [src/notebooklm/extractors/__init__.py](../../../src/notebookbridge/extractors/__init__.py) to export parser classes and `parse_document`.
 
 - [ ] **Step 5: Run verification gate**
 

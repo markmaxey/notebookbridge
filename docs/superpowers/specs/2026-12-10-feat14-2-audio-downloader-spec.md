@@ -19,7 +19,7 @@
 
 ## 2. Executable Gherkin Feature Definition
 
-**File:** [tests/features/layer14_2_audio_downloader.feature](tests/features/layer14_2_audio_downloader.feature)
+**File:** [tests/features/layer14_2_audio_downloader.feature](../../../tests/features/layer14_2_audio_downloader.feature)
 
 ```gherkin
 Feature: Feature 14.2 Multimodal Studio Audio & Transcript Downloader
@@ -39,7 +39,7 @@ Feature: Feature 14.2 Multimodal Studio Audio & Transcript Downloader
 
 ## 3. Architecture & Module Design (`modern-python`)
 
-### 3.1 Domain Extensions ([src/notebooklm/domain/audio_studio.py](src/notebookbridge/domain/audio_studio.py))
+### 3.1 Domain Extensions ([src/notebooklm/domain/audio_studio.py](../../../src/notebookbridge/domain/audio_studio.py))
 ```python
 @dataclass(frozen=True)
 class TranscriptSegment:
@@ -58,7 +58,7 @@ class AudioDownloadArtifact:
     transcript_segments: list[TranscriptSegment] = field(default_factory=list)
 ```
 
-### 3.2 Downloader Service ([src/notebooklm/services/audio_downloader.py](src/notebookbridge/services/audio_downloader.py))
+### 3.2 Downloader Service ([src/notebooklm/services/audio_downloader.py](../../../src/notebookbridge/services/audio_downloader.py))
 ```python
 import logging
 import pathlib

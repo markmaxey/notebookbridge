@@ -19,11 +19,11 @@ The purpose of this audit is to identify potential failure modes, performance bo
 
 | Finding ID | Subsystem / Module | Severity | Vulnerability Description | Mitigation / Hardening Mandate for v1.2.0 |
 | :---: | :--- | :---: | :--- | :--- |
-| **PM-01** | **Vector Store & Indexing** ([adapters/vector_store.py](adapters/vector_store.py)) | **High** | `InMemoryVectorStore` performs $O(N \cdot D)$ linear scan on pure Python lists without spatial indexing (HNSW / SQLite-Vec). Memory grows linearly with chunk count (~50MB per 10k chunks). | Implement persistent `SQLiteVecStore` adapter with HNSW / cosine vector index and disk persistence to bound RAM usage. |
-| **PM-02** | **WebSockets Event Hub** ([services/event_hub.py](src/notebookbridge/services/event_hub.py), [routers/ws.py](src/notebookbridge/adapters/web/routers/ws.py)) | **High** | Event subscriber list mutated during async broadcast without lock; disconnected WS clients may leak in `_subscribers` list if client drops connection unexpectedly. | Add `asyncio.Lock` for subscriber registration/unregistration and wrap broadcast loop in exception cleanup block. |
-| **PM-03** | **Playwright Browser Automation** ([adapters/playwright_gateway.py](src/notebookbridge/adapters/playwright_gateway.py), [adapters/dynamic_scraper.py](src/notebookbridge/adapters/dynamic_scraper.py)) | **Medium** | Long-running headless browser sessions risk leaking browser contexts and page objects if navigation times out without explicit context closing. | Enforce deterministic `async with page:` context managers and retry wrapper with strict timeout budgets. |
-| **PM-04** | **OCR & Media Subprocesses** ([adapters/ocr_engine.py](src/notebookbridge/adapters/ocr_engine.py), [extractors/media.py](src/notebookbridge/extractors/media.py)) | **Medium** | Subprocess invocation (`pytesseract` / `ffmpeg`) lacks execution timeout guards, risking hung processes on corrupt inputs. | Add explicit `timeout` parameters (default 30s) to all `subprocess.run` calls with domain exception translation (`OCRError`). |
-| **PM-05** | **State Repository File I/O** ([adapters/json_state.py](src/notebookbridge/adapters/json_state.py)) | **Medium** | `JsonStateRepository.save()` writes directly to [state.json](state.json) without atomic write-rename pattern or file locks, risking corruption on abrupt termination. | Implement atomic write strategy (`state.json.tmp` -> [state.json](state.json) rename via `pathlib.Path.replace`). |
+| **PM-01** | **Vector Store & Indexing** (`adapters/vector_store.py`) | **High** | `InMemoryVectorStore` performs $O(N \cdot D)$ linear scan on pure Python lists without spatial indexing (HNSW / SQLite-Vec). Memory grows linearly with chunk count (~50MB per 10k chunks). | Implement persistent `SQLiteVecStore` adapter with HNSW / cosine vector index and disk persistence to bound RAM usage. |
+| **PM-02** | **WebSockets Event Hub** ([services/event_hub.py](../../../src/notebookbridge/services/event_hub.py), [routers/ws.py](../../../src/notebookbridge/adapters/web/routers/ws.py)) | **High** | Event subscriber list mutated during async broadcast without lock; disconnected WS clients may leak in `_subscribers` list if client drops connection unexpectedly. | Add `asyncio.Lock` for subscriber registration/unregistration and wrap broadcast loop in exception cleanup block. |
+| **PM-03** | **Playwright Browser Automation** ([adapters/playwright_gateway.py](../../../src/notebookbridge/adapters/playwright_gateway.py), [adapters/dynamic_scraper.py](../../../src/notebookbridge/adapters/dynamic_scraper.py)) | **Medium** | Long-running headless browser sessions risk leaking browser contexts and page objects if navigation times out without explicit context closing. | Enforce deterministic `async with page:` context managers and retry wrapper with strict timeout budgets. |
+| **PM-04** | **OCR & Media Subprocesses** ([adapters/ocr_engine.py](../../../src/notebookbridge/adapters/ocr_engine.py), [extractors/media.py](../../../src/notebookbridge/extractors/media.py)) | **Medium** | Subprocess invocation (`pytesseract` / `ffmpeg`) lacks execution timeout guards, risking hung processes on corrupt inputs. | Add explicit `timeout` parameters (default 30s) to all `subprocess.run` calls with domain exception translation (`OCRError`). |
+| **PM-05** | **State Repository File I/O** ([adapters/json_state.py](../../../src/notebookbridge/adapters/json_state.py)) | **Medium** | `JsonStateRepository.save()` writes directly to `state.json` without atomic write-rename pattern or file locks, risking corruption on abrupt termination. | Implement atomic write strategy (`state.json.tmp` -> `state.json` rename via `pathlib.Path.replace`). |
 
 ---
 
@@ -40,9 +40,9 @@ The purpose of this audit is to identify potential failure modes, performance bo
 - **v1.2.0 Hardening Requirement:** Implement subscriber auto-pruning on send failures and thread-safe subscriber modification using `asyncio.Lock()`.
 
 ### 3.3 Atomic File Persistence for State Store (PM-05)
-- **Current Behavior:** `JsonStateRepository` opens [state.json](state.json) in write mode (`w`) and serializes JSON directly.
-- **Impact at Scale:** An unhandled SIGINT or process abort mid-write leaves [state.json](state.json) corrupted (zero-byte or invalid JSON), causing setup failure on next start.
-- **v1.2.0 Hardening Requirement:** Write payload to a temporary file (`state.json.tmp`) and atomically replace [state.json](state.json) using atomic OS filesystem calls.
+- **Current Behavior:** `JsonStateRepository` opens `state.json` in write mode (`w`) and serializes JSON directly.
+- **Impact at Scale:** An unhandled SIGINT or process abort mid-write leaves `state.json` corrupted (zero-byte or invalid JSON), causing setup failure on next start.
+- **v1.2.0 Hardening Requirement:** Write payload to a temporary file (`state.json.tmp`) and atomically replace `state.json` using atomic OS filesystem calls.
 
 ---
 

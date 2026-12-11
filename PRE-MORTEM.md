@@ -5,7 +5,7 @@
 
 ## Summary
 
-This pre-mortem analysis evaluates the production codebase in `src/notebooklm/` (`domain/`, `adapters/`, `services/`, and [cli.py](cli.py)). The domain models and services are cleanly structured with high testability and strong typing. However, several implicit invariants, decoupled formatting calculations, silent error fallbacks, and storage assumptions create fragility against future maintenance edits. Across 6 fictional incident scenarios, the dominant themes center around **decoupled invariants between formatting and word-counting**, **silent fallback behavior when handling malformed inputs**, **broad exception suppression during state deserialization**, and **whitespace tokenization assumptions**.
+This pre-mortem analysis evaluates the production codebase in `src/notebooklm/` (`domain/`, `adapters/`, `services/`, and `cli.py`). The domain models and services are cleanly structured with high testability and strong typing. However, several implicit invariants, decoupled formatting calculations, silent error fallbacks, and storage assumptions create fragility against future maintenance edits. Across 6 fictional incident scenarios, the dominant themes center around **decoupled invariants between formatting and word-counting**, **silent fallback behavior when handling malformed inputs**, **broad exception suppression during state deserialization**, and **whitespace tokenization assumptions**.
 
 ---
 
@@ -64,7 +64,7 @@ Unit tests for `_split_document_content` tested splitting logic in isolation aga
 ### 2. Upstream Sync Failure via Unvalidated String Fallback in Content Hash Coercion
 
 **Severity:** High
-**Component:** [src/notebooklm/domain/state.py](src/notebookbridge/domain/state.py) (`_coerce_content_hash`), [src/notebooklm/cli.py](src/notebooklm/cli.py) (`handle_sync_state`)
+**Component:** [src/notebooklm/domain/state.py](src/notebookbridge/domain/state.py) (`_coerce_content_hash`), `src/notebooklm/cli.py` (`handle_sync_state`)
 **Fragility type:** Coincidental correctness / Load-bearing defaults
 
 #### What happened
@@ -115,7 +115,7 @@ No error was raised during `sync-state` execution because the silent fallback re
 
 #### What happened
 
-During a cloud node restart, an in-flight write to [state.json](state.json) was interrupted, leaving a 0-byte truncated file on disk. Upon service recovery, `JsonStateRepository.load()` initialized an empty state, and the first subsequent `save()` call overwrote [state.json](state.json) with a single entry, permanently erasing state tracking for over 50,000 previously ingested documents.
+During a cloud node restart, an in-flight write to `state.json` was interrupted, leaving a 0-byte truncated file on disk. Upon service recovery, `JsonStateRepository.load()` initialized an empty state, and the first subsequent `save()` call overwrote `state.json` with a single entry, permanently erasing state tracking for over 50,000 previously ingested documents.
 
 #### The change that caused it
 
@@ -136,13 +136,13 @@ except (json.JSONDecodeError, OSError):
     return IngestionState()
 ```
 
-When [state.json](state.json) was truncated to 0 bytes by a disk interruption, `json.load(f)` raised `json.JSONDecodeError`. `load()` caught the exception and returned a brand-new, empty `IngestionState()`.
+When `state.json` was truncated to 0 bytes by a disk interruption, `json.load(f)` raised `json.JSONDecodeError`. `load()` caught the exception and returned a brand-new, empty `IngestionState()`.
 
-When the daemon called `state.register_source(...)` and `repo.save(state)`, `save()` atomically replaced [state.json](state.json) with a JSON file containing only the newly registered entry. The previous 50,000 entries were permanently destroyed because `load()` masked a missing/corrupted file as an empty state.
+When the daemon called `state.register_source(...)` and `repo.save(state)`, `save()` atomically replaced `state.json` with a JSON file containing only the newly registered entry. The previous 50,000 entries were permanently destroyed because `load()` masked a missing/corrupted file as an empty state.
 
 #### How it was caught
 
-Users reported that NotebookLM began re-processing historical documents from scratch. Database inspection showed [state.json](state.json) size dropped from 8 MB to 150 bytes.
+Users reported that NotebookLM began re-processing historical documents from scratch. Database inspection showed `state.json` size dropped from 8 MB to 150 bytes.
 
 #### Hardening suggestions
 

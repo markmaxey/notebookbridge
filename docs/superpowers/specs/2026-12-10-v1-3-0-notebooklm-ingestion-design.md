@@ -5,7 +5,7 @@
 **Target Release:** NotebookLM v1.3.0
 **Date:** 2026-12-10
 **Status:** Approved Architectural Design Specification
-**ADR Reference:** [docs/adr/0001-notebooklm-ingestion-architecture.md](docs/adr/0001-notebooklm-ingestion-architecture.md) & [docs/adr/0009-wsjf-feature-prioritization-matrix.md](docs/adr/0009-wsjf-feature-prioritization-matrix.md)
+**ADR Reference:** [docs/adr/0001-notebooklm-ingestion-architecture.md](../../adr/0001-notebooklm-ingestion-architecture.md) & [docs/adr/0009-wsjf-feature-prioritization-matrix.md](../../adr/0009-wsjf-feature-prioritization-matrix.md)
 
 ---
 
@@ -50,7 +50,7 @@ src/notebooklm/
 
 ### Component Details
 
-#### 1. `BoilerplateFilter` ([src/notebooklm/extractors/boilerplate_filter.py](src/notebookbridge/extractors/boilerplate_filter.py))
+#### 1. `BoilerplateFilter` ([src/notebooklm/extractors/boilerplate_filter.py](../../../src/notebookbridge/extractors/boilerplate_filter.py))
 - **Responsibility:** Parses raw HTML extracted from web pages, blogs, and RSS feeds; identifies and strips main-content noise (navigation menus, cookie banners, sidebar widgets, footer links, inline scripts).
 - **Public Interface:**
   ```python
@@ -59,8 +59,8 @@ src/notebooklm/
           """Returns cleaned Markdown text stripped of boilerplate layout clutter."""
   ```
 
-#### 2. `DeduplicationService` ([src/notebooklm/services/deduplication_service.py](src/notebookbridge/services/deduplication_service.py))
-- **Responsibility:** Maintains content fingerprints (SHA-256 payload hash, normalized canonical URL, title similarity) against [state.json](state.json). Identifies duplicate documents across multiple ingestion runs and marks them as redundant.
+#### 2. `DeduplicationService` ([src/notebooklm/services/deduplication_service.py](../../../src/notebookbridge/services/deduplication_service.py))
+- **Responsibility:** Maintains content fingerprints (SHA-256 payload hash, normalized canonical URL, title similarity) against `state.json`. Identifies duplicate documents across multiple ingestion runs and marks them as redundant.
 - **Public Interface:**
   ```python
   class DeduplicationService:
@@ -68,7 +68,7 @@ src/notebooklm/
           """Checks if the document payload or canonical URL has already been ingested."""
   ```
 
-#### 3. `BundleOptimizer` ([src/notebooklm/services/bundle_optimizer.py](src/notebookbridge/services/bundle_optimizer.py))
+#### 3. `BundleOptimizer` ([src/notebooklm/services/bundle_optimizer.py](../../../src/notebookbridge/services/bundle_optimizer.py))
 - **Responsibility:** Groups un-bundled `SourceDocument` entities into `ConsolidatedSource` aggregates up to ~450,000 words per bundle. Enforces logical document boundaries (never splits a single article/chapter mid-file) while maximizing source density across NotebookLM's 50-source slot quota.
 - **Public Interface:**
   ```python
@@ -85,7 +85,7 @@ src/notebooklm/
 
 All features will be tested using executable Gherkin `.feature` files (`tests/features/`) and matching `pytest-bdd` step definitions (`tests/step_defs/`).
 
-### Feature 42: [tests/features/42_boilerplate_filter.feature](tests/features/42_boilerplate_filter.feature)
+### Feature 42: [tests/features/42_boilerplate_filter.feature](../../../tests/features/42_boilerplate_filter.feature)
 ```gherkin
 Feature: Automated Web Boilerplate & Noise Scrubber
   Scenario: Stripping web page layout clutter and preserving core content
@@ -95,7 +95,7 @@ Feature: Automated Web Boilerplate & Noise Scrubber
     And the navigation menus, cookie banners, and script tags should be completely removed
 ```
 
-### Feature 43: [tests/features/43_deduplication_service.feature](tests/features/43_deduplication_service.feature)
+### Feature 43: [tests/features/43_deduplication_service.feature](../../../tests/features/43_deduplication_service.feature)
 ```gherkin
 Feature: Cross-Run Source Content Deduplication
   Scenario: Detecting duplicate documents across ingestion runs
@@ -105,7 +105,7 @@ Feature: Cross-Run Source Content Deduplication
     Then the document should be flagged as a duplicate and excluded from sync
 ```
 
-### Feature 44: [tests/features/44_bundle_optimizer.feature](tests/features/44_bundle_optimizer.feature)
+### Feature 44: [tests/features/44_bundle_optimizer.feature](../../../tests/features/44_bundle_optimizer.feature)
 ```gherkin
 Feature: Smart Notebook Bundle & Capacity Optimizer
   Scenario: Packaging multiple small documents into optimal capacity bundles

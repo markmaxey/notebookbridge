@@ -4,11 +4,11 @@
 
 **Goal:** Implement domain data structures and verification service to map Audio Overview transcript claims back to original source document chunks with confidence scoring and unanchored claim detection.
 
-**Architecture:** Introduces `CitationNode`, `CitationEdge`, `CitationLinkType`, and `SourceLineageGraph` in [src/notebooklm/domain/citation_lineage.py](src/notebookbridge/domain/citation_lineage.py) and `CitationVerificationService` in [src/notebooklm/services/citation_service.py](src/notebookbridge/services/citation_service.py). Tested strictly via executable Gherkin BDD (`pytest-bdd`).
+**Architecture:** Introduces `CitationNode`, `CitationEdge`, `CitationLinkType`, and `SourceLineageGraph` in [src/notebooklm/domain/citation_lineage.py](../../../src/notebookbridge/domain/citation_lineage.py) and `CitationVerificationService` in [src/notebooklm/services/citation_service.py](../../../src/notebookbridge/services/citation_service.py). Tested strictly via executable Gherkin BDD (`pytest-bdd`).
 
 **Tech Stack:** Python 3.11+, `uv`, `pytest-bdd`, `ty check`, `ruff`.
 
-**Spec:** [docs/superpowers/specs/2026-12-10-feat14-3-citation-lineage-spec.md](docs/superpowers/specs/2026-12-10-feat14-3-citation-lineage-spec.md)
+**Spec:** [docs/superpowers/specs/2026-12-10-feat14-3-citation-lineage-spec.md](../specs/2026-12-10-feat14-3-citation-lineage-spec.md)
 
 ## Global Constraints
 - **Global BDD Standard:** Executable Gherkin `.feature` files (`tests/features/*.feature`) and `pytest-bdd` step definitions (`tests/step_defs/test_*.py`).
@@ -21,19 +21,19 @@
 
 ---
 
-### Task 1: Domain Models & Citation Verification Service ([src/notebooklm/domain/citation_lineage.py](src/notebookbridge/domain/citation_lineage.py), [src/notebooklm/services/citation_service.py](src/notebookbridge/services/citation_service.py))
+### Task 1: Domain Models & Citation Verification Service ([src/notebooklm/domain/citation_lineage.py](../../../src/notebookbridge/domain/citation_lineage.py), [src/notebooklm/services/citation_service.py](../../../src/notebookbridge/services/citation_service.py))
 
 **Files:**
-- Create: [src/notebooklm/domain/citation_lineage.py](src/notebookbridge/domain/citation_lineage.py)
-- Create: [src/notebooklm/services/citation_service.py](src/notebookbridge/services/citation_service.py)
-- Create: [tests/features/layer14_3_citation_lineage.feature](tests/features/layer14_3_citation_lineage.feature)
-- Create: [tests/step_defs/test_layer14_3_citation_lineage.py](tests/step_defs/test_layer14_3_citation_lineage.py)
+- Create: [src/notebooklm/domain/citation_lineage.py](../../../src/notebookbridge/domain/citation_lineage.py)
+- Create: [src/notebooklm/services/citation_service.py](../../../src/notebookbridge/services/citation_service.py)
+- Create: [tests/features/layer14_3_citation_lineage.feature](../../../tests/features/layer14_3_citation_lineage.feature)
+- Create: [tests/step_defs/test_layer14_3_citation_lineage.py](../../../tests/step_defs/test_layer14_3_citation_lineage.py)
 
 **Interfaces:**
 - Produces: `CitationNode`, `CitationEdge`, `CitationLinkType`, `SourceLineageGraph`
 - Produces: `CitationVerificationService.build_lineage_graph(transcript_segments, sources, min_confidence) -> SourceLineageGraph`
 
-- [ ] **Step 1: Create the executable Gherkin feature file [tests/features/layer14_3_citation_lineage.feature](tests/features/layer14_3_citation_lineage.feature)**
+- [ ] **Step 1: Create the executable Gherkin feature file [tests/features/layer14_3_citation_lineage.feature](../../../tests/features/layer14_3_citation_lineage.feature)**
 
 ```gherkin
 Feature: Feature 14.3 Source Lineage & Citation Verification Graph
@@ -50,7 +50,7 @@ Feature: Feature 14.3 Source Lineage & Citation Verification Graph
     And unanchored claims are flagged with an unanchored status warning
 ```
 
-- [ ] **Step 2: Create failing `pytest-bdd` step definition test [tests/step_defs/test_layer14_3_citation_lineage.py](tests/step_defs/test_layer14_3_citation_lineage.py)**
+- [ ] **Step 2: Create failing `pytest-bdd` step definition test [tests/step_defs/test_layer14_3_citation_lineage.py](../../../tests/step_defs/test_layer14_3_citation_lineage.py)**
 
 ```python
 from pytest_bdd import scenarios, given, when, then
@@ -119,7 +119,7 @@ def step_then_unanchored(context: dict):
 Run: `uv run pytest tests/step_defs/test_layer14_3_citation_lineage.py -v`
 Expected: FAIL with `ModuleNotFoundError: No module named 'notebooklm.domain.citation_lineage'`
 
-- [ ] **Step 4: Implement [src/notebooklm/domain/citation_lineage.py](src/notebookbridge/domain/citation_lineage.py)**
+- [ ] **Step 4: Implement [src/notebooklm/domain/citation_lineage.py](../../../src/notebookbridge/domain/citation_lineage.py)**
 
 ```python
 from dataclasses import dataclass, field
@@ -169,7 +169,7 @@ class SourceLineageGraph:
         ]
 ```
 
-- [ ] **Step 5: Implement [src/notebooklm/services/citation_service.py](src/notebookbridge/services/citation_service.py)**
+- [ ] **Step 5: Implement [src/notebooklm/services/citation_service.py](../../../src/notebookbridge/services/citation_service.py)**
 
 ```python
 import logging

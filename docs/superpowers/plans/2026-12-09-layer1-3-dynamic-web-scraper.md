@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.11+, `playwright`, `trafilatura`, `beautifulsoup4`, `pytest-bdd`, `uv`.
 
-**Spec:** [docs/superpowers/specs/2026-12-09-egm-comprehensive-module-architecture.md](docs/superpowers/specs/2026-12-09-egm-comprehensive-module-architecture.md)
+**Spec:** [docs/superpowers/specs/2026-12-09-egm-comprehensive-module-architecture.md](../specs/2026-12-09-egm-comprehensive-module-architecture.md)
 
 ## Global Constraints
 
@@ -29,10 +29,10 @@
 ### Task 1: Add HTML Extraction Dependencies & Implement DOM Cleaner
 
 **Files:**
-- Modify: [pyproject.toml](pyproject.toml)
-- Create: [src/notebooklm/extractors/html_cleaner.py](src/notebookbridge/extractors/html_cleaner.py)
-- Create: [tests/features/12_html_cleaner.feature](tests/features/12_html_cleaner.feature)
-- Create: [tests/step_defs/test_12_html_cleaner.py](tests/step_defs/test_12_html_cleaner.py)
+- Modify: [pyproject.toml](../../../pyproject.toml)
+- Create: [src/notebooklm/extractors/html_cleaner.py](../../../src/notebookbridge/extractors/html_cleaner.py)
+- Create: [tests/features/12_html_cleaner.feature](../../../tests/features/12_html_cleaner.feature)
+- Create: [tests/step_defs/test_12_html_cleaner.py](../../../tests/step_defs/test_12_html_cleaner.py)
 
 **Interfaces:**
 - Produces: `clean_html_to_markdown(raw_html: str, url: str = "") -> str` and `discover_rss_feeds(raw_html: str, base_url: str = "") -> list[str]`.
@@ -40,11 +40,11 @@
 - [ ] **Step 1: Add `trafilatura` and `beautifulsoup4` dependencies via `uv`**
 
 Run: `uv add trafilatura beautifulsoup4`
-Expected: Dependencies added to [pyproject.toml](pyproject.toml).
+Expected: Dependencies added to [pyproject.toml](../../../pyproject.toml).
 
 - [ ] **Step 2: Write failing BDD test feature for HTML cleaner & feed discovery**
 
-Create [tests/features/12_html_cleaner.feature](tests/features/12_html_cleaner.feature):
+Create [tests/features/12_html_cleaner.feature](../../../tests/features/12_html_cleaner.feature):
 ```gherkin
 Feature: HTML Content Cleaning and RSS Feed Discovery
   Scenario: Extracting clean markdown text from raw HTML payload
@@ -58,16 +58,16 @@ Feature: HTML Content Cleaning and RSS Feed Discovery
     Then it should return a list containing absolute feed URLs
 ```
 
-- [ ] **Step 3: Implement step definitions in [tests/step_defs/test_12_html_cleaner.py](tests/step_defs/test_12_html_cleaner.py)**
+- [ ] **Step 3: Implement step definitions in [tests/step_defs/test_12_html_cleaner.py](../../../tests/step_defs/test_12_html_cleaner.py)**
 
-Create [tests/step_defs/test_12_html_cleaner.py](tests/step_defs/test_12_html_cleaner.py).
+Create [tests/step_defs/test_12_html_cleaner.py](../../../tests/step_defs/test_12_html_cleaner.py).
 
 - [ ] **Step 4: Run test to verify it fails**
 
 Run: `uv run pytest tests/step_defs/test_12_html_cleaner.py`
 Expected: FAIL (module `notebooklm.extractors.html_cleaner` not found)
 
-- [ ] **Step 5: Implement `clean_html_to_markdown` and `discover_rss_feeds` in [src/notebooklm/extractors/html_cleaner.py](src/notebookbridge/extractors/html_cleaner.py)**
+- [ ] **Step 5: Implement `clean_html_to_markdown` and `discover_rss_feeds` in [src/notebooklm/extractors/html_cleaner.py](../../../src/notebookbridge/extractors/html_cleaner.py)**
 
 Implement using `trafilatura` and `beautifulsoup4`.
 
@@ -88,17 +88,17 @@ git commit -m "feat(extractors): add HTML DOM cleaner and RSS feed discoverer"
 ### Task 2: Implement `DynamicWebScraper` Adapter
 
 **Files:**
-- Create: [src/notebooklm/adapters/dynamic_scraper.py](src/notebookbridge/adapters/dynamic_scraper.py)
-- Create: [tests/features/13_dynamic_scraper.feature](tests/features/13_dynamic_scraper.feature)
-- Create: [tests/step_defs/test_13_dynamic_scraper.py](tests/step_defs/test_13_dynamic_scraper.py)
+- Create: [src/notebooklm/adapters/dynamic_scraper.py](../../../src/notebookbridge/adapters/dynamic_scraper.py)
+- Create: [tests/features/13_dynamic_scraper.feature](../../../tests/features/13_dynamic_scraper.feature)
+- Create: [tests/step_defs/test_13_dynamic_scraper.py](../../../tests/step_defs/test_13_dynamic_scraper.py)
 
 **Interfaces:**
-- Consumes: `EthicalCrawlingPolicy` ([src/notebooklm/services/policy.py](src/notebookbridge/services/policy.py)), `SourceDocument` ([src/notebooklm/domain/models.py](src/notebookbridge/domain/models.py)), `clean_html_to_markdown` ([src/notebooklm/extractors/html_cleaner.py](src/notebookbridge/extractors/html_cleaner.py))
+- Consumes: `EthicalCrawlingPolicy` ([src/notebooklm/services/policy.py](../../../src/notebookbridge/services/policy.py)), `SourceDocument` ([src/notebooklm/domain/models.py](../../../src/notebookbridge/domain/models.py)), `clean_html_to_markdown` ([src/notebooklm/extractors/html_cleaner.py](../../../src/notebookbridge/extractors/html_cleaner.py))
 - Produces: `DynamicWebScraper(policy: EthicalCrawlingPolicy | None = None, page_factory: Callable[[], Any] | None = None)` with `scrape_url(url: str) -> SourceDocument` and `discover_feeds(url: str) -> list[str]`.
 
 - [ ] **Step 1: Write failing BDD feature for `DynamicWebScraper`**
 
-Create [tests/features/13_dynamic_scraper.feature](tests/features/13_dynamic_scraper.feature):
+Create [tests/features/13_dynamic_scraper.feature](../../../tests/features/13_dynamic_scraper.feature):
 ```gherkin
 Feature: Dynamic Web Scraper with Ethical Crawl Policy
   Scenario: Scraping a web page allowed by ethical policy
@@ -112,16 +112,16 @@ Feature: Dynamic Web Scraper with Ethical Crawl Policy
     Then a ValidationError should be raised
 ```
 
-- [ ] **Step 2: Implement step definitions in [tests/step_defs/test_13_dynamic_scraper.py](tests/step_defs/test_13_dynamic_scraper.py)**
+- [ ] **Step 2: Implement step definitions in [tests/step_defs/test_13_dynamic_scraper.py](../../../tests/step_defs/test_13_dynamic_scraper.py)**
 
-Create [tests/step_defs/test_13_dynamic_scraper.py](tests/step_defs/test_13_dynamic_scraper.py).
+Create [tests/step_defs/test_13_dynamic_scraper.py](../../../tests/step_defs/test_13_dynamic_scraper.py).
 
 - [ ] **Step 3: Run test to verify it fails**
 
 Run: `uv run pytest tests/step_defs/test_13_dynamic_scraper.py`
 Expected: FAIL (module `notebooklm.adapters.dynamic_scraper` not found)
 
-- [ ] **Step 4: Implement `DynamicWebScraper` in [src/notebooklm/adapters/dynamic_scraper.py](src/notebookbridge/adapters/dynamic_scraper.py)**
+- [ ] **Step 4: Implement `DynamicWebScraper` in [src/notebooklm/adapters/dynamic_scraper.py](../../../src/notebookbridge/adapters/dynamic_scraper.py)**
 
 Implement `DynamicWebScraper` enforcing `policy.can_fetch(url)` and utilizing `clean_html_to_markdown`.
 

@@ -141,7 +141,7 @@ flowchart LR
 
 ---
 
-## 4. PEP 735 Dependency Group Layout ([pyproject.toml](pyproject.toml))
+## 4. PEP 735 Dependency Group Layout ([pyproject.toml](../../pyproject.toml))
 
 Dependencies are segregated into PEP 735 dependency groups to ensure lightweight production builds:
 

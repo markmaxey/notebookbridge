@@ -2,13 +2,13 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Implement `ObsidianExporter` in [src/notebooklm/extractors/obsidian.py](src/notebookbridge/extractors/obsidian.py) to format and export domain entities (`SourceDocument` and `ConsolidatedSource`) into an Obsidian-compatible Markdown vault featuring YAML front matter, sanitized filenames, Obsidian `[[wikilinks]]` conversion, and an index document.
+**Goal:** Implement `ObsidianExporter` in [src/notebooklm/extractors/obsidian.py](../../../src/notebookbridge/extractors/obsidian.py) to format and export domain entities (`SourceDocument` and `ConsolidatedSource`) into an Obsidian-compatible Markdown vault featuring YAML front matter, sanitized filenames, Obsidian `[[wikilinks]]` conversion, and an index document.
 
-**Architecture:** `ObsidianExporter` accepts `SourceDocument` and `ConsolidatedSource` instances, sanitizes file paths to prevent filesystem collisions (Pre-Mortem 6), formats metadata into valid YAML front matter, replaces internal document breadcrumbs and title cross-references with Obsidian `[[wikilinks]]`, strips oversized data URIs (Pre-Mortem 4), and writes organized `.md` files to a target vault directory along with an automatically generated index document ([_Vault_Index.md](_Vault_Index.md)).
+**Architecture:** `ObsidianExporter` accepts `SourceDocument` and `ConsolidatedSource` instances, sanitizes file paths to prevent filesystem collisions (Pre-Mortem 6), formats metadata into valid YAML front matter, replaces internal document breadcrumbs and title cross-references with Obsidian `[[wikilinks]]`, strips oversized data URIs (Pre-Mortem 4), and writes organized `.md` files to a target vault directory along with an automatically generated index document (`_Vault_Index.md`).
 
 **Tech Stack:** Python 3.11+, PyYAML / stdlib yaml parsing, `pytest-bdd`, `uv`.
 
-**Spec:** [docs/superpowers/specs/2026-12-09-egm-comprehensive-module-architecture.md](docs/superpowers/specs/2026-12-09-egm-comprehensive-module-architecture.md) (Layer 2.2)
+**Spec:** [docs/superpowers/specs/2026-12-09-egm-comprehensive-module-architecture.md](../specs/2026-12-09-egm-comprehensive-module-architecture.md) (Layer 2.2)
 
 ## Global Constraints
 
@@ -22,7 +22,7 @@
 - **YAML Front Matter Validation:** Exported Markdown documents must begin with valid YAML front matter containing `title`, `author`, `source_url`, `created_at`, `tags`, `word_count`, and `content_hash`.
 - **Filename Collision & Sanitization (Pre-Mortem 6):** Filenames must strip invalid OS characters (`:`, `/`, `\`, `?`, `*`, `"`, `<`, `>`, `|`) and append hash suffixes when titles collide.
 - **Wikilink Syntax Formatting:** Document cross-references and breadcrumbs must be converted to Obsidian `[[Target Note Title]]` format.
-- **Vault Index Generation:** `export_to_obsidian_vault` must generate [_Vault_Index.md](_Vault_Index.md) listing all exported notes with wikilinks and metadata summaries.
+- **Vault Index Generation:** `export_to_obsidian_vault` must generate `_Vault_Index.md` listing all exported notes with wikilinks and metadata summaries.
 - **Token Overflow Protection (Pre-Mortem 4):** Embedded base64 data URIs in document content must be sanitized or truncated during export.
 
 ---
@@ -30,17 +30,17 @@
 ### Task 1: Implement `ObsidianExporter` Core, YAML Front Matter Formatter, and Vault Export Logic
 
 **Files:**
-- Create: [src/notebooklm/extractors/obsidian.py](src/notebookbridge/extractors/obsidian.py)
-- Modify: [src/notebooklm/extractors/__init__.py](src/notebookbridge/extractors/__init__.py)
-- Create: [tests/features/17_obsidian_exporter.feature](tests/features/17_obsidian_exporter.feature)
-- Create: [tests/step_defs/test_17_obsidian_exporter.py](tests/step_defs/test_17_obsidian_exporter.py)
+- Create: [src/notebooklm/extractors/obsidian.py](../../../src/notebookbridge/extractors/obsidian.py)
+- Modify: [src/notebooklm/extractors/__init__.py](../../../src/notebookbridge/extractors/__init__.py)
+- Create: [tests/features/17_obsidian_exporter.feature](../../../tests/features/17_obsidian_exporter.feature)
+- Create: [tests/step_defs/test_17_obsidian_exporter.py](../../../tests/step_defs/test_17_obsidian_exporter.py)
 
 **Interfaces:**
 - Produces: `ObsidianExporter` class with `format_markdown(doc: SourceDocument | ConsolidatedSource) -> str`, `sanitize_filename(title: str, hash_prefix: str = "") -> str`, `export_document(doc: SourceDocument | ConsolidatedSource, vault_dir: Path | str) -> Path`, and `export_vault(documents: list[SourceDocument | ConsolidatedSource], vault_dir: Path | str, generate_index: bool = True) -> list[Path]`
 
 - [ ] **Step 1: Write failing BDD test feature for Obsidian Vault Exporter**
 
-Create [tests/features/17_obsidian_exporter.feature](tests/features/17_obsidian_exporter.feature):
+Create [tests/features/17_obsidian_exporter.feature](../../../tests/features/17_obsidian_exporter.feature):
 ```gherkin
 Feature: Obsidian Vault Compatible Exporter
   Scenario: Exporting a SourceDocument into an Obsidian Markdown note with YAML front matter
@@ -64,16 +64,16 @@ Feature: Obsidian Vault Compatible Exporter
     Then the resulting filenames should be distinct and contain content hash prefixes
 ```
 
-- [ ] **Step 2: Implement step definitions in [tests/step_defs/test_17_obsidian_exporter.py](tests/step_defs/test_17_obsidian_exporter.py)**
+- [ ] **Step 2: Implement step definitions in [tests/step_defs/test_17_obsidian_exporter.py](../../../tests/step_defs/test_17_obsidian_exporter.py)**
 
-Create [tests/step_defs/test_17_obsidian_exporter.py](tests/step_defs/test_17_obsidian_exporter.py) defining steps for testing single document exports, YAML front matter parsing, wikilink formatting, vault index creation, and filename collision prevention using temporary directories (`tmp_path`).
+Create [tests/step_defs/test_17_obsidian_exporter.py](../../../tests/step_defs/test_17_obsidian_exporter.py) defining steps for testing single document exports, YAML front matter parsing, wikilink formatting, vault index creation, and filename collision prevention using temporary directories (`tmp_path`).
 
 - [ ] **Step 3: Run test to verify it fails**
 
 Run: `uv run pytest tests/step_defs/test_17_obsidian_exporter.py`
 Expected: FAIL (module `notebooklm.extractors.obsidian` not found)
 
-- [ ] **Step 4: Implement `ObsidianExporter` in [src/notebooklm/extractors/obsidian.py](src/notebookbridge/extractors/obsidian.py)**
+- [ ] **Step 4: Implement `ObsidianExporter` in [src/notebooklm/extractors/obsidian.py](../../../src/notebookbridge/extractors/obsidian.py)**
 
 ```python
 import re
@@ -129,7 +129,7 @@ class ObsidianExporter:
         ...
 ```
 
-- Update [src/notebooklm/extractors/__init__.py](src/notebookbridge/extractors/__init__.py) to export `ObsidianExporter`.
+- Update [src/notebooklm/extractors/__init__.py](../../../src/notebookbridge/extractors/__init__.py) to export `ObsidianExporter`.
 
 - [ ] **Step 5: Run verification gate**
 

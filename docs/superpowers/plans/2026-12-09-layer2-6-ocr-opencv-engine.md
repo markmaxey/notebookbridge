@@ -2,13 +2,13 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Implement `OCREngineAdapter` in [src/notebooklm/adapters/ocr_engine.py](src/notebookbridge/adapters/ocr_engine.py) providing image preprocessing (grayscale, binarization, deskewing) and PyTesseract OCR text extraction for scanned documents and image files.
+**Goal:** Implement `OCREngineAdapter` in [src/notebooklm/adapters/ocr_engine.py](../../../src/notebookbridge/adapters/ocr_engine.py) providing image preprocessing (grayscale, binarization, deskewing) and PyTesseract OCR text extraction for scanned documents and image files.
 
 **Architecture:** `OCREngineAdapter` cleans raw images (`Pillow` / `OpenCV`) using grayscale conversion, adaptive thresholding, and deskew rotation before passing images to `pytesseract`. Cleaned text is encapsulated into `SourceDocument` domain entities with extracted page numbers and metadata. If system binaries or native libraries are missing, `is_available()` returns `False` and operations raise `OCREngineUnavailableError` rather than crashing unexpectedly.
 
 **Tech Stack:** Python 3.11+, `pytesseract`, `Pillow`, OpenCV (optional/mocked), `pytest-bdd`, `uv`.
 
-**Spec:** [docs/superpowers/specs/2026-12-09-egm-comprehensive-module-architecture.md](docs/superpowers/specs/2026-12-09-egm-comprehensive-module-architecture.md) (Layer 2.6)
+**Spec:** [docs/superpowers/specs/2026-12-09-egm-comprehensive-module-architecture.md](../specs/2026-12-09-egm-comprehensive-module-architecture.md) (Layer 2.6)
 
 ## Global Constraints
 
@@ -29,10 +29,10 @@
 ### Task 1: Implement `OCREngineAdapter`, Image Preprocessing, and Scanned Text Extraction
 
 **Files:**
-- Create: [src/notebooklm/adapters/ocr_engine.py](src/notebookbridge/adapters/ocr_engine.py)
-- Modify: [src/notebooklm/adapters/__init__.py](src/notebookbridge/adapters/__init__.py)
-- Create: [tests/features/22_ocr_engine.feature](tests/features/22_ocr_engine.feature)
-- Create: [tests/step_defs/test_22_ocr_engine.py](tests/step_defs/test_22_ocr_engine.py)
+- Create: [src/notebooklm/adapters/ocr_engine.py](../../../src/notebookbridge/adapters/ocr_engine.py)
+- Modify: [src/notebooklm/adapters/__init__.py](../../../src/notebookbridge/adapters/__init__.py)
+- Create: [tests/features/22_ocr_engine.feature](../../../tests/features/22_ocr_engine.feature)
+- Create: [tests/step_defs/test_22_ocr_engine.py](../../../tests/step_defs/test_22_ocr_engine.py)
 
 **Interfaces:**
 - Produces: `OCRError(Exception)`, `OCREngineUnavailableError(OCRError)`, `OCRExtractionError(OCRError)`
@@ -41,7 +41,7 @@
 
 - [ ] **Step 1: Write failing BDD test feature for OCR Engine Adapter**
 
-Create [tests/features/22_ocr_engine.feature](tests/features/22_ocr_engine.feature):
+Create [tests/features/22_ocr_engine.feature](../../../tests/features/22_ocr_engine.feature):
 ```gherkin
 Feature: Bundled Tesseract OCR and OpenCV Engine
   Scenario: Checking OCR engine availability
@@ -65,16 +65,16 @@ Feature: Bundled Tesseract OCR and OpenCV Engine
     Then it should raise OCREngineUnavailableError
 ```
 
-- [ ] **Step 2: Implement step definitions in [tests/step_defs/test_22_ocr_engine.py](tests/step_defs/test_22_ocr_engine.py)**
+- [ ] **Step 2: Implement step definitions in [tests/step_defs/test_22_ocr_engine.py](../../../tests/step_defs/test_22_ocr_engine.py)**
 
-Create [tests/step_defs/test_22_ocr_engine.py](tests/step_defs/test_22_ocr_engine.py) generating in-memory test images using `PIL.Image` and `PIL.ImageDraw` to draw text, testing preprocessing, mock/real tesseract calls, and error handling.
+Create [tests/step_defs/test_22_ocr_engine.py](../../../tests/step_defs/test_22_ocr_engine.py) generating in-memory test images using `PIL.Image` and `PIL.ImageDraw` to draw text, testing preprocessing, mock/real tesseract calls, and error handling.
 
 - [ ] **Step 3: Run test to verify it fails**
 
 Run: `uv run pytest tests/step_defs/test_22_ocr_engine.py`
 Expected: FAIL (module `notebooklm.adapters.ocr_engine` missing)
 
-- [ ] **Step 4: Implement `OCREngineAdapter` in [src/notebooklm/adapters/ocr_engine.py](src/notebookbridge/adapters/ocr_engine.py)**
+- [ ] **Step 4: Implement `OCREngineAdapter` in [src/notebooklm/adapters/ocr_engine.py](../../../src/notebookbridge/adapters/ocr_engine.py)**
 
 ```python
 import io
@@ -143,7 +143,7 @@ class OCREngineAdapter:
         ...
 ```
 
-- Update [src/notebooklm/adapters/__init__.py](src/notebookbridge/adapters/__init__.py) to export `OCREngineAdapter` and related classes.
+- Update [src/notebooklm/adapters/__init__.py](../../../src/notebookbridge/adapters/__init__.py) to export `OCREngineAdapter` and related classes.
 
 - [ ] **Step 5: Run verification gate**
 

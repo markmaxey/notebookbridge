@@ -107,6 +107,6 @@ graph TB
 ## Key Design Decisions & ADR Traceability
 
 1. **Layered DDD Architecture (ADR 0001 & EGM Spec):** Domain logic in `src/notebooklm/domain/` has zero third-party dependencies, making state tracking and document consolidation unit-testable in isolation.
-2. **Dependency-First WSJF Roadmap (ADR 0009):** Layer 0 ([state.json](state.json) store, consolidation service, pre-flight validator, ethical crawler) is established as the foundational prerequisite before Layer 1–3 automation.
+2. **Dependency-First WSJF Roadmap (ADR 0009):** Layer 0 (`state.json` store, consolidation service, pre-flight validator, ethical crawler) is established as the foundational prerequisite before Layer 1–3 automation.
 3. **Modern Python Toolchain Standard (`modern-python`):** Enforces `uv`, Python 3.11+, strict `ty check` typing, `ruff` formatting/linting, and `pytest` (>=80% coverage).
 4. **Pre-Mortem Hardened Invariants:** Strict value object stringification (`ContentHash.__str__`), explicit `StateError` handling on corrupted JSON persistence, and SHA-256 slug prefixing in `ConsolidationService` to prevent bundle ID collisions.

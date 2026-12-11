@@ -19,9 +19,9 @@ Following the **Elephant Goldfish Model (EGM)** framework and **ADR 0009 (WSJF F
 ### Goals
 - **Explicit DDD Layering**: Enforce clear boundaries between `domain/` (pure business models & value objects), `services/` (domain operations & validation), and `adapters/` (infrastructure and state persistence).
 - **Layer 0 Baseline Contracts**: Define concrete schemas and interfaces for:
-  1. `ConsolidationService` & `JsonStateRepository` ([state.json](state.json) idempotency store).
+  1. `ConsolidationService` & `JsonStateRepository` (`state.json` idempotency store).
   2. `PreflightValidator` (system readiness & PII format validation).
-  3. `EthicalCrawlingPolicy` ([robots.txt](robots.txt) directives & polite rate throttling).
+  3. `EthicalCrawlingPolicy` (`robots.txt` directives & polite rate throttling).
 - **Toolchain & Quality Compliance**: Adhere strictly to modern Python standards (`uv`, `src/` layout, Python 3.11+, typing via `ty check`, `ruff` linting/formatting, and `pytest`).
 
 ### Non-Goals
@@ -31,7 +31,7 @@ Following the **Elephant Goldfish Model (EGM)** framework and **ADR 0009 (WSJF F
 ### Anti-Goals
 - Importing external runtime infrastructure dependencies (e.g., Playwright, PyTesseract, Tkinter/PyQt) inside `domain/` modules.
 - Monolithic single-file package structures.
-- Unpinned dependencies, legacy [setup.py](setup.py)/[requirements.txt](requirements.txt), or untyped interfaces.
+- Unpinned dependencies, legacy `setup.py`/`requirements.txt`, or untyped interfaces.
 
 ---
 
@@ -40,7 +40,7 @@ Following the **Elephant Goldfish Model (EGM)** framework and **ADR 0009 (WSJF F
 During the brainstorming phase, three architectural layouts were evaluated:
 
 1. **Option 1: Layered DDD Architecture (`domain/`, `services/`, `adapters/`) — SELECTED**
-   - Pure domain models isolated from infrastructure. Highly testable, zero third-party dependencies in core models, perfect alignment with [GLOSSARY.md](GLOSSARY.md) concepts.
+   - Pure domain models isolated from infrastructure. Highly testable, zero third-party dependencies in core models, perfect alignment with [GLOSSARY.md](../../../GLOSSARY.md) concepts.
 2. **Option 2: Feature-Sliced Package Structure (`consolidation/`, `validation/`, `crawling/`)**
    - High co-location per feature, but risks circular dependencies across shared domain entities (`SourceDocument`, `ContentHash`).
 3. **Option 3: Flat Module Structure (`src/notebooklm/*.py`)**
@@ -95,14 +95,14 @@ src/notebooklm/
 - `PreflightValidator`:
   - Validates environmental conditions before run: sufficient disk space (>1GB free), network connectivity, presence of Playwright browser binaries, and valid email format for gated profiles.
 - `EthicalCrawlingPolicy`:
-  - Parses [robots.txt](robots.txt) for target hostnames.
+  - Parses `robots.txt` for target hostnames.
   - Enforces `crawl_delay_seconds` throttling and polite User-Agent headers.
 
 ### 5.3 Adapter Layer (`src/notebooklm/adapters/`)
 - `JsonStateRepository`:
   - Implements `StateRepository` protocol.
-  - Reads/writes [state.json](state.json) atomically using temporary file rename to prevent corruption during unexpected process interruptions.
-  - Performs schema validation and provides fallback default initialization if [state.json](state.json) is missing or corrupted.
+  - Reads/writes `state.json` atomically using temporary file rename to prevent corruption during unexpected process interruptions.
+  - Performs schema validation and provides fallback default initialization if `state.json` is missing or corrupted.
 
 ---
 
@@ -120,5 +120,5 @@ All implementation code produced from this specification must satisfy the follow
 ## 7. What's Left to the Builder
 
 - Internal helper function naming within `ConsolidationService` and `PreflightValidator`.
-- Specific custom exception hierarchy in [src/notebooklm/domain/exceptions.py](src/notebookbridge/domain/exceptions.py) (e.g. `ConsolidationError`, `ValidationError`, `StateStoreError`).
-- CLI argument definitions in [src/notebooklm/cli.py](src/notebooklm/cli.py) using standard `argparse`.
+- Specific custom exception hierarchy in [src/notebooklm/domain/exceptions.py](../../../src/notebookbridge/domain/exceptions.py) (e.g. `ConsolidationError`, `ValidationError`, `StateStoreError`).
+- CLI argument definitions in `src/notebooklm/cli.py` using standard `argparse`.

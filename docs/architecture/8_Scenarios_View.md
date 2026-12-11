@@ -159,7 +159,7 @@ sequenceDiagram
 
 ## 4. End-to-End Execution Trace: Scenario 3 — Delta State Tracking, GUI Source Inspector & Atomic JSON State Persistence (Implemented Layer 0-3)
 
-**Context:** The system inspects current ingestion state in [state.json](state.json), registers new source upload deltas, renders updates in the GUI Source Inspector Dashboard, and atomically persists state updates to disk.
+**Context:** The system inspects current ingestion state in `state.json`, registers new source upload deltas, renders updates in the GUI Source Inspector Dashboard, and atomically persists state updates to disk.
 
 ```mermaid
 sequenceDiagram
@@ -284,7 +284,7 @@ sequenceDiagram
 
 ## 7. System Performance Audit Metrics & Benchmark Results
 
-The end-to-end audit test suite ([tests/e2e/test_system_flow.py](tests/e2e/test_system_flow.py) and [tests/e2e/test_e2e_benchmarks.py](tests/e2e/test_e2e_benchmarks.py)) measures system throughput, hashing determinism, state persistence latency, and PII sanitization performance.
+The end-to-end audit test suite ([tests/e2e/test_system_flow.py](../../tests/e2e/test_system_flow.py) and [tests/e2e/test_e2e_benchmarks.py](../../tests/e2e/test_e2e_benchmarks.py)) measures system throughput, hashing determinism, state persistence latency, and PII sanitization performance.
 
 | Audit Metric / Benchmark Scenario | Target Benchmark Threshold | Measured Performance | Pass / Fail Status |
 | :--- | :--- | :--- | :--- |

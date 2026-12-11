@@ -16,7 +16,7 @@ Chosen Options:
 2. **System Tray Integration (`pystray` + `plyer`)**:
    - Runs background auto-sync in the OS system tray (Windows notification area / macOS Menu Bar) with native desktop notifications.
 3. **Multi-Account Profile Gateway**:
-   - Maintains isolated Playwright storage state files ([storageState_personal.json](storageState_personal.json), [storageState_work.json](storageState_work.json)) for effortless switching.
+   - Maintains isolated Playwright storage state files (`storageState_personal.json`, `storageState_work.json`) for effortless switching.
 4. **Table-to-Markdown Extraction Strategy**:
    - Extracts HTML, PDF (`pdfplumber`), and Excel tables, formatting them into standard Markdown table syntax.
 

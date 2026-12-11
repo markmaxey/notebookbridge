@@ -6,18 +6,18 @@
 
 ## Core Purpose
 
-- **Multi-Target Ingestion & Delta Sync:** Track document content hashes (`SHA-256`) in an atomic state store ([state.json](state.json)) to upload added or modified content to Google NotebookLM or alternative `TargetProvider` backends (e.g. AnythingLLM, local vector stores).
+- **Multi-Target Ingestion & Delta Sync:** Track document content hashes (`SHA-256`) in an atomic state store (`state.json`) to upload added or modified content to Google NotebookLM or alternative `TargetProvider` backends (e.g. AnythingLLM, local vector stores).
 - **Consolidation Modes & Capacity Management:** Support `full_sync`, `consolidate_only`, and `fill_capacity` to bundle documents staying within NotebookLM capacity limits (~500,000 words max).
 - **Non-Technical Desktop Accessibility:** Desktop installers (`.msi`, `.dmg`), Start Menu shortcuts, and visual setup wizards guiding bookmark and credential procurement.
-- **Unmocked Zero-PII Acceptance Testing:** Live acceptance tests backed by automated config helpers ([scripts/setup_test_config.py](scripts/setup_test_config.py)), strictly guaranteeing zero PII or credentials committed to Git.
+- **Unmocked Zero-PII Acceptance Testing:** Live acceptance tests backed by automated config helpers ([scripts/setup_test_config.py](../../scripts/setup_test_config.py)), strictly guaranteeing zero PII or credentials committed to Git.
 - **Packaging & Matrix Distribution:** PyInstaller spec compilation, SPDX 2.3 SBOM generation, Docker containers, native DEB/RPM Linux specs, NPM wrapper installers, and automated package validation.
 - **Presets & Viral Share Engine:** Pre-configured workflow presets (`academic_research`, `tech_doc_digest`, `finance_earnings`, `podcast_prep`, `legal_discovery`), JSON export/import, URL-encoded preset sharing, and markdown/HTML badge generator ("Powered by NotebookBridge").
-- **Privacy & Ethical Compliance:** Enforce [robots.txt](robots.txt) rate delays, scrub PII from diagnostic reports, and provide 1-click GitHub bug reporting ([cli/bug_reporter.py](src/notebookbridge/cli/bug_reporter.py)).
+- **Privacy & Ethical Compliance:** Enforce `robots.txt` rate delays, scrub PII from diagnostic reports, and provide 1-click GitHub bug reporting ([cli/bug_reporter.py](../../src/notebookbridge/cli/bug_reporter.py)).
 
 ## Technology Stack
 
 - **Language:** Python 3.11+
-- **Toolchain & Package Management:** `uv` (`uv_build`, [pyproject.toml](pyproject.toml))
+- **Toolchain & Package Management:** `uv` (`uv_build`, [pyproject.toml](../../pyproject.toml))
 - **Static Type Checking:** `ty` (`uv run ty check`)
 - **Linting & Formatting:** `ruff` (`uv run ruff check .`, `uv run ruff format --check .`)
 - **Testing & Coverage:** `pytest`, `pytest-cov` (>= 80% coverage requirement)
