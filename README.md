@@ -1,6 +1,6 @@
 # NotebookBridge: Universal Knowledge Ingestion Software Factory
 
-[![Release](https://img.shields.io/badge/version-2.3.0-blue.svg)](CHANGELOG.md)
+[![Release](https://img.shields.io/badge/version-2.5.0-blue.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Build Status](https://img.shields.io/github/actions/workflow/status/markmaxey/notebookbridge/ci.yml)](https://github.com/markmaxey/notebookbridge/actions)
 
@@ -8,11 +8,11 @@ An automated, fault-tolerant, idempotent software factory for populating Google 
 
 ---
 
-## ⚡ Key Features (v2.3.0)
+## ⚡ Key Features (v2.5.0)
 
 - **Pluggable Multi-Target AI Support**: Seamlessly ingest content into Google NotebookLM, AnythingLLM, Local RAG, or custom target platforms via the extensible `TargetProvider` protocol.
 - **$0.00 Gemini Token Cost**: Runs via local Playwright web automation on your machine—incurs zero token fees on your Google account.
-- **Audio Overview & Multimodal Studio Generation (v2.3.0)**: Programmatically trigger NotebookLM Audio Overview generation with host focus prompts, local audio downloads (MP3/WAV), and source citation graph verification.
+- **Audio Overview & Multimodal Studio Generation (v2.3.0 / v2.5.0)**: Programmatically trigger NotebookLM Audio Overview generation with host focus prompts, local audio downloads (MP3/WAV), and source citation graph verification.
 - **Universal Input Extraction & Cloud Storage Scrapers**:
   - Local directory trees scanned recursively for documents (PDF, DOCX, PPTX, XLSX, HTML, TXT, MD).
   - Cloud storage directory scraping for Google Drive, OneDrive, and Dropbox.
@@ -68,7 +68,7 @@ Detailed architectural documentation, C4 diagrams, and 4+1 View Models are locat
 ## 📖 Documentation Quick Links
 
 - [User Guide & Setup Manual](docs/USER_GUIDE.md)
-- [Changelog (v2.3.0)](CHANGELOG.md)
+- [Changelog (v2.5.0)](CHANGELOG.md)
 - [Domain Glossary & Concepts](GLOSSARY.md)
 - `C4 & 4+1 Architectural Views`
 - `Architectural Decision Records (ADRs)`
@@ -78,7 +78,7 @@ Detailed architectural documentation, C4 diagrams, and 4+1 View Models are locat
 ## 📦 Installation & Setup
 
 ### Standalone Executables & Packages (Non-Technical Users)
-Download the latest v2.3.0 executable or package for your OS from [GitHub Releases](https://github.com/markmaxey/notebookbridge/releases):
+Download the latest v2.5.0 executable or package for your OS from [GitHub Releases](https://github.com/markmaxey/notebookbridge/releases):
 - **Windows**: `notebookbridge-windows-x64.exe` / `.msi`
 - **macOS**: `notebookbridge-macos.dmg`
 - **Linux**: `notebookbridge-linux-x64` / `.deb` / `.rpm`
