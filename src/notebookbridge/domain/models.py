@@ -59,10 +59,21 @@ class ContextMetadata:
     is_attachment: bool = False
     is_cached: bool = False
     is_local: bool = False
+    scraped_at: str = ""
+    creation_date: str = ""
+    modification_date: str = ""
+    resource_location: str = ""
+    duration_seconds: int = 0
+    file_format: str = ""
 
     def __post_init__(self) -> None:
         if not self.created_at:
             object.__setattr__(self, "created_at", datetime.now(UTC).isoformat())
+        if not self.scraped_at:
+            object.__setattr__(self, "scraped_at", datetime.now(UTC).isoformat())
+        if not self.resource_location:
+            loc = self.source_url or self.filename
+            object.__setattr__(self, "resource_location", loc)
 
 
 @dataclass(frozen=True)
