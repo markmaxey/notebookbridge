@@ -7,6 +7,10 @@ from notebookbridge.services.deduplication_service import DeduplicationService
 from notebookbridge.services.event_hub import EventHub, PipelineEvent
 from notebookbridge.services.hardened_event_hub import HardenedEventHub
 from notebookbridge.services.metrics_service import SystemMetrics, SystemMetricsCollector
+from notebookbridge.services.notebook_compaction import (
+    CompactionResult,
+    SingleNotebookCompactionEngine,
+)
 from notebookbridge.services.notebook_consolidation import (
     MultiNotebookConsolidationEngine,
     MultiNotebookConsolidationResult,
@@ -33,6 +37,7 @@ from notebookbridge.services.web_discovery import WebCandidateResource, WebResou
 __all__ = [
     "BenchmarkResult",
     "BundleOptimizer",
+    "CompactionResult",
     "ConsolidationMode",
     "ConsolidationService",
     "DeduplicationService",
@@ -49,6 +54,7 @@ __all__ = [
     "SemanticClusteringEngine",
     "SessionCheckpoint",
     "SessionRecoveryEngine",
+    "SingleNotebookCompactionEngine",
     "SourcePruningEngine",
     "SubprocessExecutionError",
     "SubprocessGuard",
