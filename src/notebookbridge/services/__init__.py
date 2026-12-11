@@ -14,6 +14,10 @@ from notebookbridge.services.notebook_consolidation import (
 from notebookbridge.services.policy import EthicalCrawlingPolicy
 from notebookbridge.services.pruning_service import SourcePruningEngine
 from notebookbridge.services.redundancy_pruning import RedundancyPruningService
+from notebookbridge.services.resource_recommender import (
+    ResourceRecommendation,
+    ResourceRecommendationEngine,
+)
 from notebookbridge.services.semantic_clustering import SemanticClusteringEngine
 from notebookbridge.services.session_recovery import SessionCheckpoint, SessionRecoveryEngine
 from notebookbridge.services.subprocess_guard import (
@@ -40,6 +44,8 @@ __all__ = [
     "PipelineEvent",
     "PreflightValidator",
     "RedundancyPruningService",
+    "ResourceRecommendation",
+    "ResourceRecommendationEngine",
     "SemanticClusteringEngine",
     "SessionCheckpoint",
     "SessionRecoveryEngine",
