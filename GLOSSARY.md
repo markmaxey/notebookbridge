@@ -2,6 +2,20 @@
 
 ## Bounded Context: NotebookBridge Content Ingestion & AI Knowledge Factory
 
+### Domain Taxonomy & Requirements Hierarchy
+
+#### Capability (Top-Level Functional Area)
+
+A major functional outcome of the system (e.g., Core Domain Models, Universal Extractors, Web Resource Discovery). Every Capability defines an explicit **Capability Acceptance Criteria (AC)** describing its concrete user benefit.
+
+#### Feature (Cohesive Deliverable)
+
+A cohesive deliverable contributing directly to a parent **Capability**. Every Feature defines a **Feature AC** describing user benefit and contribution to the parent Capability AC, along with executable **Gherkin Scenario Title(s)** (`Scenario: ...`) describing expected tool behaviors.
+
+#### User Story / Story (Implementation Deliverable)
+
+An atomic, vertical slice of implementation work toward a **Feature**, verified via TDD (`pytest` tests implementing the parent Feature's Gherkin scenarios).
+
 ### Core Domain Concepts
 
 #### Notebook (Aggregate Root)
