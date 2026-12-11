@@ -584,7 +584,7 @@ Where:
 
 ---
 
-### Capability 15: Enhanced Multi-Platform Media Scraping, Configurable Storage & Enriched Metadata Engine (v2.4.0 Planned)
+### Capability 15: Enhanced Multi-Platform Media Scraping, Configurable Storage & Enriched Metadata Engine (v2.4.0 Completed)
 *Depends on Capability 2, 6, and 14 media and desktop GUI adapters.*
 - **Capability AC:** *Users can configure custom state and download directories via GUI/Wizard, scrape Apple Podcasts, YouTube, and Vimeo media (videos, shows, playlists, channels) with transcript-first priority and automatic speech-to-text fallback, and retain complete resource metadata (timestamps, dates, URLs/paths) formatted cleanly in all ingested sources.*
 
@@ -592,7 +592,7 @@ Where:
 | :---: | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
 | **15.1** | **GUI Configurable State & Download Directories ([wizard.py](../../src/notebookbridge/gui/wizard.py))** | Desktop GUI and setup wizard allow non-technical users to select and validate separate target directories for state data persistence (`state.json`, session checkpoints) and downloaded media files (`downloads/`). | [tests/features/35_gui_storage_config.feature](../../tests/features/35_gui_storage_config.feature) | 21 | 2 | **10.50** | Completed (`feat/layer15-1-gui-storage-config` @ `7ee4c7e`) |
 | **15.2** | **Apple Podcasts, YouTube & Vimeo Multi-Platform Scraper ([media.py](../../src/notebookbridge/extractors/media.py))** | Scrapes Apple Podcasts (episodes/shows), YouTube videos, and Vimeo videos/showcases, extracting existing native transcripts (captions, VTT, RSS transcript tags) directly. | [tests/features/36_multi_platform_media_scraper.feature](../../tests/features/36_multi_platform_media_scraper.feature) | 28 | 3 | **9.33** | Completed (`feat/layer15-2-multi-platform-media-scraper` @ `0739a99`) |
-| **15.3** | **Playlist & Series Bulk Ingestion Expansion ([media.py](../../src/notebookbridge/extractors/media.py))** | Automatically resolves and expands YouTube playlists/channels, Apple Podcast show feeds, and Vimeo showcases into queued episode batches for bulk ingestion. | [tests/features/45_playlist_series_expansion.feature](../../tests/features/45_playlist_series_expansion.feature) | 24 | 3 | **8.00** | Planned |
+| **15.3** | **Playlist & Series Bulk Ingestion Expansion ([media.py](../../src/notebookbridge/extractors/media.py))** | Automatically resolves and expands YouTube playlists/channels, Apple Podcast show feeds, and Vimeo showcases into queued episode batches for bulk ingestion. | [tests/features/45_playlist_series_expansion.feature](../../tests/features/45_playlist_series_expansion.feature) | 24 | 3 | **8.00** | Completed (`feat/layer15-3-playlist-series-expansion` @ `4cffc80`) |
 | **15.4** | **Audio Download & Local STT Fallback Engine ([audio_downloader.py](../../src/notebookbridge/services/audio_downloader.py))** | When a podcast or video lacks a pre-existing native transcript, automatically downloads the audio file to `downloads_dir`, transcribes speech to text via local STT engine, and ingests the transcript. | [tests/features/46_audio_stt_fallback.feature](../../tests/features/46_audio_stt_fallback.feature) | 26 | 3 | **8.67** | Completed (`feat/layer15-4-audio-stt-fallback` @ `955ef32`) |
 | **15.5** | **Enriched Resource Metadata Retention & Header Injection ([models.py](../../src/notebookbridge/domain/models.py))** | Captures scrape timestamp, creation/modification dates, source URL/file path, author/channel, duration, and format in `ContextMetadata`, injecting a standardized YAML metadata header into ingested Markdown documents. | [tests/features/47_resource_metadata_retention.feature](../../tests/features/47_resource_metadata_retention.feature) | 24 | 2 | **12.00** | Completed (`feat/layer15-5-resource-metadata` @ `503f2b5`) |
 
@@ -628,15 +628,15 @@ Where:
 
 ---
 
-### Capability 16: Notebook Consolidation, Resource Compaction & Semantic Discovery Engine (v2.5.0 Planned)
+### Capability 16: Notebook Consolidation, Resource Compaction & Semantic Discovery Engine (v2.5.0 Completed)
 *Depends on Capability 9, 11, and 13 source optimization, TargetProvider, and web discovery engines.*
 - **Capability AC:** *Users can consolidate multiple NotebookLM notebooks into target notebooks with inline compaction, generate contextual resource recommendations using notebook topic vectors and user descriptions, and execute single-notebook resource compaction with local backups and dry-run previews.*
 
 | Rank | Feature | Feature AC | Gherkin Feature File(s) | CoD | Job Size | WSJF | Status |
 | :---: | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
-| **16.1** | **Multi-Notebook Consolidation & Compaction Engine** | Merges 2 or more source notebooks into an existing or new target notebook with inline paragraph deduplication and capacity compaction. | [tests/features/48_notebook_consolidation.feature](../../tests/features/48_notebook_consolidation.feature) | 34 | 2 | **17.00** | Planned |
-| **16.2** | **Description & Context-Based Resource Recommender** | Discovers candidate web resources matching combined notebook topic vectors and user descriptions with relevance ranking and policy filtering. | [tests/features/49_resource_recommender.feature](../../tests/features/49_resource_recommender.feature) | 32 | 2 | **16.00** | Planned |
-| **16.3** | **Single-Notebook Resource Compaction Engine** | Compacts all sources of an existing notebook to strip boilerplate noise and paragraph redundancy with local archive backups and dry-run previews. | [tests/features/50_notebook_compaction.feature](../../tests/features/50_notebook_compaction.feature) | 36 | 2 | **18.00** | Planned |
+| **16.1** | **Multi-Notebook Consolidation & Compaction Engine** | Merges 2 or more source notebooks into an existing or new target notebook with inline paragraph deduplication and capacity compaction. | [tests/features/48_notebook_consolidation.feature](../../tests/features/48_notebook_consolidation.feature) | 34 | 2 | **17.00** | Completed (`feat/layer16-1-multi-notebook-consolidation` @ `eeb6a7a`) |
+| **16.2** | **Description & Context-Based Resource Recommender** | Discovers candidate web resources matching combined notebook topic vectors and user descriptions with relevance ranking and policy filtering. | [tests/features/49_resource_recommender.feature](../../tests/features/49_resource_recommender.feature) | 32 | 2 | **16.00** | Completed (`feat/layer16-2-resource-recommender` @ `e61f52c`) |
+| **16.3** | **Single-Notebook Resource Compaction Engine** | Compacts all sources of an existing notebook to strip boilerplate noise and paragraph redundancy with local archive backups and dry-run previews. | [tests/features/50_notebook_compaction.feature](../../tests/features/50_notebook_compaction.feature) | 36 | 2 | **18.00** | Completed (`feat/layer16-3-single-notebook-compaction` @ `8b4aa72`) |
 
 #### Gherkin Traceability Matrix
 - **Feature 16.1: Multi-Notebook Consolidation & Compaction Engine**
