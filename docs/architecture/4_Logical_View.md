@@ -320,7 +320,7 @@ classDiagram
 
 ## 3. State Entity Relationship (ER) Model
 
-The state persistence schema represents the structure written to and loaded from `state.json` via `JsonStateRepository`.
+The state persistence schema represents the structure written to and loaded from [state.json](state.json) via `JsonStateRepository`.
 
 ```mermaid
 erDiagram

@@ -13,7 +13,7 @@ Layer 12 introduces four major features to NotebookBridge:
 
 ## Technical Architecture & Module Design
 
-### 12.1 Recursive URL Link Crawler (`src/notebooklm/extractors/recursive_url_crawler.py`)
+### 12.1 Recursive URL Link Crawler ([src/notebooklm/extractors/recursive_url_crawler.py](src/notebookbridge/extractors/recursive_url_crawler.py))
 
 - **Domain Responsibilities**:
   - Extract HTML anchor `<a href="...">` links from scraped/parsed document bodies.
@@ -22,7 +22,7 @@ Layer 12 introduces four major features to NotebookBridge:
   - Enforce per-domain page limits (`max_pages_per_domain: int = 10`) and maximum crawl depth (`max_depth: int = 2`).
   - Integrate with `DynamicWebScraper` and `EthicalCrawlingPolicy`.
 
-### 12.2 Semantic Topic Clustering (`src/notebooklm/services/semantic_clustering.py`)
+### 12.2 Semantic Topic Clustering ([src/notebooklm/services/semantic_clustering.py](src/notebookbridge/services/semantic_clustering.py))
 
 - **Domain Responsibilities**:
   - Calculate term frequency & document frequency (TF-IDF vector representation) for `SourceDocument` text bodies.
@@ -30,21 +30,21 @@ Layer 12 introduces four major features to NotebookBridge:
   - Group documents into cluster sub-bundles (`TopicCluster`) based on configurable similarity threshold (`threshold: float = 0.3`).
   - Provide fallback for unassigned documents.
 
-### 12.3 Webhook Relay Hub (`src/notebooklm/adapters/webhook_relay.py`)
+### 12.3 Webhook Relay Hub ([src/notebooklm/adapters/webhook_relay.py](src/notebookbridge/adapters/webhook_relay.py))
 
 - **Domain Responsibilities**:
   - Accept `ConsolidatedSource` batch events and construct structured JSON webhook payloads containing `bundle_id`, `source_ids`, `content_hash`, and timestamp.
   - Dispatch async/sync HTTP POST notifications to registered webhook URLs with signature verification (HMAC-SHA256 headers).
   - Handle exponential backoff retries on 5xx responses.
 
-### 12.4 Encrypted Team Vault & RBAC (`src/notebooklm/presets/encrypted_vault.py`)
+### 12.4 Encrypted Team Vault & RBAC ([src/notebooklm/presets/encrypted_vault.py](src/notebookbridge/presets/encrypted_vault.py))
 
 - **Domain Responsibilities**:
   - Encrypt preset pipeline configurations and consolidated archive bundles using `Fernet` / `AES-256` key derivation (PBKDF2 HMAC SHA-256).
   - Embed RBAC permissions metadata (`owner`, `read_only`, `allowed_roles`) into the `.vault` envelope header.
   - Provide safe decrypt and load methods with passkey validation.
 
-### 12.5 Source Pruning & Compaction Engine (`src/notebooklm/services/pruning_service.py`)
+### 12.5 Source Pruning & Compaction Engine ([src/notebooklm/services/pruning_service.py](src/notebookbridge/services/pruning_service.py))
 
 - **Domain Responsibilities**:
   - Filter `SourceDocument` collections using metadata filters (domain blacklists, age bounds, word count/boilerplate ratios).

@@ -10,10 +10,10 @@
 Feature 14.3 constructs a traceability graph connecting claims and segments in synthesized Audio Overviews/transcripts back to original ingested source document chunks and metadata.
 
 ### Modules Touched & Extended:
-- `src/notebooklm/domain/citation_lineage.py` (New Domain Models: `CitationNode`, `CitationEdge`, `SourceLineageGraph`)
-- `src/notebooklm/services/citation_service.py` (New Service: `CitationVerificationService`)
-- `tests/features/layer14_3_citation_lineage.feature` (Gherkin BDD Acceptance Test Suite)
-- `tests/step_defs/test_layer14_3_citation_lineage.py` (pytest-bdd step definitions)
+- [src/notebooklm/domain/citation_lineage.py](src/notebookbridge/domain/citation_lineage.py) (New Domain Models: `CitationNode`, `CitationEdge`, `SourceLineageGraph`)
+- [src/notebooklm/services/citation_service.py](src/notebookbridge/services/citation_service.py) (New Service: `CitationVerificationService`)
+- [tests/features/layer14_3_citation_lineage.feature](tests/features/layer14_3_citation_lineage.feature) (Gherkin BDD Acceptance Test Suite)
+- [tests/step_defs/test_layer14_3_citation_lineage.py](tests/step_defs/test_layer14_3_citation_lineage.py) (pytest-bdd step definitions)
 
 ---
 
@@ -38,4 +38,4 @@ Feature 14.3 constructs a traceability graph connecting claims and segments in s
 - [x] Cycle detection in citation graph traversal
 - [x] Unanchored source fallback node handling
 - [x] Strict `ty check` type hint compliance
-- [x] Executable Gherkin feature coverage in `tests/features/layer14_3_citation_lineage.feature`
+- [x] Executable Gherkin feature coverage in [tests/features/layer14_3_citation_lineage.feature](tests/features/layer14_3_citation_lineage.feature)

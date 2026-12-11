@@ -10,10 +10,10 @@
 Feature 14.2 downloads generated audio overview assets (MP3/WAV) and synchronized transcript text files from Google NotebookLM into structured local archives.
 
 ### Modules Touched & Extended:
-- `src/notebooklm/domain/audio_studio.py` (Extended with `AudioDownloadArtifact`, `TranscriptSegment` dataclasses)
-- `src/notebooklm/services/audio_downloader.py` (New Service: `AudioDownloaderService`)
-- `tests/features/layer14_2_audio_downloader.feature` (Gherkin BDD Acceptance Test Suite)
-- `tests/step_defs/test_layer14_2_audio_downloader.py` (pytest-bdd step definitions)
+- [src/notebooklm/domain/audio_studio.py](src/notebookbridge/domain/audio_studio.py) (Extended with `AudioDownloadArtifact`, `TranscriptSegment` dataclasses)
+- [src/notebooklm/services/audio_downloader.py](src/notebookbridge/services/audio_downloader.py) (New Service: `AudioDownloaderService`)
+- [tests/features/layer14_2_audio_downloader.feature](tests/features/layer14_2_audio_downloader.feature) (Gherkin BDD Acceptance Test Suite)
+- [tests/step_defs/test_layer14_2_audio_downloader.py](tests/step_defs/test_layer14_2_audio_downloader.py) (pytest-bdd step definitions)
 
 ---
 
@@ -29,7 +29,7 @@ Feature 14.2 downloads generated audio overview assets (MP3/WAV) and synchronize
 
 ### Risk 3: Archive Path Traversal & File Overwrite Safeguards (Severity: Medium)
 - **Risk**: Malicious or malformed notebook IDs could attempt path traversal when saving files.
-- **Mitigation**: Sanitize target directory paths using `pathlib` and `validation.py` file path sanitizers.
+- **Mitigation**: Sanitize target directory paths using `pathlib` and [validation.py](src/notebookbridge/services/validation.py) file path sanitizers.
 
 ---
 
@@ -38,4 +38,4 @@ Feature 14.2 downloads generated audio overview assets (MP3/WAV) and synchronize
 - [x] Multi-format transcript parsing (JSON/VTT/Text)
 - [x] Path sanitization and traversal prevention
 - [x] Strict `ty check` type hint compliance
-- [x] Executable Gherkin feature coverage in `tests/features/layer14_2_audio_downloader.feature`
+- [x] Executable Gherkin feature coverage in [tests/features/layer14_2_audio_downloader.feature](tests/features/layer14_2_audio_downloader.feature)

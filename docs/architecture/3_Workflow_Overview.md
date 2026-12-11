@@ -38,7 +38,7 @@ sequenceDiagram
 ## Workflow Step Summary
 
 1. **Pre-Flight Environment Check:** `PreflightValidator` checks disk space (>1GB), network reachability, Playwright browser status, and PII email format (`user@example.com`, `user2@example.com`).
-2. **Ethical Crawl Verification:** `EthicalCrawlingPolicy` parses `robots.txt` and enforces polite rate throttling before web crawling.
+2. **Ethical Crawl Verification:** `EthicalCrawlingPolicy` parses [robots.txt](robots.txt) and enforces polite rate throttling before web crawling.
 3. **Document Consolidation:** `ConsolidationService` bundles individual source documents into composite Markdown files staying under ~500,000 words without splitting document boundaries.
-4. **Idempotent Delta Sync Check:** `JsonStateRepository` loads `state.json`. The pipeline computes SHA-256 `ContentHash` for each consolidated bundle and compares it against saved state.
-5. **UI Synchronization & Atomic Persist:** If modified or new, `PlaywrightNotebookLMGateway` uploads the source to NotebookLM. Upon success, `JsonStateRepository` atomically updates and persists `state.json`.
+4. **Idempotent Delta Sync Check:** `JsonStateRepository` loads [state.json](state.json). The pipeline computes SHA-256 `ContentHash` for each consolidated bundle and compares it against saved state.
+5. **UI Synchronization & Atomic Persist:** If modified or new, `PlaywrightNotebookLMGateway` uploads the source to NotebookLM. Upon success, `JsonStateRepository` atomically updates and persists [state.json](state.json).

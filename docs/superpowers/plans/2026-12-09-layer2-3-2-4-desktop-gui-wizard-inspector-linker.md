@@ -2,13 +2,13 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Implement the desktop GUI layer under `src/notebooklm/gui/` including the First-Run Setup Wizard (`wizard.py`), Source Inspector & Sync History Dashboard view models (`dashboard.py`), and Documentation Help Linker (`help_linker.py`).
+**Goal:** Implement the desktop GUI layer under `src/notebooklm/gui/` including the First-Run Setup Wizard ([wizard.py](src/notebookbridge/gui/wizard.py)), Source Inspector & Sync History Dashboard view models ([dashboard.py](src/notebookbridge/gui/dashboard.py)), and Documentation Help Linker ([help_linker.py](src/notebookbridge/gui/help_linker.py)).
 
-**Architecture:** The `gui` package provides headless-capable GUI controllers and view models decoupled from specific UI toolkits (allowing CustomTkinter / Tkinter instantiation or CLI/headless simulation). `SetupWizardController` validates user configuration (registration emails, state paths, browser flags) using `PreflightValidator`. `SourceInspectorDashboard` loads `IngestionState` to render sync statistics, filter source entries, and inspect metadata. `HelpLinker` maps UI topic codes to sections in `docs/USER_GUIDE.md` or external documentation URLs.
+**Architecture:** The `gui` package provides headless-capable GUI controllers and view models decoupled from specific UI toolkits (allowing CustomTkinter / Tkinter instantiation or CLI/headless simulation). `SetupWizardController` validates user configuration (registration emails, state paths, browser flags) using `PreflightValidator`. `SourceInspectorDashboard` loads `IngestionState` to render sync statistics, filter source entries, and inspect metadata. `HelpLinker` maps UI topic codes to sections in [docs/USER_GUIDE.md](docs/USER_GUIDE.md) or external documentation URLs.
 
 **Tech Stack:** Python 3.11+, `PreflightValidator`, `IngestionState`, `pytest-bdd`, `uv`.
 
-**Spec:** `docs/superpowers/specs/2026-12-09-egm-comprehensive-module-architecture.md` (Layer 2.3 & Layer 2.4)
+**Spec:** [docs/superpowers/specs/2026-12-09-egm-comprehensive-module-architecture.md](docs/superpowers/specs/2026-12-09-egm-comprehensive-module-architecture.md) (Layer 2.3 & Layer 2.4)
 
 ## Global Constraints
 
@@ -21,25 +21,25 @@
 
 - **Wizard Configuration Validation (Pre-Mortem 5):** Wizard setup must validate disk space (>1GB), email syntax, and state file directory permissions before accepting setup.
 - **Dashboard State Inspection:** Source inspector must parse `IngestionState` without mutating state, calculate synced vs pending counts, and filter sources by keyword or state status.
-- **Help Topic Resolution:** Help Linker must resolve valid help IDs (`"setup_gated_auth"`, `"sync_errors"`, `"obsidian_export"`) to markdown anchors in `docs/USER_GUIDE.md` and provide fallback URLs.
+- **Help Topic Resolution:** Help Linker must resolve valid help IDs (`"setup_gated_auth"`, `"sync_errors"`, `"obsidian_export"`) to markdown anchors in [docs/USER_GUIDE.md](docs/USER_GUIDE.md) and provide fallback URLs.
 - **Headless / Zero-Display Compatibility:** All controllers and view models must run and pass tests in headless CI environments without requiring a physical X11 display.
 
 ---
 
-### Task 1: Implement First-Run Setup Wizard Controller (`src/notebooklm/gui/wizard.py`)
+### Task 1: Implement First-Run Setup Wizard Controller ([src/notebooklm/gui/wizard.py](src/notebookbridge/gui/wizard.py))
 
 **Files:**
-- Create: `src/notebooklm/gui/__init__.py`
-- Create: `src/notebooklm/gui/wizard.py`
-- Create: `tests/features/18_gui_wizard.feature`
-- Create: `tests/step_defs/test_18_gui_wizard.py`
+- Create: [src/notebooklm/gui/__init__.py](src/notebookbridge/gui/__init__.py)
+- Create: [src/notebooklm/gui/wizard.py](src/notebookbridge/gui/wizard.py)
+- Create: [tests/features/18_gui_wizard.feature](tests/features/18_gui_wizard.feature)
+- Create: [tests/step_defs/test_18_gui_wizard.py](tests/step_defs/test_18_gui_wizard.py)
 
 **Interfaces:**
 - Produces: `WizardStep(Enum)`, `WizardConfiguration(dataclass)`, `SetupWizardController` with `next_step()`, `previous_step()`, `update_config(...)`, `validate_current_step() -> tuple[bool, str]`, `complete_setup() -> WizardConfiguration`
 
 - [ ] **Step 1: Write failing BDD test feature for First-Run Setup Wizard**
 
-Create `tests/features/18_gui_wizard.feature`:
+Create [tests/features/18_gui_wizard.feature](tests/features/18_gui_wizard.feature):
 ```gherkin
 Feature: Desktop GUI First-Run Setup Wizard
   Scenario: Step-by-step wizard navigation and email configuration validation
@@ -58,16 +58,16 @@ Feature: Desktop GUI First-Run Setup Wizard
     Then it should return a valid WizardConfiguration object and report setup finished
 ```
 
-- [ ] **Step 2: Implement step definitions in `tests/step_defs/test_18_gui_wizard.py`**
+- [ ] **Step 2: Implement step definitions in [tests/step_defs/test_18_gui_wizard.py](tests/step_defs/test_18_gui_wizard.py)**
 
-Create `tests/step_defs/test_18_gui_wizard.py` testing step transitions, input validation, email syntax checking, and final configuration generation.
+Create [tests/step_defs/test_18_gui_wizard.py](tests/step_defs/test_18_gui_wizard.py) testing step transitions, input validation, email syntax checking, and final configuration generation.
 
 - [ ] **Step 3: Run test to verify it fails**
 
 Run: `uv run pytest tests/step_defs/test_18_gui_wizard.py`
 Expected: FAIL (module `notebooklm.gui.wizard` missing)
 
-- [ ] **Step 4: Implement `SetupWizardController` in `src/notebooklm/gui/wizard.py`**
+- [ ] **Step 4: Implement `SetupWizardController` in [src/notebooklm/gui/wizard.py](src/notebookbridge/gui/wizard.py)**
 
 ```python
 from dataclasses import dataclass, field
@@ -137,19 +137,19 @@ git commit -m "feat(gui): implement SetupWizardController for first-run desktop 
 
 ---
 
-### Task 2: Implement Source Inspector & Sync History Dashboard View Model (`src/notebooklm/gui/dashboard.py`)
+### Task 2: Implement Source Inspector & Sync History Dashboard View Model ([src/notebooklm/gui/dashboard.py](src/notebookbridge/gui/dashboard.py))
 
 **Files:**
-- Create: `src/notebooklm/gui/dashboard.py`
-- Create: `tests/features/19_gui_dashboard.feature`
-- Create: `tests/step_defs/test_19_gui_dashboard.py`
+- Create: [src/notebooklm/gui/dashboard.py](src/notebookbridge/gui/dashboard.py)
+- Create: [tests/features/19_gui_dashboard.feature](tests/features/19_gui_dashboard.feature)
+- Create: [tests/step_defs/test_19_gui_dashboard.py](tests/step_defs/test_19_gui_dashboard.py)
 
 **Interfaces:**
 - Produces: `SourceItemViewModel(dataclass)`, `DashboardStats(dataclass)`, `SourceInspectorDashboard` with `load_state(state: IngestionState)`, `get_sources(filter_status: str = "ALL", search_query: str = "") -> list[SourceItemViewModel]`, `get_stats() -> DashboardStats`, `get_source_details(source_id: str) -> dict[str, Any]`
 
 - [ ] **Step 1: Write failing BDD test feature for Source Inspector Dashboard**
 
-Create `tests/features/19_gui_dashboard.feature`:
+Create [tests/features/19_gui_dashboard.feature](tests/features/19_gui_dashboard.feature):
 ```gherkin
 Feature: Source Inspector and Sync History Dashboard
   Scenario: Loading IngestionState into dashboard calculates total, synced, and pending source stats
@@ -168,16 +168,16 @@ Feature: Source Inspector and Sync History Dashboard
     Then the details dictionary should include remote ID, content hash, and timestamp
 ```
 
-- [ ] **Step 2: Implement step definitions in `tests/step_defs/test_19_gui_dashboard.py`**
+- [ ] **Step 2: Implement step definitions in [tests/step_defs/test_19_gui_dashboard.py](tests/step_defs/test_19_gui_dashboard.py)**
 
-Create `tests/step_defs/test_19_gui_dashboard.py` setting up sample `IngestionState` data, testing stats calculation, filtering, and source item detail inspection.
+Create [tests/step_defs/test_19_gui_dashboard.py](tests/step_defs/test_19_gui_dashboard.py) setting up sample `IngestionState` data, testing stats calculation, filtering, and source item detail inspection.
 
 - [ ] **Step 3: Run test to verify it fails**
 
 Run: `uv run pytest tests/step_defs/test_19_gui_dashboard.py`
 Expected: FAIL (module `notebooklm.gui.dashboard` missing)
 
-- [ ] **Step 4: Implement `SourceInspectorDashboard` in `src/notebooklm/gui/dashboard.py`**
+- [ ] **Step 4: Implement `SourceInspectorDashboard` in [src/notebooklm/gui/dashboard.py](src/notebookbridge/gui/dashboard.py)**
 
 ```python
 from dataclasses import dataclass
@@ -243,19 +243,19 @@ git commit -m "feat(gui): implement SourceInspectorDashboard view model and stat
 
 ---
 
-### Task 3: Implement Documentation & Help Linker (`src/notebooklm/gui/help_linker.py`)
+### Task 3: Implement Documentation & Help Linker ([src/notebooklm/gui/help_linker.py](src/notebookbridge/gui/help_linker.py))
 
 **Files:**
-- Create: `src/notebooklm/gui/help_linker.py`
-- Create: `tests/features/20_gui_help_linker.feature`
-- Create: `tests/step_defs/test_20_gui_help_linker.py`
+- Create: [src/notebooklm/gui/help_linker.py](src/notebookbridge/gui/help_linker.py)
+- Create: [tests/features/20_gui_help_linker.feature](tests/features/20_gui_help_linker.feature)
+- Create: [tests/step_defs/test_20_gui_help_linker.py](tests/step_defs/test_20_gui_help_linker.py)
 
 **Interfaces:**
 - Produces: `HelpTopic(Enum)`, `HelpLinker` with `get_documentation_url(topic: HelpTopic | str) -> str`, `get_help_markdown(topic: HelpTopic | str) -> str`, `open_help_in_browser(topic: HelpTopic | str) -> bool`
 
 - [ ] **Step 1: Write failing BDD test feature for GUI Help Linker**
 
-Create `tests/features/20_gui_help_linker.feature`:
+Create [tests/features/20_gui_help_linker.feature](tests/features/20_gui_help_linker.feature):
 ```gherkin
 Feature: GUI Documentation & Help Linker
   Scenario: Resolving help topic codes to documentation URLs and Markdown sections
@@ -274,16 +274,16 @@ Feature: GUI Documentation & Help Linker
     Then the browser opener callback should be called with the target documentation URL
 ```
 
-- [ ] **Step 2: Implement step definitions in `tests/step_defs/test_20_gui_help_linker.py`**
+- [ ] **Step 2: Implement step definitions in [tests/step_defs/test_20_gui_help_linker.py](tests/step_defs/test_20_gui_help_linker.py)**
 
-Create `tests/step_defs/test_20_gui_help_linker.py` testing URL resolution, section extraction from markdown, and browser launcher integration.
+Create [tests/step_defs/test_20_gui_help_linker.py](tests/step_defs/test_20_gui_help_linker.py) testing URL resolution, section extraction from markdown, and browser launcher integration.
 
 - [ ] **Step 3: Run test to verify it fails**
 
 Run: `uv run pytest tests/step_defs/test_20_gui_help_linker.py`
 Expected: FAIL (module `notebooklm.gui.help_linker` missing)
 
-- [ ] **Step 4: Implement `HelpLinker` in `src/notebooklm/gui/help_linker.py`**
+- [ ] **Step 4: Implement `HelpLinker` in [src/notebooklm/gui/help_linker.py](src/notebookbridge/gui/help_linker.py)**
 
 ```python
 import webbrowser
@@ -333,7 +333,7 @@ class HelpLinker:
         ...
 ```
 
-- Update `src/notebooklm/gui/__init__.py` to export `SetupWizardController`, `SourceInspectorDashboard`, and `HelpLinker`.
+- Update [src/notebooklm/gui/__init__.py](src/notebookbridge/gui/__init__.py) to export `SetupWizardController`, `SourceInspectorDashboard`, and `HelpLinker`.
 
 - [ ] **Step 5: Run verification gate**
 

@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.11+, `uv`, `pytest-bdd`, `ty` (static type checking), `ruff` (linting & formatting), `pytest` / `pytest-cov` (>= 80% coverage).
 
-**Spec:** `docs/superpowers/specs/2026-12-09-egm-comprehensive-module-architecture.md`
+**Spec:** [docs/superpowers/specs/2026-12-09-egm-comprehensive-module-architecture.md](docs/superpowers/specs/2026-12-09-egm-comprehensive-module-architecture.md)
 
 ## Global Constraints
 
@@ -23,9 +23,9 @@
 ## Review Focus
 
 1. **Unchecked PII email input:** Gated profiles with malformed or missing emails must raise `ValidationError` rather than proceeding to network requests.
-2. **State store file corruption on crash:** Interrupted state writes must leave existing `state.json` intact via atomic file rename (`state.json.tmp` -> `state.json`).
+2. **State store file corruption on crash:** Interrupted state writes must leave existing [state.json](state.json) intact via atomic file rename (`state.json.tmp` -> [state.json](state.json)).
 3. **Exceeding NotebookLM source word limit:** Consolidation bundles exceeding ~500,000 words must split into multiple `ConsolidatedSource` instances.
-4. **Invalid robots.txt syntax:** Unparseable `robots.txt` must fall back to conservative default rate limits (crawl delay = 2 seconds).
+4. **Invalid robots.txt syntax:** Unparseable [robots.txt](robots.txt) must fall back to conservative default rate limits (crawl delay = 2 seconds).
 5. **Disk space exhaustion:** Pre-flight validation when free disk space is under 1GB must return an explicit failure result.
 
 ---
@@ -33,17 +33,17 @@
 ### Task 1: Domain Exceptions & Core Models (`src/notebooklm/domain/`)
 
 **Files:**
-- Create: `tests/features/01_domain_models.feature`
-- Create: `tests/step_defs/test_01_domain_models.py`
-- Create: `src/notebooklm/domain/exceptions.py`
-- Create: `src/notebooklm/domain/models.py`
+- Create: [tests/features/01_domain_models.feature](tests/features/01_domain_models.feature)
+- Create: [tests/step_defs/test_01_domain_models.py](tests/step_defs/test_01_domain_models.py)
+- Create: [src/notebooklm/domain/exceptions.py](src/notebookbridge/domain/exceptions.py)
+- Create: [src/notebooklm/domain/models.py](src/notebookbridge/domain/models.py)
 
 **Interfaces:**
 - Produces: `DomainError`, `ValidationError`, `ConsolidationError`, `StateError`, `ContentHash`, `ContextMetadata`, `GatedRegistrationProfile`, `SourceDocument`, `ConsolidatedSource`, `Notebook`
 
 - [ ] **Step 1: Write the failing Gherkin feature file and BDD step definitions**
 
-Write `tests/features/01_domain_models.feature` with Scenarios for `ContentHash` generation, `GatedRegistrationProfile` email format validation, and `SourceDocument` creation.
+Write [tests/features/01_domain_models.feature](tests/features/01_domain_models.feature) with Scenarios for `ContentHash` generation, `GatedRegistrationProfile` email format validation, and `SourceDocument` creation.
 
 ```gherkin
 Feature: Core Domain Models & Value Objects
@@ -59,7 +59,7 @@ Feature: Core Domain Models & Value Objects
     Then a ValidationError should be raised
 ```
 
-Write `tests/step_defs/test_01_domain_models.py` using `@given`, `@when`, `@then` decorators binding to `tests/features/01_domain_models.feature`.
+Write [tests/step_defs/test_01_domain_models.py](tests/step_defs/test_01_domain_models.py) using `@given`, `@when`, `@then` decorators binding to [tests/features/01_domain_models.feature](tests/features/01_domain_models.feature).
 
 - [ ] **Step 2: Run test to verify it fails**
 
@@ -68,7 +68,7 @@ Expected: FAIL with ModuleNotFoundError or step binding failure.
 
 - [ ] **Step 3: Implement domain exceptions and core models**
 
-Create `src/notebooklm/domain/exceptions.py` and `src/notebooklm/domain/models.py` with zero third-party dependencies (`dataclasses`, `typing`, `hashlib`, `re`, `datetime`).
+Create [src/notebooklm/domain/exceptions.py](src/notebookbridge/domain/exceptions.py) and [src/notebooklm/domain/models.py](src/notebookbridge/domain/models.py) with zero third-party dependencies (`dataclasses`, `typing`, `hashlib`, `re`, `datetime`).
 
 - [ ] **Step 4: Run verification tools to verify it passes**
 
@@ -86,12 +86,12 @@ git commit -m "feat(domain): add core models, value objects, exceptions, and BDD
 
 ---
 
-### Task 2: Ingestion State Aggregate & Repository Protocol (`src/notebooklm/domain/state.py`)
+### Task 2: Ingestion State Aggregate & Repository Protocol ([src/notebooklm/domain/state.py](src/notebookbridge/domain/state.py))
 
 **Files:**
-- Create: `tests/features/02_domain_state.feature`
-- Create: `tests/step_defs/test_02_domain_state.py`
-- Create: `src/notebooklm/domain/state.py`
+- Create: [tests/features/02_domain_state.feature](tests/features/02_domain_state.feature)
+- Create: [tests/step_defs/test_02_domain_state.py](tests/step_defs/test_02_domain_state.py)
+- Create: [src/notebooklm/domain/state.py](src/notebookbridge/domain/state.py)
 
 **Interfaces:**
 - Consumes: `ContentHash` from `notebooklm.domain.models`
@@ -99,7 +99,7 @@ git commit -m "feat(domain): add core models, value objects, exceptions, and BDD
 
 - [ ] **Step 1: Write the failing Gherkin feature file and BDD step definitions**
 
-Write `tests/features/02_domain_state.feature`:
+Write [tests/features/02_domain_state.feature](tests/features/02_domain_state.feature):
 
 ```gherkin
 Feature: Ingestion State Tracking Aggregate
@@ -111,7 +111,7 @@ Feature: Ingestion State Tracking Aggregate
     And the state should confirm "doc_001" is not synced for modified hash "different_hash"
 ```
 
-Write `tests/step_defs/test_02_domain_state.py` binding steps to `02_domain_state.feature`.
+Write [tests/step_defs/test_02_domain_state.py](tests/step_defs/test_02_domain_state.py) binding steps to [02_domain_state.feature](tests/features/02_domain_state.feature).
 
 - [ ] **Step 2: Run test to verify it fails**
 
@@ -120,7 +120,7 @@ Expected: FAIL with ModuleNotFoundError.
 
 - [ ] **Step 3: Implement `IngestionState` dataclass and `StateRepository` protocol**
 
-Create `src/notebooklm/domain/state.py` defining `StateEntry`, `IngestionState`, and `StateRepository(typing.Protocol)`.
+Create [src/notebooklm/domain/state.py](src/notebookbridge/domain/state.py) defining `StateEntry`, `IngestionState`, and `StateRepository(typing.Protocol)`.
 
 - [ ] **Step 4: Run verification tools to verify it passes**
 
@@ -138,12 +138,12 @@ git commit -m "feat(domain): add IngestionState aggregate, StateRepository proto
 
 ---
 
-### Task 3: Consolidation Domain Service (`src/notebooklm/services/consolidation.py`)
+### Task 3: Consolidation Domain Service ([src/notebooklm/services/consolidation.py](src/notebookbridge/services/consolidation.py))
 
 **Files:**
-- Create: `tests/features/03_consolidation.feature`
-- Create: `tests/step_defs/test_03_consolidation.py`
-- Create: `src/notebooklm/services/consolidation.py`
+- Create: [tests/features/03_consolidation.feature](tests/features/03_consolidation.feature)
+- Create: [tests/step_defs/test_03_consolidation.py](tests/step_defs/test_03_consolidation.py)
+- Create: [src/notebooklm/services/consolidation.py](src/notebookbridge/services/consolidation.py)
 
 **Interfaces:**
 - Consumes: `SourceDocument`, `ConsolidatedSource`, `ContentHash` from `notebooklm.domain.models`
@@ -151,7 +151,7 @@ git commit -m "feat(domain): add IngestionState aggregate, StateRepository proto
 
 - [ ] **Step 1: Write the failing Gherkin feature file and BDD step definitions**
 
-Write `tests/features/03_consolidation.feature`:
+Write [tests/features/03_consolidation.feature](tests/features/03_consolidation.feature):
 
 ```gherkin
 Feature: Consolidation Domain Service
@@ -168,7 +168,7 @@ Feature: Consolidation Domain Service
     Then multiple ConsolidatedSource bundles should be produced
 ```
 
-Write `tests/step_defs/test_03_consolidation.py` binding steps to `03_consolidation.feature`.
+Write [tests/step_defs/test_03_consolidation.py](tests/step_defs/test_03_consolidation.py) binding steps to [03_consolidation.feature](tests/features/03_consolidation.feature).
 
 - [ ] **Step 2: Run test to verify it fails**
 
@@ -177,7 +177,7 @@ Expected: FAIL with ModuleNotFoundError.
 
 - [ ] **Step 3: Implement `ConsolidationService`**
 
-Implement `ConsolidationService` in `src/notebooklm/services/consolidation.py`.
+Implement `ConsolidationService` in [src/notebooklm/services/consolidation.py](src/notebookbridge/services/consolidation.py).
 
 - [ ] **Step 4: Run verification tools to verify it passes**
 
@@ -195,12 +195,12 @@ git commit -m "feat(services): add ConsolidationService and BDD feature tests"
 
 ---
 
-### Task 4: Pre-Flight Health & PII Validator (`src/notebooklm/services/validation.py`)
+### Task 4: Pre-Flight Health & PII Validator ([src/notebooklm/services/validation.py](src/notebookbridge/services/validation.py))
 
 **Files:**
-- Create: `tests/features/04_validation.feature`
-- Create: `tests/step_defs/test_04_validation.py`
-- Create: `src/notebooklm/services/validation.py`
+- Create: [tests/features/04_validation.feature](tests/features/04_validation.feature)
+- Create: [tests/step_defs/test_04_validation.py](tests/step_defs/test_04_validation.py)
+- Create: [src/notebooklm/services/validation.py](src/notebookbridge/services/validation.py)
 
 **Interfaces:**
 - Consumes: `GatedRegistrationProfile` from `notebooklm.domain.models`
@@ -208,7 +208,7 @@ git commit -m "feat(services): add ConsolidationService and BDD feature tests"
 
 - [ ] **Step 1: Write the failing Gherkin feature file and BDD step definitions**
 
-Write `tests/features/04_validation.feature`:
+Write [tests/features/04_validation.feature](tests/features/04_validation.feature):
 
 ```gherkin
 Feature: Pre-Flight Health & PII Validator
@@ -223,7 +223,7 @@ Feature: Pre-Flight Health & PII Validator
     Then the validation result should fail with disk space error
 ```
 
-Write `tests/step_defs/test_04_validation.py` binding steps to `04_validation.feature`.
+Write [tests/step_defs/test_04_validation.py](tests/step_defs/test_04_validation.py) binding steps to [04_validation.feature](tests/features/04_validation.feature).
 
 - [ ] **Step 2: Run test to verify it fails**
 
@@ -232,7 +232,7 @@ Expected: FAIL with ModuleNotFoundError.
 
 - [ ] **Step 3: Implement `PreflightValidator`**
 
-Implement `PreflightValidator` in `src/notebooklm/services/validation.py`.
+Implement `PreflightValidator` in [src/notebooklm/services/validation.py](src/notebookbridge/services/validation.py).
 
 - [ ] **Step 4: Run verification tools to verify it passes**
 
@@ -250,19 +250,19 @@ git commit -m "feat(services): add PreflightValidator and BDD health check tests
 
 ---
 
-### Task 5: Ethical Crawling & Rate Throttling Policy (`src/notebooklm/services/policy.py`)
+### Task 5: Ethical Crawling & Rate Throttling Policy ([src/notebooklm/services/policy.py](src/notebookbridge/services/policy.py))
 
 **Files:**
-- Create: `tests/features/05_policy.feature`
-- Create: `tests/step_defs/test_05_policy.py`
-- Create: `src/notebooklm/services/policy.py`
+- Create: [tests/features/05_policy.feature](tests/features/05_policy.feature)
+- Create: [tests/step_defs/test_05_policy.py](tests/step_defs/test_05_policy.py)
+- Create: [src/notebooklm/services/policy.py](src/notebookbridge/services/policy.py)
 
 **Interfaces:**
 - Produces: `EthicalCrawlingPolicy`
 
 - [ ] **Step 1: Write the failing Gherkin feature file and BDD step definitions**
 
-Write `tests/features/05_policy.feature`:
+Write [tests/features/05_policy.feature](tests/features/05_policy.feature):
 
 ```gherkin
 Feature: Ethical Crawling & Rate Throttling Policy
@@ -272,7 +272,7 @@ Feature: Ethical Crawling & Rate Throttling Policy
     Then the delay returned should be at least 2.0 seconds
 ```
 
-Write `tests/step_defs/test_05_policy.py` binding steps to `05_policy.feature`.
+Write [tests/step_defs/test_05_policy.py](tests/step_defs/test_05_policy.py) binding steps to [05_policy.feature](tests/features/05_policy.feature).
 
 - [ ] **Step 2: Run test to verify it fails**
 
@@ -281,7 +281,7 @@ Expected: FAIL with ModuleNotFoundError.
 
 - [ ] **Step 3: Implement `EthicalCrawlingPolicy`**
 
-Implement `EthicalCrawlingPolicy` in `src/notebooklm/services/policy.py`.
+Implement `EthicalCrawlingPolicy` in [src/notebooklm/services/policy.py](src/notebookbridge/services/policy.py).
 
 - [ ] **Step 4: Run verification tools to verify it passes**
 
@@ -299,12 +299,12 @@ git commit -m "feat(services): add EthicalCrawlingPolicy and BDD rate limit test
 
 ---
 
-### Task 6: Atomic State Store JSON Repository (`src/notebooklm/adapters/json_state.py`)
+### Task 6: Atomic State Store JSON Repository ([src/notebooklm/adapters/json_state.py](src/notebookbridge/adapters/json_state.py))
 
 **Files:**
-- Create: `tests/features/06_json_state.feature`
-- Create: `tests/step_defs/test_06_json_state.py`
-- Create: `src/notebooklm/adapters/json_state.py`
+- Create: [tests/features/06_json_state.feature](tests/features/06_json_state.feature)
+- Create: [tests/step_defs/test_06_json_state.py](tests/step_defs/test_06_json_state.py)
+- Create: [src/notebooklm/adapters/json_state.py](src/notebookbridge/adapters/json_state.py)
 
 **Interfaces:**
 - Consumes: `IngestionState`, `StateRepository` from `notebooklm.domain.state`
@@ -312,7 +312,7 @@ git commit -m "feat(services): add EthicalCrawlingPolicy and BDD rate limit test
 
 - [ ] **Step 1: Write the failing Gherkin feature file and BDD step definitions**
 
-Write `tests/features/06_json_state.feature`:
+Write [tests/features/06_json_state.feature](tests/features/06_json_state.feature):
 
 ```gherkin
 Feature: Atomic State Store JSON Repository
@@ -323,7 +323,7 @@ Feature: Atomic State Store JSON Repository
     And loading the repository should restore entry "doc_100"
 ```
 
-Write `tests/step_defs/test_06_json_state.py` binding steps to `06_json_state.feature`.
+Write [tests/step_defs/test_06_json_state.py](tests/step_defs/test_06_json_state.py) binding steps to [06_json_state.feature](tests/features/06_json_state.feature).
 
 - [ ] **Step 2: Run test to verify it fails**
 
@@ -332,7 +332,7 @@ Expected: FAIL with ModuleNotFoundError.
 
 - [ ] **Step 3: Implement `JsonStateRepository`**
 
-Implement `JsonStateRepository` in `src/notebooklm/adapters/json_state.py` using atomic temp file write and `os.replace`.
+Implement `JsonStateRepository` in [src/notebooklm/adapters/json_state.py](src/notebookbridge/adapters/json_state.py) using atomic temp file write and `os.replace`.
 
 - [ ] **Step 4: Run verification tools to verify it passes**
 
@@ -350,13 +350,13 @@ git commit -m "feat(adapters): add JsonStateRepository with atomic writes and BD
 
 ---
 
-### Task 7: CLI Entrypoint Stubs & Suite Verification (`src/notebooklm/cli.py`)
+### Task 7: CLI Entrypoint Stubs & Suite Verification ([src/notebooklm/cli.py](src/notebooklm/cli.py))
 
 **Files:**
-- Create: `tests/features/07_cli.feature`
-- Create: `tests/step_defs/test_07_cli.py`
-- Create: `src/notebooklm/cli.py`
-- Modify: `src/notebooklm/__init__.py`
+- Create: [tests/features/07_cli.feature](tests/features/07_cli.feature)
+- Create: [tests/step_defs/test_07_cli.py](tests/step_defs/test_07_cli.py)
+- Create: [src/notebooklm/cli.py](src/notebooklm/cli.py)
+- Modify: [src/notebooklm/__init__.py](src/notebooklm/__init__.py)
 
 **Interfaces:**
 - Consumes: `PreflightValidator`, `ConsolidationService`, `JsonStateRepository`
@@ -364,7 +364,7 @@ git commit -m "feat(adapters): add JsonStateRepository with atomic writes and BD
 
 - [ ] **Step 1: Write the failing Gherkin feature file and BDD step definitions**
 
-Write `tests/features/07_cli.feature`:
+Write [tests/features/07_cli.feature](tests/features/07_cli.feature):
 
 ```gherkin
 Feature: NotebookLM CLI Dispatcher
@@ -374,16 +374,16 @@ Feature: NotebookLM CLI Dispatcher
     Then the return exit code should be 0
 ```
 
-Write `tests/step_defs/test_07_cli.py` binding steps to `07_cli.feature`.
+Write [tests/step_defs/test_07_cli.py](tests/step_defs/test_07_cli.py) binding steps to [07_cli.feature](tests/features/07_cli.feature).
 
 - [ ] **Step 2: Run test to verify it fails**
 
 Run: `uv run pytest tests/step_defs/test_07_cli.py`
 Expected: FAIL with ModuleNotFoundError.
 
-- [ ] **Step 3: Implement CLI dispatcher in `src/notebooklm/cli.py`**
+- [ ] **Step 3: Implement CLI dispatcher in [src/notebooklm/cli.py](src/notebooklm/cli.py)**
 
-Implement `main()` in `src/notebooklm/cli.py` using `argparse`. Update `src/notebooklm/__init__.py` to export `main`.
+Implement `main()` in [src/notebooklm/cli.py](src/notebooklm/cli.py) using `argparse`. Update [src/notebooklm/__init__.py](src/notebooklm/__init__.py) to export `main`.
 
 - [ ] **Step 4: Run full test suite and quality gates**
 

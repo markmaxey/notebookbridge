@@ -47,7 +47,7 @@ The NotebookLM Ingestion Software Factory is an automated, fault-tolerant, idemp
   - **Media Transcripts**: Extracts YouTube closed-caption transcripts and RSS podcast show notes/transcripts.
 - **Tesseract OCR + OpenCV Engine**: High-fidelity text extraction from images and embedded document figures using `pytesseract` (`tessdata_best`) with grayscale, adaptive thresholding, and deskew pre-processing.
 - **Boilerplate Reduction**: Strips cookie banners, sidebars, headers, footers, and ads using `trafilatura` and `beautifulsoup4`.
-- **Fault-Tolerant Checkpoints**: Saves atomic progress states (`state.json`) and retries failed web requests using exponential backoff (`tenacity`) and circuit breakers.
+- **Fault-Tolerant Checkpoints**: Saves atomic progress states ([state.json](state.json)) and retries failed web requests using exponential backoff (`tenacity`) and circuit breakers.
 - **Obsidian & Logseq Compatible**: Formats output Markdown files with YAML front matter, sanitized filenames, and Obsidian `[[wikilinks]]`.
 
 ---
@@ -58,12 +58,12 @@ The software factory follows a clean modular architecture:
 
 1. **Core Domain Layer (`notebooklm.domain`)**:
    - Entities (`SourceDocument`, `ConsolidatedSource`, `IngestionConfig`, `IMAPConfig`, `GatedAuthConfig`, `SourceType`).
-   - State Manager (`state.json`) for atomic progress checkpoints and crash recovery.
+   - State Manager ([state.json](state.json)) for atomic progress checkpoints and crash recovery.
    - Domain Exception hierarchy (`NotebookLMError`, `OCREngineUnavailableError`, etc.).
 2. **Extractor Suite (`notebooklm.extractors`)**:
-   - Document Parsers (`parsers.py`), Boilerplate Cleaner (`html_cleaner.py`), Table Extractor (`tables.py`), Media Transcripts (`media.py`), and Obsidian Exporter (`obsidian.py`).
+   - Document Parsers ([parsers.py](src/notebookbridge/extractors/parsers.py)), Boilerplate Cleaner ([html_cleaner.py](src/notebookbridge/extractors/html_cleaner.py)), Table Extractor ([tables.py](src/notebookbridge/extractors/tables.py)), Media Transcripts ([media.py](src/notebookbridge/extractors/media.py)), and Obsidian Exporter ([obsidian.py](src/notebookbridge/extractors/obsidian.py)).
 3. **Adapters & System Services (`notebooklm.adapters`, `notebooklm.services`)**:
-   - Playwright Web Gateway, OCR Engine, IMAP Email Adapter, Web Clipper HTTP Server, Consolidation Service, Policy Engine (`robots.txt`, crawl delays, PII scrubbing), and Resilience retries.
+   - Playwright Web Gateway, OCR Engine, IMAP Email Adapter, Web Clipper HTTP Server, Consolidation Service, Policy Engine ([robots.txt](robots.txt), crawl delays, PII scrubbing), and Resilience retries.
 4. **Presentation & Interface (`notebooklm.gui`, `notebooklm.cli`)**:
    - Desktop GUI Dashboard, First-Run Setup Wizard, System Tray Scheduler, and CLI subcommands.
 
@@ -74,12 +74,12 @@ Detailed C4 diagrams and 4+1 View Models are maintained in `docs/architecture/`.
 ## 📦 Installation Guide
 
 ### Windows Standalone Executable
-1. Download `notebooklm-ingest-windows-x64.exe` from [GitHub Releases](https://github.com/markmaxey/notebooklm-ingest/releases).
-2. Double-click `notebooklm-ingest-windows-x64.exe` to launch the Desktop GUI.
+1. Download [notebooklm-ingest-windows-x64.exe](notebooklm-ingest-windows-x64.exe) from [GitHub Releases](https://github.com/markmaxey/notebooklm-ingest/releases).
+2. Double-click [notebooklm-ingest-windows-x64.exe](notebooklm-ingest-windows-x64.exe) to launch the Desktop GUI.
    *(All runtime dependencies, Playwright drivers, and OCR engines are pre-bundled).*
 
 ### macOS Standalone Binary / DMG
-1. Download `notebooklm-ingest-macos.dmg` from [GitHub Releases](https://github.com/markmaxey/notebooklm-ingest/releases).
+1. Download [notebooklm-ingest-macos.dmg](notebooklm-ingest-macos.dmg) from [GitHub Releases](https://github.com/markmaxey/notebooklm-ingest/releases).
 2. Open the DMG image and drag `NotebookLM Ingest` to your `Applications` folder.
 
 ### Linux Standalone Binary
@@ -120,12 +120,12 @@ uv run notebooklm wizard
 ```
 
 ### Configuring Profiles & PII Safety
-The wizard creates a local `config.json` profile:
+The wizard creates a local [config.json](config.json) profile:
 - **Primary Name**: `Mark Maxey`
 - **Primary Email**: `user@example.com`
 - **Secondary Email**: `user2@example.com`
 
-> **PII Protection**: Your credentials and personal info remain strictly local in your private `config.json`. When exporting configurations for template sharing, all PII fields are sanitized with placeholders (`YOUR_NAME`, `YOUR_EMAIL`).
+> **PII Protection**: Your credentials and personal info remain strictly local in your private [config.json](config.json). When exporting configurations for template sharing, all PII fields are sanitized with placeholders (`YOUR_NAME`, `YOUR_EMAIL`).
 
 ---
 
@@ -250,7 +250,7 @@ All extracted and cleaned documents are automatically saved to your local archiv
 
 - **Local-First Privacy**: All credentials, raw document text, and personal data remain strictly on your machine.
 - **PII Scrubbing**: Diagnostic exporters run `sanitize_pii()` to scrub email addresses, authorization tokens, passwords, and file paths.
-- **Robots.txt Enforcement**: Web scrapers parse and respect site `robots.txt` directives.
+- **Robots.txt Enforcement**: Web scrapers parse and respect site [robots.txt](robots.txt) directives.
 - **Polite Crawl Delays**: Throttles web requests with a default 1.5-second crawl delay.
 - **Fair Use Compliance (17 U.S.C. § 107)**: Designed for personal research, study, and knowledge synthesis.
 
@@ -260,8 +260,8 @@ All extracted and cleaned documents are automatically saved to your local archiv
 
 If an error occurs during execution:
 1. Open the Desktop GUI and click **Generate Support Bundle** (or run `uv run notebooklm export-diagnostics`).
-2. The tool creates a PII-scrubbed `diagnostics.zip` file containing sanitized `errors.log` entries and system environment details.
-3. Attach `diagnostics.zip` when creating an issue at [GitHub Issues](https://github.com/markmaxey/notebooklm-ingest/issues).
+2. The tool creates a PII-scrubbed [diagnostics.zip](diagnostics.zip) file containing sanitized `errors.log` entries and system environment details.
+3. Attach [diagnostics.zip](diagnostics.zip) when creating an issue at [GitHub Issues](https://github.com/markmaxey/notebooklm-ingest/issues).
 
 ---
 

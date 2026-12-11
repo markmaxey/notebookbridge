@@ -4,11 +4,11 @@
 
 **Goal:** Implement domain models, service orchestration, and Playwright gateway extensions to programmatically trigger Google NotebookLM Audio Overview generation with customizable host profiles.
 
-**Architecture:** Introduces `PodcastHostProfile`, `AudioOverviewRequest`, and `AudioOverviewArtifactHandle` domain dataclasses in `src/notebooklm/domain/audio_studio.py`, an `AudioStudioService` orchestration layer in `src/notebooklm/services/audio_studio_service.py`, and a Playwright UI trigger adapter method in `src/notebooklm/adapters/playwright_gateway.py`. Tested strictly via executable Gherkin BDD (`pytest-bdd`).
+**Architecture:** Introduces `PodcastHostProfile`, `AudioOverviewRequest`, and `AudioOverviewArtifactHandle` domain dataclasses in [src/notebooklm/domain/audio_studio.py](src/notebookbridge/domain/audio_studio.py), an `AudioStudioService` orchestration layer in [src/notebooklm/services/audio_studio_service.py](src/notebookbridge/services/audio_studio_service.py), and a Playwright UI trigger adapter method in [src/notebooklm/adapters/playwright_gateway.py](src/notebookbridge/adapters/playwright_gateway.py). Tested strictly via executable Gherkin BDD (`pytest-bdd`).
 
 **Tech Stack:** Python 3.11+, `uv`, `pytest-bdd`, `tenacity`, `playwright`, `ty check`, `ruff`.
 
-**Spec:** `docs/superpowers/specs/2026-12-10-feat14-1-audio-overview-generation-spec.md`
+**Spec:** [docs/superpowers/specs/2026-12-10-feat14-1-audio-overview-generation-spec.md](docs/superpowers/specs/2026-12-10-feat14-1-audio-overview-generation-spec.md)
 
 ## Global Constraints
 - **Global BDD & Gherkin Standard:** All test suites must use executable Gherkin `.feature` files (`tests/features/*.feature`) and `pytest-bdd` step definitions (`tests/step_defs/test_*.py`).
@@ -22,19 +22,19 @@
 
 ---
 
-### Task 1: Domain Models for Audio Overview Studio (`src/notebooklm/domain/audio_studio.py`)
+### Task 1: Domain Models for Audio Overview Studio ([src/notebooklm/domain/audio_studio.py](src/notebookbridge/domain/audio_studio.py))
 
 **Files:**
-- Create: `src/notebooklm/domain/audio_studio.py`
-- Create: `tests/features/layer14_1_audio_studio.feature`
-- Create: `tests/step_defs/test_layer14_1_audio_studio.py`
+- Create: [src/notebooklm/domain/audio_studio.py](src/notebookbridge/domain/audio_studio.py)
+- Create: [tests/features/layer14_1_audio_studio.feature](tests/features/layer14_1_audio_studio.feature)
+- Create: [tests/step_defs/test_layer14_1_audio_studio.py](tests/step_defs/test_layer14_1_audio_studio.py)
 
 **Interfaces:**
 - Produces: `PodcastHostProfile(focus_prompt: str, tone: str, target_length_minutes: Optional[int], language: str)`
 - Produces: `AudioOverviewRequest(notebook_id: str, host_profile: PodcastHostProfile)`
 - Produces: `AudioOverviewArtifactHandle(artifact_id: str, notebook_id: str, host_profile: PodcastHostProfile, state: AudioGenerationState)`
 
-- [ ] **Step 1: Create the executable Gherkin feature file `tests/features/layer14_1_audio_studio.feature`**
+- [ ] **Step 1: Create the executable Gherkin feature file [tests/features/layer14_1_audio_studio.feature](tests/features/layer14_1_audio_studio.feature)**
 
 ```gherkin
 Feature: Feature 14.1 Audio Overview Generation & Custom Host Profile Adapter
@@ -51,7 +51,7 @@ Feature: Feature 14.1 Audio Overview Generation & Custom Host Profile Adapter
     And the generation completes successfully returning an Audio Overview artifact handle
 ```
 
-- [ ] **Step 2: Create the failing `pytest-bdd` step definition test `tests/step_defs/test_layer14_1_audio_studio.py`**
+- [ ] **Step 2: Create the failing `pytest-bdd` step definition test [tests/step_defs/test_layer14_1_audio_studio.py](tests/step_defs/test_layer14_1_audio_studio.py)**
 
 ```python
 from pytest_bdd import scenarios, given, when, then, parsers
@@ -121,7 +121,7 @@ def step_then_completed_handle(context: dict):
 Run: `uv run pytest tests/step_defs/test_layer14_1_audio_studio.py -v`
 Expected: FAIL with `ModuleNotFoundError: No module named 'notebooklm.domain.audio_studio'`
 
-- [ ] **Step 4: Implement `src/notebooklm/domain/audio_studio.py`**
+- [ ] **Step 4: Implement [src/notebooklm/domain/audio_studio.py](src/notebookbridge/domain/audio_studio.py)**
 
 ```python
 from dataclasses import dataclass, field
@@ -164,7 +164,7 @@ class AudioOverviewArtifactHandle:
     generation_time_seconds: float = 0.0
 ```
 
-- [ ] **Step 5: Implement `src/notebooklm/services/audio_studio_service.py`**
+- [ ] **Step 5: Implement [src/notebooklm/services/audio_studio_service.py](src/notebookbridge/services/audio_studio_service.py)**
 
 ```python
 import logging
@@ -220,17 +220,17 @@ git commit -m "feat(audio_studio): add domain models, service, and BDD tests for
 
 ---
 
-### Task 2: Playwright Gateway Extension for Audio Studio (`src/notebooklm/adapters/playwright_gateway.py`)
+### Task 2: Playwright Gateway Extension for Audio Studio ([src/notebooklm/adapters/playwright_gateway.py](src/notebookbridge/adapters/playwright_gateway.py))
 
 **Files:**
-- Modify: `src/notebooklm/adapters/playwright_gateway.py`
-- Modify: `tests/step_defs/test_layer14_1_audio_studio.py`
+- Modify: [src/notebooklm/adapters/playwright_gateway.py](src/notebookbridge/adapters/playwright_gateway.py)
+- Modify: [tests/step_defs/test_layer14_1_audio_studio.py](tests/step_defs/test_layer14_1_audio_studio.py)
 
 **Interfaces:**
 - Consumes: `PodcastHostProfile`, `AudioOverviewArtifactHandle`
 - Produces: `PlaywrightGateway.trigger_audio_overview(notebook_id: str, host_profile: PodcastHostProfile) -> AudioOverviewArtifactHandle`
 
-- [ ] **Step 1: Add unit/BDD test step in `tests/step_defs/test_layer14_1_audio_studio.py` to verify PlaywrightGateway method signature**
+- [ ] **Step 1: Add unit/BDD test step in [tests/step_defs/test_layer14_1_audio_studio.py](tests/step_defs/test_layer14_1_audio_studio.py) to verify PlaywrightGateway method signature**
 
 ```python
 def test_playwright_gateway_audio_overview_method_exists():
@@ -244,7 +244,7 @@ def test_playwright_gateway_audio_overview_method_exists():
 Run: `uv run pytest tests/step_defs/test_layer14_1_audio_studio.py -k test_playwright_gateway_audio_overview_method_exists -v`
 Expected: FAIL with `AssertionError: hasattr returned False`
 
-- [ ] **Step 3: Implement `trigger_audio_overview` method on `PlaywrightGateway` in `src/notebooklm/adapters/playwright_gateway.py`**
+- [ ] **Step 3: Implement `trigger_audio_overview` method on `PlaywrightGateway` in [src/notebooklm/adapters/playwright_gateway.py](src/notebookbridge/adapters/playwright_gateway.py)**
 
 Add `trigger_audio_overview` method with multi-selector locator fallback and state handle return.
 

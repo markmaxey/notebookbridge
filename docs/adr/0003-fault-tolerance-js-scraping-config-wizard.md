@@ -11,13 +11,13 @@ The NotebookLM ingestion software factory must be usable by any non-technical us
 
 ## Decision Outcome
 Chosen Options:
-1. **Interactive Configuration Wizard & External `config.json`**:
+1. **Interactive Configuration Wizard & External [config.json](config.json)**:
    - GUI First-Run Wizard allows users to configure inputs (directories, bookmark HTML files, seed URLs, personal profile).
    - Initial defaults pre-populated with baseline profile template (`user@example.com`).
 2. **Playwright Dynamic JS/CSS Scraper**:
    - Headless Playwright browser loads pages, executes JavaScript, waits for DOM rendering/network idle, and extracts fully rendered content.
 3. **Atomic Checkpointing & Resiliency Pipeline**:
-   - State written atomically to `state.json` after every document block.
+   - State written atomically to [state.json](state.json) after every document block.
    - Per-request exponential backoff (`tenacity`).
    - Unhandled file/URL errors quarantined in `errors.log` without breaking pipeline execution.
    - Interrupted runs resume seamlessly from the last saved checkpoint.

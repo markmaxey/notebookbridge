@@ -22,9 +22,9 @@ An automated, fault-tolerant, idempotent software factory for populating Google 
   - YouTube audio closed-captions and podcast RSS feed transcripts.
 - **High-Fidelity Tesseract OCR Engine**: Extracts text from scanned documents and images using `pytesseract` (`tessdata_best`) with OpenCV grayscale, adaptive thresholding, and deskew pre-processing.
 - **Smart Boilerplate & Logical Redundancy Cleaner**: Strips cookie consent notices, sidebars, headers, footers, and repeated paragraph clutter via `trafilatura` and BeautifulSoup4.
-- **Fault-Tolerant & Idempotent**: Atomic state checkpoints (`state.json`), exponential backoff retries (`tenacity`), circuit breakers, and an isolated `errors.log` quarantine ensure crashed runs resume cleanly.
+- **Fault-Tolerant & Idempotent**: Atomic state checkpoints ([state.json](state.json)), exponential backoff retries (`tenacity`), circuit breakers, and an isolated `errors.log` quarantine ensure crashed runs resume cleanly.
 - **Obsidian & Logseq Vault Export**: Generates structured, local Markdown archives (`~/NotebookLM_Archives/`) formatted with YAML front matter, sanitized filenames, and Obsidian `[[wikilinks]]`.
-- **100% PII Safe & Local-First**: Personal details remain local on your device; 1-click anonymized GitHub bug reporting URL generator with scrubbed support bundles (`diagnostics.zip`).
+- **100% PII Safe & Local-First**: Personal details remain local on your device; 1-click anonymized GitHub bug reporting URL generator with scrubbed support bundles ([diagnostics.zip](diagnostics.zip)).
 - **Package Distribution Matrix**: Native executables (.exe, .dmg), Docker containers (`ghcr.io`), `.deb`/`.rpm` Linux packages, `npm` wrappers, and SPDX SBOM metadata.
 
 ---
@@ -79,8 +79,8 @@ Detailed architectural documentation, C4 diagrams, and 4+1 View Models are locat
 
 ### Standalone Executables & Packages (Non-Technical Users)
 Download the latest v2.3.0 executable or package for your OS from [GitHub Releases](https://github.com/markmaxey/notebookbridge/releases):
-- **Windows**: `notebookbridge-windows-x64.exe` / `.msi`
-- **macOS**: `notebookbridge-macos.dmg`
+- **Windows**: [notebookbridge-windows-x64.exe](notebookbridge-windows-x64.exe) / `.msi`
+- **macOS**: [notebookbridge-macos.dmg](notebookbridge-macos.dmg)
 - **Linux**: `notebookbridge-linux-x64` / `.deb` / `.rpm`
 
 ### Source Installation (`uv` Package Manager)
@@ -115,11 +115,11 @@ uv run notebooklm wizard
 ```
 
 ### Key GUI Features:
-1. **Interactive Setup Wizard**: Step-by-step creation of your local `config.json` configuration profile with PII safety warnings.
+1. **Interactive Setup Wizard**: Step-by-step creation of your local [config.json](config.json) configuration profile with PII safety warnings.
 2. **Pre-Flight System Check**: One-click verification of network reachability, Playwright browser readiness, Tesseract OCR binaries, IMAP credentials, and available storage space.
 3. **Source Inspector**: Live preview of scanned text documents, word counts, token estimation, and header metadata prior to synchronization.
 4. **System Tray Integration**: Run background synchronization jobs minimized to your operating system taskbar/menu bar.
-5. **Support Bundle Exporter**: One-click generation of sanitized diagnostic archives (`diagnostics.zip`).
+5. **Support Bundle Exporter**: One-click generation of sanitized diagnostic archives ([diagnostics.zip](diagnostics.zip)).
 
 ---
 
@@ -171,7 +171,7 @@ All processed files are exported to `~/NotebookLM_Archives/` in clean Markdown f
 
 If you encounter issues:
 1. Run `uv run notebooklm export-diagnostics` (or click **Generate Support Bundle** in the GUI).
-2. Attach the generated PII-scrubbed `diagnostics.zip` when opening an issue on [GitHub Issues](https://github.com/markmaxey/notebookbridge/issues).
+2. Attach the generated PII-scrubbed [diagnostics.zip](diagnostics.zip) when opening an issue on [GitHub Issues](https://github.com/markmaxey/notebookbridge/issues).
 
 ---
 

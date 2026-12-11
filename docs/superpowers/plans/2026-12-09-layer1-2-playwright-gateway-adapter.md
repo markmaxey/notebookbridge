@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.11+, `playwright`, `pytest-bdd`, `pytest-mock`, `uv`.
 
-**Spec:** `docs/superpowers/specs/2026-12-09-egm-comprehensive-module-architecture.md`
+**Spec:** [docs/superpowers/specs/2026-12-09-egm-comprehensive-module-architecture.md](docs/superpowers/specs/2026-12-09-egm-comprehensive-module-architecture.md)
 
 ## Global Constraints
 
@@ -29,10 +29,10 @@
 ### Task 1: Add `playwright` Dependency & Define `NotebookLMGateway` Protocol
 
 **Files:**
-- Modify: `pyproject.toml`
-- Create: `src/notebooklm/domain/protocols.py`
-- Create: `tests/features/10_gateway_protocol.feature`
-- Create: `tests/step_defs/test_10_gateway_protocol.py`
+- Modify: [pyproject.toml](pyproject.toml)
+- Create: [src/notebooklm/domain/protocols.py](src/notebookbridge/domain/protocols.py)
+- Create: [tests/features/10_gateway_protocol.feature](tests/features/10_gateway_protocol.feature)
+- Create: [tests/step_defs/test_10_gateway_protocol.py](tests/step_defs/test_10_gateway_protocol.py)
 
 **Interfaces:**
 - Produces: `NotebookLMGateway` runtime checkable Protocol defining `authenticate()`, `select_notebook(name: str) -> str`, `upload_source(notebook_id: str, document: SourceDocument) -> str`, and `delete_source(notebook_id: str, remote_source_id: str) -> bool`.
@@ -40,11 +40,11 @@
 - [ ] **Step 1: Add `playwright` dependency via `uv`**
 
 Run: `uv add playwright`
-Expected: `playwright` added to `pyproject.toml`.
+Expected: `playwright` added to [pyproject.toml](pyproject.toml).
 
 - [ ] **Step 2: Write failing BDD test feature for `NotebookLMGateway` protocol**
 
-Create `tests/features/10_gateway_protocol.feature`:
+Create [tests/features/10_gateway_protocol.feature](tests/features/10_gateway_protocol.feature):
 ```gherkin
 Feature: NotebookLM Gateway Protocol Definition
   Scenario: Verifying protocol implementation compliance
@@ -52,16 +52,16 @@ Feature: NotebookLM Gateway Protocol Definition
     Then it should satisfy the NotebookLMGateway runtime protocol check
 ```
 
-- [ ] **Step 3: Implement step definitions in `tests/step_defs/test_10_gateway_protocol.py`**
+- [ ] **Step 3: Implement step definitions in [tests/step_defs/test_10_gateway_protocol.py](tests/step_defs/test_10_gateway_protocol.py)**
 
-Create `tests/step_defs/test_10_gateway_protocol.py`.
+Create [tests/step_defs/test_10_gateway_protocol.py](tests/step_defs/test_10_gateway_protocol.py).
 
 - [ ] **Step 4: Run test to verify it fails**
 
 Run: `uv run pytest tests/step_defs/test_10_gateway_protocol.py`
 Expected: FAIL (module `notebooklm.domain.protocols` not found)
 
-- [ ] **Step 5: Implement `NotebookLMGateway` protocol in `src/notebooklm/domain/protocols.py`**
+- [ ] **Step 5: Implement `NotebookLMGateway` protocol in [src/notebooklm/domain/protocols.py](src/notebookbridge/domain/protocols.py)**
 
 Define `NotebookLMGateway` with `@runtime_checkable` `Protocol`.
 
@@ -82,17 +82,17 @@ git commit -m "feat(domain): define NotebookLMGateway protocol and add playwrigh
 ### Task 2: Implement `PlaywrightNotebookLMGateway` Adapter
 
 **Files:**
-- Create: `src/notebooklm/adapters/playwright_gateway.py`
-- Create: `tests/features/11_playwright_gateway.feature`
-- Create: `tests/step_defs/test_11_playwright_gateway.py`
+- Create: [src/notebooklm/adapters/playwright_gateway.py](src/notebookbridge/adapters/playwright_gateway.py)
+- Create: [tests/features/11_playwright_gateway.feature](tests/features/11_playwright_gateway.feature)
+- Create: [tests/step_defs/test_11_playwright_gateway.py](tests/step_defs/test_11_playwright_gateway.py)
 
 **Interfaces:**
-- Consumes: `NotebookLMGateway` (`src/notebooklm/domain/protocols.py`), `SourceDocument` (`src/notebooklm/domain/models.py`)
+- Consumes: `NotebookLMGateway` ([src/notebooklm/domain/protocols.py](src/notebookbridge/domain/protocols.py)), `SourceDocument` ([src/notebooklm/domain/models.py](src/notebookbridge/domain/models.py))
 - Produces: `PlaywrightNotebookLMGateway(user_data_dir: str | Path = "~/.config/notebooklm/playwright", headless: bool = True)` implementing `NotebookLMGateway`.
 
 - [ ] **Step 1: Write failing BDD feature for `PlaywrightNotebookLMGateway`**
 
-Create `tests/features/11_playwright_gateway.feature`:
+Create [tests/features/11_playwright_gateway.feature](tests/features/11_playwright_gateway.feature):
 ```gherkin
 Feature: Playwright NotebookLM Gateway Adapter
   Scenario: Uploading a source document via mock Playwright page
@@ -102,16 +102,16 @@ Feature: Playwright NotebookLM Gateway Adapter
     And the browser context should be cleaned up on close
 ```
 
-- [ ] **Step 2: Implement step definitions in `tests/step_defs/test_11_playwright_gateway.py`**
+- [ ] **Step 2: Implement step definitions in [tests/step_defs/test_11_playwright_gateway.py](tests/step_defs/test_11_playwright_gateway.py)**
 
-Create `tests/step_defs/test_11_playwright_gateway.py`.
+Create [tests/step_defs/test_11_playwright_gateway.py](tests/step_defs/test_11_playwright_gateway.py).
 
 - [ ] **Step 3: Run test to verify it fails**
 
 Run: `uv run pytest tests/step_defs/test_11_playwright_gateway.py`
 Expected: FAIL (module `notebooklm.adapters.playwright_gateway` not found)
 
-- [ ] **Step 4: Implement `PlaywrightNotebookLMGateway` in `src/notebooklm/adapters/playwright_gateway.py`**
+- [ ] **Step 4: Implement `PlaywrightNotebookLMGateway` in [src/notebooklm/adapters/playwright_gateway.py](src/notebookbridge/adapters/playwright_gateway.py)**
 
 Implement `PlaywrightNotebookLMGateway` class using `playwright.sync_api`.
 

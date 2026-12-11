@@ -15,7 +15,7 @@ Chosen Options:
    - Performs automated pre-checks for internet access, disk space, Playwright browser status, Tesseract OCR initialization, and IMAP server ping.
    - Validates user PII configuration formats (valid email regex for `user@example.com` / `user2@example.com`, required name fields, IMAP credentials) before pipeline start.
 2. **Sync History & Activity Dashboard (`SyncHistoryRepository`)**:
-   - Persists execution metrics (`history.json`) and displays run history, document counts, word totals, and scheduled run times in the GUI.
+   - Persists execution metrics ([history.json](history.json)) and displays run history, document counts, word totals, and scheduled run times in the GUI.
 3. **PII-Scrubbed Config Exporter & Importer**:
    - Provides 1-click export/import of pipeline setups (`.json`), stripping all personal info (`Name`, `Email`, passwords) on export to ensure safe sharing.
 

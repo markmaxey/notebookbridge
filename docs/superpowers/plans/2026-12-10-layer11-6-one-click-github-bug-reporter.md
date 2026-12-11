@@ -1,14 +1,14 @@
 # Implementation Plan: Layer 11.6 1-Click PII-Scrubbed GitHub Bug Reporter
 
 ## Overview
-Implement `GitHubBugReporter` in `src/notebooklm/cli/bug_reporter.py` to generate 1-click PII-scrubbed GitHub bug reports and pre-filled issue creation URLs.
+Implement `GitHubBugReporter` in [src/notebooklm/cli/bug_reporter.py](src/notebookbridge/cli/bug_reporter.py) to generate 1-click PII-scrubbed GitHub bug reports and pre-filled issue creation URLs.
 
 ## Requirements & Standards
-- BDD standard: executable Gherkin `.feature` file (`tests/features/layer11_6_bug_reporter.feature`) and `pytest-bdd` step definitions (`tests/step_defs/test_layer11_6_bug_reporter.py`).
+- BDD standard: executable Gherkin `.feature` file ([tests/features/layer11_6_bug_reporter.feature](tests/features/layer11_6_bug_reporter.feature)) and `pytest-bdd` step definitions ([tests/step_defs/test_layer11_6_bug_reporter.py](tests/step_defs/test_layer11_6_bug_reporter.py)).
 - Verification: `uv run pytest`, `uv run ty check`, `uv run ruff check .` must pass.
 
 ## Task 1: GitHubBugReporter Core Implementation
-- File: `src/notebooklm/cli/bug_reporter.py`
+- File: [src/notebooklm/cli/bug_reporter.py](src/notebookbridge/cli/bug_reporter.py)
 - Features:
   - `GitHubBugReporter`:
     - `collect_system_context() -> dict[str, Any]` (OS, Python version, NotebookBridge version, system arch)
@@ -21,5 +21,5 @@ Implement `GitHubBugReporter` in `src/notebooklm/cli/bug_reporter.py` to generat
   - CLI integration function: `create_bug_report(...)`.
 
 ## Task 2: BDD Test Suite
-- Feature: `tests/features/layer11_6_bug_reporter.feature`
-- Step Defs: `tests/step_defs/test_layer11_6_bug_reporter.py`
+- Feature: [tests/features/layer11_6_bug_reporter.feature](tests/features/layer11_6_bug_reporter.feature)
+- Step Defs: [tests/step_defs/test_layer11_6_bug_reporter.py](tests/step_defs/test_layer11_6_bug_reporter.py)

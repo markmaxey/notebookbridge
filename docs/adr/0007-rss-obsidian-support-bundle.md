@@ -18,7 +18,7 @@ Chosen Options:
 3. **Rejection of Pre-Summarization**:
    - Explicitly omits local LLM pre-summarization to allow NotebookLM's native Gemini model to operate on uncompromised raw text.
 4. **1-Click PII-Free Diagnostic Log Packager**:
-   - Desktop GUI button generates `diagnostics.zip` containing scrubbed system metadata, `errors.log`, and sanitised config, strictly containing zero PII or private document text.
+   - Desktop GUI button generates [diagnostics.zip](diagnostics.zip) containing scrubbed system metadata, `errors.log`, and sanitised config, strictly containing zero PII or private document text.
 
 ## Status
 Accepted.

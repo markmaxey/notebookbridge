@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.11+, `pytest`, `pytest-bdd`, `trafilatura` / `beautifulsoup4`, `ty` (type checking), `ruff`.
 
-**Spec:** `docs/superpowers/specs/2026-12-10-v1-3-0-notebooklm-ingestion-design.md`
+**Spec:** [docs/superpowers/specs/2026-12-10-v1-3-0-notebooklm-ingestion-design.md](docs/superpowers/specs/2026-12-10-v1-3-0-notebooklm-ingestion-design.md)
 
 ## Global Constraints
 
@@ -29,16 +29,16 @@
 ### Task 1: Web Boilerplate & Layout Noise Scrubber (`BoilerplateFilter`)
 
 **Files:**
-- Create: `src/notebooklm/extractors/boilerplate_filter.py`
-- Create: `tests/features/42_boilerplate_filter.feature`
-- Create: `tests/step_defs/test_42_boilerplate_filter.py`
+- Create: [src/notebooklm/extractors/boilerplate_filter.py](src/notebookbridge/extractors/boilerplate_filter.py)
+- Create: [tests/features/42_boilerplate_filter.feature](tests/features/42_boilerplate_filter.feature)
+- Create: [tests/step_defs/test_42_boilerplate_filter.py](tests/step_defs/test_42_boilerplate_filter.py)
 
 **Interfaces:**
 - Produces: `BoilerplateFilter.clean_html(raw_html: str, url: str | None = None) -> str`
 
 - [ ] **Step 1: Write BDD Feature File**
 
-Create `tests/features/42_boilerplate_filter.feature`:
+Create [tests/features/42_boilerplate_filter.feature](tests/features/42_boilerplate_filter.feature):
 ```gherkin
 Feature: Automated Web Boilerplate & Noise Scrubber
   Scenario: Stripping web page layout clutter and preserving core content
@@ -50,7 +50,7 @@ Feature: Automated Web Boilerplate & Noise Scrubber
 
 - [ ] **Step 2: Write failing BDD step definitions test**
 
-Create `tests/step_defs/test_42_boilerplate_filter.py`:
+Create [tests/step_defs/test_42_boilerplate_filter.py](tests/step_defs/test_42_boilerplate_filter.py):
 ```python
 from pytest_bdd import given, parsers, scenarios, then, when
 from notebooklm.extractors.boilerplate_filter import BoilerplateFilter
@@ -99,7 +99,7 @@ def verify_noise_stripped(clean_text: str) -> None:
 Run: `uv run pytest tests/step_defs/test_42_boilerplate_filter.py`
 Expected: FAIL (ModuleNotFoundError or AttributeError)
 
-- [ ] **Step 4: Implement `BoilerplateFilter` in `src/notebooklm/extractors/boilerplate_filter.py`**
+- [ ] **Step 4: Implement `BoilerplateFilter` in [src/notebooklm/extractors/boilerplate_filter.py](src/notebookbridge/extractors/boilerplate_filter.py)**
 
 ```python
 """Boilerplate filter for stripping web page navigation, ads, and layout noise."""
@@ -164,9 +164,9 @@ git commit -m "feat(extractors): implement BoilerplateFilter and BDD feature 42"
 ### Task 2: Cross-Run Source Content Deduplication Engine (`DeduplicationService`)
 
 **Files:**
-- Create: `src/notebooklm/services/deduplication_service.py`
-- Create: `tests/features/43_deduplication_service.feature`
-- Create: `tests/step_defs/test_43_deduplication_service.py`
+- Create: [src/notebooklm/services/deduplication_service.py](src/notebookbridge/services/deduplication_service.py)
+- Create: [tests/features/43_deduplication_service.feature](tests/features/43_deduplication_service.feature)
+- Create: [tests/step_defs/test_43_deduplication_service.py](tests/step_defs/test_43_deduplication_service.py)
 
 **Interfaces:**
 - Consumes: `SourceDocument`, `IngestionState`
@@ -174,7 +174,7 @@ git commit -m "feat(extractors): implement BoilerplateFilter and BDD feature 42"
 
 - [ ] **Step 1: Write BDD Feature File**
 
-Create `tests/features/43_deduplication_service.feature`:
+Create [tests/features/43_deduplication_service.feature](tests/features/43_deduplication_service.feature):
 ```gherkin
 Feature: Cross-Run Source Content Deduplication
   Scenario: Detecting duplicate documents across ingestion runs
@@ -186,7 +186,7 @@ Feature: Cross-Run Source Content Deduplication
 
 - [ ] **Step 2: Write failing BDD step definitions test**
 
-Create `tests/step_defs/test_43_deduplication_service.py`:
+Create [tests/step_defs/test_43_deduplication_service.py](tests/step_defs/test_43_deduplication_service.py):
 ```python
 from pytest_bdd import given, scenarios, then, when
 from notebooklm.domain.models import SourceDocument
@@ -233,7 +233,7 @@ def verify_duplicate(is_dup: bool) -> None:
 Run: `uv run pytest tests/step_defs/test_43_deduplication_service.py`
 Expected: FAIL
 
-- [ ] **Step 4: Implement `DeduplicationService` in `src/notebooklm/services/deduplication_service.py`**
+- [ ] **Step 4: Implement `DeduplicationService` in [src/notebooklm/services/deduplication_service.py](src/notebookbridge/services/deduplication_service.py)**
 
 ```python
 """Deduplication service for detecting duplicate sources before sync."""
@@ -281,9 +281,9 @@ git commit -m "feat(services): implement DeduplicationService and BDD feature 43
 ### Task 3: Smart Notebook Bundle & Capacity Optimizer (`BundleOptimizer`)
 
 **Files:**
-- Create: `src/notebooklm/services/bundle_optimizer.py`
-- Create: `tests/features/44_bundle_optimizer.feature`
-- Create: `tests/step_defs/test_44_bundle_optimizer.py`
+- Create: [src/notebooklm/services/bundle_optimizer.py](src/notebookbridge/services/bundle_optimizer.py)
+- Create: [tests/features/44_bundle_optimizer.feature](tests/features/44_bundle_optimizer.feature)
+- Create: [tests/step_defs/test_44_bundle_optimizer.py](tests/step_defs/test_44_bundle_optimizer.py)
 
 **Interfaces:**
 - Consumes: `list[SourceDocument]`
@@ -291,7 +291,7 @@ git commit -m "feat(services): implement DeduplicationService and BDD feature 43
 
 - [ ] **Step 1: Write BDD Feature File**
 
-Create `tests/features/44_bundle_optimizer.feature`:
+Create [tests/features/44_bundle_optimizer.feature](tests/features/44_bundle_optimizer.feature):
 ```gherkin
 Feature: Smart Notebook Bundle & Capacity Optimizer
   Scenario: Packaging multiple small documents into optimal capacity bundles
@@ -302,7 +302,7 @@ Feature: Smart Notebook Bundle & Capacity Optimizer
 
 - [ ] **Step 2: Write failing BDD step definitions test**
 
-Create `tests/step_defs/test_44_bundle_optimizer.py`:
+Create [tests/step_defs/test_44_bundle_optimizer.py](tests/step_defs/test_44_bundle_optimizer.py):
 ```python
 from pytest_bdd import given, scenarios, then, when
 from notebooklm.domain.models import SourceDocument, ConsolidatedSource
@@ -344,7 +344,7 @@ def verify_single_bundle(bundles: list[ConsolidatedSource]) -> None:
 Run: `uv run pytest tests/step_defs/test_44_bundle_optimizer.py`
 Expected: FAIL
 
-- [ ] **Step 4: Implement `BundleOptimizer` in `src/notebooklm/services/bundle_optimizer.py`**
+- [ ] **Step 4: Implement `BundleOptimizer` in [src/notebooklm/services/bundle_optimizer.py](src/notebookbridge/services/bundle_optimizer.py)**
 
 ```python
 """Bundle optimizer for consolidating source documents into NotebookLM capacity bundles."""

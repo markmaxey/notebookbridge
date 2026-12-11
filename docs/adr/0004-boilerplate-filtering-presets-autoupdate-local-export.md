@@ -14,8 +14,8 @@ Chosen Options:
 1. **Intelligent Web Boilerplate Cleaning (`trafilatura` / `readability`)**:
    - Integrates `trafilatura` into the extraction pipeline to remove cookie banners, site headers, sidebars, and ads before passing text to `ConsolidationService`.
 2. **Anonymized Example Templates in Git (`examples/`)**:
-   - Commit sanitized example configurations (`examples/bible_ingest.json`, `examples/bookmarks_ingest.json`, `examples/personal_docs.json`) using placeholders (`YOUR_NAME`, `YOUR_EMAIL`).
-   - Store real user configuration locally in `.env` / `config.json` (gitignored).
+   - Commit sanitized example configurations ([examples/bible_ingest.json](examples/bible_ingest.json), [examples/bookmarks_ingest.json](examples/bookmarks_ingest.json), [examples/personal_docs.json](examples/personal_docs.json)) using placeholders (`YOUR_NAME`, `YOUR_EMAIL`).
+   - Store real user configuration locally in `.env` / [config.json](config.json) (gitignored).
 3. **Local Markdown Knowledge Base Archive**:
    - Save clean, metadata-enriched Markdown files to a local export directory (`~/NotebookLM_Archives/`) and optional `.zip` archives.
 4. **GitHub Release Auto-Updater**:

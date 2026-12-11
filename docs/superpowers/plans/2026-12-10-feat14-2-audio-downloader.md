@@ -4,11 +4,11 @@
 
 **Goal:** Implement domain data structures and downloader service orchestration to download generated Audio Overview MP3/WAV files and synchronized transcripts to local archives.
 
-**Architecture:** Extends `src/notebooklm/domain/audio_studio.py` with `TranscriptSegment` and `AudioDownloadArtifact` dataclasses, introduces `AudioDownloaderService` in `src/notebooklm/services/audio_downloader.py`, and adds `download_audio_and_transcript` gateway logic. Tested strictly via executable Gherkin BDD (`pytest-bdd`).
+**Architecture:** Extends [src/notebooklm/domain/audio_studio.py](src/notebookbridge/domain/audio_studio.py) with `TranscriptSegment` and `AudioDownloadArtifact` dataclasses, introduces `AudioDownloaderService` in [src/notebooklm/services/audio_downloader.py](src/notebookbridge/services/audio_downloader.py), and adds `download_audio_and_transcript` gateway logic. Tested strictly via executable Gherkin BDD (`pytest-bdd`).
 
 **Tech Stack:** Python 3.11+, `uv`, `pytest-bdd`, `pathlib`, `ty check`, `ruff`.
 
-**Spec:** `docs/superpowers/specs/2026-12-10-feat14-2-audio-downloader-spec.md`
+**Spec:** [docs/superpowers/specs/2026-12-10-feat14-2-audio-downloader-spec.md](docs/superpowers/specs/2026-12-10-feat14-2-audio-downloader-spec.md)
 
 ## Global Constraints
 - **Global BDD Standard:** Executable Gherkin `.feature` files (`tests/features/*.feature`) and `pytest-bdd` step definitions (`tests/step_defs/test_*.py`).
@@ -21,20 +21,20 @@
 
 ---
 
-### Task 1: Domain Extensions & Downloader Service (`src/notebooklm/services/audio_downloader.py`)
+### Task 1: Domain Extensions & Downloader Service ([src/notebooklm/services/audio_downloader.py](src/notebookbridge/services/audio_downloader.py))
 
 **Files:**
-- Modify: `src/notebooklm/domain/audio_studio.py`
-- Create: `src/notebooklm/services/audio_downloader.py`
-- Create: `tests/features/layer14_2_audio_downloader.feature`
-- Create: `tests/step_defs/test_layer14_2_audio_downloader.py`
+- Modify: [src/notebooklm/domain/audio_studio.py](src/notebookbridge/domain/audio_studio.py)
+- Create: [src/notebooklm/services/audio_downloader.py](src/notebookbridge/services/audio_downloader.py)
+- Create: [tests/features/layer14_2_audio_downloader.feature](tests/features/layer14_2_audio_downloader.feature)
+- Create: [tests/step_defs/test_layer14_2_audio_downloader.py](tests/step_defs/test_layer14_2_audio_downloader.py)
 
 **Interfaces:**
 - Produces: `TranscriptSegment(speaker: str, start_time_seconds: float, end_time_seconds: float, text: str)`
 - Produces: `AudioDownloadArtifact(artifact_id: str, audio_path: str, transcript_path: str, file_size_bytes: int, transcript_segments: list[TranscriptSegment])`
 - Produces: `AudioDownloaderService.download(handle: AudioOverviewArtifactHandle, output_dir: str | pathlib.Path) -> AudioDownloadArtifact`
 
-- [ ] **Step 1: Create the executable Gherkin feature file `tests/features/layer14_2_audio_downloader.feature`**
+- [ ] **Step 1: Create the executable Gherkin feature file [tests/features/layer14_2_audio_downloader.feature](tests/features/layer14_2_audio_downloader.feature)**
 
 ```gherkin
 Feature: Feature 14.2 Multimodal Studio Audio & Transcript Downloader
@@ -50,7 +50,7 @@ Feature: Feature 14.2 Multimodal Studio Audio & Transcript Downloader
     And the download result returns paths to both audio and transcript local files
 ```
 
-- [ ] **Step 2: Create failing `pytest-bdd` step definition test `tests/step_defs/test_layer14_2_audio_downloader.py`**
+- [ ] **Step 2: Create failing `pytest-bdd` step definition test [tests/step_defs/test_layer14_2_audio_downloader.py](tests/step_defs/test_layer14_2_audio_downloader.py)**
 
 ```python
 from pytest_bdd import scenarios, given, when, then, parsers
@@ -127,11 +127,11 @@ def step_then_download_result_paths(context: dict):
 Run: `uv run pytest tests/step_defs/test_layer14_2_audio_downloader.py -v`
 Expected: FAIL with `ModuleNotFoundError: No module named 'notebooklm.services.audio_downloader'`
 
-- [ ] **Step 4: Extend `src/notebooklm/domain/audio_studio.py` with `TranscriptSegment` and `AudioDownloadArtifact`**
+- [ ] **Step 4: Extend [src/notebooklm/domain/audio_studio.py](src/notebookbridge/domain/audio_studio.py) with `TranscriptSegment` and `AudioDownloadArtifact`**
 
-Add dataclasses to `src/notebooklm/domain/audio_studio.py`.
+Add dataclasses to [src/notebooklm/domain/audio_studio.py](src/notebookbridge/domain/audio_studio.py).
 
-- [ ] **Step 5: Implement `src/notebooklm/services/audio_downloader.py`**
+- [ ] **Step 5: Implement [src/notebooklm/services/audio_downloader.py](src/notebookbridge/services/audio_downloader.py)**
 
 ```python
 import logging

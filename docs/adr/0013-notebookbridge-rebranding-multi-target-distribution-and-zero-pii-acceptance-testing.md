@@ -26,7 +26,7 @@ Accepted.
 - **Positive**:
   - Rebranded bounded context and public identity to **NotebookBridge**.
   - Non-technical users can launch from Desktop/Start Menu icons and follow visual bookmark/credential wizards.
-  - Developers can run unmocked live E2E tests using isolated `.env` configurations created by `scripts/setup_test_config.py` without risk of leaking credentials.
+  - Developers can run unmocked live E2E tests using isolated `.env` configurations created by [scripts/setup_test_config.py](scripts/setup_test_config.py) without risk of leaking credentials.
   - Enterprise distribution supported via Docker, RPM, DEB, NPM, and SBOM.
   - Multi-target AI knowledge tool integration enabled through `TargetProvider` protocol.
 

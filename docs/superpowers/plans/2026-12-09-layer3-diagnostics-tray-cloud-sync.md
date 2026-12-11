@@ -4,11 +4,11 @@
 
 **Goal:** Implement Layer 3 background operations, observability (PII-free diagnostic support bundle exporter), system tray adapter with background scheduler, and opt-in cloud sync/multi-account profile gateway.
 
-**Architecture:** Build clean, modular utilities and adapters (`src/notebooklm/utils/diagnostics.py`, `src/notebooklm/gui/diagnostics.py`, `src/notebooklm/adapters/tray_scheduler.py`, `src/notebooklm/adapters/cloud_sync.py`) adhering to domain-driven layer isolation, Python 3.11+ type safety (`ty check`), and Ruff linting standards.
+**Architecture:** Build clean, modular utilities and adapters ([src/notebooklm/utils/diagnostics.py](src/notebookbridge/utils/diagnostics.py), [src/notebooklm/gui/diagnostics.py](src/notebookbridge/gui/diagnostics.py), [src/notebooklm/adapters/tray_scheduler.py](src/notebookbridge/adapters/tray_scheduler.py), [src/notebooklm/adapters/cloud_sync.py](src/notebookbridge/adapters/cloud_sync.py)) adhering to domain-driven layer isolation, Python 3.11+ type safety (`ty check`), and Ruff linting standards.
 
 **Tech Stack:** Python 3.11+, `zipfile`, `logging`, `threading`, `pathlib`, `pytest-bdd`, `ty`, `ruff`.
 
-**Spec:** `docs/superpowers/specs/2026-12-09-egm-comprehensive-module-architecture.md`
+**Spec:** [docs/superpowers/specs/2026-12-09-egm-comprehensive-module-architecture.md](docs/superpowers/specs/2026-12-09-egm-comprehensive-module-architecture.md)
 
 ## Global Constraints
 
@@ -31,22 +31,22 @@
 ### Task 1: Epic 3.1 - PII-Free Diagnostic Support Exporter
 
 **Files:**
-- Create: `src/notebooklm/utils/__init__.py`
-- Create: `src/notebooklm/utils/diagnostics.py`
-- Create: `src/notebooklm/gui/diagnostics.py`
-- Test Feature: `tests/features/23_diagnostics.feature`
-- Test Step Defs: `tests/step_defs/test_23_diagnostics.py`
+- Create: [src/notebooklm/utils/__init__.py](src/notebookbridge/utils/__init__.py)
+- Create: [src/notebooklm/utils/diagnostics.py](src/notebookbridge/utils/diagnostics.py)
+- Create: [src/notebooklm/gui/diagnostics.py](src/notebookbridge/gui/diagnostics.py)
+- Test Feature: [tests/features/23_diagnostics.feature](tests/features/23_diagnostics.feature)
+- Test Step Defs: [tests/step_defs/test_23_diagnostics.py](tests/step_defs/test_23_diagnostics.py)
 
 **Interfaces:**
 - `sanitize_pii(text: str) -> str`: Scrubs emails (`[\w\.-]+@[\w\.-]+`), auth tokens (`Bearer [A-Za-z0-9_-]+`), secret keys (`key-[A-Za-z0-9]+`), and home path prefixes (`/home/...` or `C:\Users\...`).
 - `DiagnosticExporter`:
   - `collect_system_info() -> dict[str, Any]`: Returns Python version, OS platform, package name/version, scrubbed configuration settings.
-  - `export_bundle(output_zip_path: pathlib.Path, log_file_path: pathlib.Path | None = None) -> pathlib.Path`: Generates a zip archive containing `system_info.json` and sanitized `errors.log`.
+  - `export_bundle(output_zip_path: pathlib.Path, log_file_path: pathlib.Path | None = None) -> pathlib.Path`: Generates a zip archive containing [system_info.json](system_info.json) and sanitized `errors.log`.
 - `export_diagnostics_gui_action(destination_dir: pathlib.Path) -> pathlib.Path`: GUI helper that executes export and returns output file path.
 
 - [ ] **Step 1: Write the failing Gherkin feature and step definitions**
 
-Create `tests/features/23_diagnostics.feature`:
+Create [tests/features/23_diagnostics.feature](tests/features/23_diagnostics.feature):
 ```gherkin
 Feature: PII-Free Diagnostic Support Exporter
   Scenario: Exporting diagnostic bundle scrubs sensitive PII and creates zip archive
@@ -58,14 +58,14 @@ Feature: PII-Free Diagnostic Support Exporter
     And errors.log inside the archive should have "Bearer secret123" replaced with "[REDACTED_TOKEN]"
 ```
 
-Create `tests/step_defs/test_23_diagnostics.py` mapping Gherkin steps to `notebooklm.utils.diagnostics`.
+Create [tests/step_defs/test_23_diagnostics.py](tests/step_defs/test_23_diagnostics.py) mapping Gherkin steps to `notebooklm.utils.diagnostics`.
 
 - [ ] **Step 2: Run test to verify it fails**
 
 Run: `uv run pytest tests/step_defs/test_23_diagnostics.py`
 Expected: FAIL (Module `notebooklm.utils.diagnostics` not found)
 
-- [ ] **Step 3: Implement `src/notebooklm/utils/diagnostics.py` and `src/notebooklm/gui/diagnostics.py`**
+- [ ] **Step 3: Implement [src/notebooklm/utils/diagnostics.py](src/notebookbridge/utils/diagnostics.py) and [src/notebooklm/gui/diagnostics.py](src/notebookbridge/gui/diagnostics.py)**
 
 Implement PII sanitization regexes, system metadata collector, zip builder, and GUI helper function.
 
@@ -91,9 +91,9 @@ git commit -m "feat(diagnostics): add PII-free diagnostic support bundle exporte
 ### Task 2: Epic 3.2 - System Tray Adapter & Background Scheduler
 
 **Files:**
-- Create: `src/notebooklm/adapters/tray_scheduler.py`
-- Test Feature: `tests/features/24_tray_scheduler.feature`
-- Test Step Defs: `tests/step_defs/test_24_tray_scheduler.py`
+- Create: [src/notebooklm/adapters/tray_scheduler.py](src/notebookbridge/adapters/tray_scheduler.py)
+- Test Feature: [tests/features/24_tray_scheduler.feature](tests/features/24_tray_scheduler.feature)
+- Test Step Defs: [tests/step_defs/test_24_tray_scheduler.py](tests/step_defs/test_24_tray_scheduler.py)
 
 **Interfaces:**
 - `TraySchedulerStatus` (Enum: `STOPPED`, `RUNNING`, `PAUSED`)
@@ -113,7 +113,7 @@ git commit -m "feat(diagnostics): add PII-free diagnostic support bundle exporte
 
 - [ ] **Step 1: Write the failing Gherkin feature and step definitions**
 
-Create `tests/features/24_tray_scheduler.feature`:
+Create [tests/features/24_tray_scheduler.feature](tests/features/24_tray_scheduler.feature):
 ```gherkin
 Feature: System Tray Adapter and Background Scheduler
   Scenario: Scheduler executes background sync callback periodically
@@ -132,14 +132,14 @@ Feature: System Tray Adapter and Background Scheduler
     Then the notification handler should receive title "Sync Complete" and message "Synced 5 files"
 ```
 
-Create `tests/step_defs/test_24_tray_scheduler.py` mapping Gherkin steps to `notebooklm.adapters.tray_scheduler`.
+Create [tests/step_defs/test_24_tray_scheduler.py](tests/step_defs/test_24_tray_scheduler.py) mapping Gherkin steps to `notebooklm.adapters.tray_scheduler`.
 
 - [ ] **Step 2: Run test to verify it fails**
 
 Run: `uv run pytest tests/step_defs/test_24_tray_scheduler.py`
 Expected: FAIL (Module `notebooklm.adapters.tray_scheduler` not found)
 
-- [ ] **Step 3: Implement `src/notebooklm/adapters/tray_scheduler.py`**
+- [ ] **Step 3: Implement [src/notebooklm/adapters/tray_scheduler.py](src/notebookbridge/adapters/tray_scheduler.py)**
 
 Implement thread-safe background scheduler with status lifecycle management, mutex locks, and system tray wrapper adapter.
 
@@ -165,9 +165,9 @@ git commit -m "feat(scheduler): add system tray adapter and background scheduler
 ### Task 3: Epic 3.5 - Optional Cloud Sync & Multi-Account Profile Gateway
 
 **Files:**
-- Create: `src/notebooklm/adapters/cloud_sync.py`
-- Test Feature: `tests/features/25_cloud_sync.feature`
-- Test Step Defs: `tests/step_defs/test_25_cloud_sync.py`
+- Create: [src/notebooklm/adapters/cloud_sync.py](src/notebookbridge/adapters/cloud_sync.py)
+- Test Feature: [tests/features/25_cloud_sync.feature](tests/features/25_cloud_sync.feature)
+- Test Step Defs: [tests/step_defs/test_25_cloud_sync.py](tests/step_defs/test_25_cloud_sync.py)
 
 **Interfaces:**
 - `AccountProfile` (dataclass):
@@ -191,7 +191,7 @@ git commit -m "feat(scheduler): add system tray adapter and background scheduler
 
 - [ ] **Step 1: Write the failing Gherkin feature and step definitions**
 
-Create `tests/features/25_cloud_sync.feature`:
+Create [tests/features/25_cloud_sync.feature](tests/features/25_cloud_sync.feature):
 ```gherkin
 Feature: Optional Cloud Sync and Multi-Account Profile Gateway
   Scenario: Cloud sync is disabled by default
@@ -208,14 +208,14 @@ Feature: Optional Cloud Sync and Multi-Account Profile Gateway
     And the files should exist in the cloud target directory
 ```
 
-Create `tests/step_defs/test_25_cloud_sync.py` mapping Gherkin steps to `notebooklm.adapters.cloud_sync`.
+Create [tests/step_defs/test_25_cloud_sync.py](tests/step_defs/test_25_cloud_sync.py) mapping Gherkin steps to `notebooklm.adapters.cloud_sync`.
 
 - [ ] **Step 2: Run test to verify it fails**
 
 Run: `uv run pytest tests/step_defs/test_25_cloud_sync.py`
 Expected: FAIL (Module `notebooklm.adapters.cloud_sync` not found)
 
-- [ ] **Step 3: Implement `src/notebooklm/adapters/cloud_sync.py`**
+- [ ] **Step 3: Implement [src/notebooklm/adapters/cloud_sync.py](src/notebookbridge/adapters/cloud_sync.py)**
 
 Implement multi-account profile registry, state isolation, and optional archive cloud sync copying gateway.
 

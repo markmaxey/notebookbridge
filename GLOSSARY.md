@@ -80,11 +80,11 @@ A post-pruning consolidation process that re-packages remaining valid `SourceDoc
 
 #### Resumable Session Checkpoint Engine (Domain Service / Fault Tolerance)
 
-A session state recovery component (`session_recovery.py`) that saves granular, atomic document processing checkpoints into `session_checkpoint.json` during ingestion runs, validates pipeline configuration hashes (`config_hash`), detects interrupted execution states (due to network drops, system restarts, or user pauses), auto-purges stale checkpoints after 24 hours or successful completion, and allows users to resume from the exact point of interruption without duplicate fetches.
+A session state recovery component ([session_recovery.py](src/notebookbridge/services/session_recovery.py)) that saves granular, atomic document processing checkpoints into [session_checkpoint.json](session_checkpoint.json) during ingestion runs, validates pipeline configuration hashes (`config_hash`), detects interrupted execution states (due to network drops, system restarts, or user pauses), auto-purges stale checkpoints after 24 hours or successful completion, and allows users to resume from the exact point of interruption without duplicate fetches.
 
 #### Session Checkpoint State (Value Object / State)
 
-An ephemeral value object containing run recovery metadata (`session_id`, `config_hash`, `started_at`, `current_step`, `completed_source_ids`, `in_flight_source_id`, `ttl_timestamp`) persisted in `session_checkpoint.json` during active processing.
+An ephemeral value object containing run recovery metadata (`session_id`, `config_hash`, `started_at`, `current_step`, `completed_source_ids`, `in_flight_source_id`, `ttl_timestamp`) persisted in [session_checkpoint.json](session_checkpoint.json) during active processing.
 
 #### Paywall & Gated Content Detector (Domain Service)
 
@@ -96,11 +96,11 @@ A diagnostic component that translates raw system exceptions and network timeout
 
 #### Ingestion State (Aggregate / State Store)
 
-The persisted minimal domain state (stored in `state.json`) recording only the essential idempotency metadata (`source_id`, `payload_hash`, `notebooklm_source_id`, `last_updated_at`) required for delta syncs and crash recovery.
+The persisted minimal domain state (stored in [state.json](state.json)) recording only the essential idempotency metadata (`source_id`, `payload_hash`, `notebooklm_source_id`, `last_updated_at`) required for delta syncs and crash recovery.
 
 #### Configuration Profile (Value Object / Aggregate)
 
-An externalized configuration file (`config.json` / GUI setup wizard) storing user registration details, target notebook mappings, scraping depth limits, and input source definitions. Pre-populated with initial default templates (`user@example.com`).
+An externalized configuration file ([config.json](config.json) / GUI setup wizard) storing user registration details, target notebook mappings, scraping depth limits, and input source definitions. Pre-populated with initial default templates (`user@example.com`).
 
 #### Dynamic Web Scraper (Infrastructure Adapter)
 
@@ -144,7 +144,7 @@ Extraction adapters (`GoogleDriveAdapter`, `OneDriveAdapter`, `DropboxAdapter`) 
 
 #### Zero-PII Test Config Automator (Infrastructure / Testing)
 
-An automated helper tool (`scripts/setup_test_config.py` / CLI setup wizard) and Gherkin BDD test runner that reads isolated local environment secrets (`.env` excluded from version control via `.gitignore`) to generate non-committed acceptance test configurations with zero PII or credentials in git.
+An automated helper tool ([scripts/setup_test_config.py](scripts/setup_test_config.py) / CLI setup wizard) and Gherkin BDD test runner that reads isolated local environment secrets (`.env` excluded from version control via `.gitignore`) to generate non-committed acceptance test configurations with zero PII or credentials in git.
 
 #### Package Distribution Matrix (Infrastructure / Release)
 
@@ -204,11 +204,11 @@ A polymorphic email gateway adapter supporting Gmail (`imap.gmail.com`:993 via A
 
 #### Ethical Crawling Policy (Domain Service / Compliance)
 
-A compliance component that enforces `robots.txt` directive checking, polite request throttling (`crawl_delay_seconds`), transparent User-Agent headers, and Fair Use (17 U.S.C. § 107) personal research guardrails.
+A compliance component that enforces [robots.txt](robots.txt) directive checking, polite request throttling (`crawl_delay_seconds`), transparent User-Agent headers, and Fair Use (17 U.S.C. § 107) personal research guardrails.
 
 #### Help & Documentation Linker (GUI Component)
 
-A Desktop GUI component (e.g., Help menu item or clickable link button) that opens local or web user documentation (`docs/USER_GUIDE.md`) directly in the user's default web browser.
+A Desktop GUI component (e.g., Help menu item or clickable link button) that opens local or web user documentation ([docs/USER_GUIDE.md](docs/USER_GUIDE.md)) directly in the user's default web browser.
 
 #### Permissive Open-Source License (Governance)
 
@@ -216,7 +216,7 @@ The MIT License governing the repository (`https://github.com/markmaxey/notebook
 
 #### Automated CI/CD Release Pipeline (Infrastructure / Release)
 
-A GitHub Actions matrix workflow (`.github/workflows/ci.yml` and `.github/workflows/release.yml`) executing multi-OS builds (Windows, macOS, Linux), running unit tests (`pytest`), packaging single-file PyInstaller executables, and publishing GitHub Release assets automatically on tag push.
+A GitHub Actions matrix workflow ([.github/workflows/ci.yml](.github/workflows/ci.yml) and [.github/workflows/release.yml](.github/workflows/release.yml)) executing multi-OS builds (Windows, macOS, Linux), running unit tests (`pytest`), packaging single-file PyInstaller executables, and publishing GitHub Release assets automatically on tag push.
 
 #### Pre-Flight Validator (Domain Service / Diagnostics)
 
@@ -236,7 +236,7 @@ The process of comparing current extracted content hashes against the `Ingestion
 
 ### Dry-Run Execution (Domain Service / Diagnostic Mode)
 
-A non-destructive test mode that verifies external integrations (Google auth, Playwright selectors, gated registration form filling, AOL IMAP verification polling, and document consolidation) and outputs diagnostic logs and screenshots without uploading files to NotebookLM or mutating `state.json`.
+A non-destructive test mode that verifies external integrations (Google auth, Playwright selectors, gated registration form filling, AOL IMAP verification polling, and document consolidation) and outputs diagnostic logs and screenshots without uploading files to NotebookLM or mutating [state.json](state.json).
 
 #### Audio Overview Artifact (Entity / Asset)
 

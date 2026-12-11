@@ -2,37 +2,37 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Update git remote URL, bump project version to `2.3.0`, create `.github/workflows/ci.yml`, and rebrand `README.md` to NotebookBridge with fixed build badges.
+**Goal:** Update git remote URL, bump project version to `2.3.0`, create [.github/workflows/ci.yml](.github/workflows/ci.yml), and rebrand [README.md](README.md) to NotebookBridge with fixed build badges.
 
 **Architecture:** Aligns repository configuration, package metadata, and documentation badges with ADR 13 (**NotebookBridge** multi-target brand) and ADR 0009 (Capability 14 `v2.3.0` milestone).
 
-**Tech Stack:** Python 3.11+, `uv`, GitHub Actions (`.github/workflows/ci.yml`), Pytest BDD (`pytest-bdd`).
+**Tech Stack:** Python 3.11+, `uv`, GitHub Actions ([.github/workflows/ci.yml](.github/workflows/ci.yml)), Pytest BDD (`pytest-bdd`).
 
-**Spec:** `docs/superpowers/specs/2026-12-11-readme-rebranding-ci-fix-design.md`
+**Spec:** [docs/superpowers/specs/2026-12-11-readme-rebranding-ci-fix-design.md](docs/superpowers/specs/2026-12-11-readme-rebranding-ci-fix-design.md)
 
 ## Global Constraints
 
 - **Python package import namespace**: Remains `notebooklm` for backwards compatibility.
-- **Version string**: Exactly `2.3.0` across `pyproject.toml`, `src/notebooklm/__init__.py`, `README.md`, and BDD tests.
+- **Version string**: Exactly `2.3.0` across [pyproject.toml](pyproject.toml), [src/notebooklm/__init__.py](src/notebooklm/__init__.py), [README.md](README.md), and BDD tests.
 - **GitHub Repository Slug**: `markmaxey/notebookbridge`.
 - **Quality Gates**: `uv run pytest`, `uv run ty check`, `uv run ruff check .`.
 
 ## Review Focus
 
 1. **Remote Origin Slug**: Ensure `git remote -v` points to `git@github.com:markmaxey/notebookbridge.git`.
-2. **Version Synchronization**: Ensure `notebooklm.__version__` and `pyproject.toml` version match `2.3.0`.
-3. **CI Workflow Correctness**: Ensure `.github/workflows/ci.yml` is valid YAML and includes `uv sync`, `pytest`, `ty check`, and `ruff check`.
-4. **Link Integrity**: Ensure no dead links or `notebooklm-ingest` references remain in `README.md`.
-5. **Multi-Target Coverage**: Ensure `README.md` explicitly describes support for Google NotebookLM, AnythingLLM, and local RAG backends.
+2. **Version Synchronization**: Ensure `notebooklm.__version__` and [pyproject.toml](pyproject.toml) version match `2.3.0`.
+3. **CI Workflow Correctness**: Ensure [.github/workflows/ci.yml](.github/workflows/ci.yml) is valid YAML and includes `uv sync`, `pytest`, `ty check`, and `ruff check`.
+4. **Link Integrity**: Ensure no dead links or `notebooklm-ingest` references remain in [README.md](README.md).
+5. **Multi-Target Coverage**: Ensure [README.md](README.md) explicitly describes support for Google NotebookLM, AnythingLLM, and local RAG backends.
 
 ---
 
 ### Task 1: Remote URL Update & Version Bump to 2.3.0
 
 **Files:**
-- Modify: `pyproject.toml`
-- Modify: `src/notebooklm/__init__.py`
-- Modify: `tests/step_defs/test_01_domain_models.py` (or version test)
+- Modify: [pyproject.toml](pyproject.toml)
+- Modify: [src/notebooklm/__init__.py](src/notebooklm/__init__.py)
+- Modify: [tests/step_defs/test_01_domain_models.py](tests/step_defs/test_01_domain_models.py) (or version test)
 
 **Interfaces:**
 - Consumes: Package metadata
@@ -53,10 +53,10 @@ def test_package_version():
 Run: `uv run pytest -k "test_package_version"`
 Expected: FAIL (assertion error: "1.0.0" != "2.3.0")
 
-- [ ] **Step 3: Update `pyproject.toml` and `src/notebooklm/__init__.py`**
+- [ ] **Step 3: Update [pyproject.toml](pyproject.toml) and [src/notebooklm/__init__.py](src/notebooklm/__init__.py)**
 
-Set `version = "2.3.0"` in `pyproject.toml` line 3.
-Set `__version__ = "2.3.0"` in `src/notebooklm/__init__.py` line 3.
+Set `version = "2.3.0"` in [pyproject.toml](pyproject.toml) line 3.
+Set `__version__ = "2.3.0"` in [src/notebooklm/__init__.py](src/notebooklm/__init__.py) line 3.
 
 - [ ] **Step 4: Update git remote origin URL**
 
@@ -76,11 +76,11 @@ git commit -m "chore: bump package version to 2.3.0 and update git remote URL"
 
 ---
 
-### Task 2: Create GitHub Actions Workflow (`.github/workflows/ci.yml`)
+### Task 2: Create GitHub Actions Workflow ([.github/workflows/ci.yml](.github/workflows/ci.yml))
 
 **Files:**
-- Create: `.github/workflows/ci.yml`
-- Test: `tests/test_ci_workflow.py`
+- Create: [.github/workflows/ci.yml](.github/workflows/ci.yml)
+- Test: [tests/test_ci_workflow.py](tests/test_ci_workflow.py)
 
 **Interfaces:**
 - Consumes: GitHub Actions runner specs
@@ -106,9 +106,9 @@ def test_ci_workflow_structure():
 Run: `uv run pytest tests/test_ci_workflow.py`
 Expected: FAIL (file missing)
 
-- [ ] **Step 3: Create `.github/workflows/ci.yml`**
+- [ ] **Step 3: Create [.github/workflows/ci.yml](.github/workflows/ci.yml)**
 
-Create `.github/workflows/ci.yml` containing:
+Create [.github/workflows/ci.yml](.github/workflows/ci.yml) containing:
 ```yaml
 name: CI
 
@@ -163,8 +163,8 @@ git commit -m "ci: add GitHub Actions CI workflow pipeline"
 ### Task 3: Rebrand README.md & Fix Badges / Hyperlinks
 
 **Files:**
-- Modify: `README.md`
-- Test: `tests/test_readme_rebranding.py`
+- Modify: [README.md](README.md)
+- Test: [tests/test_readme_rebranding.py](tests/test_readme_rebranding.py)
 
 **Interfaces:**
 - Consumes: GitHub repository URL `markmaxey/notebookbridge` and `v2.3.0` metadata
@@ -190,7 +190,7 @@ def test_readme_rebranding_and_badges():
 Run: `uv run pytest tests/test_readme_rebranding.py`
 Expected: FAIL (README still has old title/badges)
 
-- [ ] **Step 3: Update `README.md` content**
+- [ ] **Step 3: Update [README.md](README.md) content**
 
 1. Rebrand Header: `# NotebookBridge: Universal Knowledge Ingestion Software Factory`
 2. Update Badges:

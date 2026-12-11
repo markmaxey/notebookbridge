@@ -19,7 +19,7 @@
 
 ## 2. Executable Gherkin Feature Definition
 
-**File:** `tests/features/layer14_1_audio_studio.feature`
+**File:** [tests/features/layer14_1_audio_studio.feature](tests/features/layer14_1_audio_studio.feature)
 
 ```gherkin
 Feature: Feature 14.1 Audio Overview Generation & Custom Host Profile Adapter
@@ -40,7 +40,7 @@ Feature: Feature 14.1 Audio Overview Generation & Custom Host Profile Adapter
 
 ## 3. Architecture & Module Design (`modern-python`)
 
-### 3.1 Domain Models (`src/notebooklm/domain/audio_studio.py`)
+### 3.1 Domain Models ([src/notebooklm/domain/audio_studio.py](src/notebookbridge/domain/audio_studio.py))
 ```python
 from dataclasses import dataclass, field
 from enum import Enum
@@ -82,7 +82,7 @@ class AudioOverviewArtifactHandle:
     generation_time_seconds: float = 0.0
 ```
 
-### 3.2 Service Layer (`src/notebooklm/services/audio_studio_service.py`)
+### 3.2 Service Layer ([src/notebooklm/services/audio_studio_service.py](src/notebookbridge/services/audio_studio_service.py))
 ```python
 import logging
 from typing import Protocol, Optional
@@ -120,7 +120,7 @@ class AudioStudioService:
         return self._gateway.trigger_audio_overview(notebook_id, host_profile)
 ```
 
-### 3.3 Gateway Integration (`src/notebooklm/adapters/playwright_gateway.py`)
+### 3.3 Gateway Integration ([src/notebooklm/adapters/playwright_gateway.py](src/notebookbridge/adapters/playwright_gateway.py))
 Extends `PlaywrightGateway` with `trigger_audio_overview(notebook_id, host_profile)` method:
 - Navigates to NotebookLM notebook page.
 - Clicks "Audio Overview" / "Customize" studio control.
@@ -132,8 +132,8 @@ Extends `PlaywrightGateway` with `trigger_audio_overview(notebook_id, host_profi
 
 ## 4. Pre-Mortem Hardening & Security Safeguards
 1. **Fallback Selectors**: Uses multiple Playwright locator strategies (`page.get_by_role("button", name="Generate")`, `page.locator("[data-testid='generate-audio']")`) for resilient browser automation.
-2. **Zero-PII Log Scrubbing**: Custom focus prompts in `PodcastHostProfile` pass through `validation.py` sanitizers before debug logging.
-3. **Session Checkpointing**: Audio generation state (`AudioGenerationState.IN_PROGRESS`) is registered with `session_recovery.py` to ensure interrupted generation runs can be tracked or resumed without duplicate triggers.
+2. **Zero-PII Log Scrubbing**: Custom focus prompts in `PodcastHostProfile` pass through [validation.py](src/notebookbridge/services/validation.py) sanitizers before debug logging.
+3. **Session Checkpointing**: Audio generation state (`AudioGenerationState.IN_PROGRESS`) is registered with [session_recovery.py](src/notebookbridge/services/session_recovery.py) to ensure interrupted generation runs can be tracked or resumed without duplicate triggers.
 
 ---
 

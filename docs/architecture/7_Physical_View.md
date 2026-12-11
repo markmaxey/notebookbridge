@@ -79,7 +79,7 @@ flowchart LR
 |---|---|---|---|---|
 | **Python CLI Engine** | Python 3.11+ on Linux/macOS/Windows | Standard I/O, File System Access | Sandboxed local execution; zero elevated root privileges required | Implemented (Layer 0) |
 | **State Repository** | Local File System (JSON format) | Atomic File System Replacement (`rename` / `replace`) | Single-writer local lock via atomic replace | Implemented (Layer 0) |
-| **Ethical Crawler Policy** | Standard Library (`urllib.parse`, `urllib.robotparser`) | Outbound HTTP/HTTPS GET requests | Respects `robots.txt` disallowed rules & crawl delays | Implemented (Layer 0) |
+| **Ethical Crawler Policy** | Standard Library (`urllib.parse`, `urllib.robotparser`) | Outbound HTTP/HTTPS GET requests | Respects [robots.txt](robots.txt) disallowed rules & crawl delays | Implemented (Layer 0) |
 | **Playwright Subprocess** | Headless Chromium binary (`playwright install chromium`) | Playwright DevTools Protocol (CDP) / HTTPS | Persistent user profile directory; zero credential logging | `[Planned]` (Layer 1) |
 | **Universal IMAP Adapter** | Python standard `imaplib` + SSL/TLS | Outbound TLS Port 993 (Gmail, AOL, Outlook) | Password / App Password read-only access for code extraction | `[Planned]` (Layer 2) |
 | **Tesseract OCR Engine** | Binary `tesseract` + `liblept` (Leptonica) | Local subprocess stream / CFFI bindings | In-memory image processing; no external data transmission | `[Planned]` (Layer 2) |
@@ -108,4 +108,4 @@ flowchart TD
 
 - **Inbound Connections:** None. `notebooklm` exposes zero listening network server ports, eliminating remote network attack vectors.
 - **Outbound Connections:** Strictly client-initiated outbound HTTP/HTTPS (for crawling and Playwright remote interaction) and IMAPS (Port 993 for verification email reading).
-- **Data Protection at Rest:** `state.json` contains SHA-256 hashes and remote IDs only (no cleartext passwords or document body text stored in state repository). PII data profiles scrubbed prior to diagnostic logging.
+- **Data Protection at Rest:** [state.json](state.json) contains SHA-256 hashes and remote IDs only (no cleartext passwords or document body text stored in state repository). PII data profiles scrubbed prior to diagnostic logging.

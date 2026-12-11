@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.11+, `pytest-bdd`, `pydantic`, `typing.Protocol`.
 
-**Spec:** `docs/adr/0013-notebookbridge-rebranding-multi-target-distribution-and-zero-pii-acceptance-testing.md` and `docs/adr/0009-wsjf-feature-prioritization-matrix.md`.
+**Spec:** [docs/adr/0013-notebookbridge-rebranding-multi-target-distribution-and-zero-pii-acceptance-testing.md](docs/adr/0013-notebookbridge-rebranding-multi-target-distribution-and-zero-pii-acceptance-testing.md) and [docs/adr/0009-wsjf-feature-prioritization-matrix.md](docs/adr/0009-wsjf-feature-prioritization-matrix.md).
 
 ## Global Constraints
 
@@ -28,17 +28,17 @@
 ### Task 1: TargetProvider Domain Protocol & Model Definitions
 
 **Files:**
-- Create: `src/notebooklm/domain/target.py`
-- Modify: `src/notebooklm/domain/__init__.py`
-- Test: `tests/features/target_provider_domain.feature`
-- Test: `tests/step_defs/test_target_provider_domain.py`
+- Create: [src/notebooklm/domain/target.py](src/notebookbridge/domain/target.py)
+- Modify: [src/notebooklm/domain/__init__.py](src/notebookbridge/domain/__init__.py)
+- Test: [tests/features/target_provider_domain.feature](tests/features/target_provider_domain.feature)
+- Test: [tests/step_defs/test_target_provider_domain.py](tests/step_defs/test_target_provider_domain.py)
 
 **Interfaces:**
 - Produces: `TargetProvider` protocol (`target_name() -> str`, `ensure_notebook_exists(title: str) -> str`, `upload_document(notebook_id: str, document: SourceDocument) -> str`, `list_notebooks() -> list[dict[str, str]]`)
 
 - [ ] **Step 1: Write the failing BDD feature test**
 
-Create `tests/features/target_provider_domain.feature`:
+Create [tests/features/target_provider_domain.feature](tests/features/target_provider_domain.feature):
 ```gherkin
 Feature: TargetProvider Domain Protocol
   As a developer
@@ -51,16 +51,16 @@ Feature: TargetProvider Domain Protocol
     Then it is identified as a valid TargetProvider
 ```
 
-Write `tests/step_defs/test_target_provider_domain.py` asserting protocol compliance with `@runtime_checkable`.
+Write [tests/step_defs/test_target_provider_domain.py](tests/step_defs/test_target_provider_domain.py) asserting protocol compliance with `@runtime_checkable`.
 
 - [ ] **Step 2: Run test to verify it fails**
 
 Run: `uv run pytest tests/step_defs/test_target_provider_domain.py -v`
 Expected: FAIL (TargetProvider not defined)
 
-- [ ] **Step 3: Implement `TargetProvider` protocol in `src/notebooklm/domain/target.py`**
+- [ ] **Step 3: Implement `TargetProvider` protocol in [src/notebooklm/domain/target.py](src/notebookbridge/domain/target.py)**
 
-Define `TargetProvider` protocol with `@runtime_checkable` and required methods. Export in `src/notebooklm/domain/__init__.py`.
+Define `TargetProvider` protocol with `@runtime_checkable` and required methods. Export in [src/notebooklm/domain/__init__.py](src/notebookbridge/domain/__init__.py).
 
 - [ ] **Step 4: Run verification suite**
 
@@ -79,10 +79,10 @@ git commit -m "feat(domain): add TargetProvider protocol definition"
 ### Task 2: NotebookLMTargetProvider & TargetProviderRegistry Service
 
 **Files:**
-- Create: `src/notebooklm/adapters/target_provider.py`
-- Create: `src/notebooklm/services/target_engine.py`
-- Test: `tests/features/target_engine.feature`
-- Test: `tests/step_defs/test_target_engine.py`
+- Create: [src/notebooklm/adapters/target_provider.py](src/notebookbridge/adapters/target_provider.py)
+- Create: [src/notebooklm/services/target_engine.py](src/notebookbridge/services/target_engine.py)
+- Test: [tests/features/target_engine.feature](tests/features/target_engine.feature)
+- Test: [tests/step_defs/test_target_engine.py](tests/step_defs/test_target_engine.py)
 
 **Interfaces:**
 - Consumes: `TargetProvider` protocol, `NotebookLMGateway` protocol
@@ -90,7 +90,7 @@ git commit -m "feat(domain): add TargetProvider protocol definition"
 
 - [ ] **Step 1: Write the failing BDD feature test**
 
-Create `tests/features/target_engine.feature`:
+Create [tests/features/target_engine.feature](tests/features/target_engine.feature):
 ```gherkin
 Feature: Target Engine and Registry
   As a system service
@@ -108,7 +108,7 @@ Feature: Target Engine and Registry
     Then the notebook is created and the document remote ID is returned
 ```
 
-Write step definitions in `tests/step_defs/test_target_engine.py`.
+Write step definitions in [tests/step_defs/test_target_engine.py](tests/step_defs/test_target_engine.py).
 
 - [ ] **Step 2: Run test to verify it fails**
 
@@ -117,7 +117,7 @@ Expected: FAIL (TargetProviderRegistry not defined)
 
 - [ ] **Step 3: Implement `NotebookLMTargetProvider` and `TargetProviderRegistry`**
 
-Implement `NotebookLMTargetProvider` in `src/notebooklm/adapters/target_provider.py` wrapping `NotebookLMGateway`. Implement `TargetProviderRegistry` in `src/notebooklm/services/target_engine.py`.
+Implement `NotebookLMTargetProvider` in [src/notebooklm/adapters/target_provider.py](src/notebookbridge/adapters/target_provider.py) wrapping `NotebookLMGateway`. Implement `TargetProviderRegistry` in [src/notebooklm/services/target_engine.py](src/notebookbridge/services/target_engine.py).
 
 - [ ] **Step 4: Run verification suite**
 

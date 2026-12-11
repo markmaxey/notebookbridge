@@ -5,7 +5,7 @@
 
 ## Summary
 
-This pre-mortem analysis evaluates the production codebase in `src/notebooklm/` (`domain/`, `adapters/`, `services/`, and `cli.py`). The domain models and services are cleanly structured with high testability and strong typing. However, several implicit invariants, decoupled formatting calculations, silent error fallbacks, and storage assumptions create fragility against future maintenance edits. Across 6 fictional incident scenarios, the dominant themes center around **decoupled invariants between formatting and word-counting**, **silent fallback behavior when handling malformed inputs**, **broad exception suppression during state deserialization**, and **whitespace tokenization assumptions**.
+This pre-mortem analysis evaluates the production codebase in `src/notebooklm/` (`domain/`, `adapters/`, `services/`, and [cli.py](cli.py)). The domain models and services are cleanly structured with high testability and strong typing. However, several implicit invariants, decoupled formatting calculations, silent error fallbacks, and storage assumptions create fragility against future maintenance edits. Across 6 fictional incident scenarios, the dominant themes center around **decoupled invariants between formatting and word-counting**, **silent fallback behavior when handling malformed inputs**, **broad exception suppression during state deserialization**, and **whitespace tokenization assumptions**.
 
 ---
 
@@ -14,7 +14,7 @@ This pre-mortem analysis evaluates the production codebase in `src/notebooklm/` 
 ### 1. Silent Bundle Overflow from Decoupled Header Formatting in Chunk Consolidation
 
 **Severity:** High
-**Component:** `src/notebooklm/services/consolidation.py` (`ConsolidationService._split_document_content`, `consolidate`, `_format_doc_markdown`)
+**Component:** [src/notebooklm/services/consolidation.py](src/notebookbridge/services/consolidation.py) (`ConsolidationService._split_document_content`, `consolidate`, `_format_doc_markdown`)
 **Fragility type:** Invisible invariants
 
 #### What happened
@@ -41,7 +41,7 @@ The change passed code review and unit tests because the developer updated `_for
 
 #### Why it broke
 
-In `src/notebooklm/services/consolidation.py`, `_split_document_content` calculates word chunk size using an implicit, hardcoded formula:
+In [src/notebooklm/services/consolidation.py](src/notebookbridge/services/consolidation.py), `_split_document_content` calculates word chunk size using an implicit, hardcoded formula:
 
 ```python
 header_word_cost = len(doc.title.split()) + 3
@@ -64,7 +64,7 @@ Unit tests for `_split_document_content` tested splitting logic in isolation aga
 ### 2. Upstream Sync Failure via Unvalidated String Fallback in Content Hash Coercion
 
 **Severity:** High
-**Component:** `src/notebooklm/domain/state.py` (`_coerce_content_hash`), `src/notebooklm/cli.py` (`handle_sync_state`)
+**Component:** [src/notebooklm/domain/state.py](src/notebookbridge/domain/state.py) (`_coerce_content_hash`), [src/notebooklm/cli.py](src/notebooklm/cli.py) (`handle_sync_state`)
 **Fragility type:** Coincidental correctness / Load-bearing defaults
 
 #### What happened
@@ -81,7 +81,7 @@ notebooklm sync-state --source-id doc_123 --content-hash 5F3A4B...
 
 #### Why it broke
 
-In `src/notebooklm/domain/state.py`, `_coerce_content_hash` coerces strings into `ContentHash` instances:
+In [src/notebooklm/domain/state.py](src/notebookbridge/domain/state.py), `_coerce_content_hash` coerces strings into `ContentHash` instances:
 
 ```python
 def _coerce_content_hash(val: ContentHash | str) -> ContentHash:
@@ -110,12 +110,12 @@ No error was raised during `sync-state` execution because the silent fallback re
 ### 3. Total State Persistence Wipeout on Corrupted JSON Repository Load
 
 **Severity:** Critical
-**Component:** `src/notebooklm/adapters/json_state.py` (`JsonStateRepository.load`, `JsonStateRepository.save`)
+**Component:** [src/notebooklm/adapters/json_state.py](src/notebookbridge/adapters/json_state.py) (`JsonStateRepository.load`, `JsonStateRepository.save`)
 **Fragility type:** Non-atomic compound operations / Invisible invariants
 
 #### What happened
 
-During a cloud node restart, an in-flight write to `state.json` was interrupted, leaving a 0-byte truncated file on disk. Upon service recovery, `JsonStateRepository.load()` initialized an empty state, and the first subsequent `save()` call overwrote `state.json` with a single entry, permanently erasing state tracking for over 50,000 previously ingested documents.
+During a cloud node restart, an in-flight write to [state.json](state.json) was interrupted, leaving a 0-byte truncated file on disk. Upon service recovery, `JsonStateRepository.load()` initialized an empty state, and the first subsequent `save()` call overwrote [state.json](state.json) with a single entry, permanently erasing state tracking for over 50,000 previously ingested documents.
 
 #### The change that caused it
 
@@ -123,7 +123,7 @@ A developer added an automated background sync daemon that invoked `repo.load()`
 
 #### Why it broke
 
-In `src/notebooklm/adapters/json_state.py`, `JsonStateRepository.load()` suppresses all JSON parsing and OS errors:
+In [src/notebooklm/adapters/json_state.py](src/notebookbridge/adapters/json_state.py), `JsonStateRepository.load()` suppresses all JSON parsing and OS errors:
 
 ```python
 if not self.file_path.exists():
@@ -136,13 +136,13 @@ except (json.JSONDecodeError, OSError):
     return IngestionState()
 ```
 
-When `state.json` was truncated to 0 bytes by a disk interruption, `json.load(f)` raised `json.JSONDecodeError`. `load()` caught the exception and returned a brand-new, empty `IngestionState()`.
+When [state.json](state.json) was truncated to 0 bytes by a disk interruption, `json.load(f)` raised `json.JSONDecodeError`. `load()` caught the exception and returned a brand-new, empty `IngestionState()`.
 
-When the daemon called `state.register_source(...)` and `repo.save(state)`, `save()` atomically replaced `state.json` with a JSON file containing only the newly registered entry. The previous 50,000 entries were permanently destroyed because `load()` masked a missing/corrupted file as an empty state.
+When the daemon called `state.register_source(...)` and `repo.save(state)`, `save()` atomically replaced [state.json](state.json) with a JSON file containing only the newly registered entry. The previous 50,000 entries were permanently destroyed because `load()` masked a missing/corrupted file as an empty state.
 
 #### How it was caught
 
-Users reported that NotebookLM began re-processing historical documents from scratch. Database inspection showed `state.json` size dropped from 8 MB to 150 bytes.
+Users reported that NotebookLM began re-processing historical documents from scratch. Database inspection showed [state.json](state.json) size dropped from 8 MB to 150 bytes.
 
 #### Hardening suggestions
 
@@ -154,7 +154,7 @@ Users reported that NotebookLM began re-processing historical documents from scr
 ### 4. Remote API Rejection from Token Window Spills via Whitespace Word-Count Assumptions
 
 **Severity:** Medium
-**Component:** `src/notebooklm/domain/models.py` (`SourceDocument.word_count`, `ConsolidatedSource.word_count`), `src/notebooklm/services/consolidation.py` (`ConsolidationService`)
+**Component:** [src/notebooklm/domain/models.py](src/notebookbridge/domain/models.py) (`SourceDocument.word_count`, `ConsolidatedSource.word_count`), [src/notebooklm/services/consolidation.py](src/notebookbridge/services/consolidation.py) (`ConsolidationService`)
 **Fragility type:** Assumptions baked into data transformations
 
 #### What happened
@@ -167,7 +167,7 @@ A user ingested API documentation containing embedded base64 data URIs (`data:im
 
 #### Why it broke
 
-In `src/notebooklm/domain/models.py` and `src/notebooklm/services/consolidation.py`, document sizing relies exclusively on whitespace splitting:
+In [src/notebooklm/domain/models.py](src/notebookbridge/domain/models.py) and [src/notebooklm/services/consolidation.py](src/notebookbridge/services/consolidation.py), document sizing relies exclusively on whitespace splitting:
 
 ```python
 @property
@@ -191,7 +191,7 @@ NotebookLM ingestion failed with `context_length_exceeded` errors during remote 
 ### 5. Cross-Partition Disk Space Exhaustion Unnoticed by Preflight Validator
 
 **Severity:** Medium
-**Component:** `src/notebooklm/services/validation.py` (`PreflightValidator.check_environment_health`)
+**Component:** [src/notebooklm/services/validation.py](src/notebookbridge/services/validation.py) (`PreflightValidator.check_environment_health`)
 **Fragility type:** Load-bearing defaults / Assumptions baked into data transformations
 
 #### What happened
@@ -204,7 +204,7 @@ A deployment refactoring moved the application workspace to a secondary mount (`
 
 #### Why it broke
 
-In `src/notebooklm/services/validation.py`:
+In [src/notebooklm/services/validation.py](src/notebookbridge/services/validation.py):
 
 ```python
 def check_environment_health(
@@ -230,7 +230,7 @@ The application crashed during peak load when `/tmp` ran out of disk space, whil
 ### 6. Bundle ID Collisions Under Non-Unique Notebook Slugification
 
 **Severity:** Medium
-**Component:** `src/notebooklm/services/consolidation.py` (`ConsolidationService._slugify`, `consolidate`)
+**Component:** [src/notebooklm/services/consolidation.py](src/notebookbridge/services/consolidation.py) (`ConsolidationService._slugify`, `consolidate`)
 **Fragility type:** Stringly-typed contracts / Invisible invariants
 
 #### What happened
@@ -243,7 +243,7 @@ A team introduced multi-notebook batch processing where notebooks with human-ent
 
 #### Why it broke
 
-In `src/notebooklm/services/consolidation.py`:
+In [src/notebooklm/services/consolidation.py](src/notebookbridge/services/consolidation.py):
 
 ```python
 @staticmethod

@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 #### Core Domain & State Architecture
 - **Domain Data Models**: Created immutable `SourceDocument`, `ConsolidatedSource`, `IngestionConfig`, `IMAPConfig`, `GatedAuthConfig`, `CleanedContent`, and `SourceType` entities in `notebooklm.domain.models`.
-- **Atomic State Management**: Added `JSONStateManager` (`notebooklm.domain.state` / `notebooklm.adapters.json_state`) for atomic state persistence (`state.json`), enabling idempotent execution, crash recovery, and task resume.
+- **Atomic State Management**: Added `JSONStateManager` (`notebooklm.domain.state` / `notebooklm.adapters.json_state`) for atomic state persistence ([state.json](state.json)), enabling idempotent execution, crash recovery, and task resume.
 - **Domain Exceptions**: Implemented structured exception hierarchy in `notebooklm.domain.exceptions` including `NotebookLMError`, `OCREngineUnavailableError`, `IMAPAuthenticationError`, `GatedSiteAuthError`, and `RateLimitExceededError`.
 - **Abstract Protocols**: Defined core extension interfaces in `notebooklm.domain.protocols` for extractors, scrapers, state managers, exporters, and diagnostic utilities.
 
@@ -34,14 +34,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 #### Services & Governance Policy Engine
 - **Content Consolidation Service**: Implemented `ConsolidationService` (`notebooklm.services.consolidation`) to aggregate multi-source documents into unified NotebookLM payload packages with token and word count estimation.
-- **Governance & Policy Engine**: Built `PolicyEngine` (`notebooklm.services.policy`) enforcing `robots.txt` compliance, polite crawl delay (1.5s throttling), and automated PII scrubbing.
+- **Governance & Policy Engine**: Built `PolicyEngine` (`notebooklm.services.policy`) enforcing [robots.txt](robots.txt) compliance, polite crawl delay (1.5s throttling), and automated PII scrubbing.
 - **Resilience & Circuit Breakers**: Implemented `ResilienceService` (`notebooklm.services.resilience`) using `tenacity` exponential backoff retries and isolated `errors.log` quarantine for failed requests.
 - **Validation & Checkpoint Services**: Implemented `ValidationService` (`notebooklm.services.validation`) and `CheckpointService` (`notebooklm.services.checkpoint`) for schema validation, pre-flight checks, and savepoint management.
 
 #### Desktop GUI & Setup Wizard
 - **Desktop GUI Dashboard**: Built Tkinter-based Desktop GUI (`notebooklm.gui.dashboard`) featuring Pre-Flight check indicators, Source Inspector with token preview, execution progress bar, log viewer, and System Tray controls.
 - **First-Run Setup Wizard**: Created interactive Setup Wizard (`notebooklm.gui.wizard`) guiding users through path selection, email credentials, PII scrubbing, and NotebookLM profile setup.
-- **Diagnostic Support Bundle Exporter**: Implemented `DiagnosticExporter` (`notebooklm.utils.diagnostics`, `notebooklm.gui.diagnostics`) for generating sanitized, PII-free `diagnostics.zip` support bundles.
+- **Diagnostic Support Bundle Exporter**: Implemented `DiagnosticExporter` (`notebooklm.utils.diagnostics`, `notebooklm.gui.diagnostics`) for generating sanitized, PII-free [diagnostics.zip](diagnostics.zip) support bundles.
 
 #### Command-Line Interface (CLI)
 - **CLI Entrypoint**: Implemented full-featured CLI (`notebooklm.cli`) with subcommands:
@@ -49,7 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `test auth`: Verify Google authentication and Playwright browser initialization.
   - `test gated`: Test registration forms and email confirmation flow.
   - `test imap`: Test connection and login for IMAP email providers.
-  - `export-diagnostics`: Generate anonymized `diagnostics.zip` bundle.
+  - `export-diagnostics`: Generate anonymized [diagnostics.zip](diagnostics.zip) bundle.
   - `wizard`: Launch interactive setup wizard.
 
 #### Toolchain & Packaging

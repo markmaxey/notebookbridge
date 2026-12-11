@@ -19,7 +19,7 @@
 
 ## 2. Executable Gherkin Feature Definition
 
-**File:** `tests/features/layer14_3_citation_lineage.feature`
+**File:** [tests/features/layer14_3_citation_lineage.feature](tests/features/layer14_3_citation_lineage.feature)
 
 ```gherkin
 Feature: Feature 14.3 Source Lineage & Citation Verification Graph
@@ -40,7 +40,7 @@ Feature: Feature 14.3 Source Lineage & Citation Verification Graph
 
 ## 3. Architecture & Module Design (`modern-python`)
 
-### 3.1 Domain Models (`src/notebooklm/domain/citation_lineage.py`)
+### 3.1 Domain Models ([src/notebooklm/domain/citation_lineage.py](src/notebookbridge/domain/citation_lineage.py))
 ```python
 from dataclasses import dataclass, field
 from enum import Enum
@@ -89,7 +89,7 @@ class SourceLineageGraph:
         ]
 ```
 
-### 3.2 Citation Service (`src/notebooklm/services/citation_service.py`)
+### 3.2 Citation Service ([src/notebooklm/services/citation_service.py](src/notebookbridge/services/citation_service.py))
 ```python
 import logging
 from notebooklm.domain.audio_studio import TranscriptSegment

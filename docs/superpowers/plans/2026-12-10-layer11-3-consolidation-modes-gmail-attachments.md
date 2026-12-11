@@ -8,8 +8,8 @@ Implement multi-mode consolidation control (`CONSOLIDATE_ONLY`, `FILL_CAPACITY`)
 - Verification: `uv run pytest`, `uv run ty check`, `uv run ruff check .` must pass.
 
 ## Task 1: Multi-Mode Consolidation Engine
-- File: `src/notebooklm/services/consolidation.py`
-- Tests: `tests/features/layer11_3_consolidation_modes.feature`, `tests/step_defs/test_layer11_3_consolidation_modes.py`
+- File: [src/notebooklm/services/consolidation.py](src/notebookbridge/services/consolidation.py)
+- Tests: [tests/features/layer11_3_consolidation_modes.feature](tests/features/layer11_3_consolidation_modes.feature), [tests/step_defs/test_layer11_3_consolidation_modes.py](tests/step_defs/test_layer11_3_consolidation_modes.py)
 - Requirements:
   - Add `ConsolidationMode` enum: `CONSOLIDATE_ONLY`, `FILL_CAPACITY`, `FULL_SYNC`.
   - Update `ConsolidationService.consolidate()` to accept `mode: ConsolidationMode = ConsolidationMode.FULL_SYNC`.
@@ -17,8 +17,8 @@ Implement multi-mode consolidation control (`CONSOLIDATE_ONLY`, `FILL_CAPACITY`)
   - In `FILL_CAPACITY`, accept `target_capacity: int = 50` (or max token/char limit) and consolidate only up to `target_capacity` sources, ignoring surplus raw items.
 
 ## Task 2: Gmail Sent Mail & Attachment Scraper
-- File: `src/notebooklm/adapters/gmail_scraper.py`
-- Tests: `tests/features/layer11_3_gmail_attachments.feature`, `tests/step_defs/test_layer11_3_gmail_attachments.py`
+- File: [src/notebooklm/adapters/gmail_scraper.py](src/notebookbridge/adapters/gmail_scraper.py)
+- Tests: [tests/features/layer11_3_gmail_attachments.feature](tests/features/layer11_3_gmail_attachments.feature), [tests/step_defs/test_layer11_3_gmail_attachments.py](tests/step_defs/test_layer11_3_gmail_attachments.py)
 - Requirements:
   - Create `GmailAttachmentScraper` class wrapping IMAP/Gmail API logic.
   - Support selecting folders/labels: `[Gmail]/Sent Mail`, `[Gmail]/All Mail`, or custom label names.

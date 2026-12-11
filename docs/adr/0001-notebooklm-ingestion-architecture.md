@@ -23,7 +23,7 @@ NotebookLM does not provide an official REST API for programmatically managing n
 Chosen Options:
 
 1. **Playwright Browser Automation with Persistent Profile Context**: Reuses Google session credentials, supports headed mode for initial auth/CAPTCHAs, and automates UI interactions reliably.
-2. **JSON File State Store (`state.json`)**: Simple, human-readable, zero-dependency persistence tracking hashes, source relationships, and NotebookLM IDs.
+2. **JSON File State Store ([state.json](state.json))**: Simple, human-readable, zero-dependency persistence tracking hashes, source relationships, and NotebookLM IDs.
 3. **Domain-Driven Design (DDD)**:
    - **Entities & Aggregates**: `Notebook`, `SourceDocument`, `ConsolidatedSource`, `IngestionState`.
    - **Value Objects**: `ContentHash`, `GatedRegistrationProfile`.

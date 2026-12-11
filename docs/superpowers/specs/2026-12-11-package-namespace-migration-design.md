@@ -18,15 +18,15 @@ Migrating the primary package namespace to `src/notebookbridge` aligns imports w
 
 ### Goals
 - Rename package directory `src/notebooklm` to `src/notebookbridge`.
-- Update `pyproject.toml` package configuration (`name = "notebookbridge"`, `src = ["src"]`).
-- Expose dual CLI entrypoints in `pyproject.toml` (`notebookbridge = "notebookbridge.cli:main"`, `notebooklm = "notebookbridge.cli:main"`).
-- Provide a lightweight backwards-compatibility shim in `src/notebooklm/__init__.py` mapping `import notebooklm` to `notebookbridge`.
+- Update [pyproject.toml](pyproject.toml) package configuration (`name = "notebookbridge"`, `src = ["src"]`).
+- Expose dual CLI entrypoints in [pyproject.toml](pyproject.toml) (`notebookbridge = "notebookbridge.cli:main"`, `notebooklm = "notebookbridge.cli:main"`).
+- Provide a lightweight backwards-compatibility shim in [src/notebooklm/__init__.py](src/notebooklm/__init__.py) mapping `import notebooklm` to `notebookbridge`.
 - Update all internal package imports across `src/notebookbridge/` and `tests/` to `notebookbridge.*`.
 - Ensure all 259+ tests, `ty check`, `ruff check`, and coverage gates pass cleanly.
 
 ### Non-Goals
 - Breaking existing external code or scripts that import `notebooklm` (handled via compatibility shim).
-- Renaming user configuration files like `config.json` or state files like `state.json`.
+- Renaming user configuration files like [config.json](config.json) or state files like [state.json](state.json).
 
 ---
 
@@ -66,7 +66,7 @@ Migrating the primary package namespace to `src/notebookbridge` aligns imports w
        └── __init__.py
    ```
 
-2. **Backwards-Compatibility Shim (`src/notebooklm/__init__.py`)**:
+2. **Backwards-Compatibility Shim ([src/notebooklm/__init__.py](src/notebooklm/__init__.py))**:
    ```python
    """Backwards compatibility alias for notebookbridge."""
 
@@ -80,7 +80,7 @@ Migrating the primary package namespace to `src/notebookbridge` aligns imports w
    __all__ = ["__version__", "main"]
    ```
 
-3. **CLI Scripts (`pyproject.toml`)**:
+3. **CLI Scripts ([pyproject.toml](pyproject.toml))**:
    ```toml
    [project]
    name = "notebookbridge"
