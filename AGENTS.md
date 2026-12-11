@@ -37,3 +37,9 @@ Always load and follow the `smart-docs` skill (`~/.config/opencode/skills/smart-
 ### Workflow Integration (EGM + Superpowers)
 1. **Post-EGM Handoff:** Once an EGM technical design spec passes Zero-Context Goldfish review, invoke `smart-docs` to generate structured architecture docs and C4 Mermaid diagrams under `docs/architecture/` before starting Superpowers `writing-plans`.
 2. **Post-Milestone Sync:** Whenever a Superpowers milestone modifies `src/notebooklm/` module boundaries, public interfaces, or data pipelines, run `smart-docs` to refresh `docs/architecture/` before closing the milestone.
+
+## WSJF ADR & Gherkin Verification Standard
+
+All WSJF feature prioritization ADRs (`docs/adr/`) must follow the **Two-Tier WSJF & Gherkin Verification Schema**:
+- **Compact WSJF Table**: Columns `| Rank | Feature | Feature AC | Gherkin Feature File(s) | CoD | Job Size | WSJF | Status |`
+- **Gherkin Traceability Matrix**: A dedicated subsection (`#### Gherkin Traceability Matrix`) directly following each Capability table, listing every feature's `Feature:` title, file path(s), and bulleted list of `Scenario:` titles.
