@@ -1,7 +1,7 @@
 [project]
-name = "notebooklm"
+name = "notebookbridge"
 version = "2.3.0"
-description = "NotebookLM CLI & Library"
+description = "NotebookBridge CLI & Library"
 readme = "README.md"
 authors = [
     { email = "user@example.com" }
@@ -27,7 +27,8 @@ dependencies = [
 ]
 
 [project.scripts]
-notebooklm = "notebooklm:main"
+notebookbridge = "notebookbridge.cli:main"
+notebooklm = "notebookbridge.cli:main"
 
 [build-system]
 requires = ["uv_build>=0.13.13,<0.14.0"]
@@ -80,28 +81,28 @@ ignore = [
     "INP001",   # implicit namespace package
     "S310",     # urllib open allowed in tests
 ]
-"src/notebooklm/extractors/media.py" = [
+"src/notebookbridge/extractors/media.py" = [
     "S310",     # urllib open allowed for YouTube transcript check
 ]
-"src/notebooklm/adapters/web_clipper.py" = [
+"src/notebookbridge/adapters/web_clipper.py" = [
     "N802",     # do_GET and do_POST overrides for BaseHTTPRequestHandler
 ]
-"src/notebooklm/gui/desktop_installer.py" = [
+"src/notebookbridge/gui/desktop_installer.py" = [
     "PLR0913",  # installer generator configuration options
     "PLR0917",
 ]
-"src/notebooklm/services/pruning_service.py" = [
+"src/notebookbridge/services/pruning_service.py" = [
     "PLR0913",
     "PLR0917",
 ]
-"src/notebooklm/extractors/recursive_url_crawler.py" = [
+"src/notebookbridge/extractors/recursive_url_crawler.py" = [
     "PLR0913",
     "PLR0917",
 ]
-"src/notebooklm/__init__.py" = [
+"src/notebookbridge/__init__.py" = [
     "T201",     # print allowed in demo main
 ]
-"src/notebooklm/cli/**/*.py" = [
+"src/notebookbridge/cli/**/*.py" = [
     "T201",     # print allowed in CLI entrypoint
 ]
 "scripts/**/*.py" = [
@@ -132,7 +133,7 @@ unused-ignore-comment = "warn"
 testpaths = ["tests"]
 pythonpath = ["src"]
 addopts = [
-    "--cov=notebooklm",
+    "--cov=notebookbridge",
     "--cov-report=term-missing",
     "--cov-fail-under=80",
 ]
@@ -142,7 +143,7 @@ markers = [
 
 [tool.coverage.run]
 branch = true
-source = ["src/notebooklm"]
+source = ["src/notebookbridge"]
 
 [tool.coverage.report]
 exclude_lines = [

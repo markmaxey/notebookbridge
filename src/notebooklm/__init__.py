@@ -1,7 +1,11 @@
-"""NotebookLM package root."""
+"""Backwards compatibility alias for notebookbridge."""
 
-__version__ = "2.3.0"
+import sys
 
-from notebooklm.cli import main
+import notebookbridge as _nb
+
+sys.modules["notebooklm"] = _nb
+__version__ = getattr(_nb, "__version__", "2.3.0")
+main = getattr(_nb, "main", None)
 
 __all__ = ["__version__", "main"]
