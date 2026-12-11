@@ -677,5 +677,25 @@ Where:
     - `Scenario: Capture scrubbed diagnostic bundle on live probe failure`
 
 
+---
+
+### Capability 18: Desktop GUI Non-Technical Wizard & System Tray Live Monitor (v2.7.0 Planned)
+*Depends on Capability 2, 3, and 15 desktop GUI and background scheduler adapters.*
+- **Capability AC:** *Provides a visual setup wizard for non-technical users with real-time progress bars, 1-click zero-PII config generator UI, and live system tray status icons.*
+
+| Rank | Feature | Feature AC | Gherkin Feature File(s) | CoD | Job Size | WSJF | Status |
+| :---: | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
+| **18.1** | **Visual Setup Wizard & 1-Click Zero-PII Config Generator** | Provides non-technical users with a visual step-by-step setup wizard, real-time stage progress bars, and 1-click zero-PII configuration generation. | `tests/features/52_gui_live_monitor.feature` | 34 | 2 | **17.00** | Planned |
+| **18.2** | **System Tray Applet & Live Ingestion Status Monitor** | Displays live ingestion status icons, tooltips, sync counters, and desktop notification popups in the system tray during background operations. | `tests/features/52_gui_live_monitor.feature` | 32 | 2 | **16.00** | Planned |
+
+#### Gherkin Traceability Matrix
+- **Feature 18.1: Visual Setup Wizard & 1-Click Zero-PII Config Generator**
+  - **File:** `tests/features/52_gui_live_monitor.feature` (`Feature: 18.1 Visual Setup Wizard & 1-Click Zero-PII Config Generator`)
+    - `Scenario: Non-technical visual setup wizard configures test environments`
+- **Feature 18.2: System Tray Applet & Live Ingestion Status Monitor**
+  - **File:** `tests/features/52_gui_live_monitor.feature` (`Feature: 18.2 System Tray Applet & Live Ingestion Status Monitor`)
+    - `Scenario: System tray applet displays live ingestion status`
+
+
 ## Status
-Accepted (Updated for Capabilities 0 through 17 alignment with Domain Taxonomy & Requirements Hierarchy).
+Accepted (Updated for Capabilities 0 through 18 alignment with Domain Taxonomy & Requirements Hierarchy).

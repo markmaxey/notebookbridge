@@ -290,6 +290,14 @@ A post-ingestion optimization process that extracts all sources from a target no
 
 A non-destructive diagnostic execution mode that calculates projected compaction statistics (word count savings, paragraph deduplication rates, bundle count reduction) for single-notebook or multi-notebook consolidation without mutating local archives, `state.json`, or remote target notebooks.
 
+#### Visual Setup Wizard & Live Monitor (GUI Component / UX)
+
+A non-technical desktop interface (`src/notebookbridge/gui/wizard.py` and `src/notebookbridge/gui/dashboard.py`) providing step-by-step pipeline initialization, real-time stage progress bars, 1-click zero-PII configuration generation, and interactive pipeline control.
+
+#### Live System Tray Status Monitor (Infrastructure Adapter / Observer)
+
+An extended system tray component (`src/notebookbridge/adapters/tray_scheduler.py`) that observes pipeline execution states (`IDLE`, `SYNCING`, `PAUSED`, `ERROR`), dynamically updates OS tray status icons, and displays live tooltips and desktop notification popups.
+
 ---
 
 ## Domain Architecture (DDD Contexts & Services)
