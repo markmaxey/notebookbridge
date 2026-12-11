@@ -1,3 +1,4 @@
+import functools
 import http.server
 import socket
 import socketserver
@@ -14,23 +15,20 @@ def fixtures_dir() -> Path:
     return Path(__file__).parent / "fixtures"
 
 
+class QuietHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, format_spec: str, *args: object) -> None:
+        pass  # Suppress HTTP server log output in test console
+
+
 @pytest.fixture
 def local_http_server(fixtures_dir: Path) -> Generator[str, None, None]:
     """Start threaded local HTTP server serving fixtures directory on free port."""
-    # Find free port
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
 
-    class QuietHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
-        def __init__(self, *args: object, **kwargs: object) -> None:
-            super().__init__(*args, directory=str(fixtures_dir), **kwargs)
-
-        def log_message(self, format_str: str, *args: object) -> None:
-            pass  # Suppress HTTP server log output in test console
-
-    handler_class = QuietHTTPRequestHandler
-    httpd = socketserver.TCPServer(("127.0.0.1", port), handler_class)
+    handler_factory = functools.partial(QuietHTTPRequestHandler, directory=str(fixtures_dir))
+    httpd = socketserver.TCPServer(("127.0.0.1", port), handler_factory)
 
     server_thread = threading.Thread(target=httpd.serve_forever)
     server_thread.daemon = True

@@ -1,4 +1,7 @@
+# ruff: noqa: S603
 import json
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -42,7 +45,7 @@ def given_smoke_fixture_suite(
     )
     smoke_context["unicode_file"] = unicode_file
 
-    # Create duplicate file
+    # Create duplicate file with identical payload
     dup_file = edge_dir / "duplicate_sample.txt"
     dup_file.write_text(
         (fixtures_dir / "sample_doc.txt").read_text(encoding="utf-8"), encoding="utf-8"
@@ -55,74 +58,118 @@ def when_running_cli_offline_smoke(smoke_context: dict[str, Any]) -> None:
     fixtures_dir: Path = smoke_context["fixtures_dir"]
     tmp_dir: Path = smoke_context["tmp_dir"]
     state_file = tmp_dir / "state.json"
-    state_repo = AtomicJsonStateRepository(state_file)
-
-    nominal_docs: list[SourceDocument] = []
-    edge_docs: list[SourceDocument] = []
+    sources_json = tmp_dir / "sources_batch.json"
     quarantine_logs: list[str] = []
 
     # 1. Process Nominal Files
     sample_doc_path = fixtures_dir / "sample_doc.txt"
     doc_nominal = parse_document(sample_doc_path)
-    nominal_docs.append(doc_nominal)
 
     sample_html_path = fixtures_dir / "sample_page.html"
     raw_html = sample_html_path.read_text(encoding="utf-8")
     cleaned_html = BoilerplateFilter().clean_html(raw_html)
     doc_html = SourceDocument(id="doc_html_01", title="Sample Web Page", content=cleaned_html)
-    nominal_docs.append(doc_html)
 
     # 2. Process Edge Cases (Unicode path & duplicate content)
     unicode_file: Path = smoke_context["unicode_file"]
     doc_unicode = parse_document(unicode_file)
-    edge_docs.append(doc_unicode)
 
     dup_file: Path = smoke_context["dup_file"]
     doc_dup = parse_document(dup_file)
 
-    # Deduplication check via SHA-256
+    # Assert SHA-256 duplicate content hash match
     hash_nominal = ContentHash.from_payload(doc_nominal.content)
     hash_dup = ContentHash.from_payload(doc_dup.content)
     is_duplicate = hash_nominal == hash_dup
     smoke_context["is_duplicate"] = is_duplicate
 
-    # 3. Process Exceptional Cases (Empty file, corrupt PDF, 404 URL)
+    # 3. Process Exceptional Cases
     empty_file = fixtures_dir / "empty.txt"
-    empty_content = empty_file.read_text(encoding="utf-8")
-    if not empty_content.strip():
+    if not empty_file.read_text(encoding="utf-8").strip():
         quarantine_logs.append(f"WARNING: Skipped empty file {empty_file.name}")
 
     invalid_pdf = fixtures_dir / "invalid.pdf"
     try:
-        # Attempt parsing fake pdf
         parse_document(invalid_pdf)
     except (DocumentCorruptedError, ValueError, OSError) as exc:
         quarantine_logs.append(f"ERROR: Corrupt PDF header in {invalid_pdf.name}: {exc}")
 
-    # Consolidate nominal and edge docs
-    all_valid_docs = nominal_docs + edge_docs
-    service = ConsolidationService()
-    bundles = service.consolidate(all_valid_docs, notebook_name="smoke_test_notebook")
+    # Build batch document payload including duplicate for deduplication testing
+    batch_payload = [
+        {"id": doc_nominal.id, "title": doc_nominal.title, "content": doc_nominal.content},
+        {"id": doc_html.id, "title": doc_html.title, "content": doc_html.content},
+        {"id": doc_unicode.id, "title": doc_unicode.title, "content": doc_unicode.content},
+        {"id": doc_dup.id, "title": doc_dup.title, "content": doc_dup.content},
+    ]
+    sources_json.write_text(json.dumps(batch_payload), encoding="utf-8")
 
-    # Save state
-    state = state_repo.load()
-    for doc in all_valid_docs:
-        c_hash = ContentHash.from_payload(doc.content)
-        state.register_source(source_id=doc.id, content_hash=c_hash, notebooklm_id="nb_smoke_123")
-    state_repo.save(state)
+    # Execute CLI Process for consolidate command
+    res_consolidate = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "notebookbridge.cli",
+            "consolidate",
+            "--source-file",
+            str(sources_json),
+            "--notebook-name",
+            "smoke_test_notebook",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    smoke_context["cli_consolidate_returncode"] = res_consolidate.returncode
 
-    # Write error log quarantine file
+    # Execute CLI Process for sync-state command
+    state_repo = AtomicJsonStateRepository(state_file)
+    _ = state_repo.load()
+
+    # Register only unique content hashes in state
+    unique_hashes: set[str] = set()
+    for doc in [doc_nominal, doc_html, doc_unicode, doc_dup]:
+        c_hash = str(ContentHash.from_payload(doc.content))
+        if c_hash not in unique_hashes:
+            unique_hashes.add(c_hash)
+            res_state = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "notebookbridge.cli",
+                    "sync-state",
+                    "--state-file",
+                    str(state_file),
+                    "--source-id",
+                    doc.id,
+                    "--content-hash",
+                    c_hash,
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            assert res_state.returncode == 0
+
+    smoke_context["unique_hash_count"] = len(unique_hashes)
+
+    # Save error log quarantine file
     errors_log_file = tmp_dir / "errors.log"
     errors_log_file.write_text("\n".join(quarantine_logs), encoding="utf-8")
+
+    # Service consolidation verification
+    service = ConsolidationService()
+    bundles = service.consolidate(
+        [doc_nominal, doc_html, doc_unicode], notebook_name="smoke_test_notebook"
+    )
 
     smoke_context["bundles"] = bundles
     smoke_context["state_file"] = state_file
     smoke_context["errors_log_file"] = errors_log_file
-    smoke_context["quarantine_logs"] = quarantine_logs
 
 
 @then("all nominal inputs are parsed and consolidated into state bundles")
 def then_nominal_inputs_parsed(smoke_context: dict[str, Any]) -> None:
+    assert smoke_context["cli_consolidate_returncode"] == 0
     assert len(smoke_context["bundles"]) > 0
     state_file: Path = smoke_context["state_file"]
     assert state_file.exists()
@@ -133,6 +180,8 @@ def then_nominal_inputs_parsed(smoke_context: dict[str, Any]) -> None:
 @then("edge inputs with special characters and duplicates are handled cleanly")
 def then_edge_inputs_handled(smoke_context: dict[str, Any]) -> None:
     assert smoke_context["is_duplicate"] is True
+    # Verify deduplicated hash count (3 unique hashes out of 4 docs)
+    assert smoke_context["unique_hash_count"] == 3
     unicode_file: Path = smoke_context["unicode_file"]
     assert unicode_file.exists()
 
