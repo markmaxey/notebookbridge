@@ -10,14 +10,21 @@ from pathlib import Path
 block_cipher = None
 
 spec_dir = Path(SPECPATH)
-if (spec_dir / "src" / "notebooklm" / "cli.py").exists():
+if (spec_dir / "src" / "notebookbridge" / "cli" / "__init__.py").exists():
+    root_dir = spec_dir
+elif (spec_dir.parent / "src" / "notebookbridge" / "cli" / "__init__.py").exists():
+    root_dir = spec_dir.parent
+elif (spec_dir / "src" / "notebooklm" / "cli.py").exists():
     root_dir = spec_dir
 elif (spec_dir.parent / "src" / "notebooklm" / "cli.py").exists():
     root_dir = spec_dir.parent
 else:
     root_dir = spec_dir
 
-entrypoint = str((root_dir / "src" / "notebooklm" / "cli.py").resolve())
+if (root_dir / "src" / "notebookbridge" / "cli" / "__init__.py").exists():
+    entrypoint = str((root_dir / "src" / "notebookbridge" / "cli" / "__init__.py").resolve())
+else:
+    entrypoint = str((root_dir / "src" / "notebooklm" / "cli.py").resolve())
 src_dir = str((root_dir / "src").resolve())
 
 a = Analysis(
@@ -26,6 +33,20 @@ a = Analysis(
     binaries=[],
     datas=[],
     hiddenimports=[
+        "notebookbridge",
+        "notebookbridge.cli",
+        "notebookbridge.gui",
+        "notebookbridge.gui.dashboard",
+        "notebookbridge.gui.wizard",
+        "notebookbridge.gui.help_linker",
+        "notebookbridge.gui.diagnostics",
+        "notebookbridge.adapters",
+        "notebookbridge.extractors",
+        "notebookbridge.services",
+        "notebookbridge.domain",
+        "notebookbridge.utils",
+        "notebookbridge.utils.packaging",
+        "notebookbridge.utils.diagnostics",
         "notebooklm",
         "notebooklm.cli",
         "notebooklm.gui",
@@ -33,13 +54,6 @@ a = Analysis(
         "notebooklm.gui.wizard",
         "notebooklm.gui.help_linker",
         "notebooklm.gui.diagnostics",
-        "notebooklm.adapters",
-        "notebooklm.extractors",
-        "notebooklm.services",
-        "notebooklm.domain",
-        "notebooklm.utils",
-        "notebooklm.utils.packaging",
-        "notebooklm.utils.diagnostics",
     ],
     hookspath=[],
     hooksconfig={},
