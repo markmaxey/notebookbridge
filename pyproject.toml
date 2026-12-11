@@ -1,6 +1,6 @@
 [project]
 name = "notebooklm"
-version = "1.0.0"
+version = "2.3.0"
 description = "NotebookLM CLI & Library"
 readme = "README.md"
 authors = [
