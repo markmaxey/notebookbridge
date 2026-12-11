@@ -44,6 +44,7 @@ Write test verifying package version:
 ```python
 def test_package_version():
     import notebooklm
+
     assert notebooklm.__version__ == "2.3.0"
 ```
 
@@ -90,6 +91,7 @@ git commit -m "chore: bump package version to 2.3.0 and update git remote URL"
 ```python
 from pathlib import Path
 import yaml
+
 
 def test_ci_workflow_structure():
     ci_file = Path(".github/workflows/ci.yml")
@@ -172,6 +174,7 @@ git commit -m "ci: add GitHub Actions CI workflow pipeline"
 
 ```python
 from pathlib import Path
+
 
 def test_readme_rebranding_and_badges():
     readme = Path("README.md").read_text()
