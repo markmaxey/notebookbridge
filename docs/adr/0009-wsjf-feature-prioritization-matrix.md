@@ -194,7 +194,7 @@ Where:
 
 ---
 
-### Capability 14: Audio Overview & Multimodal Studio Generation (v2.3.0 Planned)
+### Capability 14: Audio Overview & Multimodal Studio Generation (v2.3.0 Completed)
 *Depends on Capability 1, 9, and 11 source packaging and NotebookLM gateway engine.*
 - **Capability AC:** *Users and background processes can programmatically trigger, customize, generate, download, and archive NotebookLM Audio Overviews and podcast studio transcripts with zero-PII source citation lineage and local audio asset backups.*
 
@@ -202,7 +202,7 @@ Where:
 | :---: | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
 | **14.1** | **Audio Overview Generation & Custom Host Profile Adapter (`audio_studio.py`)** | Triggers NotebookLM Audio Overview generation with customizable host focus prompts and audio length parameters. | `Scenario: Trigger Audio Overview generation with custom host profile parameters` | 36 | 2 | **18.00** | Completed (`feat/layer14-1-audio-overview-generation` @ `ae1d4d9`) |
 | **14.2** | **Multimodal Studio Audio & Transcript Downloader (`audio_downloader.py`)** | Downloads generated audio assets (MP3/WAV) and synchronized transcripts to local archives. | `Scenario: Download generated studio audio and synchronized transcript files` | 32 | 2 | **16.00** | Completed (`feat/layer14-2-multimodal-studio-downloader` @ `fea4590`) |
-| **14.3** | **Source Lineage & Citation Verification Graph (`citation_lineage.py`)** | Maps audio/transcript claims back to original ingested source document segments for citation verification. | `Scenario: Verify audio transcript citations against source document lineage graph` | 28 | 2 | **14.00** | Planned |
+| **14.3** | **Source Lineage & Citation Verification Graph (`citation_lineage.py`)** | Maps audio/transcript claims back to original ingested source document segments for citation verification. | `Scenario: Verify audio transcript citations against source document lineage graph` | 28 | 2 | **14.00** | Completed (`feat/layer14-3-citation-lineage` @ `2cf9564`) |
 
 ## Status
 Accepted (Updated for Capabilities 0 through 14 alignment with Domain Taxonomy & Requirements Hierarchy).
