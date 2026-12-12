@@ -130,6 +130,17 @@ The acceptance test suite executes **without mocks** using real underlying syste
 
 ## 8. Initial Configuration & Acceptance Test Execution Guide
 
+### Quick Reference: One-Line Commands
+
+| Scope | One-Line Command | Description |
+| :--- | :--- | :--- |
+| **All Offline / Mock Tests** (Default) | `uv run pytest` | Runs all 320+ offline unit, integration, and CLI mock tests with 80%+ coverage gate. Live tests skip automatically. |
+| **All Offline / Mock Tests** (Fast, No Cov) | `uv run pytest --no-cov` | Fast offline test execution bypassing coverage checks. |
+| **All Live Tests** (Acceptance + Probes) | `NOTEBOOKLM_LIVE_TEST=true NOTEBOOKLM_LIVE_SMOKE=true NOTEBOOKLM_LIVE_MULTI_SOURCE=true uv run pytest tests/step_defs/test_live_acceptance.py tests/e2e/smoke/test_notebooklm_live_probe.py -v --no-cov` | Executes all unmocked live acceptance workflows and Google NotebookLM canary probes. |
+| **Entire Test Suite** (Offline + Live All-In-One) | `NOTEBOOKLM_LIVE_TEST=true NOTEBOOKLM_LIVE_SMOKE=true NOTEBOOKLM_LIVE_MULTI_SOURCE=true uv run pytest -v --no-cov` | Executes every single test (all 323+ offline and live tests combined). |
+
+---
+
 ### Step 1: Environment & Dependency Preparation
 
 Ensure the `uv` toolchain is installed and all project dependency groups are synchronized:
@@ -170,53 +181,66 @@ Live acceptance tests and live canary probes are opt-in to ensure standard CI bu
 ```bash
 export NOTEBOOKLM_LIVE_TEST=true
 export NOTEBOOKLM_LIVE_SMOKE=true
+export NOTEBOOKLM_LIVE_MULTI_SOURCE=true
 ```
 
-### Step 4: Run Acceptance Test Execution Commands
+### Step 4: Detailed Test Execution Commands
 
 > **Note on Coverage (`--no-cov`)**: The project enforces an 80% code coverage threshold ([pyproject.toml](../pyproject.toml)) across `src/notebookbridge/`. When running targeted single test files or test subsets that do not import every package module, pass `--no-cov` to bypass coverage checks for isolated runs. Omit `--no-cov` when executing the full test suite (`uv run pytest`).
 
-#### A. Execute Offline Hybrid Smoke Suite (Approach A)
-Run fast offline CLI process tests with canned fixtures across Nominal, Edge, and Exceptional cases:
-```bash
-uv run pytest -m smoke -v
-```
+#### Part 1: Running All Offline & Mock Test Suites
 
-#### B. Execute Live Google NotebookLM Canary Probe (Approach B)
-Run the opt-in live Google canary test using minimal data payload:
-```bash
-NOTEBOOKLM_LIVE_SMOKE=true uv run pytest -m live_smoke -v --no-cov
-```
+1. **Run All Offline/Mock Tests (Standard CI Mode with Coverage Gate)**:
+   ```bash
+   uv run pytest
+   ```
+   *Runs all 320+ unit tests, domain integration tests, BDD step definitions, and offline CLI smoke tests. Live tests skip automatically.*
 
-#### C. Execute Unmocked Live Zero-PII Acceptance Test
-Run the unmocked live acceptance test suite:
-```bash
-NOTEBOOKLM_LIVE_TEST=true uv run pytest tests/step_defs/test_live_acceptance.py -v --no-cov
-```
+2. **Run All Offline/Mock Tests (Fast Mode, Bypassing Coverage)**:
+   ```bash
+   uv run pytest --no-cov
+   ```
 
-#### D. Execute Zero-PII Configuration Automator Tests
-Verify configuration generation and Git ignore protection:
-```bash
-uv run pytest tests/step_defs/test_zero_pii_config.py -v --no-cov
-```
+3. **Run Offline Hybrid Smoke Suite Only (Approach A)**:
+   ```bash
+   uv run pytest -m smoke -v
+   ```
+   *Executes fast CLI process tests with canned local fixtures across Nominal, Edge, and Exceptional cases.*
 
-#### E. Execute Combined Live Acceptance Suite
-Run all live acceptance and canary probe tests together:
-```bash
-NOTEBOOKLM_LIVE_TEST=true NOTEBOOKLM_LIVE_SMOKE=true uv run pytest tests/step_defs/test_live_acceptance.py tests/e2e/smoke/test_notebooklm_live_probe.py -v --no-cov
-```
+4. **Run All Gherkin BDD Acceptance Step Definitions**:
+   ```bash
+   uv run pytest tests/step_defs/ -v --no-cov
+   ```
 
-#### F. Execute All Gherkin Acceptance Step Definitions
-Run all BDD feature step definitions across the codebase:
-```bash
-uv run pytest tests/step_defs/ -v --no-cov
-```
+5. **Run Zero-PII Configuration Automator Tests**:
+   ```bash
+   uv run pytest tests/step_defs/test_zero_pii_config.py -v --no-cov
+   ```
 
-#### G. Run Complete Repository Test Suite (With Coverage Gate)
-Run the full test suite (290+ tests) evaluating all modules against the 80% coverage gate:
-```bash
-uv run pytest
-```
+---
+
+#### Part 2: Running All Live Test Suites (Opt-In)
+
+1. **Run ALL Live Acceptance & Canary Probe Tests Combined**:
+   ```bash
+   NOTEBOOKLM_LIVE_TEST=true NOTEBOOKLM_LIVE_SMOKE=true NOTEBOOKLM_LIVE_MULTI_SOURCE=true uv run pytest tests/step_defs/test_live_acceptance.py tests/e2e/smoke/test_notebooklm_live_probe.py -v --no-cov
+   ```
+   *Executes zero-PII live ingestion acceptance workflows and Google NotebookLM single-source & multi-source canary probes.*
+
+2. **Run Live Google NotebookLM Canary Probes Only**:
+   ```bash
+   NOTEBOOKLM_LIVE_SMOKE=true NOTEBOOKLM_LIVE_MULTI_SOURCE=true uv run pytest tests/e2e/smoke/test_notebooklm_live_probe.py -v --no-cov
+   ```
+
+3. **Run Zero-PII Live Acceptance Workflows Only**:
+   ```bash
+   NOTEBOOKLM_LIVE_TEST=true uv run pytest tests/step_defs/test_live_acceptance.py -v --no-cov
+   ```
+
+4. **Run Entire Repository Suite (Offline + Live Combined)**:
+   ```bash
+   NOTEBOOKLM_LIVE_TEST=true NOTEBOOKLM_LIVE_SMOKE=true NOTEBOOKLM_LIVE_MULTI_SOURCE=true uv run pytest -v --no-cov
+   ```
 
 ---
 
