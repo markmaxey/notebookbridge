@@ -68,6 +68,7 @@ def when_executing_live_probe(live_context: dict[str, Any], fixtures_dir: Path) 
 
     # Use mock page_factory or gateway wrapper for test safety
     mock_page = MagicMock()
+    mock_page.locator.return_value.count.return_value = 1
     gateway = PlaywrightNotebookLMGateway(page_factory=lambda: mock_page)
     provider = NotebookLMTargetProvider(gateway)
 
@@ -222,6 +223,7 @@ def when_uploading_multi_source_payload(live_context: dict[str, Any], fixtures_d
     ]
 
     mock_page = MagicMock()
+    mock_page.locator.return_value.count.return_value = 1
     gateway = PlaywrightNotebookLMGateway(page_factory=lambda: mock_page)
     provider = NotebookLMTargetProvider(gateway)
 

@@ -87,7 +87,7 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway):
             for selector in selectors:
                 loc = page.locator(selector)
                 count_val = loc.count() if hasattr(loc, "count") and callable(loc.count) else 0
-                if count_val > 0:
+                if isinstance(count_val, int | float) and count_val > 0:
                     return selector, loc
 
         # All selector fallbacks failed -> capture scrubbed DOM snapshot and raise exception
