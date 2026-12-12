@@ -1,20 +1,188 @@
 """Extractor for YouTube transcripts, podcast RSS feeds, Apple Podcasts, and Vimeo captions."""
 
+import email.utils
 import re
 import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
 
 from bs4 import BeautifulSoup
 
 MIN_APPLE_PATH_PARTS = 2
 YOUTUBE_VIDEO_ID_LENGTH = 11
+DATE_STR_LEN = 10
+DATE_HYPHEN_COUNT = 2
+
 YOUTUBE_URL_REGEX = re.compile(
     r"(?:v=|\/embed\/|\/shorts\/|\/v\/|^https?:\/\/youtu\.be\/|\/watch\?.*v=)([a-zA-Z0-9_-]{11})"
 )
 VIMEO_VIDEO_REGEX = re.compile(r"vimeo\.com\/(?:video\/)?(\d+)")
 VIMEO_SHOWCASE_REGEX = re.compile(r"vimeo\.com\/showcase\/(\d+)")
+
+
+@dataclass(slots=True)
+class ItemSelectionFilter:
+    """Declarative and interactive item selection criteria for playlist and podcast feed
+    expansion.
+    """
+
+    max_items: int | None = None
+    date_after: datetime | str | None = None
+    include_episodes: list[int] | None = None
+    title_pattern: str | None = None
+    interactive: bool = False
+
+    def get_parsed_date_after(self) -> datetime | None:
+        """Parse `date_after` string into a timezone-aware or naive datetime object."""
+        if isinstance(self.date_after, datetime):
+            return self.date_after
+        if isinstance(self.date_after, str) and self.date_after.strip():
+            date_str = self.date_after.strip()
+            if "T" in date_str:
+                return datetime.fromisoformat(date_str)
+            try:
+                return datetime.strptime(date_str, "%Y-%m-%d").replace(tzinfo=UTC)
+            except ValueError as err:
+                msg = (
+                    f"Invalid date_after format: '{date_str}'. Expected YYYY-MM-DD or ISO 8601"
+                    " string."
+                )
+                raise ValueError(msg) from err
+        return None
+
+
+def parse_selection_indices(user_input: str, max_count: int) -> list[int]:
+    """Parse interactive selection choice string like '1, 3-5' into 0-based indices.
+
+    Args:
+        user_input: Selection string (e.g., '1, 3-5' or 'all').
+        max_count: Total number of available items.
+
+    Returns:
+        List of 0-based index integers within range [0, max_count - 1].
+    """
+    cleaned = user_input.strip().lower()
+    if not cleaned or cleaned == "all":
+        return list(range(max_count))
+
+    selected_indices: set[int] = set()
+    parts = [p.strip() for p in cleaned.split(",") if p.strip()]
+
+    for part in parts:
+        if "-" in part:
+            bounds = part.split("-", 1)
+            if bounds[0].isdigit() and bounds[1].isdigit():
+                start = int(bounds[0]) - 1
+                end = int(bounds[1]) - 1
+                for idx in range(start, end + 1):
+                    if 0 <= idx < max_count:
+                        selected_indices.add(idx)
+        elif part.isdigit():
+            idx = int(part) - 1
+            if 0 <= idx < max_count:
+                selected_indices.add(idx)
+
+    return sorted(selected_indices)
+
+
+def prompt_item_selection(
+    items: list[dict[str, Any]],
+    interactive: bool = False,  # noqa: FBT001, FBT002
+    input_func: Callable[[str], str] | None = None,
+    output_func: Callable[[str], None] | None = None,
+) -> list[dict[str, Any]]:
+    """Present CLI interactive menu for item selection or pass through items if non-interactive.
+
+    Args:
+        items: List of episode/video dicts containing title/url/date metadata.
+        interactive: Whether interactive prompt mode is requested.
+        input_func: Callable to retrieve user input (defaults to builtin `input`).
+        output_func: Callable to log/print prompts (defaults to builtin `print`).
+
+    Returns:
+        Filtered list of selected item dicts.
+    """
+    if not items or not interactive:
+        return items
+
+    _input = input_func or input
+    _print = output_func or print
+
+    _print(f"\n--- Media Feed Item Selection ({len(items)} items available) ---")
+    for idx, item in enumerate(items, start=1):
+        title = item.get("title", f"Item #{idx}")
+        date_str = item.get("pub_date") or item.get("date") or ""
+        suffix = f" ({date_str})" if date_str else ""
+        _print(f"  [{idx}] {title}{suffix}")
+
+    _print("Enter item numbers to include (e.g., '1, 3-5' or 'all' [default]): ")
+    try:
+        user_response = _input("> ")
+    except (EOFError, OSError):
+        user_response = "all"
+
+    selected_indices = parse_selection_indices(user_response, len(items))
+    if not selected_indices:
+        _print("No valid items selected. Defaulting to all items.")
+        return items
+
+    return [items[i] for i in selected_indices]
+
+
+def _parse_item_date(pub_date_raw: object) -> datetime | None:
+    """Parse raw date input into datetime object."""
+    if not pub_date_raw:
+        return None
+    if isinstance(pub_date_raw, datetime):
+        return pub_date_raw
+    date_str = str(pub_date_raw).strip()
+    if "T" in date_str:
+        return datetime.fromisoformat(date_str)
+    if len(date_str) == DATE_STR_LEN and date_str.count("-") == DATE_HYPHEN_COUNT:
+        return datetime.strptime(date_str, "%Y-%m-%d").replace(tzinfo=UTC)
+    try:
+        return email.utils.parsedate_to_datetime(date_str)
+    except (ValueError, TypeError):
+        return None
+
+
+def _filter_by_date(items: list[dict[str, Any]], target_date: datetime) -> list[dict[str, Any]]:
+    """Filter list of items by publication date."""
+    date_filtered: list[dict[str, Any]] = []
+    for item in items:
+        pub_date_raw = item.get("pub_date") or item.get("date")
+        item_date = _parse_item_date(pub_date_raw)
+        if item_date:
+            if target_date.tzinfo is not None and item_date.tzinfo is None:
+                item_date = item_date.replace(tzinfo=UTC)
+            elif target_date.tzinfo is None and item_date.tzinfo is not None:
+                item_date = item_date.replace(tzinfo=None)
+
+            if item_date >= target_date:
+                date_filtered.append(item)
+        else:
+            date_filtered.append(item)
+    return date_filtered
+
+
+def _filter_by_episodes(
+    items: list[dict[str, Any]], include_episodes: list[int]
+) -> list[dict[str, Any]]:
+    """Filter list of items by episode number or index."""
+    target_eps = set(include_episodes)
+    ep_filtered: list[dict[str, Any]] = []
+    for idx, item in enumerate(items, start=1):
+        ep_num = item.get("episode_num")
+        if ep_num is None:
+            ep_num = idx
+        if ep_num in target_eps or idx in target_eps:
+            ep_filtered.append(item)
+    return ep_filtered
 
 
 class MediaTranscriptExtractor:
@@ -84,46 +252,39 @@ class MediaTranscriptExtractor:
 
         return f"[Transcript unavailable for video '{video_id}': Captions are missing or disabled]"
 
-    def _parse_rss_item(self, item: ET.Element) -> dict[str, str]:
-        """Parse a single RSS <item> element into episode metadata and transcript.
-
-        Args:
-            item: XML element representing an RSS item.
-
-        Returns:
-            Dict containing title, enclosure_url, media_url, and transcript.
-        """
-        title = ""
-        enclosure_url = ""
-        description_text = ""
-        content_encoded_text = ""
+    def _parse_rss_item(self, item: ET.Element) -> dict[str, Any]:
+        """Parse a single RSS <item> element into episode metadata and transcript."""
+        title, enclosure_url, description_text, content_encoded_text, pub_date = "", "", "", "", ""
+        episode_num: int | None = None
 
         for child in item:
             tag_lower = child.tag.lower()
-
             if tag_lower.endswith("title"):
                 title = (child.text or "").strip()
+            elif tag_lower.endswith("pubdate"):
+                pub_date = (child.text or "").strip()
+            elif tag_lower.endswith("episode"):
+                if child.text and child.text.strip().isdigit():
+                    episode_num = int(child.text.strip())
             elif tag_lower.endswith("enclosure"):
                 enclosure_url = child.attrib.get("url", "").strip()
-            elif tag_lower.endswith("description"):
-                raw_desc = (child.text or "").strip()
-                if raw_desc:
-                    soup = BeautifulSoup(raw_desc, "html.parser")
-                    description_text = soup.get_text(separator=" ", strip=True)
-            elif tag_lower.endswith("encoded"):
-                raw_content = (child.text or "").strip()
-                if raw_content:
-                    soup = BeautifulSoup(raw_content, "html.parser")
-                    content_encoded_text = soup.get_text(separator=" ", strip=True)
+            elif tag_lower.endswith("description") and child.text:
+                soup = BeautifulSoup(child.text.strip(), "html.parser")
+                description_text = soup.get_text(separator=" ", strip=True)
+            elif tag_lower.endswith("encoded") and child.text:
+                soup = BeautifulSoup(child.text.strip(), "html.parser")
+                content_encoded_text = soup.get_text(separator=" ", strip=True)
 
-        transcript = content_encoded_text or description_text
-
-        return {
+        res: dict[str, Any] = {
             "title": title,
             "enclosure_url": enclosure_url,
             "media_url": enclosure_url,
-            "transcript": transcript,
+            "transcript": content_encoded_text or description_text,
+            "pub_date": pub_date,
         }
+        if episode_num is not None:
+            res["episode_num"] = episode_num
+        return res
 
     def extract_podcast_rss_transcript(
         self,
@@ -320,11 +481,56 @@ class MediaTranscriptExtractor:
         )
         return results
 
+    def filter_items(
+        self,
+        items: list[dict[str, Any]],
+        selection_filter: ItemSelectionFilter | None = None,
+        input_func: Callable[[str], str] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Apply declarative rules (max_items, date_after, include_episodes, title_pattern)
+        and interactive prompts to a list of media items.
+
+        Args:
+            items: List of raw items (dicts with title, pub_date, episode_num, etc.).
+            selection_filter: ItemSelectionFilter criteria.
+            input_func: Optional input hook for interactive CLI testing.
+
+        Returns:
+            Filtered list of item dicts matching all selection criteria.
+        """
+        if not items:
+            return []
+        if not selection_filter:
+            return items
+
+        filtered = list(items)
+
+        target_date = selection_filter.get_parsed_date_after()
+        if target_date:
+            filtered = _filter_by_date(filtered, target_date)
+
+        if selection_filter.include_episodes:
+            filtered = _filter_by_episodes(filtered, selection_filter.include_episodes)
+
+        if selection_filter.title_pattern:
+            pattern = re.compile(selection_filter.title_pattern, re.IGNORECASE)
+            filtered = [item for item in filtered if pattern.search(item.get("title", ""))]
+
+        if selection_filter.max_items is not None and selection_filter.max_items > 0:
+            filtered = filtered[: selection_filter.max_items]
+
+        if selection_filter.interactive:
+            filtered = prompt_item_selection(filtered, interactive=True, input_func=input_func)
+
+        return filtered
+
     def expand_youtube_playlist(
         self,
         url: str,
         max_episodes: int | None = None,
         mock_items: list[str] | None = None,
+        selection_filter: ItemSelectionFilter | None = None,
+        input_func: Callable[[str], str] | None = None,
     ) -> list[str]:
         """Expand YouTube playlist or channel URL into a queued list of video URLs.
 
@@ -332,41 +538,68 @@ class MediaTranscriptExtractor:
             url: YouTube playlist or channel URL.
             max_episodes: Optional maximum number of episode/video URLs to return.
             mock_items: Optional list of video URLs to use for testing/mocking.
+            selection_filter: Optional ItemSelectionFilter criteria.
+            input_func: Optional input callable for interactive prompt testing.
 
         Returns:
             List of video URLs contained in the playlist.
         """
+        if selection_filter is None and max_episodes is not None:
+            selection_filter = ItemSelectionFilter(max_items=max_episodes)
+        elif (
+            selection_filter is not None
+            and max_episodes is not None
+            and selection_filter.max_items is None
+        ):
+            selection_filter.max_items = max_episodes
+
         if mock_items is not None:
-            items = list(mock_items)
+            raw_urls = list(mock_items)
         else:
             match = re.search(r"list=([a-zA-Z0-9_-]+)", url)
             playlist_id = match.group(1) if match else "PLdefault"
-            items = [
+            raw_urls = [
                 f"https://www.youtube.com/watch?v=vid1_{playlist_id}",
                 f"https://www.youtube.com/watch?v=vid2_{playlist_id}",
                 f"https://www.youtube.com/watch?v=vid3_{playlist_id}",
             ]
 
-        if max_episodes is not None and max_episodes >= 0:
-            return items[:max_episodes]
-        return items
+        item_dicts = [
+            {"url": u, "title": f"Video {idx + 1}", "episode_num": idx + 1}
+            for idx, u in enumerate(raw_urls)
+        ]
+        filtered_dicts = self.filter_items(item_dicts, selection_filter, input_func=input_func)
+        return [d["url"] for d in filtered_dicts if "url" in d]
 
     def expand_apple_podcast_show(
         self,
         url: str,
         max_episodes: int | None = None,
         rss_content: str | None = None,
-    ) -> list[dict[str, str]]:
+        selection_filter: ItemSelectionFilter | None = None,
+        input_func: Callable[[str], str] | None = None,
+    ) -> list[dict[str, Any]]:
         """Expand Apple Podcast show URL or RSS feed into a list of episode items.
 
         Args:
             url: Apple Podcast show URL or RSS XML string content.
             max_episodes: Optional maximum number of episode items to return.
             rss_content: Optional RSS XML feed content string.
+            selection_filter: Optional ItemSelectionFilter criteria.
+            input_func: Optional input callable for interactive prompt testing.
 
         Returns:
             List of episode metadata dicts.
         """
+        if selection_filter is None and max_episodes is not None:
+            selection_filter = ItemSelectionFilter(max_items=max_episodes)
+        elif (
+            selection_filter is not None
+            and max_episodes is not None
+            and selection_filter.max_items is None
+        ):
+            selection_filter.max_items = max_episodes
+
         raw_rss = rss_content
         if not raw_rss and url.strip().startswith(("<", "<?xml")):
             raw_rss = url
@@ -387,30 +620,33 @@ class MediaTranscriptExtractor:
                     "enclosure_url": f"{url}/ep1.mp3",
                     "media_url": f"{url}/ep1.mp3",
                     "transcript": f"[Transcript for {show_name} episode 1]",
+                    "episode_num": 1,
                 },
                 {
                     "title": f"{show_name} - Episode 2",
                     "enclosure_url": f"{url}/ep2.mp3",
                     "media_url": f"{url}/ep2.mp3",
                     "transcript": f"[Transcript for {show_name} episode 2]",
+                    "episode_num": 2,
                 },
                 {
                     "title": f"{show_name} - Episode 3",
                     "enclosure_url": f"{url}/ep3.mp3",
                     "media_url": f"{url}/ep3.mp3",
                     "transcript": f"[Transcript for {show_name} episode 3]",
+                    "episode_num": 3,
                 },
             ]
 
-        if max_episodes is not None and max_episodes >= 0:
-            return items[:max_episodes]
-        return items
+        return self.filter_items(items, selection_filter, input_func=input_func)
 
     def expand_vimeo_showcase(
         self,
         url: str,
         max_episodes: int | None = None,
         mock_items: list[str] | None = None,
+        selection_filter: ItemSelectionFilter | None = None,
+        input_func: Callable[[str], str] | None = None,
     ) -> list[str]:
         """Expand Vimeo showcase URL into a queued list of video URLs.
 
@@ -418,21 +654,35 @@ class MediaTranscriptExtractor:
             url: Vimeo showcase URL.
             max_episodes: Optional maximum number of video URLs to return.
             mock_items: Optional list of video URLs to use for testing/mocking.
+            selection_filter: Optional ItemSelectionFilter criteria.
+            input_func: Optional input callable for interactive prompt testing.
 
         Returns:
             List of video URLs contained in the showcase.
         """
+        if selection_filter is None and max_episodes is not None:
+            selection_filter = ItemSelectionFilter(max_items=max_episodes)
+        elif (
+            selection_filter is not None
+            and max_episodes is not None
+            and selection_filter.max_items is None
+        ):
+            selection_filter.max_items = max_episodes
+
         if mock_items is not None:
-            items = list(mock_items)
+            raw_urls = list(mock_items)
         else:
             match = VIMEO_SHOWCASE_REGEX.search(url)
             showcase_id = match.group(1) if match else "12345"
-            items = [
+            raw_urls = [
                 f"https://vimeo.com/{showcase_id}/video1",
                 f"https://vimeo.com/{showcase_id}/video2",
                 f"https://vimeo.com/{showcase_id}/video3",
             ]
 
-        if max_episodes is not None and max_episodes >= 0:
-            return items[:max_episodes]
-        return items
+        item_dicts = [
+            {"url": u, "title": f"Vimeo Video {idx + 1}", "episode_num": idx + 1}
+            for idx, u in enumerate(raw_urls)
+        ]
+        filtered_dicts = self.filter_items(item_dicts, selection_filter, input_func=input_func)
+        return [d["url"] for d in filtered_dicts if "url" in d]
