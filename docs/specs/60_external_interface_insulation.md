@@ -105,7 +105,7 @@ class InterfaceDriftError(DomainError):
         )
         # Mask bearer tokens and session keys
         scrubbed = re.sub(
-            r'(bearer\s+|token=|[a-zA-Z0-9_-]{32,})',
+            r"(bearer\s+|token=|[a-zA-Z0-9_-]{32,})",
             "[SCRUBBED_TOKEN]",
             scrubbed,
             flags=re.IGNORECASE,
