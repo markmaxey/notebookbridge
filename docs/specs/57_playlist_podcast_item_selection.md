@@ -52,6 +52,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable
 
+
 @dataclass(slots=True)
 class ItemSelectionFilter:
     """Declarative and interactive item selection criteria for playlist and podcast feed expansion."""
@@ -203,7 +204,9 @@ class MediaTranscriptExtractor:
                         if isinstance(pub_date_raw, datetime):
                             item_date = pub_date_raw
                         else:
-                            item_date = datetime.fromisoformat(str(pub_date_raw).replace("Z", "+00:00"))
+                            item_date = datetime.fromisoformat(
+                                str(pub_date_raw).replace("Z", "+00:00")
+                            )
                         if item_date >= target_date:
                             date_filtered.append(item)
                     except (ValueError, TypeError):
