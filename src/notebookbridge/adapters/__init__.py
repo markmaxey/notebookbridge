@@ -37,7 +37,11 @@ from notebookbridge.adapters.playwright_gateway import (
     PlaywrightGateway,
     PlaywrightNotebookLMGateway,
 )
-from notebookbridge.adapters.target_provider import NotebookLMTargetProvider
+from notebookbridge.adapters.target_provider import (
+    AnythingLLMProvider,
+    LocalRAGProvider,
+    NotebookLMTargetProvider,
+)
 from notebookbridge.adapters.web_clipper import ClipperPayload, WebClipperEndpoint
 from notebookbridge.adapters.webhook_relay import (
     RetryPolicy,
@@ -50,6 +54,7 @@ from notebookbridge.adapters.webhook_relay import (
 )
 
 __all__ = [
+    "AnythingLLMProvider",
     "AtomicJsonStateRepository",
     "ClipperPayload",
     "CloudStorageFactory",
@@ -69,6 +74,7 @@ __all__ = [
     "IMAPProvider",
     "ImagePreprocessingOptions",
     "JsonStateRepository",
+    "LocalRAGProvider",
     "NotebookLMTargetProvider",
     "OCREngineAdapter",
     "OCREngineUnavailableError",
