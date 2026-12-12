@@ -310,6 +310,18 @@ Executable BDD Gherkin specifications (`tests/features/53_multi_backend_contract
 
 A fast HTTP diagnostic hook in `PreflightValidator` (<500ms) that inspects Google NotebookLM session cookie validity before batch ingestion, triggering desktop system tray re-authentication notifications when session expiry is detected.
 
+#### Content Loss Guardrail (Domain Service / Safety Gate)
+
+A verification mechanism within `PruningVerificationGuard` that computes named entity and topic retention scores before document deletion, quarantining documents if non-redundant information would be deleted without an explicit force-prune flag.
+
+#### Local Notebook Source Extractor (Domain Service / Exporter)
+
+A local archive exporter service (`LocalNotebookExporter`) that retrieves all source documents from a NotebookLM notebook (or target provider) and writes them to local disk as structured Markdown files with YAML frontmatter headers and optional inline bundle compaction.
+
+#### Interface Drift Resilience Guard (Infrastructure Adapter / Anti-Fragility)
+
+A selector resilience wrapper for `PlaywrightNotebookLMGateway` that provides dynamic fallback selector chains, pre-flight DOM validation, and diagnostic DOM snapshotting when external web interfaces undergo structural updates.
+
 ---
 
 ## Domain Architecture (DDD Contexts & Services)

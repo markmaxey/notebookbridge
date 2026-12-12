@@ -729,5 +729,47 @@ Where:
     - `Scenario: Execute live multi-source Google NotebookLM canary probe with metadata tag assertions`
 
 
+---
+
+### Capability 20: Advanced Reliability, Content Loss Safety & Interface Anti-Fragility (v2.9.0 Planned)
+*Provides pruning content loss guardrails, live media acceptance tests with interactive and rule-based playlist/podcast item selection, local NotebookLM source extraction with compaction, non-NotebookLM contract test expansion, and external interface change insulation.*
+- **Capability AC:** *System enforces content loss guardrails during pruning, provides interactive and rule-based playlist/podcast item selection for live media acceptance testing, extracts and compacts NotebookLM sources to local disk Markdown archives, expands non-NotebookLM contract test suites, and insulates against external interface/selector drifts.*
+
+| Rank | Feature | Feature AC | Gherkin Feature File(s) | CoD | Job Size | WSJF | Status |
+| :---: | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
+| **20.1** | **Pruning Content Loss Guardrail & Key Fact Preservation Engine ([pruning_service.py](../../src/notebookbridge/services/pruning_service.py))** | Computes named entity, topic, and unique fact retention scores prior to document pruning, quarantining documents or halting deletion if un-duplicated critical content would be lost without explicit user override. | [tests/features/56_pruning_content_loss_guardrail.feature](../../tests/features/56_pruning_content_loss_guardrail.feature) | 36 | 2 | **18.00** | Planned |
+| **20.2** | **Playlist & Podcast Series Live Acceptance Tests with Interactive & Rule-Based Item Selection ([test_45_playlist_series_expansion.py](../../tests/step_defs/test_45_playlist_series_expansion.py))** | Updates live acceptance tests to process YouTube playlists and Podcast RSS feeds while enabling users to select specific items via interactive CLI/GUI prompts or pattern-based configuration rules (`max_items`, `date_after`, `include_episodes`). | [tests/features/57_playlist_podcast_item_selection.feature](../../tests/features/57_playlist_podcast_item_selection.feature) | 34 | 2 | **17.00** | Planned |
+| **20.3** | **Local Notebook Source Extractor & Offline Compaction Exporter ([notebook_compaction.py](../../src/notebookbridge/services/notebook_compaction.py))** | Extracts all sources from a target NotebookLM notebook (or multi-backend target) into local disk Markdown files enriched with YAML frontmatter metadata, supporting an optional `--compact` flag to execute paragraph deduplication and bundle compaction during export. | [tests/features/58_local_notebook_source_extractor.feature](../../tests/features/58_local_notebook_source_extractor.feature) | 36 | 2 | **18.00** | Planned |
+| **20.4** | **Non-NotebookLM Multi-Backend Test Suite & Contract Mock Engine ([test_54_multi_backend_contracts.py](../../tests/step_defs/test_54_multi_backend_contracts.py))** | Expands offline contract tests and BDD step definitions for non-NotebookLM targets (AnythingLLM, Local RAG, Obsidian Vault) to verify API schemas, payload formatting, and error handling without external dependencies. | [tests/features/59_non_notebooklm_contract_mocks.feature](../../tests/features/59_non_notebooklm_contract_mocks.feature) | 32 | 2 | **16.00** | Planned |
+| **20.5** | **External Interface Insulation, Dynamic Fallback Selectors & Automated Probe Monitoring ([playwright_gateway.py](../../src/notebookbridge/adapters/playwright_gateway.py))** | Protects the ingestion pipeline against Google NotebookLM UI changes and selector drifts using dynamic fallback selector chains, pre-flight DOM verification, and automated CI probe monitoring. | [tests/features/60_external_interface_insulation.feature](../../tests/features/60_external_interface_insulation.feature) | 38 | 2 | **19.00** | Planned |
+
+#### Gherkin Traceability Matrix
+- **Feature 20.1: Pruning Content Loss Guardrail & Key Fact Preservation Engine ([pruning_service.py](../../src/notebookbridge/services/pruning_service.py))**
+  - **File:** [tests/features/56_pruning_content_loss_guardrail.feature](../../tests/features/56_pruning_content_loss_guardrail.feature) (`Feature: 56.1 Pruning Content Loss Guardrail & Key Fact Preservation Engine`)
+    - `Scenario: Detecting unique named entities and blocking accidental pruning of non-redundant content`
+    - `Scenario: Bypassing content loss guardrail with explicit force-prune flag`
+    - `Scenario: Logging content loss audit diagnostic reports when pruning is blocked`
+- **Feature 20.2: Playlist & Podcast Series Live Acceptance Tests with Interactive & Rule-Based Item Selection ([test_45_playlist_series_expansion.py](../../tests/step_defs/test_45_playlist_series_expansion.py))`**
+  - **File:** [tests/features/57_playlist_podcast_item_selection.feature](../../tests/features/57_playlist_podcast_item_selection.feature) (`Feature: 57.1 Playlist & Podcast Series Live Acceptance Tests with Interactive & Rule-Based Item Selection`)
+    - `Scenario: Interactively selecting specific playlist videos via CLI interactive menu`
+    - `Scenario: Filtering podcast show episodes using declarative date and episode number rules`
+    - `Scenario: Running live acceptance tests against public YouTube playlist and Podcast RSS feeds`
+- **Feature 20.3: Local Notebook Source Extractor & Offline Compaction Exporter ([notebook_compaction.py](../../src/notebookbridge/services/notebook_compaction.py))`**
+  - **File:** [tests/features/58_local_notebook_source_extractor.feature](../../tests/features/58_local_notebook_source_extractor.feature) (`Feature: 58.1 Local Notebook Source Extractor & Offline Compaction Exporter`)
+    - `Scenario: Extracting all notebook sources to local disk Markdown files with YAML frontmatter`
+    - `Scenario: Exporting notebook sources with inline paragraph deduplication and compaction`
+    - `Scenario: Handling missing or empty notebook during local source extraction`
+- **Feature 20.4: Non-NotebookLM Multi-Backend Test Suite & Contract Mock Engine ([test_54_multi_backend_contracts.py](../../tests/step_defs/test_54_multi_backend_contracts.py))`**
+  - **File:** [tests/features/59_non_notebooklm_contract_mocks.feature](../../tests/features/59_non_notebooklm_contract_mocks.feature) (`Feature: 59.1 Non-NotebookLM Multi-Backend Test Suite & Contract Mock Engine`)
+    - `Scenario: Executing AnythingLLM REST API contract verification with simulated network failures`
+    - `Scenario: Verifying Local RAG filesystem directory ingestion contracts`
+    - `Scenario: Validating Obsidian vault Markdown note formatting and wikilink integrity`
+- **Feature 20.5: External Interface Insulation, Dynamic Fallback Selectors & Automated Probe Monitoring ([playwright_gateway.py](../../src/notebookbridge/adapters/playwright_gateway.py))`**
+  - **File:** [tests/features/60_external_interface_insulation.feature](../../tests/features/60_external_interface_insulation.feature) (`Feature: 60.1 External Interface Insulation, Dynamic Fallback Selectors & Automated Probe Monitoring`)
+    - `Scenario: Falling back to secondary DOM selectors when primary NotebookLM web element changes`
+    - `Scenario: Raising InterfaceDriftError with diagnostic DOM snapshot when all selector fallbacks fail`
+    - `Scenario: Nightly CI probe workflow detects upstream selector drift and dispatches notification`
+
+
 ## Status
-Accepted (Updated for Capabilities 0 through 19 alignment with Domain Taxonomy & Requirements Hierarchy).
+Accepted (Updated for Capabilities 0 through 20 alignment with Domain Taxonomy & Requirements Hierarchy).
