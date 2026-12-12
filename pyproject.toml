@@ -79,6 +79,7 @@ ignore = [
     "PLR2004",  # magic values allowed in tests
     "PLR0913",  # too many arguments allowed in BDD test step functions
     "PLR0917",  # too many positional arguments allowed in BDD test step functions
+    "PLR0915",  # too many statements allowed in test setup functions
     "ANN",      # annotations optional in tests
     "INP001",   # implicit namespace package
     "S310",     # urllib open allowed in tests
@@ -143,6 +144,7 @@ markers = [
     "live: live unmocked acceptance tests",
     "smoke: offline CLI process smoke tests across nominal, edge, and exceptional inputs",
     "live_smoke: opt-in live Google NotebookLM canary probe",
+    "batch_scale: synthetic multi-format offline batch scale test suite",
 ]
 
 [tool.coverage.run]
