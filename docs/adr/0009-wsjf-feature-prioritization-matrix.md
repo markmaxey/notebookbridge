@@ -697,5 +697,37 @@ Where:
     - `Scenario: System tray applet displays live ingestion status`
 
 
+---
+
+### Capability 19: Production Operational Risk Mitigation Suite (v2.8.0 Completed)
+*Provides comprehensive production operational risk mitigations across batch scaling, multi-backend API contract drift, browser session expiry, and live multi-file target uploads via synthetic offline batch tests, multi-target mock contract suites, fast preflight session health checking with system tray warnings, and opt-in multi-source live canary probes.*
+- **Capability AC:** *Mitigates real-world production operational risks across scale ingestion, multi-backend API contract drift, browser session expiry, and live multi-file target uploads via high-capacity offline synthetic batch tests, multi-target mock contract suites, fast preflight session health checking with desktop system tray warnings, and opt-in multi-source live canary probes.*
+
+| Rank | Feature | Feature AC | Gherkin Feature File(s) | CoD | Job Size | WSJF | Status |
+| :---: | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
+| **19.1** | **Synthetic Multi-Format Offline Batch Scale Test Suite ([test_batch_scale.py](../../tests/e2e/test_batch_scale.py))** | Generates 50+ synthetic multi-format documents to validate pipeline throughput, memory management, SHA-256 deduplication, and non-crashing error quarantining within a strict <5 second performance budget. | [tests/features/53_synthetic_batch_scale.feature](../../tests/features/53_synthetic_batch_scale.feature) | 36 | 2 | **18.00** | Completed (`feat/synthetic-batch-scale` @ `e2474db`) |
+| **19.2** | **Multi-Backend Gateway Offline Contract Test Suite ([test_54_multi_backend_contracts.py](../../tests/step_defs/test_54_multi_backend_contracts.py))** | Verifies REST/WebSocket API schema contracts and local filesystem vault structures for AnythingLLM, Local RAG, and Obsidian exporters against offline FastAPI mock endpoints. | [tests/features/54_multi_backend_contracts.feature](../../tests/features/54_multi_backend_contracts.feature) | 34 | 2 | **17.00** | Completed (`feat/multi-backend-contracts` @ `7d66591`) |
+| **19.3** | **Fast Preflight Session Health Checker & System Tray Warning ([validation.py](../../src/notebookbridge/services/validation.py))** | Performs a fast HTTP preflight request (<500ms) against Google NotebookLM using persistent Chromium profile cookies to detect 302 login redirects before batch jobs start, notifying desktop users via OS system tray popups if session re-authentication is needed. | [tests/features/55_preflight_session_health.feature](../../tests/features/55_preflight_session_health.feature) | 36 | 2 | **18.00** | Completed (`feat/preflight-session-health` @ `7c86e4b`) |
+| **19.4** | **Opt-In Multi-Source Live Canary Probe Scenario ([test_notebooklm_live_probe.py](../../tests/e2e/smoke/test_notebooklm_live_probe.py))** | Uploads a 3-file multi-format payload (PDF, HTML, TXT) to Google NotebookLM under `NOTEBOOKLM_LIVE_MULTI_SOURCE=true` to verify live multi-source upload and context metadata tag preservation before executing immediate teardown. | [tests/features/51_hybrid_smoke_suite.feature](../../tests/features/51_hybrid_smoke_suite.feature) | 32 | 2 | **16.00** | Completed (`feat/multi-source-live-canary` @ `cf5cde6`) |
+
+#### Gherkin Traceability Matrix
+- **Feature 19.1: Synthetic Multi-Format Offline Batch Scale Test Suite ([test_batch_scale.py](../../tests/e2e/test_batch_scale.py))**
+  - **File:** [tests/features/53_synthetic_batch_scale.feature](../../tests/features/53_synthetic_batch_scale.feature) (`Feature: 19.1 Synthetic Multi-Format Offline Batch Scale Test Suite`)
+    - `Scenario: Processing high-capacity multi-format synthetic document batch`
+    - `Scenario: Enforcing batch performance budget under 5 seconds`
+- **Feature 19.2: Multi-Backend Gateway Offline Contract Test Suite ([test_54_multi_backend_contracts.py](../../tests/step_defs/test_54_multi_backend_contracts.py))**
+  - **File:** [tests/features/54_multi_backend_contracts.feature](../../tests/features/54_multi_backend_contracts.feature) (`Feature: 19.2 Multi-Backend Gateway Offline Contract Test Suite`)
+    - `Scenario: Validating AnythingLLM REST API contract and workspace ingestion`
+    - `Scenario: Validating Local RAG vector DB ingestion contract`
+    - `Scenario: Validating Obsidian knowledge vault formatting and front-matter integrity`
+- **Feature 19.3: Fast Preflight Session Health Checker & System Tray Warning ([validation.py](../../src/notebookbridge/services/validation.py))**
+  - **File:** [tests/features/55_preflight_session_health.feature](../../tests/features/55_preflight_session_health.feature) (`Feature: 19.3 Fast Preflight Session Health Checker & System Tray Warning`)
+    - `Scenario: Fast HTTP preflight check confirms active Google NotebookLM session`
+    - `Scenario: Expired session triggers system tray alert popup`
+- **Feature 19.4: Opt-In Multi-Source Live Canary Probe Scenario ([test_notebooklm_live_probe.py](../../tests/e2e/smoke/test_notebooklm_live_probe.py))**
+  - **File:** [tests/features/51_hybrid_smoke_suite.feature](../../tests/features/51_hybrid_smoke_suite.feature) (`Feature: 17.1 Hybrid Dual-Mode E2E Smoke Test Suite`)
+    - `Scenario: Execute live multi-source Google NotebookLM canary probe with metadata tag assertions`
+
+
 ## Status
-Accepted (Updated for Capabilities 0 through 18 alignment with Domain Taxonomy & Requirements Hierarchy).
+Accepted (Updated for Capabilities 0 through 19 alignment with Domain Taxonomy & Requirements Hierarchy).
