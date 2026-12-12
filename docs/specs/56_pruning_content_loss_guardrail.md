@@ -102,7 +102,11 @@ class ContentLossAuditReport:
             "--- Details ---",
         ]
         for res in self.results:
-            status = "BLOCKED" if res.is_blocked else ("BYPASSED" if self.bypassed_count > 0 else "PASSED")
+            status = (
+                "BLOCKED"
+                if res.is_blocked
+                else ("BYPASSED" if self.bypassed_count > 0 else "PASSED")
+            )
             lines.append(
                 f"[{status}] Doc ID: {res.document_id} ('{res.document_title}') | "
                 f"Score: {res.retention_score:.2%} | Unique Entities: {len(res.unique_entities)} | "
@@ -212,9 +216,7 @@ class ContentLossGuardrail:
             unique_entities = cand_entities - retained_entities
 
             retention_score = len(shared_entities) / len(cand_entities)
-            is_blocked = (
-                retention_score < self.min_retention_threshold and len(unique_entities) > 0
-            )
+            is_blocked = retention_score < self.min_retention_threshold and len(unique_entities) > 0
 
             if is_blocked:
                 if force_prune:
@@ -239,9 +241,7 @@ class ContentLossGuardrail:
                 )
             )
 
-        overall_score = (
-            sum(r.retention_score for r in results) / len(results) if results else 1.0
-        )
+        overall_score = sum(r.retention_score for r in results) / len(results) if results else 1.0
 
         report = ContentLossAuditReport(
             total_candidates=len(candidate_docs),
@@ -281,9 +281,7 @@ class SourcePruningEngine:
     ) -> None:
         # ... existing initialization ...
         self.enable_guardrail: bool = enable_guardrail
-        self.guardrail: ContentLossGuardrail = (
-            guardrail or ContentLossGuardrail()
-        )
+        self.guardrail: ContentLossGuardrail = guardrail or ContentLossGuardrail()
 
     def prune_with_guardrail(
         self,

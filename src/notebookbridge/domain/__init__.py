@@ -2,6 +2,7 @@
 
 from notebookbridge.domain.exceptions import (
     ConsolidationError,
+    ContentLossBlockedError,
     DomainError,
     StateError,
     ValidationError,
@@ -26,6 +27,7 @@ __all__ = [
     "ConsolidatedSource",
     "ConsolidationError",
     "ContentHash",
+    "ContentLossBlockedError",
     "ContextMetadata",
     "DomainError",
     "GatedRegistrationProfile",
