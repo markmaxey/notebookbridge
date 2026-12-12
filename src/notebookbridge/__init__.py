@@ -1,6 +1,6 @@
 """NotebookBridge package root."""
 
-__version__ = "2.8.0"
+__version__ = "2.9.0"
 
 from notebookbridge.cli import main
 
