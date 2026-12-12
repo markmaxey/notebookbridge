@@ -31,7 +31,9 @@ def validator_valid_session(
     context["user_data_dir"] = str(user_data_dir)
 
     def mock_get(self: Any, url: str, **kwargs: Any) -> httpx.Response:
-        _ = (self, kwargs)
+        _ = self
+        cookies = kwargs.get("cookies")
+        assert cookies == {"SID": "valid_session_cookie"}
         return httpx.Response(status_code=200, request=httpx.Request("GET", url))
 
     monkeypatch.setattr(httpx.Client, "get", mock_get)

@@ -22,7 +22,13 @@ def _extract_cookies_from_json(user_data_dir: Path) -> dict[str, str]:
         if json_path.is_file():
             with contextlib.suppress(Exception):
                 data = json.loads(json_path.read_text(encoding="utf-8"))
-                cookie_list = data.get("cookies", data if isinstance(data, list) else [])
+                if isinstance(data, dict):
+                    cookie_list = data.get("cookies", [])
+                elif isinstance(data, list):
+                    cookie_list = data
+                else:
+                    cookie_list = []
+
                 if isinstance(cookie_list, list):
                     for c in cookie_list:
                         if isinstance(c, dict) and "name" in c and "value" in c:
@@ -40,7 +46,7 @@ def _extract_cookies_from_sqlite(user_data_dir: Path) -> dict[str, str]:
         db_path = user_data_dir / db_rel_path
         if db_path.is_file():
             with contextlib.suppress(Exception):
-                conn = sqlite3.connect(str(db_path))
+                conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
                 cursor = conn.cursor()
                 cursor.execute("SELECT name, value FROM cookies WHERE host_key LIKE '%google%'")
                 for row in cursor.fetchall():
@@ -51,7 +57,7 @@ def _extract_cookies_from_sqlite(user_data_dir: Path) -> dict[str, str]:
 
 
 def _extract_cookies(user_data_dir: Path) -> dict[str, str]:
-    if not user_data_dir.exists():
+    if not user_data_dir.is_dir():
         return {}
     cookies = _extract_cookies_from_json(user_data_dir)
     cookies.update(_extract_cookies_from_sqlite(user_data_dir))
