@@ -1,6 +1,6 @@
 # NotebookBridge Acceptance Testing Scope & Execution Guide
 
-This document provides a comprehensive review of the acceptance testing framework for **NotebookBridge**, detailing what the tests cover, real-world operational risks for non-technical users, risk mitigation strategies, unmocked real resource usage, the **Hybrid Dual-Mode Smoke Suite**, and instructions for initial configuration and execution.
+This document provides a comprehensive review of the acceptance testing framework for **NotebookBridge**, detailing test scope, what live tests do and do not do with live resources, zero-PII security mechanisms, real-world operational risk mitigations, unmocked resource usage, the **Hybrid Dual-Mode Smoke Suite**, and step-by-step execution instructions for developers, testers, and QA engineers.
 
 ---
 
@@ -11,11 +11,34 @@ NotebookBridge employs a Behavior-Driven Development (BDD) acceptance testing ar
 The acceptance testing framework consists of three complementary tiers:
 1. **Offline & System Acceptance Suite**: 50 Gherkin `.feature` specifications and pytest step definitions covering all 15 operational layers of the software factory (domain models, state persistence, document parsing, HTML scrubbing, CLI workflows, resilient retries, cloud scrapers, and target engines).
 2. **Zero-PII Live Acceptance Suite**: Specialized unmocked acceptance tests ([tests/features/live_acceptance.feature](../tests/features/live_acceptance.feature) and [tests/step_defs/test_live_acceptance.py](../tests/step_defs/test_live_acceptance.py)) designed to verify end-to-end ingestion pipelines using isolated zero-PII local configurations without risking credential or state file leaks.
-3. **Hybrid Dual-Mode Smoke Suite (Approach C)**: A dedicated end-to-end testing suite under `[tests/e2e/smoke/](../tests/e2e/smoke/)` combining a high-coverage offline CLI process runner (Approach A) with a lightweight, opt-in live Google NotebookLM canary probe (Approach B).
+3. **Hybrid Dual-Mode Smoke Suite (Approach C)**: A dedicated end-to-end testing suite under `[tests/e2e/smoke/](../tests/e2e/smoke/)` combining a high-coverage offline CLI process runner (Approach A) with a lightweight, opt-in live Google NotebookLM canary probe (Approach B in [tests/e2e/smoke/test_notebooklm_live_probe.py](../tests/e2e/smoke/test_notebooklm_live_probe.py)).
 
 ---
 
-## 2. What the Acceptance Tests Cover
+## 2. Live Resource Interaction & Scope (What Tests Do vs. Don't Do)
+
+A critical concern for QA engineers and developers is understanding how live acceptance tests interact with external platforms (like Google NotebookLM) and how they differ from running the production software.
+
+### A. How Live Tests Interact Without Credentials or PII in Code/Env
+Live acceptance tests interact with live Google NotebookLM resources **without storing passwords, API keys, or OAuth secrets** in `.env` files, environment variables, or test code:
+- **Persistent Browser Context**: Playwright Chromium launches with a persistent user data profile (`~/.config/notebooklm/playwright`) outside the Git repository.
+- **One-Time Session Cookie Reuse**: The user authenticates **once** via the interactive auth helper (`notebookbridge auth`). During live test runs (`NOTEBOOKLM_LIVE_SMOKE=true`), Playwright reuses the active browser cookies saved in `~/.config/notebooklm/playwright`. No credentials or secret keys are passed into environment variables or test scripts.
+- **Scrubbed Config & Redaction**: Test configuration tools ([scripts/setup_test_config.py](../scripts/setup_test_config.py)) generate scrubbed `.env.test` templates. If a live probe fails, `DiagnosticExporter` automatically redacts sensitive keywords, tokens, and home directory paths before creating diagnostic `.zip` bundles.
+
+### B. Functional Scope Comparison Matrix
+
+| Workflow / Capability | Live Acceptance Tests (`pytest -m live_smoke`) | Production Application (`notebookbridge ingest ...`) |
+| :--- | :--- | :--- |
+| **Authentication** | Reuses local persistent browser profile cookies (`~/.config/notebooklm/playwright`). | Interactive browser login wizard (`notebookbridge auth`) & health diagnostics (`notebookbridge doctor`). |
+| **Target Notebook Setup** | Creates/selects a temporary test notebook (`"Canary Smoke Test Notebook"`). | Intelligently clusters & creates production notebooks based on domain tags and volume limits. |
+| **Data Payload Scale** | Uploads a single tiny 1-line text fixture (`canary.txt`) & 1 static URL (`https://example.com`). | Processes large batch payloads (100s of PDFs, DOCX, PPTX, XLSX, HTML, audio, OCR images, YouTube transcripts, Gmail attachments). |
+| **Teardown & Data Retention** | **Immediate Teardown**: Deletes uploaded test source documents inside `try...finally` blocks to leave zero residual data on Google servers. | **Permanent Storage**: Retains all created notebooks, source documents, and study guides permanently on the target platform for user research. |
+| **Multi-Backend Export** | Google NotebookLM canary probe only. | Ingests to **Google NotebookLM**, **AnythingLLM**, **Local RAG vector DBs** (Chroma/Qdrant), and **Obsidian vaults** (`~/NotebookLM_Archives/`). |
+| **Background Execution** | Synchronous test execution under `pytest`. | System tray applet schedulers (`TrayScheduler`), dynamic web crawlers, and real-time WebSocket event streams (`/ws/status`). |
+
+---
+
+## 3. Detailed Acceptance Test Coverage
 
 The acceptance test suite validates the following core capabilities and system behaviors:
 
@@ -38,7 +61,7 @@ The acceptance test suite validates the following core capabilities and system b
 
 ---
 
-## 3. Real-World Operational Risks & Mitigation Strategies
+## 4. Real-World Operational Risks & Mitigation Strategies
 
 While dry-runs and offline unit tests pass consistently, running the software in the real world with non-technical users introduces specific operational risks:
 
@@ -52,7 +75,7 @@ While dry-runs and offline unit tests pass consistently, running the software in
 
 ---
 
-## 4. Hybrid Dual-Mode Smoke Suite Strategy (Approach C)
+## 5. Hybrid Dual-Mode Smoke Suite Strategy (Approach C)
 
 To maximize real-world confidence without making CI runs slow or dependent on live internet connectivity, NotebookBridge implements a **Hybrid Dual-Mode Smoke Suite**:
 
@@ -75,7 +98,7 @@ An opt-in live test (`NOTEBOOKLM_LIVE_SMOKE=true` / `pytest -m live_smoke`) that
 
 ---
 
-## 5. Part A Offline CLI Input & Assertion Matrix
+## 6. Part A Offline CLI Input & Assertion Matrix
 
 Approach A tests the CLI process against three distinct input categories to guarantee robustness:
 
@@ -93,7 +116,7 @@ Approach A tests the CLI process against three distinct input categories to guar
 
 ---
 
-## 6. Real Resource Verification (Unmocked Execution)
+## 7. Real Resource Verification (Unmocked Execution)
 
 The acceptance test suite executes **without mocks** using real underlying system resources:
 
@@ -105,20 +128,29 @@ The acceptance test suite executes **without mocks** using real underlying syste
 
 ---
 
-## 7. Initial Configuration & Acceptance Test Execution
+## 8. Initial Configuration & Acceptance Test Execution Guide
 
-### Step 1: Generate Initial Zero-PII Test Configuration
+### Step 1: Environment & Dependency Preparation
+
+Ensure the `uv` toolchain is installed and all project dependency groups are synchronized:
+
+```bash
+# Install and synchronize all dependency groups
+uv sync --all-groups
+```
+
+### Step 2: Generate & Verify Zero-PII Test Configuration
 
 Before running live acceptance tests, generate a zero-PII test configuration file (`.env.test`) using the automator script:
 
 ```bash
-# Generate .env.test template configuration file
+# 1. Generate .env.test template configuration file
 uv run python scripts/setup_test_config.py --path .env.test
 
-# Dry-run mode (outputs template content without writing to disk)
+# 2. Dry-run mode (outputs template content without writing to disk)
 uv run python scripts/setup_test_config.py --dry-run
 
-# Verify if target configuration file is safely ignored by Git
+# 3. Verify if target configuration file is safely ignored by Git
 uv run python scripts/setup_test_config.py --verify-only --path .env.test
 ```
 
@@ -131,61 +163,64 @@ NOTEBOOKLM_TEST_API_KEY=YOUR_API_KEY_HERE
 NOTEBOOKLM_TEST_ENDPOINT=https://localhost:8080
 ```
 
-To enable live acceptance tests, set the environment flag in your shell or update `.env.test`:
+### Step 3: Export Live Test Flags in Terminal Session
+
+Live acceptance tests and live canary probes are opt-in to ensure standard CI builds remain fast and offline. Enable live execution flags in your shell:
+
 ```bash
 export NOTEBOOKLM_LIVE_TEST=true
 export NOTEBOOKLM_LIVE_SMOKE=true
 ```
 
----
+### Step 4: Run Acceptance Test Execution Commands
 
-### Step 2: Run Acceptance Test Suites
+> **Note on Coverage (`--no-cov`)**: The project enforces an 80% code coverage threshold ([pyproject.toml](../pyproject.toml)) across `src/notebookbridge/`. When running targeted single test files or test subsets that do not import every package module, pass `--no-cov` to bypass coverage checks for isolated runs. Omit `--no-cov` when executing the full test suite (`uv run pytest`).
 
 #### A. Execute Offline Hybrid Smoke Suite (Approach A)
 Run fast offline CLI process tests with canned fixtures across Nominal, Edge, and Exceptional cases:
-
 ```bash
 uv run pytest -m smoke -v
 ```
 
 #### B. Execute Live Google NotebookLM Canary Probe (Approach B)
-Run opt-in live Google canary test using minimal data payload:
-
+Run the opt-in live Google canary test using minimal data payload:
 ```bash
-NOTEBOOKLM_LIVE_SMOKE=true uv run pytest -m live_smoke -v
+NOTEBOOKLM_LIVE_SMOKE=true uv run pytest -m live_smoke -v --no-cov
 ```
 
-#### C. Execute Live Zero-PII Acceptance Test
+#### C. Execute Unmocked Live Zero-PII Acceptance Test
 Run the unmocked live acceptance test suite:
-
 ```bash
-NOTEBOOKLM_LIVE_TEST=true uv run pytest tests/step_defs/test_live_acceptance.py -v
+NOTEBOOKLM_LIVE_TEST=true uv run pytest tests/step_defs/test_live_acceptance.py -v --no-cov
 ```
 
 #### D. Execute Zero-PII Configuration Automator Tests
 Verify configuration generation and Git ignore protection:
-
 ```bash
-uv run pytest tests/step_defs/test_zero_pii_config.py -v
+uv run pytest tests/step_defs/test_zero_pii_config.py -v --no-cov
 ```
 
-#### E. Execute All Gherkin Acceptance Step Definitions
+#### E. Execute Combined Live Acceptance Suite
+Run all live acceptance and canary probe tests together:
+```bash
+NOTEBOOKLM_LIVE_TEST=true NOTEBOOKLM_LIVE_SMOKE=true uv run pytest tests/step_defs/test_live_acceptance.py tests/e2e/smoke/test_notebooklm_live_probe.py -v --no-cov
+```
+
+#### F. Execute All Gherkin Acceptance Step Definitions
 Run all BDD feature step definitions across the codebase:
-
 ```bash
-uv run pytest tests/step_defs/ -v
+uv run pytest tests/step_defs/ -v --no-cov
 ```
 
-#### F. Run Complete Test Suite
-Run the full test suite (290+ tests):
-
+#### G. Run Complete Repository Test Suite (With Coverage Gate)
+Run the full test suite (290+ tests) evaluating all modules against the 80% coverage gate:
 ```bash
 uv run pytest
 ```
 
 ---
 
-## 8. Related Documentation
+## 9. Related Documentation
 
 - [User Guide](USER_GUIDE.md)
 - [Architecture Overview](architecture/1_Project_Overview.md)
