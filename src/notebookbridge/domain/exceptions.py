@@ -1,5 +1,7 @@
 """Domain-specific exception hierarchy for NotebookLM."""
 
+import re
+
 
 class DomainError(Exception):
     """Base exception for all domain-level errors in the NotebookLM package."""
@@ -15,3 +17,41 @@ class ConsolidationError(DomainError):
 
 class StateError(DomainError):
     """Raised when domain state tracking or state transitions fail."""
+
+
+class InterfaceDriftError(DomainError):
+    """Raised when all primary and fallback selectors fail due to upstream UI drift."""
+
+    def __init__(
+        self,
+        action_key: str,
+        attempted_selectors: list[str] | tuple[str, ...],
+        dom_snapshot: str,
+        timestamp: str | None = None,
+    ) -> None:
+        self.action_key = action_key
+        self.attempted_selectors = list(attempted_selectors)
+        self.dom_snapshot = self._scrub_snapshot(dom_snapshot)
+        self.timestamp = timestamp or ""
+        msg = (
+            f"Interface drift detected for '{action_key}'. "
+            f"Attempted {len(self.attempted_selectors)} selectors: {self.attempted_selectors}"
+        )
+        super().__init__(msg)
+
+    @staticmethod
+    def _scrub_snapshot(html: str) -> str:
+        """Strip sensitive credentials, authorization tokens, and PII from DOM HTML."""
+        # Mask email addresses
+        scrubbed = re.sub(
+            r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}",
+            "[SCRUBBED_EMAIL]",
+            html,
+        )
+        # Mask bearer tokens and secret strings
+        return re.sub(
+            r"(bearer\s+|token=|[a-zA-Z0-9_-]{32,})",
+            "[SCRUBBED_TOKEN]",
+            scrubbed,
+            flags=re.IGNORECASE,
+        )
