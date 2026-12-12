@@ -1,13 +1,15 @@
 """Source Pruning and Automatic Bundle Compaction Engine."""
 
+import logging
 import math
 import re
 from collections import Counter
 from collections.abc import Sequence
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from urllib.parse import urlparse
 
-from notebookbridge.domain.exceptions import ValidationError
+from notebookbridge.domain.exceptions import ContentLossBlockedError, ValidationError
 from notebookbridge.domain.models import ConsolidatedSource, SourceDocument
 from notebookbridge.services.consolidation import ConsolidationMode, ConsolidationService
 
@@ -171,6 +173,192 @@ def parse_datetime(dt_val: datetime | str | None) -> datetime | None:
     return None
 
 
+logger = logging.getLogger(__name__)
+
+PROPER_NOUN_PATTERN: re.Pattern[str] = re.compile(
+    r"\b[A-Z][a-zA-Z0-9_]+(?:\s+[A-Z][a-zA-Z0-9_]+)*\b"
+)
+ACRONYM_PATTERN: re.Pattern[str] = re.compile(r"\b[A-Z]{2,}\b")
+
+
+@dataclass(frozen=True)
+class EntityRetentionResult:
+    """Detailed retention breakdown for a candidate document slated for pruning."""
+
+    document_id: str
+    document_title: str
+    unique_entities: list[str]
+    retained_entities: list[str]
+    unique_facts: list[str]
+    retention_score: float
+    is_blocked: bool
+    reason: str
+
+
+@dataclass(frozen=True)
+class ContentLossAuditReport:
+    """Diagnostic audit report detailing potential content loss across a pruning operation."""
+
+    total_candidates: int
+    blocked_count: int
+    bypassed_count: int
+    overall_retention_score: float
+    results: list[EntityRetentionResult] = field(default_factory=list)
+    timestamp: datetime = field(default_factory=lambda: datetime.now(UTC))
+
+    def format_diagnostic_summary(self) -> str:
+        """Format human-readable audit report for logs and diagnostics."""
+        lines = [
+            "=== Content Loss Guardrail Audit Report ===",
+            f"Timestamp: {self.timestamp.isoformat()}",
+            f"Candidates Analyzed: {self.total_candidates}",
+            f"Blocked Documents: {self.blocked_count}",
+            f"Bypassed Documents: {self.bypassed_count}",
+            f"Overall Retention Score: {self.overall_retention_score:.2%}",
+            "--- Details ---",
+        ]
+        for res in self.results:
+            status = (
+                "BLOCKED"
+                if res.is_blocked
+                else ("BYPASSED" if self.bypassed_count > 0 and res.unique_entities else "PASSED")
+            )
+            lines.append(
+                f"[{status}] Doc ID: {res.document_id} ('{res.document_title}') | "
+                f"Score: {res.retention_score:.2%} | Unique Entities: {len(res.unique_entities)} | "
+                f"Reason: {res.reason}"
+            )
+            if res.unique_entities:
+                lines.append(f"  Unique Entities At Risk: {', '.join(res.unique_entities[:5])}")
+        return "\n".join(lines)
+
+
+MIN_ENTITY_WORD_LEN: int = 3
+
+
+class ContentLossGuardrail:
+    """Guardrail engine preventing document pruning when un-duplicated content would be lost."""
+
+    def __init__(self, min_retention_threshold: float = 0.50) -> None:
+        if min_retention_threshold < 0.0 or min_retention_threshold > 1.0:
+            msg = (
+                f"min_retention_threshold must be between 0.0 and 1.0, "
+                f"got {min_retention_threshold}"
+            )
+            raise ValidationError(msg)
+        self.min_retention_threshold: float = min_retention_threshold
+
+    def extract_named_entities(self, text: str) -> set[str]:
+        """Extract named entities, proper nouns, and technical acronyms from text."""
+        if not text or not text.strip():
+            return set()
+
+        entities: set[str] = set()
+
+        for match in ACRONYM_PATTERN.findall(text):
+            if match.lower() not in DEFAULT_STOP_WORDS and len(match) > 1:
+                entities.add(match)
+
+        for match in PROPER_NOUN_PATTERN.findall(text):
+            words = match.split()
+            if len(words) == 1:
+                w_lower = words[0].lower()
+                if w_lower in DEFAULT_STOP_WORDS or len(words[0]) < MIN_ENTITY_WORD_LEN:
+                    continue
+            entities.add(match)
+
+        return entities
+
+    def evaluate_pruning(
+        self,
+        candidate_docs: Sequence[SourceDocument],
+        retained_docs: Sequence[SourceDocument],
+        force_prune: bool = False,  # noqa: FBT001, FBT002
+    ) -> ContentLossAuditReport:
+        """Evaluate content loss for candidate documents against retained corpus.
+
+        If un-duplicated critical content would be lost, blocks pruning unless force_prune is True.
+        """
+        retained_corpus_text = " ".join(f"{d.title} {d.content}" for d in retained_docs)
+        retained_entities = self.extract_named_entities(retained_corpus_text)
+
+        results: list[EntityRetentionResult] = []
+        blocked_count = 0
+        bypassed_count = 0
+
+        for candidate in candidate_docs:
+            cand_text = f"{candidate.title} {candidate.content}"
+            cand_entities = self.extract_named_entities(cand_text)
+
+            if not cand_entities:
+                results.append(
+                    EntityRetentionResult(
+                        document_id=candidate.id,
+                        document_title=candidate.title,
+                        unique_entities=[],
+                        retained_entities=[],
+                        unique_facts=[],
+                        retention_score=1.0,
+                        is_blocked=False,
+                        reason="No named entities detected in candidate.",
+                    )
+                )
+                continue
+
+            shared_entities = cand_entities & retained_entities
+            unique_entities = cand_entities - retained_entities
+
+            retention_score = len(shared_entities) / len(cand_entities)
+            is_blocked = retention_score < self.min_retention_threshold and len(unique_entities) > 0
+
+            if is_blocked:
+                if force_prune:
+                    bypassed_count += 1
+                    reason = (
+                        f"Content loss threshold violated ({retention_score:.2%}), "
+                        f"but force_prune flag enabled."
+                    )
+                else:
+                    blocked_count += 1
+                    reason = (
+                        f"Unique named entities ({len(unique_entities)}) "
+                        f"would be lost without duplicate coverage."
+                    )
+            else:
+                reason = f"Sufficient entity retention score ({retention_score:.2%})."
+
+            results.append(
+                EntityRetentionResult(
+                    document_id=candidate.id,
+                    document_title=candidate.title,
+                    unique_entities=sorted(unique_entities),
+                    retained_entities=sorted(shared_entities),
+                    unique_facts=sorted(unique_entities),
+                    retention_score=retention_score,
+                    is_blocked=is_blocked and not force_prune,
+                    reason=reason,
+                )
+            )
+
+        overall_score = sum(r.retention_score for r in results) / len(results) if results else 1.0
+
+        report = ContentLossAuditReport(
+            total_candidates=len(candidate_docs),
+            blocked_count=blocked_count,
+            bypassed_count=bypassed_count,
+            overall_retention_score=overall_score,
+            results=results,
+        )
+
+        if force_prune and bypassed_count > 0:
+            logger.warning(
+                "Content loss guardrail bypassed with force_prune=True!\n%s",
+                report.format_diagnostic_summary(),
+            )
+
+        return report
+
+
 class SourcePruningEngine:
     """3-tier source document pruning engine with post-pruning bundle compaction.
 
@@ -189,6 +377,8 @@ class SourcePruningEngine:
         noise_patterns: Sequence[str | re.Pattern[str]] | None = None,
         min_relevance_score: float = 0.0,
         consolidation_service: ConsolidationService | None = None,
+        enable_guardrail: bool = False,  # noqa: FBT001, FBT002
+        guardrail: ContentLossGuardrail | None = None,
     ) -> None:
         if min_relevance_score < 0.0 or min_relevance_score > 1.0:
             msg = f"min_relevance_score must be between 0.0 and 1.0, got {min_relevance_score}"
@@ -225,6 +415,8 @@ class SourcePruningEngine:
         self.consolidation_service: ConsolidationService = (
             consolidation_service or ConsolidationService()
         )
+        self.enable_guardrail: bool = enable_guardrail
+        self.guardrail: ContentLossGuardrail = guardrail or ContentLossGuardrail()
 
     def calculate_boilerplate_ratio(self, content: str) -> float:
         """Calculate the ratio of boilerplate content matches in the document text."""
@@ -411,3 +603,35 @@ class SourcePruningEngine:
             mode=mode,
             target_capacity=target_capacity,
         )
+
+    def prune_with_guardrail(
+        self,
+        documents: Sequence[SourceDocument],
+        query: str = "",
+        force_prune: bool = False,  # noqa: FBT001, FBT002
+    ) -> tuple[list[SourceDocument], ContentLossAuditReport]:
+        """Prune documents with content loss safety check.
+
+        Calculates proposed pruned vs retained sets. If guardrail detects un-duplicated
+        entity loss and force_prune is False, raises ContentLossBlockedError.
+        If force_prune is True, completes pruning and returns audit report with warnings.
+        """
+        retained_docs = self.prune(documents, query=query)
+        retained_ids = {d.id for d in retained_docs}
+
+        rejected_docs = [d for d in documents if d.id not in retained_ids]
+
+        report = self.guardrail.evaluate_pruning(
+            candidate_docs=rejected_docs,
+            retained_docs=retained_docs,
+            force_prune=force_prune,
+        )
+
+        if report.blocked_count > 0 and not force_prune:
+            msg = (
+                f"Pruning blocked by ContentLossGuardrail: {report.blocked_count} document(s) "
+                f"contain unique named entities that would be lost."
+            )
+            raise ContentLossBlockedError(msg, audit_report=report)
+
+        return retained_docs, report
