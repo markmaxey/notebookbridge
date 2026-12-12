@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
+from notebookbridge.domain.exceptions import ValidationError
 from notebookbridge.domain.models import ConsolidatedSource, SourceDocument
 from notebookbridge.domain.state import StateRepository
 from notebookbridge.domain.target import TargetProvider
@@ -272,3 +273,117 @@ class SingleNotebookCompactionEngine:
             remote_synced=remote_synced,
             state_updated=state_updated,
         )
+
+
+class LocalNotebookExporter:
+    """Service for extracting notebook sources to local Markdown files with YAML metadata."""
+
+    def __init__(
+        self,
+        compaction_engine: SingleNotebookCompactionEngine | None = None,
+        target_provider: TargetProvider | None = None,
+    ) -> None:
+        self.compaction_engine = compaction_engine or SingleNotebookCompactionEngine()
+        self.target_provider = target_provider
+
+    def format_yaml_frontmatter(self, doc: SourceDocument) -> str:
+        """Render a standardized YAML frontmatter header block for a source document."""
+        title = doc.title.replace('"', '\\"') if doc.title else ""
+        meta = doc.metadata
+
+        res_loc = (
+            getattr(meta, "resource_location", "")
+            or getattr(meta, "source_url", "")
+            or doc.url
+            or ""
+        )
+        scraped_at = getattr(meta, "scraped_at", "") or getattr(meta, "created_at", "") or ""
+        creation_date = getattr(meta, "creation_date", "") or getattr(meta, "date", "") or ""
+        modification_date = getattr(meta, "modification_date", "") or ""
+        file_format = (
+            getattr(meta, "file_format", "") or getattr(meta, "content_type", "") or "text/markdown"
+        )
+
+        lines = [
+            "---",
+            f'title: "{title}"',
+            f'id: "{doc.id}"',
+            f'resource_location: "{res_loc}"',
+            f'scraped_at: "{scraped_at}"',
+            f'creation_date: "{creation_date}"',
+            f'modification_date: "{modification_date}"',
+            f'file_format: "{file_format}"',
+            "---",
+        ]
+        return "\n".join(lines)
+
+    def extract_notebook_sources(
+        self,
+        notebook_name_or_id: str,
+        output_dir: Path | str,
+        compact: bool = False,  # noqa: FBT001, FBT002
+        max_words: int | None = None,
+        sources: Sequence[SourceDocument] | None = None,
+    ) -> list[Path]:
+        """Extract all sources for a notebook to local disk Markdown files."""
+        input_sources: list[SourceDocument] = []
+        if sources is not None:
+            input_sources = list(sources)
+        else:
+            input_sources = self.compaction_engine.get_notebook_sources(notebook_name_or_id)
+
+        if not input_sources:
+            msg = (
+                f"Notebook '{notebook_name_or_id}' contains no source documents or does not exist."
+            )
+            raise ValidationError(msg)
+
+        output_path = Path(output_dir)
+        output_path.mkdir(parents=True, exist_ok=True)
+        written_files: list[Path] = []
+
+        if compact:
+            compaction_res = self.compaction_engine.compact_notebook(
+                notebook_name=notebook_name_or_id,
+                sources=input_sources,
+                dry_run=True,
+                max_words=max_words,
+            )
+            bundles = compaction_res.consolidated_sources
+            for idx, bundle in enumerate(bundles, 1):
+                bundle_id = bundle.id or f"bundle_{idx}"
+                clean_name = re.sub(r"[^\w\s-]", "", bundle_id.lower()).replace(" ", "_")
+                file_path = output_path / f"{clean_name}.md"
+
+                doc = SourceDocument(
+                    id=bundle.id,
+                    title=bundle.title,
+                    content=bundle.content,
+                )
+                yaml_header = self.format_yaml_frontmatter(doc)
+                content_header = (
+                    f"# {bundle.title}\n\n"
+                    if bundle.title and not bundle.content.startswith("#")
+                    else ""
+                )
+                file_path.write_text(
+                    f"{yaml_header}\n\n{content_header}{bundle.content}", encoding="utf-8"
+                )
+                written_files.append(file_path)
+        else:
+            for idx, doc in enumerate(input_sources, 1):
+                doc_id = doc.id or f"source_{idx}"
+                clean_name = re.sub(r"[^\w\s-]", "", doc_id.lower()).replace(" ", "_")
+                clean_name = clean_name.removesuffix(".md")
+                file_path = output_path / f"{clean_name}.md"
+
+                yaml_header = self.format_yaml_frontmatter(doc)
+                content_header = (
+                    f"# {doc.title}\n\n" if doc.title and not doc.content.startswith("#") else ""
+                )
+                file_path.write_text(
+                    f"{yaml_header}\n\n{content_header}{doc.content}", encoding="utf-8"
+                )
+                written_files.append(file_path)
+
+        return written_files
