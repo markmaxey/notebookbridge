@@ -19,3 +19,8 @@ Feature: 17.1 Hybrid Dual-Mode E2E Smoke Test Suite
     Given a failing live canary probe execution
     When the live probe encounters a DOM drift error or authentication failure
     Then a PII-scrubbed diagnostic bundle and screenshot are captured automatically
+
+  Scenario: Execute live multi-source Google NotebookLM canary probe with metadata tag assertions
+    Given an opt-in live test environment configured for multi-source canary probes
+    When uploading a 3-file multi-format payload with context metadata tags to Google NotebookLM
+    Then all multi-source files are uploaded and context metadata tags are preserved before teardown

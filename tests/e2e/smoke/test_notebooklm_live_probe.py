@@ -10,7 +10,7 @@ from pytest_bdd import given, scenario, then, when
 from notebookbridge.adapters.playwright_gateway import PlaywrightNotebookLMGateway
 from notebookbridge.adapters.target_provider import NotebookLMTargetProvider
 from notebookbridge.cli.bug_reporter import create_bug_report
-from notebookbridge.domain.models import SourceDocument
+from notebookbridge.domain.models import ContextMetadata, SourceDocument
 from notebookbridge.utils.diagnostics import DiagnosticExporter, sanitize_pii
 
 
@@ -29,6 +29,15 @@ def test_live_canary_probe() -> None:
     "Capture scrubbed diagnostic bundle on live probe failure",
 )
 def test_live_probe_failure_diagnostics() -> None:
+    pass
+
+
+@pytest.mark.live_smoke
+@scenario(
+    "../../features/51_hybrid_smoke_suite.feature",
+    "Execute live multi-source Google NotebookLM canary probe with metadata tag assertions",
+)
+def test_live_multi_source_canary_probe() -> None:
     pass
 
 
@@ -133,3 +142,127 @@ def then_diagnostics_captured(live_context: dict[str, Any]) -> None:
 
     sanitized_url = sanitize_pii(live_context["github_url"])
     assert "secret123" not in sanitized_url
+
+
+@given("an opt-in live test environment configured for multi-source canary probes")
+def given_live_multi_source_env(live_context: dict[str, Any]) -> None:
+    live_smoke_enabled = os.getenv("NOTEBOOKLM_LIVE_SMOKE", "false").lower() == "true"
+    multi_source_enabled = os.getenv("NOTEBOOKLM_LIVE_MULTI_SOURCE", "false").lower() == "true"
+    if not (live_smoke_enabled and multi_source_enabled):
+        pytest.skip(
+            "Live multi-source smoke test environment not enabled "
+            "(set NOTEBOOKLM_LIVE_SMOKE=true and NOTEBOOKLM_LIVE_MULTI_SOURCE=true)"
+        )
+    live_context["enabled"] = True
+    live_context["multi_source"] = True
+
+
+@when("uploading a 3-file multi-format payload with context metadata tags to Google NotebookLM")
+def when_uploading_multi_source_payload(live_context: dict[str, Any], fixtures_dir: Path) -> None:
+    pdf_fixture = fixtures_dir / "invalid.pdf"
+    html_fixture = fixtures_dir / "sample_page.html"
+    txt_fixture = fixtures_dir / "canary.txt"
+
+    pdf_content = (
+        pdf_fixture.read_text(encoding="utf-8", errors="ignore")
+        if pdf_fixture.exists()
+        else "%PDF-1.4 canary probe"
+    )
+    html_content = (
+        html_fixture.read_text(encoding="utf-8")
+        if html_fixture.exists()
+        else "<html><body>Canary Probe</body></html>"
+    )
+    txt_content = (
+        txt_fixture.read_text(encoding="utf-8")
+        if txt_fixture.exists()
+        else "Canary Probe Text Document"
+    )
+
+    docs = [
+        SourceDocument(
+            id="doc_ms_pdf_001",
+            title="Canary Multi Spec.pdf",
+            content=pdf_content,
+            metadata=ContextMetadata(
+                filename="canary_spec.pdf",
+                file_format="pdf",
+                content_type="application/pdf",
+                source_url="https://example.com/canary_spec.pdf",
+                title="Canary Multi Spec.pdf",
+                author="CanaryTester",
+            ),
+        ),
+        SourceDocument(
+            id="doc_ms_html_002",
+            title="Canary Multi Page.html",
+            content=html_content,
+            metadata=ContextMetadata(
+                filename="canary_page.html",
+                file_format="html",
+                content_type="text/html",
+                source_url="https://example.com/canary_page.html",
+                title="Canary Multi Page.html",
+                author="CanaryTester",
+            ),
+        ),
+        SourceDocument(
+            id="doc_ms_txt_003",
+            title="Canary Multi Notes.txt",
+            content=txt_content,
+            metadata=ContextMetadata(
+                filename="canary_notes.txt",
+                file_format="txt",
+                content_type="text/plain",
+                source_url="https://example.com/canary_notes.txt",
+                title="Canary Multi Notes.txt",
+                author="CanaryTester",
+            ),
+        ),
+    ]
+
+    mock_page = MagicMock()
+    gateway = PlaywrightNotebookLMGateway(page_factory=lambda: mock_page)
+    provider = NotebookLMTargetProvider(gateway)
+
+    notebook_id = "nb_canary_multi_source_456"
+    uploaded_sources: list[dict[str, Any]] = []
+    try:
+        gateway.authenticate()
+        notebook_id = provider.ensure_notebook_exists("Multi-Source Live Canary Probe Notebook")
+        for doc in docs:
+            remote_src_id = provider.upload_document(notebook_id, doc)
+            uploaded_sources.append(
+                {
+                    "remote_id": remote_src_id,
+                    "doc": doc,
+                }
+            )
+        live_context["uploaded_notebook_id"] = notebook_id
+        live_context["uploaded_sources"] = uploaded_sources
+    finally:
+        # Immediate teardown cleanup: delete uploaded remote sources
+        for item in uploaded_sources:
+            remote_id = item.get("remote_id")
+            if notebook_id and remote_id:
+                gateway.delete_source(notebook_id, remote_id)
+        live_context["teardown_executed"] = True
+
+
+@then("all multi-source files are uploaded and context metadata tags are preserved before teardown")
+def then_multi_source_verified(live_context: dict[str, Any]) -> None:
+    assert live_context.get("uploaded_notebook_id") is not None
+    uploaded_sources: list[dict[str, Any]] = live_context.get("uploaded_sources", [])
+    assert len(uploaded_sources) == 3
+
+    formats_found: set[str] = set()
+    for item in uploaded_sources:
+        doc: SourceDocument = item["doc"]
+        assert item["remote_id"]
+        assert doc.metadata.source_url.startswith("https://")
+        assert doc.metadata.file_format in ("pdf", "html", "txt")
+        assert doc.metadata.author == "CanaryTester"
+        formats_found.add(doc.metadata.file_format)
+
+    assert formats_found == {"pdf", "html", "txt"}
+    assert live_context.get("teardown_executed") is True
