@@ -45,6 +45,13 @@ flowchart LR
         UC34("Live System Tray Status Icons & Indicator Tooltips [Planned]")
     end
 
+    subgraph Layer19Cases ["Capability 19 Planned Use Cases"]
+        UC35("Run Synthetic Multi-Format Offline Batch Scale Tests [Planned]")
+        UC36("Validate Multi-Backend Gateway Offline REST/WebSocket Contracts [Planned]")
+        UC37("Fast HTTP Preflight Session Check & Tray Expiry Warning [Planned]")
+        UC38("Execute Opt-In Multi-Source Live Google Canary Probe [Planned]")
+    end
+
     subgraph Layer14Cases ["Capability 14 Planned Use Cases"]
         UC30("Trigger Audio Overview & Host Profile Customization [Planned]")
         UC31("Download Audio Studio MP3 & Transcript [Planned]")

@@ -298,6 +298,18 @@ A non-technical desktop interface (`src/notebookbridge/gui/wizard.py` and `src/n
 
 An extended system tray component (`src/notebookbridge/adapters/tray_scheduler.py`) that observes pipeline execution states (`IDLE`, `SYNCING`, `PAUSED`, `ERROR`), dynamically updates OS tray status icons, and displays live tooltips and desktop notification popups.
 
+#### Synthetic Batch Scale Test (Domain Service / Test Suite)
+
+An offline integration test suite (`tests/e2e/test_batch_scale.py` / `@pytest.mark.batch_scale`) generating 50+ multi-format synthetic fixtures (PDF, Word, Excel, HTML, audio stubs) to validate pipeline throughput, memory management, and non-crashing error quarantining without network dependencies.
+
+#### Multi-Backend Contract Test Suite (Domain Service / Test Suite)
+
+Executable BDD Gherkin specifications (`tests/features/53_multi_backend_contracts.feature`) verifying REST/WebSocket API schema contracts and filesystem structures for AnythingLLM, Local RAG, and Obsidian vault exporters.
+
+#### Preflight Session Health Checker (Domain Service / Diagnostics)
+
+A fast HTTP diagnostic hook in `PreflightValidator` (<500ms) that inspects Google NotebookLM session cookie validity before batch ingestion, triggering desktop system tray re-authentication notifications when session expiry is detected.
+
 ---
 
 ## Domain Architecture (DDD Contexts & Services)
