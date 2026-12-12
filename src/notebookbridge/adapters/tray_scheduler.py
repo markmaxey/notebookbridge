@@ -209,6 +209,15 @@ class SystemTrayAdapter:
         else:
             logger.info("Notification: %s - %s", title, message)
 
+    def notify_session_expired(self) -> None:
+        """Display desktop system tray warning popup prompting user to run notebookbridge auth."""
+        title = "NotebookBridge: Session Expired"
+        message = (
+            "Google NotebookLM session has expired. "
+            "Please run 'notebookbridge auth' to re-authenticate."
+        )
+        self.notify(title, message)
+
     def get_menu_actions(self) -> list[str]:
         """Return system tray menu options list."""
         return ["Start/Pause", "Sync Now", "Export Diagnostics", "Exit"]

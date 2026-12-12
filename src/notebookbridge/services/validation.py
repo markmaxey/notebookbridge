@@ -1,12 +1,61 @@
 """Pre-flight system health and PII validation service."""
 
+import contextlib
+import json
 import shutil
+import sqlite3
 from dataclasses import dataclass, field
+from http import HTTPStatus
 from pathlib import Path
 from typing import Any
 
+import httpx
+
 from notebookbridge.domain.exceptions import ValidationError
 from notebookbridge.domain.models import EMAIL_REGEX, GatedRegistrationProfile
+
+
+def _extract_cookies_from_json(user_data_dir: Path) -> dict[str, str]:
+    cookies: dict[str, str] = {}
+    for json_name in ("storage_state.json", "cookies.json"):
+        json_path = user_data_dir / json_name
+        if json_path.is_file():
+            with contextlib.suppress(Exception):
+                data = json.loads(json_path.read_text(encoding="utf-8"))
+                cookie_list = data.get("cookies", data if isinstance(data, list) else [])
+                if isinstance(cookie_list, list):
+                    for c in cookie_list:
+                        if isinstance(c, dict) and "name" in c and "value" in c:
+                            cookies[str(c["name"])] = str(c["value"])
+    return cookies
+
+
+def _extract_cookies_from_sqlite(user_data_dir: Path) -> dict[str, str]:
+    cookies: dict[str, str] = {}
+    for db_rel_path in (
+        Path("Cookies"),
+        Path("Default") / "Cookies",
+        Path("Default") / "Network" / "Cookies",
+    ):
+        db_path = user_data_dir / db_rel_path
+        if db_path.is_file():
+            with contextlib.suppress(Exception):
+                conn = sqlite3.connect(str(db_path))
+                cursor = conn.cursor()
+                cursor.execute("SELECT name, value FROM cookies WHERE host_key LIKE '%google%'")
+                for row in cursor.fetchall():
+                    if row[0] and row[1]:
+                        cookies[str(row[0])] = str(row[1])
+                conn.close()
+    return cookies
+
+
+def _extract_cookies(user_data_dir: Path) -> dict[str, str]:
+    if not user_data_dir.exists():
+        return {}
+    cookies = _extract_cookies_from_json(user_data_dir)
+    cookies.update(_extract_cookies_from_sqlite(user_data_dir))
+    return cookies
 
 
 @dataclass(frozen=True)
@@ -160,3 +209,36 @@ class PreflightValidator:
             warnings=tuple(warnings),
             metrics=metrics,
         )
+
+    def check_google_session(
+        self,
+        user_data_dir: str | Path = "~/.config/notebooklm/playwright",
+        timeout: float = 0.5,
+    ) -> bool:
+        """Perform fast HTTP preflight check (<500ms) for Google NotebookLM session validity.
+
+        Args:
+            user_data_dir: Path to persistent Chromium profile directory containing session cookies.
+            timeout: Maximum timeout in seconds for HTTP preflight check (default: 0.5s).
+
+        Returns:
+            bool: True if Google NotebookLM session is authenticated (HTTP 200),
+                  False if session is expired, redirected (302/301), or unavailable.
+        """
+        user_path = Path(user_data_dir).expanduser()
+        cookies = _extract_cookies(user_path)
+
+        try:
+            with httpx.Client(timeout=timeout, follow_redirects=False) as client:
+                response = client.get("https://notebooklm.google.com", cookies=cookies)
+                if response.status_code in (
+                    HTTPStatus.MOVED_PERMANENTLY,
+                    HTTPStatus.FOUND,
+                    HTTPStatus.SEE_OTHER,
+                    HTTPStatus.TEMPORARY_REDIRECT,
+                    HTTPStatus.PERMANENT_REDIRECT,
+                ):
+                    return False
+                return response.status_code == HTTPStatus.OK
+        except Exception:  # noqa: BLE001
+            return False
