@@ -8,10 +8,12 @@ from pathlib import Path
 
 from notebookbridge.adapters.json_state import JsonStateRepository
 from notebookbridge.cli.bug_reporter import GitHubBugReporter, create_bug_report
+from notebookbridge.domain.exceptions import ValidationError
 from notebookbridge.domain.models import SourceDocument
 
 __all__ = ["GitHubBugReporter", "create_bug_report", "main"]
 from notebookbridge.services.consolidation import ConsolidationService
+from notebookbridge.services.notebook_compaction import LocalNotebookExporter
 from notebookbridge.services.validation import PreflightValidator
 
 
@@ -66,6 +68,30 @@ def build_parser() -> argparse.ArgumentParser:
     bug_parser.add_argument("--message", default="Unexpected error", help="Error message")
     bug_parser.add_argument("--traceback", default="", help="Error traceback text")
     bug_parser.add_argument("--out", help="Output Markdown report file path")
+
+    # extract-notebook subcommand
+    extract_parser = subparsers.add_parser(
+        "extract-notebook", help="Extract notebook sources to local disk Markdown files"
+    )
+    extract_parser.add_argument(
+        "--notebook",
+        "--notebook-name",
+        dest="notebook",
+        default="default",
+        help="Target notebook name or ID",
+    )
+    extract_parser.add_argument(
+        "--output-dir",
+        "-o",
+        default="./extracted_sources",
+        help="Output directory path for Markdown files",
+    )
+    extract_parser.add_argument(
+        "--compact", action="store_true", help="Enable paragraph deduplication and compaction"
+    )
+    extract_parser.add_argument(
+        "--max-words", type=int, default=500_000, help="Maximum word count per compacted bundle"
+    )
 
     return parser
 
@@ -144,11 +170,32 @@ def handle_bug_report(args: argparse.Namespace) -> int:
     return 0
 
 
+def handle_extract_notebook(args: argparse.Namespace) -> int:
+    """Handle extract-notebook subcommand execution."""
+    exporter = LocalNotebookExporter()
+    try:
+        written_files = exporter.extract_notebook_sources(
+            notebook_name_or_id=args.notebook,
+            output_dir=args.output_dir,
+            compact=args.compact,
+            max_words=args.max_words,
+        )
+    except ValidationError as exc:
+        print(f"Extraction failed: {exc}", file=sys.stderr)
+        return 1
+    else:
+        print(
+            f"Successfully extracted {len(written_files)} source document(s) to {args.output_dir}."
+        )
+        return 0
+
+
 COMMAND_HANDLERS: dict[str, Callable[[argparse.Namespace], int]] = {
     "test-health": handle_test_health,
     "consolidate": handle_consolidate,
     "sync-state": handle_sync_state,
     "bug-report": handle_bug_report,
+    "extract-notebook": handle_extract_notebook,
 }
 
 
