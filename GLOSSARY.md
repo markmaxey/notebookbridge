@@ -294,6 +294,10 @@ A non-destructive diagnostic execution mode that calculates projected compaction
 
 A non-technical desktop interface (`src/notebookbridge/gui/wizard.py` and `src/notebookbridge/gui/dashboard.py`) providing step-by-step pipeline initialization, real-time stage progress bars, 1-click zero-PII configuration generation, and interactive pipeline control.
 
+#### Cross-Platform Non-Technical Desktop GUI Application (GUI Component / UX)
+
+A native windowed desktop application (`src/notebookbridge/gui/desktop_app.py`) built for Windows (`.exe`) and macOS (`.app`), launching on double-click or CLI invocation to provide non-technical users with visual progress bars (0-100%), tabbed navigation across all CLI subcommands (`test-health`, `consolidate`, `sync-state`, `extract-notebook`, `bug-report`), native file pickers, and 1-click Web Dashboard launching without displaying terminal windows.
+
 #### Live System Tray Status Monitor (Infrastructure Adapter / Observer)
 
 An extended system tray component (`src/notebookbridge/adapters/tray_scheduler.py`) that observes pipeline execution states (`IDLE`, `SYNCING`, `PAUSED`, `ERROR`), dynamically updates OS tray status icons, and displays live tooltips and desktop notification popups.

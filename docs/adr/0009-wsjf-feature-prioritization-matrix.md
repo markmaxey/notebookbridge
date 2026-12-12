@@ -826,5 +826,33 @@ Where:
     - `Scenario: Build script generates sanitized security remediation log on security failure`
 
 
+---
+
+### Capability 23: Full Cross-Platform Non-Technical Desktop GUI Application Matrix (v3.1.0)
+*Depends on Capability 2, 3, 5, 11, and 18 GUI and CLI adapters.*
+- **Capability AC:** *Non-technical users on Windows and macOS can double-click the application executable or launch `notebookbridge-gui` to open a native windowed Desktop GUI that hides terminal complexity, provides visual progress bars (0-100%) for all CLI subcommands (`test-health`, `consolidate`, `sync-state`, `extract-notebook`, `bug-report`), provides step-by-step first-run visual setup wizard and native OS file/directory selection dialogs, and includes 1-click launch of the embedded Web Dashboard.*
+
+| Rank | Feature | Feature AC | Gherkin Feature File(s) | CoD | Job Size | WSJF | Status |
+| :---: | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
+| **23.1** | **Native Desktop GUI Window, Auto-Launch Dispatcher & Multi-Tab Navigation ([desktop_app.py](../../src/notebookbridge/gui/desktop_app.py))** | Launches native CustomTkinter window on double-click or `notebookbridge-gui` invocation, presenting tabbed navigation for Setup Wizard, Document Consolidator, Notebook Extractor, Source Inspector & State, Preflight & Health, and Web Dashboard. | [tests/features/67_desktop_gui_window.feature](../../tests/features/67_desktop_gui_window.feature) | 38 | 2 | **19.00** | Planned |
+| **23.2** | **Non-Technical Asynchronous Progress Bar & Worker Engine ([desktop_app.py](../../src/notebookbridge/gui/desktop_app.py))** | Executes long-running tasks asynchronously in background threads driving visual 0–100% progress bars, stage status labels, native file/directory dialogs, and non-technical error translation panels. | [tests/features/68_desktop_gui_progress.feature](../../tests/features/68_desktop_gui_progress.feature) | 36 | 2 | **18.00** | Planned |
+| **23.3** | **Cross-Platform PyInstaller Windowed Binary Distribution & Web Dashboard Launcher ([notebooklm.spec](../../packaging/notebooklm.spec))** | Packages windowed binary executables (`noconsole=True` Windows `.exe` and macOS `.app` bundle) and provides 1-click launch of local FastAPI Web Dashboard in default browser. | [tests/features/69_desktop_gui_packaging.feature](../../tests/features/69_desktop_gui_packaging.feature) | 34 | 2 | **17.00** | Planned |
+
+#### Gherkin Traceability Matrix
+- **Feature 23.1: Native Desktop GUI Window, Auto-Launch Dispatcher & Multi-Tab Navigation ([desktop_app.py](../../src/notebookbridge/gui/desktop_app.py))**
+  - **File:** [tests/features/67_desktop_gui_window.feature](../../tests/features/67_desktop_gui_window.feature) (`Feature: 23.1 Native Desktop GUI Window, Auto-Launch Dispatcher & Multi-Tab Navigation`)
+    - `Scenario: Launching desktop app with no CLI args opens native window with all navigation tabs`
+    - `Scenario: Navigating between Setup Wizard, Consolidator, Extractor, State Inspector, and Health tabs`
+- **Feature 23.2: Non-Technical Asynchronous Progress Bar & Worker Engine ([desktop_app.py](../../src/notebookbridge/gui/desktop_app.py))**
+  - **File:** [tests/features/68_desktop_gui_progress.feature](../../tests/features/68_desktop_gui_progress.feature) (`Feature: 23.2 Non-Technical Asynchronous Progress Bar & Worker Engine`)
+    - `Scenario: Executing consolidation task asynchronously updates 0-100% progress bar and status labels`
+    - `Scenario: Picking source files and export directories via native OS file dialogs`
+    - `Scenario: Translating technical exception into friendly non-technical error guidance`
+- **Feature 23.3: Cross-Platform PyInstaller Windowed Binary Distribution & Web Dashboard Launcher ([notebooklm.spec](../../packaging/notebooklm.spec))**
+  - **File:** [tests/features/69_desktop_gui_packaging.feature](../../tests/features/69_desktop_gui_packaging.feature) (`Feature: 23.3 Cross-Platform PyInstaller Windowed Binary Distribution & Web Dashboard Launcher`)
+    - `Scenario: Launching Web Dashboard from GUI starts embedded server and opens browser`
+    - `Scenario: PyInstaller spec configuration builds windowed GUI executable and CLI binary`
+
+
 ## Status
-Accepted (Updated for Capabilities 0 through 22 alignment with Domain Taxonomy & Requirements Hierarchy).
+Accepted (Updated for Capabilities 0 through 23 alignment with Domain Taxonomy & Requirements Hierarchy).
