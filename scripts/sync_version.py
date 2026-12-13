@@ -33,16 +33,6 @@ def audit_or_sync_versions(version: str, apply_fixes: bool = False) -> list[str]
             f'__version__ = "{version}"',
         ),
         (
-            ROOT_DIR / "src" / "notebookbridge" / "gui" / "web_dashboard.py",
-            r'version="[^"]+"',
-            f'version="{version}"',
-        ),
-        (
-            ROOT_DIR / "src" / "notebookbridge" / "gui" / "web_dashboard.py",
-            r'"version":\s*"[^"]+"',
-            f'"version": "{version}"',
-        ),
-        (
             ROOT_DIR / "packaging" / "notebookbridge-rpm.spec",
             r"Version:\s*[0-9\.]+",
             f"Version:        {version}",

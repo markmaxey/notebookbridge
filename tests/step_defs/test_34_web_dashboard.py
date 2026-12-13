@@ -5,10 +5,14 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+import uvicorn
 from fastapi.testclient import TestClient
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from notebookbridge.gui.web_dashboard import WebDashboard
+from notebookbridge import __version__
+from notebookbridge.gui import create_dashboard_server as exported_create_dashboard_server
+from notebookbridge.gui import serve_web_dashboard
+from notebookbridge.gui.web_dashboard import WebDashboard, create_app, create_dashboard_server
 from notebookbridge.services.event_hub import EventHub, PipelineEvent
 
 scenarios("../features/34_web_dashboard.feature")
@@ -162,3 +166,160 @@ def then_response_content_contains(context: dict[str, Any], expected_text: str) 
     """Verify string content in response body."""
     response = context["response"]
     assert expected_text in response.text
+
+
+@then("the response content should contain the live package version")
+def then_response_content_contains_live_version(context: dict[str, Any]) -> None:
+    """Verify response body includes the live package version."""
+    response = context["response"]
+    assert f"v{__version__}" in response.text
+
+
+@given("a WebDashboard application with default CORS configuration")
+def given_web_dashboard_default_cors(context: dict[str, Any]) -> None:
+    """Instantiate FastAPI app with default localhost-safe CORS configuration."""
+    app = create_app()
+    context["client"] = TestClient(app)
+
+
+@given("a WebDashboard application with wildcard CORS origins")
+def given_web_dashboard_wildcard_cors(context: dict[str, Any]) -> None:
+    """Instantiate FastAPI app with explicit wildcard CORS origins."""
+    app = create_app(allow_origins=["*"])
+    context["client"] = TestClient(app)
+
+
+@when(
+    parsers.parse(
+        'requesting "{method}" "{path}" with Origin "{origin}" '
+        'and Access-Control-Request-Method "{req_method}"'
+    )
+)
+def when_requesting_preflight_with_origin(
+    context: dict[str, Any],
+    method: str,
+    path: str,
+    origin: str,
+    req_method: str,
+) -> None:
+    """Send CORS preflight request with Origin header."""
+    client: TestClient = context["client"]
+    response = client.request(
+        method,
+        path,
+        headers={
+            "Origin": origin,
+            "Access-Control-Request-Method": req_method,
+        },
+    )
+    context["response"] = response
+
+
+@when(parsers.parse('requesting "{method}" "{path}" with Origin "{origin}"'))
+def when_requesting_with_origin(
+    context: dict[str, Any],
+    method: str,
+    path: str,
+    origin: str,
+) -> None:
+    """Send request with Origin header."""
+    client: TestClient = context["client"]
+    response = client.request(method, path, headers={"Origin": origin})
+    context["response"] = response
+
+
+@then(parsers.parse('the CORS response header "{header}" should equal "{expected}"'))
+def then_cors_header_equals(context: dict[str, Any], header: str, expected: str) -> None:
+    """Verify CORS response header matches expected value."""
+    response = context["response"]
+    assert response.headers.get(header) == expected
+
+
+@then(parsers.parse('the CORS response should not include header "{header}"'))
+def then_cors_header_absent(context: dict[str, Any], header: str) -> None:
+    """Verify CORS response header is absent or not true."""
+    response = context["response"]
+    assert header not in response.headers
+
+
+@when(
+    parsers.parse(
+        'creating a dashboard server on host "{host}" port {port:d} with install_signals False'
+    )
+)
+def when_creating_dashboard_server(
+    context: dict[str, Any],
+    host: str,
+    port: int,
+) -> None:
+    """Create a uvicorn.Server instance via create_dashboard_server."""
+    dashboard: WebDashboard = context["dashboard"]
+    server = create_dashboard_server(
+        host=host,
+        port=port,
+        dashboard=dashboard,
+        install_signals=False,
+    )
+    context["server"] = server
+
+
+@then(
+    parsers.parse(
+        'the created server should be a uvicorn Server configured for "{host}" '
+        "port {port:d} without signal capture"
+    )
+)
+def then_verify_created_server(
+    context: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    host: str,
+    port: int,
+) -> None:
+    """Verify uvicorn.Server configuration and disabled signal capture."""
+    server: uvicorn.Server = context["server"]
+    assert isinstance(server, uvicorn.Server)
+    assert server.config.host == host
+    assert server.config.port == port
+
+    def _fail_signal(*_args: Any, **_kwargs: Any) -> None:
+        msg = "signal.signal should not be called when install_signals=False"
+        raise AssertionError(msg)
+
+    monkeypatch.setattr("signal.signal", _fail_signal)
+    with server.capture_signals():
+        pass
+
+
+@when(
+    parsers.parse(
+        'invoking serve_web_dashboard from notebookbridge.gui on host "{host}" port {port:d}'
+    )
+)
+def when_invoking_serve_web_dashboard(
+    context: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    host: str,
+    port: int,
+) -> None:
+    """Invoke serve_web_dashboard with uvicorn.Server.run stubbed."""
+    assert exported_create_dashboard_server is create_dashboard_server
+    dashboard: WebDashboard = context["dashboard"]
+    captured: dict[str, Any] = {}
+
+    def _fake_run(self: uvicorn.Server, sockets: Any = None) -> None:
+        captured["server"] = self
+        captured["sockets"] = sockets
+
+    monkeypatch.setattr(uvicorn.Server, "run", _fake_run)
+    serve_web_dashboard(host=host, port=port, dashboard=dashboard)
+    context["captured_serve"] = captured
+
+
+@then("the uvicorn server should be created with signal handling enabled and started via run")
+def then_verify_serve_web_dashboard_started(context: dict[str, Any]) -> None:
+    """Verify serve_web_dashboard creates standard uvicorn.Server and invokes run."""
+    captured = context["captured_serve"]
+    server = captured["server"]
+    assert type(server) is uvicorn.Server
+    assert server.config.host == "127.0.0.1"
+    assert server.config.port == 8000
