@@ -49,14 +49,14 @@ def _semantic_by_text(page: Page, text: str) -> Locator:
 
 def _wait_for_drawer_closed(page: Page) -> None:
     """Wait until the NavigationDrawer Dismiss scrim finishes closing."""
-    dismiss = page.locator('flt-semantics[role="button"]', has_text="Dismiss")
+    dismiss = page.locator('flt-semantics[role="button"]', has_text=re.compile(r"^Dismiss$"))
     expect(dismiss).to_have_count(0, timeout=_UI_ACTION_TIMEOUT_MS)
 
 
 def _click_open_navigation(page: Page) -> None:
     """Click the AppBar navigation drawer toggle button in Flutter Web."""
     _wait_for_drawer_closed(page)
-    dismiss = page.locator('flt-semantics[role="button"]', has_text="Dismiss")
+    dismiss = page.locator('flt-semantics[role="button"]', has_text=re.compile(r"^Dismiss$"))
     named_btn = page.get_by_role("button", name=re.compile(r"Open Navigation"))
     if named_btn.count() > 0:
         named_btn.first.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)

@@ -141,6 +141,7 @@ class NotebookBridgeUniversalApp:
         self._views: list[str] = list(VIEW_NAMES)
         self._active_view: str = self._views[0]
         self._page: ft.Page | None = None
+        self._error_banner_container: ft.Container | None = None
         self._content_container: ft.Container | None = None
 
         # Source discovery & checklist filter state (Feature 24.2)
@@ -912,12 +913,14 @@ class NotebookBridgeUniversalApp:
 
         content = self._build_active_view_content()
 
+        self._error_banner_container = ft.Container(visible=False)
         self._content_container = ft.Container(
             content=content,
             padding=20,
             expand=True,
         )
-        page.add(self._content_container)
+        page.add(ft.Column([self._error_banner_container, self._content_container], expand=True))
+        self._sync_error_banner()
 
     def _on_drawer_change(self, e: Any = None) -> None:  # noqa: ANN401
         index_str = getattr(e, "data", "0")
@@ -943,11 +946,57 @@ class NotebookBridgeUniversalApp:
         workspace = self._workspaces[self._active_view]
         return workspace.build()
 
+    def _clear_error_banner(self, _e: Any = None) -> None:  # noqa: ANN401
+        self.workspace_state.last_error = None
+        self._sync_error_banner()
+
+    def _sync_error_banner(self) -> None:
+        """Update the persistent global error banner without rebuilding _content_container."""
+        if self._error_banner_container is not None:
+            err = self.workspace_state.last_error
+            if err is None:
+                self._error_banner_container.visible = False
+                self._error_banner_container.content = None
+            else:
+                self._error_banner_container.visible = True
+                self._error_banner_container.bgcolor = ft.Colors.ERROR_CONTAINER
+                self._error_banner_container.padding = ft.Padding.symmetric(
+                    horizontal=16, vertical=10
+                )
+                self._error_banner_container.content = ft.Row(
+                    controls=[
+                        ft.Icon(ft.Icons.ERROR_OUTLINE, color=ft.Colors.ERROR),
+                        ft.Column(
+                            controls=[
+                                ft.Text(
+                                    err.title,
+                                    weight=ft.FontWeight.BOLD,
+                                    color=ft.Colors.ON_ERROR_CONTAINER,
+                                ),
+                                ft.Text(
+                                    f"{err.user_guidance} ({err.technical_summary})",
+                                    color=ft.Colors.ON_ERROR_CONTAINER,
+                                ),
+                            ],
+                            spacing=2,
+                            expand=True,
+                        ),
+                        ft.TextButton(
+                            "Clear Error",
+                            icon=ft.Icons.CLEAR,
+                            on_click=self._clear_error_banner,
+                        ),
+                    ],
+                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                )
+        if self._page is not None:
+            self._page.update()
+
     def _update_ui(self) -> None:
         if self._page is not None:
             if self._content_container is not None:
                 self._content_container.content = self._build_active_view_content()
-            self._page.update()
+            self._sync_error_banner()
 
     def run(self) -> None:
         """Launch the Flet application UI."""
