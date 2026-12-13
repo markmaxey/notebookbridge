@@ -112,11 +112,31 @@ uv run ruff check .
 
 ---
 
+## 📱 🖥️ Universal Cross-Platform GUI (iOS, Android, Windows & macOS)
+
+Launch the Universal GUI by double-clicking the standalone `notebooklm.exe` or `notebookbridge` executable on Windows/macOS, or run via CLI:
+
+```bash
+# Launch Universal GUI via CLI
+uv run notebooklm gui
+
+# Or launch dedicated GUI script
+uv run notebooklm-gui
+```
+
+### Universal GUI Feature Matrix:
+- **Adaptive Cross-Platform Shell**: Automatically switches between a multi-column side drawer on Desktop (Windows/macOS) and a touch-optimized bottom navigation bar on Mobile (iOS/Android).
+- **Interactive Source Discovery & Checklist Matrix**: Discovers candidate sources, calculates estimated word counts, and provides category filter chips (`[All]`, `[Web]`, `[PDF]`, `[Media]`, `[Email]`), search bar, individual item checkboxes, Select/Deselect All batch toggles, and content preview modal dialogs.
+- **Settings & Parameter Overrides Manager**: Visual form fields to customize user configuration parameters (`max_words`, `state_dir`, `downloads_dir`, PII scrubbing rules, crawl depth, rate limits) with a 1-click **Reset to Defaults** button.
+- **Live Asynchronous Progress Monitor**: Displays a real-time 0–100% progress bar, stage notifications (*"Scanning files..."*, *"Scrubbing PII..."*, *"Ingestion complete"*), and a dual-mode engine switcher (`LOCAL_ENGINE` vs `REMOTE_SERVER`).
+
+---
+
 ## ⚙️ First-Run Setup Wizard & Configuration
 
-Launch the setup wizard from the Desktop GUI or CLI:
+Launch the setup wizard from the Desktop / Universal GUI or CLI:
 ```bash
-uv run notebooklm wizard
+uv run notebooklm gui
 ```
 
 ### Configuring Profiles & PII Safety

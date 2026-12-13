@@ -31,6 +31,8 @@ dependencies = [
 [project.scripts]
 notebookbridge = "notebookbridge.cli:main"
 notebooklm = "notebookbridge.cli:main"
+notebookbridge-gui = "notebookbridge.gui.universal_app:run_universal_app"
+notebooklm-gui = "notebookbridge.gui.universal_app:run_universal_app"
 
 [build-system]
 requires = ["uv_build>=0.13.13,<0.14.0"]

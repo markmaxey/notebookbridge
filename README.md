@@ -169,20 +169,24 @@ uv run playwright install
 
 ---
 
-## 🖥️ Desktop GUI User Guide
+## 📱 🖥️ Universal Cross-Platform GUI User Guide (iOS, Android, Windows & macOS)
 
-Launch the Desktop GUI via CLI or double-clicking the standalone executable:
+Launch the Universal GUI by double-clicking the standalone binary executable on Windows/macOS or via CLI:
 
 ```bash
-uv run notebooklm wizard
+# Launch Universal GUI via CLI
+uv run notebooklm gui
+
+# Or launch dedicated GUI script
+uv run notebooklm-gui
 ```
 
-### Key GUI Features:
-1. **Interactive Setup Wizard**: Step-by-step creation of your local `config.json` configuration profile with PII safety warnings.
-2. **Pre-Flight System Check**: One-click verification of network reachability, Playwright browser readiness, Tesseract OCR binaries, IMAP credentials, and available storage space.
-3. **Source Inspector**: Live preview of scanned text documents, word counts, token estimation, and header metadata prior to synchronization.
-4. **System Tray Integration**: Run background synchronization jobs minimized to your operating system taskbar/menu bar.
-5. **Support Bundle Exporter**: One-click generation of sanitized diagnostic archives (`diagnostics.zip`).
+### Key Universal GUI Features:
+1. **Adaptive Cross-Platform Navigation**: Renders a multi-column side drawer on Desktop (Windows/macOS) and a touch-optimized bottom navigation bar on Mobile (iOS/Android).
+2. **Interactive Source Discovery & Checklist Matrix**: Scans candidate sources (web pages, RSS feed entries, browser bookmarks, media playlists, local files) and displays a checked list with word count estimates, category filter chips (`[All]`, `[Web]`, `[PDF]`, `[Media]`, `[Email]`), search bar, individual checkboxes, Select/Deselect All batch toggles, and source content preview modals.
+3. **Settings & Default Parameter Overrides Editor**: Visual form controls allowing users to view and override all default settings (`max_words`, `state_dir`, `downloads_dir`, PII scrubbing rules, rate limits) with a 1-click **Reset to Defaults** button.
+4. **Live Asynchronous Progress Monitor**: Real-time 0–100% progress bar, stage status notifications (*"Scanning files..."*, *"Scrubbing PII..."*, *"Ingestion complete"*), and dual-mode runtime execution switcher (`LOCAL_ENGINE` vs `REMOTE_SERVER` connection).
+5. **Pre-Flight System Health & Diagnostics**: 1-click pre-flight verification, diagnostic bundle exporter (`diagnostics.zip`), and 1-click PII-scrubbed bug reporter.
 
 ---
 

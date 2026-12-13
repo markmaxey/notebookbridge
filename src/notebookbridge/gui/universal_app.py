@@ -679,6 +679,10 @@ class NotebookBridgeUniversalApp:
             self._content_container.content = self._build_active_view_content()
             self._page.update()
 
+    def run(self) -> None:
+        """Launch the Flet application UI."""
+        run_universal_app(desktop=self.form_factor == "DESKTOP")
+
 
 def run_universal_app(desktop: bool = True) -> None:  # noqa: FBT001, FBT002
     """Dispatch and launch the NotebookBridge universal application.

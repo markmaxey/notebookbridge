@@ -93,6 +93,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--max-words", type=int, default=500_000, help="Maximum word count per compacted bundle"
     )
 
+    # gui subcommand
+    gui_parser = subparsers.add_parser(
+        "gui", help="Launch the Desktop & Universal Cross-Platform GUI application"
+    )
+    gui_parser.add_argument(
+        "--mobile", action="store_true", help="Launch in mobile form-factor simulation mode"
+    )
+
     return parser
 
 
@@ -190,12 +198,23 @@ def handle_extract_notebook(args: argparse.Namespace) -> int:
         return 0
 
 
+def handle_gui(args: argparse.Namespace) -> int:
+    """Handle gui subcommand execution by launching the universal GUI."""
+    from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
+
+    form_factor = "MOBILE" if getattr(args, "mobile", False) else "DESKTOP"
+    app = NotebookBridgeUniversalApp(form_factor=form_factor, headless=False)
+    app.run()
+    return 0
+
+
 COMMAND_HANDLERS: dict[str, Callable[[argparse.Namespace], int]] = {
     "test-health": handle_test_health,
     "consolidate": handle_consolidate,
     "sync-state": handle_sync_state,
     "bug-report": handle_bug_report,
     "extract-notebook": handle_extract_notebook,
+    "gui": handle_gui,
 }
 
 
@@ -203,6 +222,14 @@ def main(args: list[str] | None = None) -> int:
     """Main CLI entrypoint for NotebookLM dispatcher."""
     if args is None:
         args = sys.argv[1:]
+
+    # Auto-launch GUI if double-clicked or executed with no arguments
+    if not args:
+        from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
+
+        app = NotebookBridgeUniversalApp(form_factor="DESKTOP", headless=False)
+        app.run()
+        return 0
 
     parser = build_parser()
     try:
