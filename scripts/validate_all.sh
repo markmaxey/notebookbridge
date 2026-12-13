@@ -25,7 +25,7 @@ echo "=== 5. Running Full Pytest Test Suite (Offline & Mock) ==="
 uv run pytest
 
 echo "=== 6. Evaluating CI Security Vulnerability Gate ==="
-uv run python -c "from notebookbridge.services.ci_security_gate import CISecurityGate; gate = CISecurityGate(); report = gate.evaluate_vulnerabilities(); exit(report.exit_code)"
+uv run python -c "import os; from notebookbridge.services.ci_security_gate import CISecurityGate; gate = CISecurityGate(); report = gate.run_project_security_scan(offline_cve_warn_only=(not bool(os.getenv('CI')))); print(report.metrics); (print(report.remediation_log) if (not report.passed or '[WARNING]' in report.remediation_log) else None); exit(report.exit_code)"
 
 echo "=== 7. Validating Mermaid Diagrams in Documentation ==="
 validate-mermaid docs/architecture/*.md
@@ -35,7 +35,7 @@ uv run python scripts/verify_published_packages.py --mock
 
 if [ "$RUN_LIVE" = true ]; then
     echo "=== 9. Running Opt-In Zero-PII Live Acceptance & Canary Probes ==="
-    NOTEBOOKLM_LIVE_TEST=true NOTEBOOKLM_LIVE_SMOKE=true NOTEBOOKLM_LIVE_MULTI_SOURCE=true uv run pytest tests/step_defs/test_live_acceptance.py tests/e2e/smoke/test_notebooklm_live_probe.py -v --no-cov
+    NOTEBOOKLM_LIVE_TEST=true NOTEBOOKLM_LIVE_SMOKE=true NOTEBOOKLM_LIVE_MULTI_SOURCE=true NOTEBOOKLM_CHECK_PUBLISHED=true uv run pytest tests/step_defs/test_live_acceptance.py tests/e2e/smoke/test_notebooklm_live_probe.py tests/e2e/smoke/test_published_packages_probe.py -v --no-cov
 fi
 
 echo "=== ✅ All Local Validation Gates Passed Successfully ==="

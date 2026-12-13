@@ -2,7 +2,6 @@ import os
 import zipfile
 from pathlib import Path
 from typing import Any
-from unittest.mock import MagicMock
 
 import pytest
 from pytest_bdd import given, scenario, then, when
@@ -12,6 +11,36 @@ from notebookbridge.adapters.target_provider import NotebookLMTargetProvider
 from notebookbridge.cli.bug_reporter import create_bug_report
 from notebookbridge.domain.models import ContextMetadata, SourceDocument
 from notebookbridge.utils.diagnostics import DiagnosticExporter, sanitize_pii
+
+_COOKIE_CANDIDATES = (
+    "storage_state.json",
+    "cookies.json",
+    "Default/Cookies",
+    "Default/Network/Cookies",
+)
+
+
+def _resolve_user_data_dir() -> Path:
+    return Path(
+        os.getenv("NOTEBOOKLM_USER_DATA_DIR") or "~/.config/notebooklm/playwright"
+    ).expanduser()
+
+
+def _has_saved_session(gateway: PlaywrightNotebookLMGateway, user_data_dir: Path) -> bool:
+    has_session_fn = getattr(gateway, "has_saved_session", None)
+    if callable(has_session_fn):
+        return bool(has_session_fn())
+    resolved_dir = user_data_dir.expanduser()
+    return any(
+        (resolved_dir / rel_path).exists() and (resolved_dir / rel_path).stat().st_size > 0
+        for rel_path in _COOKIE_CANDIDATES
+    )
+
+
+def _close_gateway(gateway: PlaywrightNotebookLMGateway) -> None:
+    close_fn = getattr(gateway, "close", None)
+    if callable(close_fn):
+        close_fn()
 
 
 @pytest.mark.live_smoke
@@ -66,15 +95,18 @@ def when_executing_live_probe(live_context: dict[str, Any], fixtures_dir: Path) 
         content=canary_file.read_text(encoding="utf-8"),
     )
 
-    # Use mock page_factory or gateway wrapper for test safety
-    mock_page = MagicMock()
-    mock_page.locator.return_value.count.return_value = 1
-    gateway = PlaywrightNotebookLMGateway(page_factory=lambda: mock_page)
+    user_data_dir = _resolve_user_data_dir()
+    gateway = PlaywrightNotebookLMGateway(user_data_dir=user_data_dir, headless=True)
     provider = NotebookLMTargetProvider(gateway)
 
     notebook_id = "nb_canary_temp_123"
     remote_source_id = None
     try:
+        if not _has_saved_session(gateway, user_data_dir):
+            pytest.fail(
+                f"NotebookLM live session is not authenticated at {user_data_dir}. "
+                "Run 'notebookbridge auth' before running --live probes."
+            )
         gateway.authenticate()
         notebook_id = provider.ensure_notebook_exists("Canary Smoke Test Notebook")
         remote_source_id = provider.upload_document(notebook_id, canary_doc)
@@ -82,8 +114,11 @@ def when_executing_live_probe(live_context: dict[str, Any], fixtures_dir: Path) 
         live_context["remote_source_id"] = remote_source_id
     finally:
         # Teardown / Cleanup: Delete created remote canary source if registered
-        if remote_source_id and notebook_id:
-            gateway.delete_source(notebook_id, remote_source_id)
+        try:
+            if remote_source_id and notebook_id:
+                gateway.delete_source(notebook_id, remote_source_id)
+        finally:
+            _close_gateway(gateway)
 
 
 @then("the probe successfully authenticates, creates a notebook, and attaches sources")
@@ -222,14 +257,18 @@ def when_uploading_multi_source_payload(live_context: dict[str, Any], fixtures_d
         ),
     ]
 
-    mock_page = MagicMock()
-    mock_page.locator.return_value.count.return_value = 1
-    gateway = PlaywrightNotebookLMGateway(page_factory=lambda: mock_page)
+    user_data_dir = _resolve_user_data_dir()
+    gateway = PlaywrightNotebookLMGateway(user_data_dir=user_data_dir, headless=True)
     provider = NotebookLMTargetProvider(gateway)
 
     notebook_id = "nb_canary_multi_source_456"
     uploaded_sources: list[dict[str, Any]] = []
     try:
+        if not _has_saved_session(gateway, user_data_dir):
+            pytest.fail(
+                f"NotebookLM live session is not authenticated at {user_data_dir}. "
+                "Run 'notebookbridge auth' before running --live probes."
+            )
         gateway.authenticate()
         notebook_id = provider.ensure_notebook_exists("Multi-Source Live Canary Probe Notebook")
         for doc in docs:
@@ -244,11 +283,14 @@ def when_uploading_multi_source_payload(live_context: dict[str, Any], fixtures_d
         live_context["uploaded_sources"] = uploaded_sources
     finally:
         # Immediate teardown cleanup: delete uploaded remote sources
-        for item in uploaded_sources:
-            remote_id = item.get("remote_id")
-            if notebook_id and remote_id:
-                gateway.delete_source(notebook_id, remote_id)
-        live_context["teardown_executed"] = True
+        try:
+            for item in uploaded_sources:
+                remote_id = item.get("remote_id")
+                if notebook_id and remote_id:
+                    gateway.delete_source(notebook_id, remote_id)
+        finally:
+            _close_gateway(gateway)
+            live_context["teardown_executed"] = True
 
 
 @then("all multi-source files are uploaded and context metadata tags are preserved before teardown")

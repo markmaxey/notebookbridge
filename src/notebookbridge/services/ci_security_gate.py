@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import json
 import re
+import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+from notebookbridge.services.ast_security_service import ASTSecurityService
+from notebookbridge.services.cve_audit_service import CVEAuditService
 
 SEVERITY_LEVELS: dict[str, int] = {
     "LOW": 1,
@@ -164,6 +169,161 @@ class CISecurityGate:
             vulnerabilities=tuple(vulns),
             remediation_log=remediation_log,
             metrics=metrics,
+        )
+
+    def _collect_cve_vulns(
+        self,
+        *,
+        offline_cve_warn_only: bool,
+        raw_log_lines: list[str],
+    ) -> list[dict[str, Any]]:
+        vulns: list[dict[str, Any]] = []
+        raw_cve_findings = CVEAuditService().audit_dependencies(strict=True)
+        for vul in raw_cve_findings:
+            vul_id = str(vul.get("id") or "CVE-UNKNOWN")
+            if vul_id == "AUDIT_EXECUTION_ERROR":
+                err_detail = str(vul.get("error") or "pip-audit execution error")
+                if offline_cve_warn_only:
+                    raw_log_lines.append(
+                        f"[WARNING] AUDIT_EXECUTION_ERROR "
+                        f"(offline_cve_warn_only=True): {err_detail}"
+                    )
+                    continue
+                vulns.append(
+                    {
+                        "cve_id": "AUDIT_EXECUTION_ERROR",
+                        "package": str(vul.get("name") or "pip-audit"),
+                        "severity": "HIGH",
+                        "remediated": False,
+                        "details": err_detail,
+                    }
+                )
+                continue
+
+            fix_versions = vul.get("fix_versions", [])
+            details = f"version={vul.get('version', 'unknown')}, fix_versions={fix_versions}"
+            vulns.append(
+                {
+                    "cve_id": vul_id,
+                    "package": str(vul.get("name") or vul.get("package") or "unknown-package"),
+                    "severity": str(vul.get("severity") or "HIGH").upper(),
+                    "remediated": bool(vul.get("remediated", False)),
+                    "details": details,
+                }
+            )
+        return vulns
+
+    @staticmethod
+    def _collect_ast_vulns(target_path: Path) -> list[dict[str, Any]]:
+        ast_report = ASTSecurityService().run_remediation(target_path, auto_fix=False)
+        return [
+            {
+                "cve_id": finding.rule_id,
+                "package": f"{finding.filename}:{finding.line_number}",
+                "severity": finding.severity.upper(),
+                "remediated": False,
+                "details": finding.message,
+            }
+            for finding in ast_report.findings
+        ]
+
+    @staticmethod
+    def _collect_bandit_vulns(
+        target_path: Path,
+        raw_log_lines: list[str],
+    ) -> list[dict[str, Any]]:
+        cmd = [
+            "uv",
+            "run",
+            "bandit",
+            "-c",
+            "pyproject.toml",
+            "-r",
+            str(target_path),
+            "-f",
+            "json",
+            "-q",
+        ]
+        try:
+            res = subprocess.run(  # noqa: S603
+                cmd,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if not res.stdout.strip():
+                if res.returncode != 0:
+                    detail = res.stderr.strip() or f"bandit exited with code {res.returncode}"
+                    return [
+                        {
+                            "cve_id": "BANDIT_EXECUTION_ERROR",
+                            "package": str(target_path),
+                            "severity": "HIGH",
+                            "remediated": False,
+                            "details": detail,
+                        }
+                    ]
+                return []
+            data = json.loads(res.stdout)
+        except (subprocess.SubprocessError, OSError, json.JSONDecodeError) as exc:
+            return [
+                {
+                    "cve_id": "BANDIT_EXECUTION_ERROR",
+                    "package": str(target_path),
+                    "severity": "HIGH",
+                    "remediated": False,
+                    "details": str(exc),
+                }
+            ]
+
+        errors = data.get("errors")
+        if errors:
+            raw_log_lines.append(f"Bandit errors: {errors}")
+
+        return [
+            {
+                "cve_id": str(item.get("test_id") or "BANDIT-UNKNOWN"),
+                "package": f"{item.get('filename', target_path)}:{item.get('line_number', 0)}",
+                "severity": str(item.get("issue_severity") or "MEDIUM").upper(),
+                "remediated": False,
+                "details": str(item.get("issue_text") or ""),
+            }
+            for item in data.get("results", [])
+        ]
+
+    def run_project_security_scan(
+        self,
+        target_dir: Path | str = "src",
+        *,
+        run_cve_audit: bool = True,
+        run_ast_scan: bool = True,
+        run_bandit: bool = True,
+        offline_cve_warn_only: bool = False,
+    ) -> CISecurityReport:
+        """Run real pip-audit, ASTSecurityService, and bandit scans through CISecurityGate."""
+        target_path = Path(target_dir)
+        normalized_vulns: list[dict[str, Any]] = []
+        scan_summary = (
+            f"Security scan target={target_path} "
+            f"(cve_audit={run_cve_audit}, ast_scan={run_ast_scan}, bandit={run_bandit})"
+        )
+        raw_log_lines: list[str] = [scan_summary]
+
+        if run_cve_audit:
+            normalized_vulns.extend(
+                self._collect_cve_vulns(
+                    offline_cve_warn_only=offline_cve_warn_only,
+                    raw_log_lines=raw_log_lines,
+                )
+            )
+        if run_ast_scan:
+            normalized_vulns.extend(self._collect_ast_vulns(target_path))
+        if run_bandit:
+            normalized_vulns.extend(self._collect_bandit_vulns(target_path, raw_log_lines))
+
+        return self.evaluate_vulnerabilities(
+            normalized_vulns,
+            raw_log="\n".join(raw_log_lines),
         )
 
     def export_remediation_log(
