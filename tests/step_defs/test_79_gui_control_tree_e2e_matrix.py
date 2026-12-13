@@ -86,7 +86,7 @@ def walk_controls(root: Any) -> list[ft.Control]:
             children = getattr(node, attr, None)
             if isinstance(children, list):
                 stack.extend(reversed(children))
-        for attr in ("content", "title", "drawer", "navigation_bar", "appbar"):
+        for attr in ("content", "title", "drawer", "navigation_bar", "appbar", "_dialogs"):
             child = getattr(node, attr, None)
             if child is not None and not isinstance(child, str):
                 stack.append(child)
@@ -229,6 +229,11 @@ def _set_textfield(root: Any, label: str, value: str) -> ft.TextField:
 
 def _select_dropdown(root: Any, label: str, value: str) -> ft.Dropdown:
     dropdown = find_dropdown(root, label)
+    valid_options = {(opt.key or opt.text) for opt in (dropdown.options or [])}
+    assert value in valid_options, (
+        f"Option {value!r} not in {dropdown.label!r} options "
+        f"{sorted(opt for opt in valid_options if opt)}"
+    )
     invoke_control_callback(dropdown, "select", data=value, value=value)
     return dropdown
 
@@ -378,6 +383,7 @@ def when_traverse_setup_sources_process_and_targets(context: dict[str, Any]) -> 
     docs_dir = tmp_path / "local_docs"
     docs_dir.mkdir(parents=True, exist_ok=True)
     (docs_dir / "architecture.txt").write_text(
+        "architecture.txt\n"
         "NotebookBridge distributed ingestion pipeline coordinates local extraction.",
         encoding="utf-8",
     )
@@ -401,8 +407,16 @@ def when_traverse_setup_sources_process_and_targets(context: dict[str, Any]) -> 
     assert len(app.workspace_state.extracted_documents) == 3
 
     select_tab(page, "Source Checklist")
-    checkboxes = [c for c in walk_controls(page) if isinstance(c, ft.Checkbox) and c.label]
-    assert len(checkboxes) >= 3
+    tabs = find_tabs(page)
+    tab_bar_view = next((c for c in walk_controls(tabs) if isinstance(c, ft.TabBarView)), None)
+    assert tab_bar_view is not None, "ft.TabBarView not found inside ft.Tabs"
+    checklist_checkboxes = [
+        c for c in walk_controls(tab_bar_view.controls[0]) if isinstance(c, ft.Checkbox) and c.label
+    ]
+    assert len(checklist_checkboxes) == 3
+    assert all(chk.value is True for chk in checklist_checkboxes)
+    for expected_title in ("architecture.txt", "Protocol Spec", "Field Notes"):
+        assert any(expected_title in str(chk.label) for chk in checklist_checkboxes)
 
     # 3. Process & Targets: consolidate, sync to LocalRAG HTTP server, then Obsidian vault
     navigate_via_drawer_or_nav(page, WorkspaceName.PROCESS_TARGETS.value)
@@ -413,7 +427,6 @@ def when_traverse_setup_sources_process_and_targets(context: dict[str, Any]) -> 
     _set_textfield(page, "Max Words Cap", "5000")
     _click_button(page, "Consolidate Bundles")
     assert len(app.workspace_state.consolidated_bundles) >= 1
-    context["consolidated_snapshot"] = list(app.workspace_state.consolidated_bundles)
 
     localrag_requests: list[tuple[str, dict[str, Any]]] = []
 
@@ -695,6 +708,14 @@ def then_verify_transcripts_compaction_and_lineage(context: dict[str, Any]) -> N
     assert "remote_synced=False" in compaction_joined
 
     # Audio Studio artifact paths & verified citation lineage rendered in control tree
+    audio_gw: _MockAudioGateway = context["audio_gw"]
+    assert len(audio_gw.calls) >= 1
+    called_nb_id, called_profile = audio_gw.calls[0]
+    assert called_nb_id == "nb-e2e-256"
+    assert called_profile.tone == "analytical"
+    assert called_profile.target_length_minutes == 8
+    assert called_profile.language == "en"
+
     assert len(app.workspace_state.audio_artifacts) == 1
     artifact = app.workspace_state.audio_artifacts[0]
     assert Path(artifact.audio_path).is_file()
@@ -838,7 +859,16 @@ def when_resume_checkpoint_retry_state_and_export_diagnostics(context: dict[str,
     _click_button(page, "Export Diagnostics Bundle")
     _select_dropdown(page, "Help Topic", "PREFLIGHT_HEALTH")
     _click_button(page, "View Help")
-    context["help_dialog"] = page.pop_dialog()
+    help_dialog = next(
+        (c for c in walk_controls(page) if isinstance(c, ft.AlertDialog) and c.open),
+        None,
+    )
+    assert isinstance(help_dialog, ft.AlertDialog)
+    context["help_dialog_text"] = "\n".join(_all_text_values(help_dialog))
+    close_btn = find_button(help_dialog, "Close")
+    invoke_control_callback(close_btn, "click")
+    assert help_dialog.open is False
+    assert page.pop_dialog() is None
 
 
 @then(
@@ -886,8 +916,6 @@ def then_verify_checkpoint_purged_state_and_diagnostics(context: dict[str, Any])
         assert "[REDACTED_EMAIL]" in errors_log
         assert "[REDACTED_PATH]" in errors_log
 
-    # HelpLinker modal opened via page.show_dialog and displayed guide content
-    help_dialog = context["help_dialog"]
-    assert isinstance(help_dialog, ft.AlertDialog)
-    dialog_text = "\n".join(_all_text_values(help_dialog)).lower()
+    # HelpLinker modal opened via page.show_dialog, displayed guide content, and closed cleanly
+    dialog_text = context["help_dialog_text"].lower()
     assert "preflight" in dialog_text or "pre-flight" in dialog_text

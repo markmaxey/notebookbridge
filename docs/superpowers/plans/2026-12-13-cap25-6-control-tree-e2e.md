@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Implement the Tier 1 unmocked Flet control-tree & real-backend end-to-end BDD verification matrix in `tests/features/79_gui_control_tree_e2e_matrix.feature` and `tests/step_defs/test_79_gui_control_tree_e2e_matrix.py`, traversing real Flet `Session` / `InMemoryConnection` / `Page` widget trees across all 6 workspaces (`Setup & Presets`, `Sources & Discovery`, `Process & Targets`, `Audio Studio`, `Monitor & Extract`, `State, Settings & Diagnostics`) and invoking real widget callbacks wired to real `notebookbridge` services and deterministic local I/O boundary doubles.
+**Goal:** Implement the Tier 1 unmocked Flet control-tree & real-backend end-to-end BDD verification matrix in [tests/features/79_gui_control_tree_e2e_matrix.feature](../../../tests/features/79_gui_control_tree_e2e_matrix.feature) and [tests/step_defs/test_79_gui_control_tree_e2e_matrix.py](../../../tests/step_defs/test_79_gui_control_tree_e2e_matrix.py), traversing real Flet `Session` / `InMemoryConnection` / `Page` widget trees across all 6 workspaces (`Setup & Presets`, `Sources & Discovery`, `Process & Targets`, `Audio Studio`, `Monitor & Extract`, `State, Settings & Diagnostics`) and invoking real widget callbacks wired to real `notebookbridge` services and deterministic local I/O boundary doubles.
 
-**Architecture:** Build reusable, mock-free Flet `1.1.4` control-tree helpers (`mount_real_page`, `find_control_by_label`, `find_button`, `find_textfield`, `find_dropdown`, `find_checkbox`, `find_tabs`, `invoke_control_callback`, `navigate_via_drawer_or_nav`) inside `tests/step_defs/test_79_gui_control_tree_e2e_matrix.py` with zero `MagicMock` `Page` objects. Exercise all 3 Cap 25 Spec Section 3.6 scenarios end-to-end against [src/notebookbridge/gui/universal_app.py](../../../src/notebookbridge/gui/universal_app.py) and [src/notebookbridge/gui/workspaces/](../../../src/notebookbridge/gui/workspaces/), using only local `ThreadingHTTPServer` endpoints, temporary filesystem directories, and explicit audio/STT boundary doubles.
+**Architecture:** Build reusable, mock-free Flet `1.1.4` control-tree helpers (`mount_real_page`, `find_control_by_label`, `find_button`, `find_textfield`, `find_dropdown`, `find_checkbox`, `find_tabs`, `invoke_control_callback`, `navigate_via_drawer_or_nav`) inside [tests/step_defs/test_79_gui_control_tree_e2e_matrix.py](../../../tests/step_defs/test_79_gui_control_tree_e2e_matrix.py) with zero `MagicMock` `Page` objects. Exercise all 3 Cap 25 Spec Section 3.6 scenarios end-to-end against [src/notebookbridge/gui/universal_app.py](../../../src/notebookbridge/gui/universal_app.py) and [src/notebookbridge/gui/workspaces/](../../../src/notebookbridge/gui/workspaces/), using only local `ThreadingHTTPServer` endpoints, temporary filesystem directories, and explicit audio/STT boundary doubles.
 
 **Tech Stack:** Python 3.11+, `uv`, `flet>=1.1.4`, `http.server.ThreadingHTTPServer`, `pytest-bdd>=9.0.1`, `ruff`, `ty`.
 
@@ -13,9 +13,9 @@
 ## Global Constraints
 
 - **Toolchain:** Use `uv` exclusively (`uv run pytest`, `uv run ruff check .`, `uv run ruff format --check .`, `uv run ty check`, `./scripts/validate_all.sh`). Python 3.11+ idioms (`pathlib`, built-in generics, `X | Y`).
-- **BDD Mandate:** All tests MUST use executable Gherkin scenarios (`tests/features/79_gui_control_tree_e2e_matrix.feature`) and `pytest-bdd` step definitions (`tests/step_defs/test_79_gui_control_tree_e2e_matrix.py`).
+- **BDD Mandate:** All tests MUST use executable Gherkin scenarios ([tests/features/79_gui_control_tree_e2e_matrix.feature](../../../tests/features/79_gui_control_tree_e2e_matrix.feature)) and `pytest-bdd` step definitions ([tests/step_defs/test_79_gui_control_tree_e2e_matrix.py](../../../tests/step_defs/test_79_gui_control_tree_e2e_matrix.py)).
 - **Zero `MagicMock` Page Objects:** Mount [NotebookBridgeUniversalApp](../../../src/notebookbridge/gui/universal_app.py) onto a real Flet `Session` backed by a real `InMemoryConnection(Connection)` and `sess.page`.
-- **Strict Scope:** Only create/modify this plan, `tests/features/79_gui_control_tree_e2e_matrix.feature`, and `tests/step_defs/test_79_gui_control_tree_e2e_matrix.py`.
+- **Strict Scope:** Only create/modify this plan, [tests/features/79_gui_control_tree_e2e_matrix.feature](../../../tests/features/79_gui_control_tree_e2e_matrix.feature), and [tests/step_defs/test_79_gui_control_tree_e2e_matrix.py](../../../tests/step_defs/test_79_gui_control_tree_e2e_matrix.py).
 
 ## User Story & Scenario Mapping
 
@@ -25,10 +25,10 @@
 
 ---
 
-### Task 1: Docs Checkpoint & Failing Gherkin Feature (`tests/features/79_gui_control_tree_e2e_matrix.feature`)
+### Task 1: Docs Checkpoint & Failing Gherkin Feature ([tests/features/79_gui_control_tree_e2e_matrix.feature](../../../tests/features/79_gui_control_tree_e2e_matrix.feature))
 
 **Files:**
-- Create: `tests/features/79_gui_control_tree_e2e_matrix.feature`
+- Create: [tests/features/79_gui_control_tree_e2e_matrix.feature](../../../tests/features/79_gui_control_tree_e2e_matrix.feature)
 
 - [ ] **Step 1: Commit this Stage D plan as a docs checkpoint before authoring tests.**
 
@@ -38,7 +38,7 @@ git add docs/superpowers/plans/2026-12-13-cap25-6-control-tree-e2e.md
 git commit -m "docs: checkpoint Cap 25.6 control-tree E2E plan"
 ```
 
-- [ ] **Step 2: Author `tests/features/79_gui_control_tree_e2e_matrix.feature` verbatim from Cap 25 Spec Section 3.6.**
+- [ ] **Step 2: Author [tests/features/79_gui_control_tree_e2e_matrix.feature](../../../tests/features/79_gui_control_tree_e2e_matrix.feature) verbatim from Cap 25 Spec Section 3.6.**
 - [ ] **Step 3: Run `pytest` on a stubbed or missing step file to verify TDD red state.**
 
 ---
@@ -46,7 +46,7 @@ git commit -m "docs: checkpoint Cap 25.6 control-tree E2E plan"
 ### Task 2: Real Flet Control-Tree Harness & Scenario 1 (Story 25.6.1)
 
 **Files:**
-- Create: `tests/step_defs/test_79_gui_control_tree_e2e_matrix.py`
+- Create: [tests/step_defs/test_79_gui_control_tree_e2e_matrix.py](../../../tests/step_defs/test_79_gui_control_tree_e2e_matrix.py)
 
 - [ ] **Step 1: Implement real Flet control-tree traversal and interaction helpers without `MagicMock` `Page` objects:**
   - `InMemoryConnection(Connection)` + `mount_real_page(app)` returning `(Session, ft.Page, InMemoryConnection)`.
@@ -72,7 +72,7 @@ uv run pytest tests/step_defs/test_79_gui_control_tree_e2e_matrix.py -k "LocalRA
 ### Task 3: Scenario 2 — Media/STT, Pruning Guardrail, Dry-Run Compaction & Audio Studio (Story 25.6.2)
 
 **Files:**
-- Modify: `tests/step_defs/test_79_gui_control_tree_e2e_matrix.py`
+- Modify: [tests/step_defs/test_79_gui_control_tree_e2e_matrix.py](../../../tests/step_defs/test_79_gui_control_tree_e2e_matrix.py)
 
 - [ ] **Step 1: Implement Scenario 2 step definitions:**
   - Start local `ThreadingHTTPServer` serving RSS XML + MP3 audio bytes and inject deterministic `_stt_engine` boundary double.
@@ -93,7 +93,7 @@ uv run pytest tests/step_defs/test_79_gui_control_tree_e2e_matrix.py -k "Audio S
 ### Task 4: Scenario 3 — Checkpoint Recovery, State Retry, Config Portability, Diagnostics & Help Modal (Story 25.6.3)
 
 **Files:**
-- Modify: `tests/step_defs/test_79_gui_control_tree_e2e_matrix.py`
+- Modify: [tests/step_defs/test_79_gui_control_tree_e2e_matrix.py](../../../tests/step_defs/test_79_gui_control_tree_e2e_matrix.py)
 
 - [ ] **Step 1: Implement Scenario 3 step definitions:**
   - Seed an interrupted `SessionRecoveryEngine` checkpoint (`session_checkpoint.json`), `state.json` with a failed entry (`notebooklm_id == ""`) and a synced entry, and `errors.log` containing raw PII strings (`email` and file path).
