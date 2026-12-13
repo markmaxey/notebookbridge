@@ -1,0 +1,38 @@
+Feature: 25.1a Shared GUI State, Error Translation, PipelineCoordinator, and 6-Workspace Builders
+
+  Scenario: WorkspaceName taxonomy and VIEW_ALIASES resolve all 6 canonical workspaces and legacy aliases
+    Given the GUI state module constants WorkspaceName and VIEW_ALIASES
+    When inspecting all 6 WorkspaceName values and legacy Capability 24 view aliases
+    Then WorkspaceName should expose all 6 canonical ADR 0014 workspace titles
+    And VIEW_ALIASES should route every legacy Capability 24 title to its canonical workspace and subtab index
+
+  Scenario: GuiWorkspaceState synchronizes state_dir from state.json and deduplicates merged candidates
+    Given a GuiWorkspaceState initialized in a temporary workspace directory
+    And an existing state.json file in a second directory containing a synced source entry
+    When sync_state_dir switches to the second directory and merge_candidates merges overlapping candidate sources
+    Then ingestion_state should reflect the synced entry from the second directory
+    And candidate_sources should contain no duplicate entries by URI or ID
+
+  Scenario: FriendlyErrorTranslator scrubs PII and translates domain and generic exceptions
+    Given exceptions containing sensitive email, bearer token, home path, and secret strings
+    When FriendlyErrorTranslator translates ValidationError, StateError, InterfaceDriftError, and generic RuntimeError
+    Then every FriendlyErrorReport should provide actionable title and guidance
+    And no raw PII strings should remain in title, user_guidance, technical_summary, or traceback_text
+
+  Scenario: ObsidianTargetProvider, build_target_provider, and Unconfigured Audio Gateways enforce target contracts
+    Given a temporary Obsidian vault directory and target provider factory
+    When building Obsidian, LocalRAG, AnythingLLM, and NotebookLM target providers and uploading a document to Obsidian
+    Then ObsidianTargetProvider should create the notebook folder, write a Markdown file, and list the notebook
+    And UnconfiguredAudioGateway and UnconfiguredAudioDownloadGateway should raise ValidationError
+
+  Scenario: PipelineCoordinator executes background tasks, real ingestion pipeline, and in-process WebDashboard lifecycle
+    Given a PipelineCoordinator with HardenedEventHub and GuiWorkspaceState configured for Obsidian
+    When running a background task, executing run_ingestion on non-mock sources, and starting the in-process WebDashboard on port 0
+    Then run_ingestion should persist state.json, export bundles, emit 100 percent progress events, and purge the session checkpoint
+    And the in-process WebDashboard should respond HTTP 200 on "/health" and shut down cleanly
+
+  Scenario: All 6 workspace builders mount on a real Flet 1.1.4 Session without placeholder stubs
+    Given a lightweight app host backed by GuiWorkspaceState and PipelineCoordinator mounted on a real Flet Session
+    When building and mounting all 6 workspace builders onto the Flet Page
+    Then every workspace control tree should mount cleanly via get_page_patch with Flet 1.1.4 Tabs and zero "View:" stubs
+    And MonitorExtractWorkspace should expose ProgressBar, stage label, runtime mode, endpoint, Execute Ingestion Job, and Launch WebDashboard
