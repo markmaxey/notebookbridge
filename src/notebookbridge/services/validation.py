@@ -4,6 +4,7 @@ import contextlib
 import json
 import shutil
 import sqlite3
+import time
 from dataclasses import dataclass, field
 from http import HTTPStatus
 from pathlib import Path
@@ -216,6 +217,75 @@ class PreflightValidator:
             metrics=metrics,
         )
 
+    def check_session_health(
+        self,
+        endpoint: str = "https://notebooklm.google.com",
+        user_data_dir: str | Path = "~/.config/notebooklm/playwright",
+        timeout: float = 0.5,
+    ) -> ValidationResult:
+        """Perform fast HTTP session health preflight check with latency and redirect metrics."""
+        user_path = Path(user_data_dir).expanduser()
+        cookies = _extract_cookies(user_path)
+        warnings: list[str] = []
+        if not cookies:
+            warnings.append(f"No session cookies found under {user_path}.")
+
+        redirect_codes = (
+            HTTPStatus.MOVED_PERMANENTLY,
+            HTTPStatus.FOUND,
+            HTTPStatus.SEE_OTHER,
+            HTTPStatus.TEMPORARY_REDIRECT,
+            HTTPStatus.PERMANENT_REDIRECT,
+        )
+        start = time.perf_counter()
+        try:
+            with httpx.Client(timeout=timeout, follow_redirects=False) as client:
+                response = client.get(endpoint, cookies=cookies)
+        except Exception as exc:  # noqa: BLE001
+            latency_ms = round((time.perf_counter() - start) * 1000.0, 2)
+            return ValidationResult(
+                is_valid=False,
+                errors=(f"Session health check failed for {endpoint}: {exc}",),
+                warnings=tuple(warnings),
+                metrics={
+                    "endpoint": endpoint,
+                    "user_data_dir": str(user_path),
+                    "status_code": None,
+                    "latency_ms": latency_ms,
+                    "redirected": False,
+                    "redirect_location": "",
+                    "cookies_count": len(cookies),
+                },
+            )
+
+        latency_ms = round((time.perf_counter() - start) * 1000.0, 2)
+        redirected = response.status_code in redirect_codes
+        redirect_location = str(response.headers.get("location", ""))
+        errors: list[str] = []
+        if redirected:
+            errors.append(
+                f"Session check redirected (HTTP {response.status_code}) to "
+                f"{redirect_location or 'login'}."
+            )
+        elif response.status_code != HTTPStatus.OK:
+            errors.append(f"Session check returned HTTP {response.status_code}.")
+
+        is_valid = (not redirected) and (response.status_code == HTTPStatus.OK)
+        return ValidationResult(
+            is_valid=is_valid,
+            errors=tuple(errors),
+            warnings=tuple(warnings),
+            metrics={
+                "endpoint": endpoint,
+                "user_data_dir": str(user_path),
+                "status_code": int(response.status_code),
+                "latency_ms": latency_ms,
+                "redirected": redirected,
+                "redirect_location": redirect_location,
+                "cookies_count": len(cookies),
+            },
+        )
+
     def check_google_session(
         self,
         user_data_dir: str | Path = "~/.config/notebooklm/playwright",
@@ -231,20 +301,9 @@ class PreflightValidator:
             bool: True if Google NotebookLM session is authenticated (HTTP 200),
                   False if session is expired, redirected (302/301), or unavailable.
         """
-        user_path = Path(user_data_dir).expanduser()
-        cookies = _extract_cookies(user_path)
-
-        try:
-            with httpx.Client(timeout=timeout, follow_redirects=False) as client:
-                response = client.get("https://notebooklm.google.com", cookies=cookies)
-                if response.status_code in (
-                    HTTPStatus.MOVED_PERMANENTLY,
-                    HTTPStatus.FOUND,
-                    HTTPStatus.SEE_OTHER,
-                    HTTPStatus.TEMPORARY_REDIRECT,
-                    HTTPStatus.PERMANENT_REDIRECT,
-                ):
-                    return False
-                return response.status_code == HTTPStatus.OK
-        except Exception:  # noqa: BLE001
-            return False
+        result = self.check_session_health(
+            endpoint="https://notebooklm.google.com",
+            user_data_dir=user_data_dir,
+            timeout=timeout,
+        )
+        return result.is_valid

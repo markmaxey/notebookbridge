@@ -71,7 +71,7 @@ class GitHubBugReporter:
         self,
         title: str,
         body: str,
-        repo: str = "notebooklm/notebookbridge",
+        repo: str = "markmaxey/notebookbridge",
         labels: list[str] | None = None,
     ) -> str:
         """Construct GitHub new issue creation URL with encoded parameters."""

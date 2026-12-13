@@ -23,7 +23,7 @@ Feature: 1-Click PII-Scrubbed GitHub Bug Reporter
   Scenario: Build GitHub issue creation URL with URL-encoded parameters
     Given a GitHub bug reporter instance
     When building GitHub issue URL with title "Bug in Ingestion" and body "Error details"
-    Then the GitHub URL should start with "https://github.com/notebooklm/notebookbridge/issues/new?"
+    Then the GitHub URL should start with "https://github.com/markmaxey/notebookbridge/issues/new?"
     And the GitHub URL query string should contain encoded title and body
 
   Scenario: Export bug report file to disk
@@ -38,4 +38,4 @@ Feature: 1-Click PII-Scrubbed GitHub Bug Reporter
     When calling create_bug_report helper with error "Helper error admin@domain.com" and traceback "Traceback info"
     Then it should return a tuple of markdown body and github url
     And the markdown body should contain "[REDACTED_EMAIL]"
-    And the github url should contain "https://github.com/notebooklm/notebookbridge/issues/new?"
+    And the github url should contain "https://github.com/markmaxey/notebookbridge/issues/new?"
