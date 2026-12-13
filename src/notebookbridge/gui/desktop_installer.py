@@ -9,10 +9,10 @@ from pathlib import Path
 class DesktopShortcutConfig:
     """Configuration for Linux .desktop entry generation."""
 
-    app_name: str = "NotebookLM Desktop"
-    exec_cmd: str = "notebooklm-gui"
-    icon_path: str = "/usr/share/icons/hicolor/512x512/apps/notebooklm.png"
-    comment: str = "NotebookLM Desktop Application"
+    app_name: str = "NotebookBridge Desktop"
+    exec_cmd: str = "notebookbridge-gui"
+    icon_path: str = "/usr/share/icons/hicolor/512x512/apps/notebookbridge.png"
+    comment: str = "NotebookBridge Desktop Application"
     categories: str = "Utility;Development;"
     terminal: bool = False
 
@@ -21,12 +21,12 @@ class DesktopShortcutConfig:
 class WixMsiConfig:
     """Configuration for Windows WiX MSI installer XML spec generation."""
 
-    app_name: str = "NotebookLM Desktop"
+    app_name: str = "NotebookBridge Desktop"
     version: str = "1.0.0"
-    manufacturer: str = "NotebookLM Community"
+    manufacturer: str = "NotebookBridge Community"
     product_code: str = "12345678-1234-1234-1234-123456789012"
     upgrade_code: str = "87654321-4321-4321-4321-210987654321"
-    exec_path: str = "notebooklm-gui.exe"
+    exec_path: str = "notebookbridge-gui.exe"
 
 
 @dataclass

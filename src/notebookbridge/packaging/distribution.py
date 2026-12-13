@@ -40,8 +40,8 @@ class PackageDistributionMatrix:
             "pyinstaller": {
                 "target": "PyInstaller Binary",
                 "format": "Executable",
-                "spec_file": "packaging/notebooklm.spec",
-                "build_cmd": "pyinstaller packaging/notebooklm.spec --noconfirm",
+                "spec_file": "packaging/notebookbridge.spec",
+                "build_cmd": "pyinstaller packaging/notebookbridge.spec --noconfirm",
                 "status": "ready",
             },
             "npm": {
@@ -90,19 +90,19 @@ class PackageDistributionMatrix:
             "WORKDIR /app\n"
             "COPY . /app\n"
             "RUN pip install --no-cache-dir .\n"
-            'ENTRYPOINT ["notebooklm"]\n'
+            'ENTRYPOINT ["notebookbridge"]\n'
         )
 
         rpm_spec_content = (
             "Name:           notebookbridge\n"
             "Version:        1.0.0\n"
             "Release:        1%{?dist}\n"
-            "Summary:        NotebookLM Bridge Package\n"
+            "Summary:        NotebookBridge Distribution Package\n"
             "License:        MIT\n"
-            "URL:            https://github.com/notebooklm/notebooklm\n"
+            "URL:            https://github.com/markmaxey/notebookbridge\n"
             "BuildArch:      noarch\n\n"
             "%description\n"
-            "NotebookLM bridge distribution package.\n\n"
+            "NotebookBridge distribution package.\n\n"
             "%prep\n\n"
             "%build\n\n"
             "%install\n\n"
@@ -113,25 +113,25 @@ class PackageDistributionMatrix:
             "Source: notebookbridge\n"
             "Section: utils\n"
             "Priority: optional\n"
-            "Maintainer: NotebookLM Maintainers <maintainers@notebooklm.local>\n"
+            "Maintainer: NotebookBridge Maintainers <maintainers@notebookbridge.local>\n"
             "Standards-Version: 4.6.0\n\n"
             "Package: notebookbridge\n"
             "Architecture: all\n"
             "Depends: python3 (>= 3.11)\n"
-            "Description: NotebookLM desktop & CLI distribution package\n"
+            "Description: NotebookBridge desktop & CLI distribution package\n"
         )
 
         pyinstaller_spec_content = (
             "# -*- mode: python ; coding: utf-8 -*-\n"
             "block_cipher = None\n"
-            "a = Analysis(['src/notebooklm/cli.py'], pathex=['src'])\n"
+            "a = Analysis(['src/notebookbridge/cli/__init__.py'], pathex=['src'])\n"
             "pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)\n"
-            "exe = EXE(pyz, a.scripts, a.binaries, name='notebooklm')\n"
+            "exe = EXE(pyz, a.scripts, a.binaries, name='notebookbridge')\n"
         )
 
         npm_package_content = (
             '{\n  "name": "notebookbridge",\n  "version": "1.0.0",\n'
-            '  "description": "NotebookLM Bridge Package",\n'
+            '  "description": "NotebookBridge Distribution Package",\n'
             '  "main": "index.js",\n'
             '  "scripts": {\n    "build": "echo \'Building package\'"\n  },\n'
             '  "license": "MIT"\n}\n'
@@ -141,7 +141,7 @@ class PackageDistributionMatrix:
             "docker": ("Dockerfile", dockerfile_content),
             "rpm": ("packaging/notebookbridge.spec", rpm_spec_content),
             "deb": ("debian/control", deb_control_content),
-            "pyinstaller": ("packaging/notebooklm.spec", pyinstaller_spec_content),
+            "pyinstaller": ("packaging/notebookbridge.spec", pyinstaller_spec_content),
             "npm": ("package.json", npm_package_content),
         }
 

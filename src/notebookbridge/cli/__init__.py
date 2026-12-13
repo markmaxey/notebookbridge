@@ -18,10 +18,10 @@ from notebookbridge.services.validation import PreflightValidator
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """Build and return the argument parser for the NotebookLM CLI."""
+    """Build and return the argument parser for the NotebookBridge CLI."""
     parser = argparse.ArgumentParser(
-        prog="notebooklm",
-        description="NotebookLM Ingestion Engine CLI dispatcher.",
+        prog="notebookbridge",
+        description="NotebookBridge Ingestion Engine CLI dispatcher.",
     )
     subparsers = parser.add_subparsers(dest="command", help="Available subcommands")
 

@@ -285,10 +285,10 @@ def when_export_diagnostics(e2e_context: dict[str, Any]) -> None:
     e2e_context["output_zip"] = output_zip
 
 
-@when("PyInstaller spec generator builds notebooklm.spec configuration")
+@when("PyInstaller spec generator builds notebookbridge.spec configuration")
 def when_generate_spec(e2e_context: dict[str, Any]) -> None:
     tmp_dir: Path = e2e_context["wizard_dir"]
-    spec_path = tmp_dir / "notebooklm.spec"
+    spec_path = tmp_dir / "notebookbridge.spec"
     content = generate_pyinstaller_spec(str(spec_path))
     e2e_context["spec_content"] = content
     e2e_context["spec_path"] = spec_path
@@ -312,7 +312,7 @@ def then_verify_diagnostics(e2e_context: dict[str, Any]) -> None:
 def then_verify_packaging(e2e_context: dict[str, Any]) -> None:
     _ = e2e_context
     options = get_build_options()
-    assert "packaging/notebooklm.spec" in options
+    assert "packaging/notebookbridge.spec" in options
     assert "--clean" in options
 
 
@@ -334,7 +334,7 @@ def when_scraper_and_imap(e2e_context: dict[str, Any]) -> None:
     imap_adapter = IMAPEmailAdapter(
         provider=IMAPProvider.GMAIL,
         username="test@gmail.com",
-        password="pwd",  # noqa: S106 # pragma: allowlist secret
+        password="pwd",  # nosec B106 # noqa: S106 # pragma: allowlist secret
     )
     e2e_context["imap_adapter"] = imap_adapter
 

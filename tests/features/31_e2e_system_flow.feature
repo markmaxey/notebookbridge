@@ -20,7 +20,7 @@ Feature: NotebookLM End-to-End Integration System Flow
     When the wizard completes all configuration steps and preflight health check
     And the GUIDashboard loads state and HelpLinker resolves documentation anchors
     And DiagnosticExporter generates a sanitized support zip bundle
-    And PyInstaller spec generator builds notebooklm.spec configuration
+    And PyInstaller spec generator builds notebookbridge.spec configuration
     Then the diagnostic zip bundle exists and contains system metadata
     And PyInstaller build options match packaging specifications
 

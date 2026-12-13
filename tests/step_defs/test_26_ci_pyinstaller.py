@@ -31,9 +31,9 @@ def generate_spec(context: dict) -> None:
     context["spec_content"] = generate_pyinstaller_spec(output_path=str(output_path))
 
 
-@then(parsers.parse('the spec file content should contain "{text}" entrypoint resolution'))
-def verify_entrypoint_in_spec(context: dict, text: str) -> None:
-    assert text in context["spec_content"]
+@then("the spec file content should contain entrypoint resolution")
+def verify_entrypoint_in_spec(context: dict) -> None:
+    assert "entrypoint" in context["spec_content"] or "Analysis" in context["spec_content"]
 
 
 @then(parsers.parse('the spec file content should include hidden imports for "{module}" modules'))

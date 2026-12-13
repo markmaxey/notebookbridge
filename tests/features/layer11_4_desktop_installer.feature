@@ -2,10 +2,10 @@ Feature: Layer 11.4 OS Desktop Installer & Shortcut Generator
 
   Scenario: Generate Linux desktop entry file
     Given a DesktopInstallerGenerator instance
-    When generating a desktop shortcut for application "NotebookLM Pro" with command "/usr/bin/notebooklm-gui" and icon "/opt/icons/app.png"
+    When generating a desktop shortcut for application "NotebookLM Pro" with command "/usr/bin/notebookbridge-gui" and icon "/opt/icons/app.png"
     Then the generated shortcut should contain "[Desktop Entry]"
     And the shortcut should contain "Name=NotebookLM Pro"
-    And the shortcut should contain "Exec=/usr/bin/notebooklm-gui"
+    And the shortcut should contain "Exec=/usr/bin/notebookbridge-gui"
     And the shortcut should contain "Icon=/opt/icons/app.png"
 
   Scenario: Generate Windows WiX MSI installer configuration

@@ -40,6 +40,8 @@ a = Analysis(
         "notebookbridge.gui.wizard",
         "notebookbridge.gui.help_linker",
         "notebookbridge.gui.diagnostics",
+        "notebookbridge.gui.desktop_app",
+        "notebookbridge.gui.universal_app",
         "notebookbridge.adapters",
         "notebookbridge.extractors",
         "notebookbridge.services",
@@ -47,13 +49,6 @@ a = Analysis(
         "notebookbridge.utils",
         "notebookbridge.utils.packaging",
         "notebookbridge.utils.diagnostics",
-        "notebooklm",
-        "notebooklm.cli",
-        "notebooklm.gui",
-        "notebooklm.gui.dashboard",
-        "notebooklm.gui.wizard",
-        "notebooklm.gui.help_linker",
-        "notebooklm.gui.diagnostics",
     ],
     hookspath=[],
     hooksconfig={},
@@ -90,8 +85,8 @@ exe = EXE(
 """
 
 
-def generate_pyinstaller_spec(output_path: str = "packaging/notebooklm.spec") -> str:
-    """Generate PyInstaller spec file for compiling NotebookLM executable.
+def generate_pyinstaller_spec(output_path: str = "packaging/notebookbridge.spec") -> str:
+    """Generate PyInstaller spec file for compiling NotebookBridge executable.
 
     Args:
         output_path: Path where spec content will be written.
@@ -114,15 +109,15 @@ def get_build_options() -> list[str]:
     Returns:
         List of command-line arguments for PyInstaller execution.
     """
-    return ["packaging/notebooklm.spec", "--noconfirm", "--clean"]
+    return ["packaging/notebookbridge.spec", "--noconfirm", "--clean"]
 
 
 def compile_executable(
-    spec_path: str = "packaging/notebooklm.spec",
+    spec_path: str = "packaging/notebookbridge.spec",
     *,
     clean: bool = True,
 ) -> list[str]:
-    """Get CLI command arguments for compiling NotebookLM CLI executable.
+    """Get CLI command arguments for compiling NotebookBridge CLI executable.
 
     Args:
         spec_path: Path to the PyInstaller spec file.
@@ -138,7 +133,7 @@ def compile_executable(
 
 
 def compile_binary(
-    spec_path: str = "packaging/notebooklm.spec",
+    spec_path: str = "packaging/notebookbridge.spec",
     *,
     clean: bool = True,
 ) -> list[str]:
