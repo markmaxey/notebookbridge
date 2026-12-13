@@ -255,7 +255,7 @@ sequenceDiagram
 
 ---
 
-## 7. Event-Loop-Safe Flet GUI Background Execution & Thread-Safe Event Bridge `[Planned - Cap 25]`
+## 7. Event-Loop-Safe Flet GUI Background Execution & Thread-Safe Event Bridge (Cap 25)
 
 Because `DynamicWebScraper` and `PlaywrightNotebookLMGateway` use `sync_playwright()` while Flet runs an active `asyncio` event loop, `PipelineCoordinator` offloads all blocking workspace actions to worker threads and bridges `HardenedEventHub` events safely back to `WebDashboard` WebSocket queues.
 
@@ -264,9 +264,9 @@ sequenceDiagram
     autonumber
     actor User as Flet Desktop/Web User
     participant WS as Workspace Control Callback
-    participant Coord as PipelineCoordinator [Planned]
+    participant Coord as PipelineCoordinator
     participant Worker as Worker Thread (asyncio.to_thread)
-    participant Hub as HardenedEventHub [Planned Bridge]
+    participant Hub as HardenedEventHub (Thread-Safe Bridge)
     participant WSQ as WebDashboard WS Queue
 
     User->>WS: Click Action (Crawl / Prune / Sync / Studio)

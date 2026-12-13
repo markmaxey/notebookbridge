@@ -58,13 +58,13 @@ flowchart LR
         UC32("Verify Citation Lineage Graph")
     end
 
-    subgraph Cap25Cases ["Capability 25 Planned Use Cases"]
-        UC39("Navigate 6-Workspace Flet GUI on Desktop and Mobile [Planned]")
-        UC40("Run Setup, Bookmarks, Presets, Vault & Multi-Account Flows [Planned]")
-        UC41("Ingest Multi-Format, OCR, Web, IMAP, Cloud & Media/STT via GUI [Planned]")
-        UC42("Configure Pruning, Clustering, Compaction, Targets & Webhooks [Planned]")
-        UC43("Monitor Live Progress, Tray, Extractor, State & Diagnostics + WebDashboard [Planned]")
-        UC44("Verify Control-Tree BDD & Playwright Chromium Browser E2E [Planned]")
+    subgraph Cap25Cases ["Capability 25 Use Cases"]
+        UC39("Navigate 6-Workspace Flet GUI on Desktop and Mobile")
+        UC40("Run Setup, Bookmarks, Presets, Vault & Multi-Account Flows")
+        UC41("Ingest Multi-Format, OCR, Web, IMAP, Cloud & Media/STT via GUI")
+        UC42("Configure Pruning, Clustering, Compaction, Targets & Webhooks")
+        UC43("Monitor Live Progress, Tray, Extractor, State & Diagnostics + WebDashboard")
+        UC44("Verify Control-Tree BDD & Playwright Chromium Browser E2E")
     end
 
     User --> UC1

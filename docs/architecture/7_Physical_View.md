@@ -28,8 +28,8 @@ flowchart LR
 
         subgraph DesktopUI["Universal GUI & Live WebDashboard Subsystem [Cap 24/25]"]
             TRAY_PROC["System Tray Daemon<br/>(pystray / TrayScheduler)"]
-            FLET_UI["Flet 1.1.4 6-Workspace GUI<br/>(Desktop / Mobile / FLET_APP_WEB) [Planned]"]
-            WEB_DASH["WebDashboard ASGI Server<br/>(uvicorn + WS /status + WS /metrics) [Planned]"]
+            FLET_UI["Flet 1.1.4 6-Workspace GUI<br/>(Desktop / Mobile / FLET_APP_WEB)"]
+            WEB_DASH["WebDashboard ASGI Server<br/>(uvicorn + WS /status + WS /metrics)"]
         end
     end
 

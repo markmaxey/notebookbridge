@@ -38,9 +38,9 @@ flowchart TD
 
     subgraph GUI ["Universal Cross-Platform GUI Layer (gui/)"]
         UAPP["gui.universal_app<br/>(Flet 1.1.4 6-Workspace Shell)"]
-        GSTATE["gui.state [Planned]<br/>(GuiWorkspaceState, FriendlyErrorTranslator)"]
-        PCOORD["gui.pipeline [Planned]<br/>(PipelineCoordinator, Factories)"]
-        WORKSPACES["gui.workspaces [Planned]<br/>(6 Workspace Builders)"]
+        GSTATE["gui.state<br/>(GuiWorkspaceState, FriendlyErrorTranslator)"]
+        PCOORD["gui.pipeline<br/>(PipelineCoordinator, Factories)"]
+        WORKSPACES["gui.workspaces<br/>(6 Workspace Builders)"]
         WEBDASH["gui.web_dashboard<br/>(FastAPI + uvicorn Live UI)"]
         WIZARD["gui.wizard & bookmark_wizard<br/>(Setup Wizard & Bookmarks)"]
         DASHBOARD["gui.dashboard<br/>(Source Inspector & Sync History)"]

@@ -22,14 +22,14 @@ graph TB
 
 ## Container Architecture (C4 Level 2)
 
-The Container diagram depicts the high-level boundary containers and execution environments within the software factory, including the Capability 25 `[Planned]` 6-workspace Flet GUI shell and live `WebDashboard` server.
+The Container diagram depicts the high-level boundary containers and execution environments within the software factory, including the Capability 25 6-workspace Flet GUI shell and live `WebDashboard` server.
 
 ```mermaid
 graph TB
     subgraph ClientEnv["Client Environment (Desktop / Mobile / Localhost)"]
         CLI["NotebookBridge CLI Dispatcher<br/>(cli/__init__.py)"]
-        FletGUI["Flet 1.1.4 6-Workspace Universal GUI<br/>(gui/universal_app.py + workspaces/ [Planned])"]
-        WebDash["Live WebDashboard ASGI Server<br/>(gui/web_dashboard.py + uvicorn [Planned])"]
+        FletGUI["Flet 1.1.4 6-Workspace Universal GUI<br/>(gui/universal_app.py + workspaces/)"]
+        WebDash["Live WebDashboard ASGI Server<br/>(gui/web_dashboard.py + uvicorn)"]
         DomainCore["Core Ingestion, Compaction & Studio Services<br/>(domain/ & services/)"]
         StateStore["AtomicJsonStateRepository<br/>(state.json)"]
         Diagnostics["Diagnostic Exporter & Bug Reporter<br/>(utils/diagnostics.py & cli/bug_reporter.py)"]

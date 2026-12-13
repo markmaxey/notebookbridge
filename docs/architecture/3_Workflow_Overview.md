@@ -35,16 +35,16 @@ sequenceDiagram
 
 ---
 
-### Capability 25 GUI-Orchestrated Pipeline Workflow `[Planned]`
+### Capability 25 GUI-Orchestrated Pipeline Workflow
 
-This sequence diagram illustrates how the 6-workspace Flet GUI executes end-user workflows safely via `PipelineCoordinator` (`[Planned]`), streaming live updates through `HardenedEventHub` to both Flet and `WebDashboard`.
+This sequence diagram illustrates how the 6-workspace Flet GUI executes end-user workflows safely via `PipelineCoordinator`, streaming live updates through `HardenedEventHub` to both Flet and `WebDashboard`.
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor User as GUI User (Desktop / Mobile)
     participant UI as Flet 6-Workspace Shell
-    participant Coord as PipelineCoordinator [Planned]
+    participant Coord as PipelineCoordinator
     participant Hub as HardenedEventHub
     participant Web as WebDashboard (WS /status)
     participant Backend as Parsers / Pruning / Consolidation / TargetProvider

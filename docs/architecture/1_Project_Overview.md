@@ -29,7 +29,7 @@
 src/notebookbridge/
 ├── __init__.py
 ├── cli/                       # Entrypoint Dispatcher & Bug Reporter
-│   ├── __init__.py            # test-health, consolidate, sync-state, bug-report, extract-notebook, gui, web-dashboard [Planned]
+│   ├── __init__.py            # test-health, consolidate, sync-state, bug-report, extract-notebook, gui, web-dashboard
 │   ├── __main__.py
 │   └── bug_reporter.py        # 1-Click PII-Scrubbed GitHub Bug Reporter
 ├── packaging/                 # Package Distribution & SBOM Generation
@@ -48,7 +48,7 @@ src/notebookbridge/
 │   └── exceptions.py          # Domain Exceptions
 ├── services/                  # Business Logic & Core Domain Services
 │   ├── consolidation.py       # ConsolidationService
-│   ├── validation.py          # PreflightValidator (+ check_session_health [Planned])
+│   ├── validation.py          # PreflightValidator (environment + check_session_health)
 │   ├── policy.py              # EthicalCrawlingPolicy
 │   ├── resilience.py          # Tenacity Retry Policies
 │   ├── checkpoint.py          # Checkpoint & Recovery
@@ -62,7 +62,7 @@ src/notebookbridge/
 │   ├── audio_downloader.py       # AudioDownloaderService & AudioSTTFallbackPipeline
 │   ├── citation_service.py       # CitationVerificationService
 │   ├── event_hub.py              # Pipeline Event Hub
-│   └── hardened_event_hub.py     # Thread/Async HardenedEventHub (+ call_soon_threadsafe [Planned])
+│   └── hardened_event_hub.py     # Thread/Async HardenedEventHub (loop-aware call_soon_threadsafe)
 ├── extractors/                # Multi-Format Parsers & Vault Exporters
 │   ├── parsers.py             # PDF, DOCX, PPTX, XLSX, HTML, TXT Parsers
 │   ├── obsidian.py            # Obsidian Vault Markdown & Wikilink Exporter
@@ -87,9 +87,9 @@ src/notebookbridge/
 │   └── web/routers/           # FastAPI WebSocket & Metrics Routers
 ├── gui/                       # Universal Flet GUI & Remote WebDashboard
 │   ├── universal_app.py       # Canonical Flet 1.1.4 6-Workspace Shell
-│   ├── state.py               # GuiWorkspaceState, WorkspaceName, FriendlyErrorTranslator [Planned]
-│   ├── pipeline.py            # PipelineCoordinator & Target/Audio Factories [Planned]
-│   ├── workspaces/            # 6 Modular Workspace Builders [Planned]
+│   ├── state.py               # GuiWorkspaceState, WorkspaceName, VIEW_ALIASES, FriendlyErrorTranslator
+│   ├── pipeline.py            # PipelineCoordinator & Target/Audio Factories
+│   ├── workspaces/            # 6 Modular Workspace Builders (_base + 6 workspaces)
 │   ├── web_dashboard.py       # FastAPI + uvicorn Live WebDashboard UI
 │   ├── wizard.py              # First-Run Setup Wizard Controller
 │   ├── bookmark_wizard.py     # Visual Setup Wizard & Bookmark Importer

@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.3.0] - 2026-12-13
+
+### Added
+- **Full-Capability Universal GUI Parity & Automated E2E Verification Suite (Capability 25)**:
+  - Unified 6-workspace Flet `1.1.4` Universal GUI (`Setup & Presets`, `Sources & Discovery`, `Process & Targets`, `Audio Studio`, `Monitor & Extract`, `State, Settings & Diagnostics`) with shared `GuiWorkspaceState`, `FriendlyErrorTranslator`, and `PipelineCoordinator` offloading blocking/Playwright tasks off the UI loop.
+  - Upgraded `WebDashboard` (`src/notebookbridge/gui/web_dashboard.py`) with dynamic `__version__`, live JS WebSocket telemetry (`/ws/status`, `/ws/metrics`), localhost-safe CORS, and `notebookbridge web-dashboard` / `notebookbridge gui --web` CLI flags.
+  - Cleaned up PyInstaller packaging (`packaging/notebookbridge.spec`, `utils/packaging.py`) removing superseded `desktop_app` and adding `flet_web` data files and `uvicorn` hiddenimports.
+  - Wired 100% of end-user capabilities across all 6 workspaces: `VisualSetupWizard`, `BookmarkImporter`, `PresetLibrary`, `ViralityShareEngine`, `EncryptedVault`, `CloudSyncGateway`, multi-format/OCR/web/IMAP/cloud/media+STT/recommender discovery, `BoilerplateFilter`, `SourcePruningEngine` + `ContentLossGuardrail`, `SemanticClusteringEngine`, `SingleNotebookCompactionEngine`, `MultiNotebookConsolidationEngine`, `TargetProvider` (`NotebookLM`, `AnythingLLM`, `LocalRAG`, `Obsidian`), `WebhookRelayHub`, `AudioStudioService` + `AudioDownloaderService` + `CitationVerificationService`, `SessionRecoveryEngine`, `TrayScheduler`, `LocalNotebookExporter`, `SourceInspectorDashboard` + `AtomicJsonStateRepository`, PII-scrubbed config portability, `PreflightValidator.check_session_health`, `DiagnosticExporter`, `GitHubBugReporter` (`markmaxey/notebookbridge`), and `HelpLinker`.
+  - Added two-tier unmocked GUI verification: Tier 1 Flet control-tree BDD matrix (`tests/features/74_*.feature`–`79_*.feature`) and Tier 2 Playwright rendered-UI Chromium E2E suite (`@pytest.mark.gui_e2e` in `tests/e2e/gui/`).
+
 ## [3.2.0] - 2026-12-12
 
 ### Added

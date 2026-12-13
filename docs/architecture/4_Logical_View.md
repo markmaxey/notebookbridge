@@ -433,8 +433,8 @@ classDiagram
 | `NotebookLMTargetProvider` | Adapters (Layer 11) | `notebooklm.adapters.target_provider` | Implemented | Playwright-backed target provider adapter with auto-create capabilities |
 | `TargetProviderRegistry` | Services (Layer 11) | `notebookbridge.services.target_engine` | Implemented | Dynamic target provider registry and auto-create dispatch service |
 | `TestConfigAutomator` | Scripts (Layer 11) | `scripts.setup_test_config` | Implemented | Zero-PII `.env.test` configuration automator script |
-| `GuiWorkspaceState` | GUI (Cap 25) | `notebookbridge.gui.state` | `[Planned]` | Synchronized cross-workspace state, `WorkspaceName`, `VIEW_ALIASES`, `FriendlyErrorTranslator` |
-| `PipelineCoordinator` | GUI (Cap 25) | `notebookbridge.gui.pipeline` | `[Planned]` | Event-loop-safe background runner, `ObsidianTargetProvider`, `build_target_provider`, `uvicorn.Server` lifecycle |
-| `Workspace Builders (x6)` | GUI (Cap 25) | `notebookbridge.gui.workspaces` | `[Planned]` | Six Flet 1.1.4 workspace modules (`setup_presets`, `sources_discovery`, `process_targets`, `audio_studio`, `monitor_extract`, `state_diagnostics`) |
-| `NotebookBridgeUniversalApp` | GUI (Cap 24/25) | `notebookbridge.gui.universal_app` | Upgrading (`[Planned]` Cap 25) | Canonical Flet 6-workspace adaptive shell + `--web` launcher |
-| `WebDashboard` | GUI (Cap 5/25) | `notebookbridge.gui.web_dashboard` | Upgrading (`[Planned]` Cap 25) | Live JS WebSocket/REST telemetry UI, dynamic `__version__`, localhost regex CORS |
+| `GuiWorkspaceState` | GUI (Cap 25) | `notebookbridge.gui.state` | Implemented | Synchronized cross-workspace state, `WorkspaceName`, `VIEW_ALIASES`, `FriendlyErrorTranslator` |
+| `PipelineCoordinator` | GUI (Cap 25) | `notebookbridge.gui.pipeline` | Implemented | Event-loop-safe background runner, `ObsidianTargetProvider`, `build_target_provider`, `uvicorn.Server` lifecycle |
+| `Workspace Builders (x6)` | GUI (Cap 25) | `notebookbridge.gui.workspaces` | Implemented | Six Flet 1.1.4 workspace modules (`setup_presets`, `sources_discovery`, `process_targets`, `audio_studio`, `monitor_extract`, `state_diagnostics`) |
+| `NotebookBridgeUniversalApp` | GUI (Cap 24/25) | `notebookbridge.gui.universal_app` | Implemented | Canonical Flet 6-workspace adaptive shell + `--web` launcher |
+| `WebDashboard` | GUI (Cap 5/25) | `notebookbridge.gui.web_dashboard` | Implemented | Live JS WebSocket/REST telemetry UI, dynamic `__version__`, localhost regex CORS |

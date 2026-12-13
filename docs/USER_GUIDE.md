@@ -1,6 +1,6 @@
-# NotebookBridge: Universal Knowledge Ingestion Software Factory — User Guide & Setup Manual (v3.2.0)
+# NotebookBridge: Universal Knowledge Ingestion Software Factory — User Guide & Setup Manual (v3.3.0)
 
-Welcome to the **NotebookBridge: Universal Knowledge Ingestion Software Factory** (v3.2.0). This manual provides end-to-end instructions for installing, configuring, operating, and automating production ingestion pipelines for Google NotebookLM, AnythingLLM, Local RAG vector stores, and custom target providers.
+Welcome to the **NotebookBridge: Universal Knowledge Ingestion Software Factory** (v3.3.0). This manual provides end-to-end instructions for installing, configuring, operating, and automating production ingestion pipelines for Google NotebookLM, AnythingLLM, Local RAG vector stores, and custom target providers.
 
 ---
 
@@ -37,7 +37,7 @@ Welcome to the **NotebookBridge: Universal Knowledge Ingestion Software Factory*
 
 The NotebookLM Ingestion Software Factory is an automated, fault-tolerant, idempotent pipeline for populating Google NotebookLM notebooks from diverse input sources.
 
-### Core v3.2.0 Capabilities:
+### Core v3.3.0 Capabilities:
 - **$0.00 Gemini Token Cost**: Uses local Playwright browser automation on your desktop—no API token costs on your Google account.
 - **Universal Input Extractors**:
   - **Local Directory Trees**: Recursively parses PDF, DOCX, PPTX, XLSX, HTML, TXT, and MD files.
@@ -285,4 +285,4 @@ If an error occurs during execution:
 
 ---
 
-*Thank you for using NotebookBridge: Universal Knowledge Ingestion Software Factory v3.2.0!*
+*Thank you for using NotebookBridge: Universal Knowledge Ingestion Software Factory v3.3.0!*
