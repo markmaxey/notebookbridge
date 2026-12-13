@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import logging
+from contextlib import suppress
 from typing import TYPE_CHECKING, Any
 
 from notebookbridge.services.event_hub import EventHub, PipelineEvent
@@ -21,18 +22,30 @@ class HardenedEventHub(EventHub):
     def __init__(self, max_history: int = 100) -> None:
         super().__init__(max_history=max_history)
         self._lock = asyncio.Lock()
+        self._queue_loops: dict[asyncio.Queue[PipelineEvent], asyncio.AbstractEventLoop] = {}
+
+    def _record_queue_loop(
+        self, listener: Callable[[PipelineEvent], Any] | asyncio.Queue[PipelineEvent]
+    ) -> None:
+        """Record the active event loop for an asyncio.Queue subscriber if available."""
+        if isinstance(listener, asyncio.Queue):
+            with suppress(RuntimeError):
+                self._queue_loops[listener] = asyncio.get_running_loop()
 
     def subscribe(
         self, listener: Callable[[PipelineEvent], Any] | asyncio.Queue[PipelineEvent]
     ) -> None:
         """Register a subscriber listener (async queue or sync/async callback)."""
         self._subscribers.add(listener)
+        self._record_queue_loop(listener)
 
     def unsubscribe(
         self, listener: Callable[[PipelineEvent], Any] | asyncio.Queue[PipelineEvent]
     ) -> None:
         """Unregister a subscriber listener."""
         self._subscribers.discard(listener)
+        if isinstance(listener, asyncio.Queue):
+            self._queue_loops.pop(listener, None)
 
     async def subscribe_async(
         self, listener: Callable[[PipelineEvent], Any] | asyncio.Queue[PipelineEvent]
@@ -40,6 +53,7 @@ class HardenedEventHub(EventHub):
         """Register a subscriber listener under async lock."""
         async with self._lock:
             self._subscribers.add(listener)
+            self._record_queue_loop(listener)
 
     async def unsubscribe_async(
         self, listener: Callable[[PipelineEvent], Any] | asyncio.Queue[PipelineEvent]
@@ -47,6 +61,8 @@ class HardenedEventHub(EventHub):
         """Unregister a subscriber listener under async lock."""
         async with self._lock:
             self._subscribers.discard(listener)
+            if isinstance(listener, asyncio.Queue):
+                self._queue_loops.pop(listener, None)
 
     @property
     def subscriber_count(self) -> int:
@@ -89,6 +105,8 @@ class HardenedEventHub(EventHub):
             async with self._lock:
                 for failing in failing_subscribers:
                     self._subscribers.discard(failing)
+                    if isinstance(failing, asyncio.Queue):
+                        self._queue_loops.pop(failing, None)
 
     def publish_sync(self, event: PipelineEvent) -> None:
         """Publish a PipelineEvent synchronously to all subscribers with error isolation."""
@@ -98,10 +116,23 @@ class HardenedEventHub(EventHub):
             Callable[[PipelineEvent], Any] | asyncio.Queue[PipelineEvent]
         ] = []
 
+        try:
+            current_loop: asyncio.AbstractEventLoop | None = asyncio.get_running_loop()
+        except RuntimeError:
+            current_loop = None
+
         for listener in subscribers:
             try:
                 if isinstance(listener, asyncio.Queue):
-                    listener.put_nowait(event)
+                    target_loop = self._queue_loops.get(listener)
+                    if (
+                        target_loop is not None
+                        and target_loop.is_running()
+                        and target_loop is not current_loop
+                    ):
+                        target_loop.call_soon_threadsafe(listener.put_nowait, event)
+                    else:
+                        listener.put_nowait(event)
                 elif inspect.iscoroutinefunction(listener) or callable(listener):
                     listener(event)
             except Exception as exc:  # noqa: BLE001
@@ -110,3 +141,5 @@ class HardenedEventHub(EventHub):
 
         for failing in failing_subscribers:
             self._subscribers.discard(failing)
+            if isinstance(failing, asyncio.Queue):
+                self._queue_loops.pop(failing, None)

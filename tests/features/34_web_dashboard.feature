@@ -39,4 +39,30 @@ Feature: FastAPI Web Dashboard & Event Hub Service
     Given a WebDashboard application with an EventHub
     When requesting "GET" "/"
     Then the REST response status code should be 200
-    And the response content should contain "NotebookLM Web Dashboard"
+    And the response content should contain "NotebookBridge Web Dashboard"
+    And the response content should contain the live package version
+    And the response content should contain "/ws/status"
+    And the response content should contain "/ws/metrics"
+    And the response content should contain "/api/v1/events/emit"
+
+  Scenario: Enforcing localhost-safe CORS headers by default and disabling credentials on wildcard
+    Given a WebDashboard application with default CORS configuration
+    When requesting "OPTIONS" "/" with Origin "http://localhost:8550" and Access-Control-Request-Method "GET"
+    Then the CORS response header "access-control-allow-origin" should equal "http://localhost:8550"
+    And the CORS response header "access-control-allow-credentials" should equal "true"
+    When requesting "GET" "/health" with Origin "https://evil.example.com"
+    Then the CORS response should not include header "access-control-allow-origin"
+    Given a WebDashboard application with wildcard CORS origins
+    When requesting "GET" "/health" with Origin "https://example.com"
+    Then the CORS response header "access-control-allow-origin" should equal "*"
+    And the CORS response should not include header "access-control-allow-credentials"
+
+  Scenario: Creating a WebDashboard uvicorn server without signal handlers
+    Given a WebDashboard application with an EventHub
+    When creating a dashboard server on host "127.0.0.1" port 0 with install_signals False
+    Then the created server should be a uvicorn Server configured for "127.0.0.1" port 0 without signal capture
+
+  Scenario: Serving WebDashboard via package-exported helper
+    Given a WebDashboard application with an EventHub
+    When invoking serve_web_dashboard from notebookbridge.gui on host "127.0.0.1" port 8000
+    Then the uvicorn server should be created with signal handling enabled and started via run

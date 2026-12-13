@@ -1,32 +1,50 @@
-"""Flet universal cross-platform application and adaptive navigation shell."""
+"""Flet universal cross-platform application and adaptive 6-workspace shell."""
 
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final, Protocol
 
 import flet as ft
 import flet.app as ft_app
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+from notebookbridge.gui.pipeline import PipelineCoordinator
+from notebookbridge.gui.state import (
+    VIEW_ALIASES,
+    FriendlyErrorTranslator,
+    GuiWorkspaceState,
+    WorkspaceName,
+)
+from notebookbridge.gui.workspaces import (
+    AudioStudioWorkspace,
+    MonitorExtractWorkspace,
+    ProcessTargetsWorkspace,
+    SetupPresetsWorkspace,
+    SourcesDiscoveryWorkspace,
+    StateDiagnosticsWorkspace,
+)
+
 logger = logging.getLogger(__name__)
 
-VIEW_NAMES: Final[list[str]] = [
-    "Source Checklist",
-    "Progress Monitor",
-    "Notebook Extractor",
-    "State Inspector",
-    "Settings & Overrides",
-    "Diagnostics",
-]
+
+class _WorkspaceBuilder(Protocol):
+    def build(self) -> ft.Control: ...
+
+
+VIEW_NAMES: Final[list[str]] = [workspace.value for workspace in WorkspaceName]
 
 VIEW_ICONS: Final[dict[str, ft.IconData]] = {
-    "Source Checklist": ft.Icons.CHECKLIST,
-    "Progress Monitor": ft.Icons.ASSESSMENT,
-    "Notebook Extractor": ft.Icons.AUTO_AWESOME,
-    "State Inspector": ft.Icons.ANALYTICS,
-    "Settings & Overrides": ft.Icons.SETTINGS,
-    "Diagnostics": ft.Icons.BUG_REPORT,
+    WorkspaceName.SETUP_PRESETS.value: ft.Icons.TUNE,
+    WorkspaceName.SOURCES_DISCOVERY.value: ft.Icons.TRAVEL_EXPLORE,
+    WorkspaceName.PROCESS_TARGETS.value: ft.Icons.ACCOUNT_TREE,
+    WorkspaceName.AUDIO_STUDIO.value: ft.Icons.GRAPHIC_EQ,
+    WorkspaceName.MONITOR_EXTRACT.value: ft.Icons.MONITOR_HEART,
+    WorkspaceName.STATE_SETTINGS_DIAGNOSTICS.value: ft.Icons.ADMIN_PANEL_SETTINGS,
 }
 
 NAVIGATION_STYLE_SIDE_DRAWER: Final[str] = "SIDE_DRAWER"
@@ -47,12 +65,25 @@ DEFAULT_CONFIG_SETTINGS: Final[dict[str, Any]] = {
 class NotebookBridgeUniversalApp:
     """Adaptive cross-platform Flet UI application for NotebookBridge."""
 
-    def __init__(self, form_factor: str = "DESKTOP", headless: bool = False) -> None:  # noqa: FBT001, FBT002
-        """Initialize the universal app with a specified form factor.
+    def __init__(  # noqa: PLR0913
+        self,
+        form_factor: str = "DESKTOP",
+        headless: bool = False,  # noqa: FBT001, FBT002
+        *,
+        audio_gateway: Any = None,  # noqa: ANN401
+        audio_download_gateway: Any = None,  # noqa: ANN401
+        target_gateway: Any = None,  # noqa: ANN401
+        imap_factory: Any = None,  # noqa: ANN401
+    ) -> None:
+        """Initialize the universal app with a specified form factor and optional gateways.
 
         Args:
             form_factor: Screen form factor, either "DESKTOP" or "MOBILE".
             headless: Whether the application is running in headless mode.
+            audio_gateway: Optional AudioGatewayProtocol implementation for Audio Studio.
+            audio_download_gateway: Optional AudioDownloadGatewayProtocol implementation.
+            target_gateway: Optional NotebookLMGateway implementation for TargetProvider.
+            imap_factory: Optional IMAP adapter factory for email ingestion.
         """
         normalized_form_factor = form_factor.strip().upper()
         if normalized_form_factor not in ("DESKTOP", "MOBILE"):
@@ -61,13 +92,21 @@ class NotebookBridgeUniversalApp:
 
         self.form_factor: str = normalized_form_factor
         self.headless: bool = headless
+
+        self.workspace_state: GuiWorkspaceState = GuiWorkspaceState()
+        self.coordinator: PipelineCoordinator = PipelineCoordinator()
+
+        self._audio_gateway: Any = audio_gateway
+        self._audio_download_gateway: Any = audio_download_gateway
+        self._target_gateway: Any = target_gateway
+        self._imap_factory: Any = imap_factory
+
         self._views: list[str] = list(VIEW_NAMES)
         self._active_view: str = self._views[0]
         self._page: ft.Page | None = None
         self._content_container: ft.Container | None = None
 
-        # Source discovery & checklist matrix state (Feature 24.2)
-        self._candidate_sources: list[dict[str, Any]] = []
+        # Source discovery & checklist filter state (Feature 24.2)
         self._active_category_filter: str = "All"
         self._search_query: str = ""
 
@@ -81,6 +120,24 @@ class NotebookBridgeUniversalApp:
         self._job_progress: int = 0
         self._stage_status_label: str = "Idle"
 
+        # Modular 6-workspace builders (ADR 0014)
+        self._workspaces: dict[str, _WorkspaceBuilder] = {
+            WorkspaceName.SETUP_PRESETS.value: SetupPresetsWorkspace(self),
+            WorkspaceName.SOURCES_DISCOVERY.value: SourcesDiscoveryWorkspace(self),
+            WorkspaceName.PROCESS_TARGETS.value: ProcessTargetsWorkspace(self),
+            WorkspaceName.AUDIO_STUDIO.value: AudioStudioWorkspace(self),
+            WorkspaceName.MONITOR_EXTRACT.value: MonitorExtractWorkspace(self),
+            WorkspaceName.STATE_SETTINGS_DIAGNOSTICS.value: StateDiagnosticsWorkspace(self),
+        }
+
+    @property
+    def _candidate_sources(self) -> list[dict[str, Any]]:
+        return self.workspace_state.candidate_sources
+
+    @_candidate_sources.setter
+    def _candidate_sources(self, value: list[dict[str, Any]]) -> None:
+        self.workspace_state.candidate_sources = value
+
     def get_navigation_style(self) -> str:
         """Return the navigation shell style for the configured form factor."""
         if self.form_factor == "DESKTOP":
@@ -88,33 +145,52 @@ class NotebookBridgeUniversalApp:
         return NAVIGATION_STYLE_BOTTOM_NAV_BAR
 
     def get_view_names(self) -> list[str]:
-        """Return the list of available view names."""
+        """Return the list of available canonical workspace names."""
         return list(self._views)
 
     def navigate_to_view(self, view_name: str) -> None:
-        """Navigate to the specified view by name.
+        """Navigate to the specified workspace or legacy Capability 24 view alias.
 
         Args:
-            view_name: Target view title.
+            view_name: Target canonical workspace title or legacy view alias.
         """
-        if view_name not in self._views:
+        if view_name in VIEW_ALIASES:
+            target_workspace, subtab_idx = VIEW_ALIASES[view_name]
+            resolved_view = str(target_workspace)
+            self.workspace_state.active_subtabs[resolved_view] = subtab_idx
+        else:
+            resolved_view = view_name
+
+        if resolved_view not in self._views:
             msg = f"Unknown view name '{view_name}'. Available: {self._views}"
             raise ValueError(msg)
 
-        self._active_view = view_name
+        self._active_view = resolved_view
+        active_idx = self._views.index(resolved_view)
+        if self._page is not None:
+            if self._page.drawer is not None:
+                self._page.drawer.selected_index = active_idx
+            if self._page.navigation_bar is not None:
+                self._page.navigation_bar.selected_index = active_idx
         self._update_ui()
 
     def get_active_view_title(self) -> str:
-        """Return the title of the currently active view."""
+        """Return the title of the currently active workspace."""
         return self._active_view
 
     # --- Feature 24.2: Candidate Source Discovery & Checklist Matrix ---
 
-    def load_candidate_sources_from_path(self, source_path: str) -> None:
+    def load_candidate_sources_from_path(
+        self,
+        source_path: str,
+        *,
+        update_ui: bool = True,
+    ) -> None:
         """Scan candidate sources from a local directory or path.
 
         Args:
             source_path: Target directory or file path string.
+            update_ui: Whether to refresh the mounted Flet UI upon completion.
         """
         path = Path(source_path)
         found_sources: list[dict[str, Any]] = []
@@ -146,6 +222,7 @@ class NotebookBridgeUniversalApp:
                         "file_type": file_type,
                         "word_count": max(word_count, 100),
                         "selected": True,
+                        "is_mock": False,
                         "path_or_url": str(p),
                         "content_preview": f"Content preview for {p.name}",
                     }
@@ -153,16 +230,18 @@ class NotebookBridgeUniversalApp:
 
         if not found_sources:
             # Fallback mock candidate loading when directory is empty or missing
-            self.populate_mock_candidate_sources(3)
+            self.populate_mock_candidate_sources(3, update_ui=update_ui)
         else:
             self._candidate_sources = found_sources
-            self._update_ui()
+            if update_ui:
+                self._update_ui()
 
-    def populate_mock_candidate_sources(self, count: int) -> None:
-        """Populate candidate sources with generic mock items.
+    def populate_mock_candidate_sources(self, count: int, *, update_ui: bool = True) -> None:
+        """Populate candidate sources with generic mock items tagged is_mock=True.
 
         Args:
             count: Number of mock items to generate.
+            update_ui: Whether to refresh the mounted Flet UI upon completion.
         """
         types = ["pdf", "web", "email", "media"]
         self._candidate_sources = [
@@ -172,12 +251,14 @@ class NotebookBridgeUniversalApp:
                 "file_type": types[i % len(types)],
                 "word_count": (i + 1) * 750,
                 "selected": True,
+                "is_mock": True,
                 "path_or_url": f"/mock/path/doc_{i + 1}.txt",
                 "content_preview": f"Mock content preview for candidate source {i + 1}.",
             }
             for i in range(count)
         ]
-        self._update_ui()
+        if update_ui:
+            self._update_ui()
 
     def populate_typed_candidate_sources(self) -> None:
         """Populate candidate sources with explicit mixed PDF, Web, Email, and Media items."""
@@ -188,6 +269,7 @@ class NotebookBridgeUniversalApp:
                 "file_type": "pdf",
                 "word_count": 3400,
                 "selected": True,
+                "is_mock": True,
                 "path_or_url": "/docs/Annual_Report.pdf",
                 "content_preview": "PDF report content preview.",
             },
@@ -197,6 +279,7 @@ class NotebookBridgeUniversalApp:
                 "file_type": "web",
                 "word_count": 1200,
                 "selected": True,
+                "is_mock": True,
                 "path_or_url": "https://techcrunch.com/article",
                 "content_preview": "Web article content preview.",
             },
@@ -206,6 +289,7 @@ class NotebookBridgeUniversalApp:
                 "file_type": "email",
                 "word_count": 450,
                 "selected": True,
+                "is_mock": True,
                 "path_or_url": "mailto:update@example.com",
                 "content_preview": "Email thread content preview.",
             },
@@ -215,6 +299,7 @@ class NotebookBridgeUniversalApp:
                 "file_type": "media",
                 "word_count": 5600,
                 "selected": True,
+                "is_mock": True,
                 "path_or_url": "/media/podcast_ep42.mp3",
                 "content_preview": "Audio transcript preview.",
             },
@@ -297,6 +382,18 @@ class NotebookBridgeUniversalApp:
 
     # --- Feature 24.3: Universal Configuration Manager & Default Overrides Editor ---
 
+    def _sync_override_to_workspace_state(self, key: str, value: Any) -> None:  # noqa: ANN401
+        if key == "max_words":
+            self.workspace_state.max_words = int(value)
+        elif key == "state_dir":
+            self.workspace_state.state_dir = Path(str(value)).expanduser()
+        elif key == "log_level":
+            self.workspace_state.log_level = str(value)
+        elif key == "auto_compaction":
+            self.workspace_state.auto_compaction = bool(value)
+        elif key == "target_backend":
+            self.workspace_state.target_backend = str(value)
+
     def update_config_override(self, key: str, value: Any) -> None:  # noqa: ANN401
         """Update or set a configuration parameter override.
 
@@ -305,6 +402,7 @@ class NotebookBridgeUniversalApp:
             value: Setting value to override.
         """
         self._config_overrides[key] = value
+        self._sync_override_to_workspace_state(key, value)
         self._update_ui()
 
     def get_config_value(self, key: str) -> Any:  # noqa: ANN401
@@ -323,6 +421,8 @@ class NotebookBridgeUniversalApp:
     def reset_config_to_defaults(self) -> None:
         """Reset all user configuration overrides back to system defaults."""
         self._config_overrides.clear()
+        for key, default_val in self._config_defaults.items():
+            self._sync_override_to_workspace_state(key, default_val)
         self._update_ui()
 
     def get_all_config_values(self) -> dict[str, Any]:
@@ -332,7 +432,7 @@ class NotebookBridgeUniversalApp:
         return merged
 
     def _build_settings_overrides_view(self) -> ft.Control:
-        """Build the Flet UI control tree for the Settings & Overrides view."""
+        """Build the Flet UI control tree for the Settings & Overrides tab."""
         max_words_val = str(self.get_config_value("max_words"))
         state_dir_val = str(self.get_config_value("state_dir"))
         log_level_val = str(self.get_config_value("log_level"))
@@ -340,7 +440,10 @@ class NotebookBridgeUniversalApp:
         max_words_field = ft.TextField(
             label="Maximum Words Cap (max_words)",
             value=max_words_val,
-            on_change=lambda e: self._on_max_words_change(e.control.value or ""),
+        )
+        max_words_field.on_change = lambda e: self._on_max_words_change(
+            max_words_field,
+            e.control.value or "",
         )
 
         state_dir_field = ft.TextField(
@@ -387,12 +490,21 @@ class NotebookBridgeUniversalApp:
             expand=True,
         )
 
-    def _on_max_words_change(self, val_str: str) -> None:
+    def _on_max_words_change(self, field: ft.TextField, val_str: str) -> None:
         try:
-            val = int(val_str)
-            self.update_config_override("max_words", val)
+            val = int(val_str.strip())
         except ValueError:
-            pass
+            field.error = "Enter a positive integer (> 0)."
+            if self._page is not None:
+                self._page.update()
+            return
+        if val <= 0:
+            field.error = "Enter a positive integer (> 0)."
+            if self._page is not None:
+                self._page.update()
+            return
+        field.error = None
+        self.update_config_override("max_words", val)
 
     # --- Feature 24.4: Dual-Mode Local/Remote Runtime & Live Progress Notifications ---
 
@@ -416,11 +528,82 @@ class NotebookBridgeUniversalApp:
         """Return active remote server endpoint URL."""
         return self._server_endpoint
 
-    def execute_ingestion_job_async(self) -> None:
-        """Execute ingestion task asynchronously and stream progress updates."""
-        self._job_progress = 100
-        self._stage_status_label = "Ingestion complete"
+    def _emit_ingestion_update(
+        self,
+        on_update: Callable[[int, str], None] | None,
+        pct: int,
+        stage: str,
+    ) -> None:
+        self._job_progress = pct
+        self._stage_status_label = stage
+        if on_update is not None:
+            on_update(pct, stage)
         self._update_ui()
+
+    def _notify_ingestion_progress(
+        self,
+        on_update: Callable[[int, str], None] | None,
+        pct: int,
+        stage: str,
+    ) -> None:
+        if on_update is None:
+            return
+        if self._page is not None and self.coordinator.is_page_loop_running(self._page):
+
+            async def _notify_on_ui() -> None:
+                on_update(self._job_progress, self._stage_status_label)
+
+            self._page.run_task(_notify_on_ui)
+            return
+        on_update(pct, stage)
+
+    def execute_ingestion_job_async(
+        self,
+        *,
+        on_update: Callable[[int, str], None] | None = None,
+    ) -> None:
+        """Execute ingestion via PipelineCoordinator for real sources, or complete mocks."""
+        has_real_sources = bool(self.workspace_state.extracted_documents) or any(
+            item.get("selected", True) and not item.get("is_mock", False)
+            for item in self.workspace_state.candidate_sources
+        )
+
+        if not has_real_sources:
+            self._emit_ingestion_update(on_update, 100, "Ingestion complete")
+            return
+
+        if self.coordinator.is_page_loop_running(self._page):
+            self._job_progress = 0
+            self._stage_status_label = "Starting ingestion..."
+            if on_update is not None:
+                on_update(0, "Starting ingestion...")
+
+        def _on_progress(pct: int, stage: str) -> None:
+            self._job_progress = pct
+            self._stage_status_label = stage
+            self._notify_ingestion_progress(on_update, pct, stage)
+
+        def _run_real() -> dict[str, Any]:
+            return self.coordinator.run_ingestion(
+                self.workspace_state,
+                target_gateway=self._target_gateway,
+                progress_callback=_on_progress,
+            )
+
+        def _on_complete(_summary: dict[str, Any]) -> None:
+            self._emit_ingestion_update(on_update, 100, "Ingestion complete")
+
+        def _on_error(exc: BaseException) -> None:
+            report = FriendlyErrorTranslator.translate(exc)
+            self.workspace_state.last_error = report
+            self._emit_ingestion_update(on_update, self._job_progress, f"Error: {report.title}")
+
+        self.coordinator.run_background_task(
+            _run_real,
+            page=self._page,
+            on_complete=_on_complete,
+            on_error=_on_error,
+        )
 
     def get_job_progress(self) -> int:
         """Return current job progress percentage (0-100)."""
@@ -429,61 +612,6 @@ class NotebookBridgeUniversalApp:
     def get_stage_status_label(self) -> str:
         """Return current ingestion stage status label."""
         return self._stage_status_label
-
-    def _build_progress_monitor_view(self) -> ft.Control:
-        """Build the Flet UI control tree for the Progress Monitor & Dual-Mode Runtime view."""
-        mode_dropdown = ft.Dropdown(
-            label="Runtime Mode",
-            value=self._runtime_mode,
-            options=[
-                ft.dropdown.Option("LOCAL_ENGINE"),
-                ft.dropdown.Option("REMOTE_SERVER"),
-            ],
-            on_select=lambda e: self.set_runtime_mode(
-                getattr(e, "data", "LOCAL_ENGINE") or "LOCAL_ENGINE",
-                endpoint=self._server_endpoint,
-            ),
-        )
-
-        endpoint_field = ft.TextField(
-            label="Remote Server Endpoint",
-            value=self._server_endpoint,
-            on_change=lambda e: self.set_runtime_mode(
-                self._runtime_mode,
-                endpoint=e.control.value or self._server_endpoint,
-            ),
-        )
-
-        progress_bar = ft.ProgressBar(value=self._job_progress / 100.0)
-        progress_text = ft.Text(f"Progress: {self._job_progress}%", weight=ft.FontWeight.BOLD)
-        status_text = ft.Text(f"Stage Status: {self._stage_status_label}", italic=True)
-
-        execute_btn = ft.FilledButton(
-            "Execute Ingestion Job",
-            icon=ft.Icons.PLAY_ARROW,
-            on_click=lambda _: self.execute_ingestion_job_async(),
-        )
-
-        return ft.Column(
-            controls=[
-                ft.Text("Progress Monitor & Dual-Mode Runtime", size=20, weight=ft.FontWeight.BOLD),
-                ft.Text(
-                    "Monitor ingestion streaming progress and configure execution engine target.",
-                    italic=True,
-                ),
-                ft.Divider(),
-                mode_dropdown,
-                endpoint_field,
-                ft.Divider(),
-                progress_text,
-                progress_bar,
-                status_text,
-                ft.Divider(),
-                execute_btn,
-            ],
-            spacing=15,
-            expand=True,
-        )
 
     # --- UI Layout & Navigation Engine ---
 
@@ -575,7 +703,7 @@ class NotebookBridgeUniversalApp:
         )
 
     def _show_preview_dialog(self, item: dict[str, Any]) -> None:
-        """Show content preview modal dialog for a selected source item."""
+        """Show content preview modal dialog for a source item via Flet 1.1.4 API."""
         if self._page is None:
             return
 
@@ -589,23 +717,26 @@ class NotebookBridgeUniversalApp:
                 ft.TextButton("Close", on_click=lambda _e: self._close_dialog(dialog)),
             ],
         )
-        self._page.overlay.append(dialog)
-        dialog.open = True
-        self._page.update()
+        self._page.show_dialog(dialog)
 
-    def _close_dialog(self, dialog: ft.AlertDialog) -> None:
-        dialog.open = False
+    def _close_dialog(self, dialog: ft.AlertDialog | None = None) -> None:
         if self._page is not None:
-            self._page.update()
+            popped = self._page.pop_dialog()
+            if popped is None and dialog is not None:
+                dialog.open = False
+                self._page.update()
+        elif dialog is not None:
+            dialog.open = False
 
     def main(self, page: ft.Page) -> None:
-        """Flet entrypoint method for building the application layout.
+        """Flet entrypoint method for building the 6-workspace application layout.
 
         Args:
             page: Flet Page instance.
         """
         self._page = page
         page.title = "NotebookBridge Universal"
+        page.on_disconnect = lambda _e: self.coordinator.shutdown()
 
         active_index = self._views.index(self._active_view)
 
@@ -623,6 +754,14 @@ class NotebookBridgeUniversalApp:
                 on_change=self._on_drawer_change,
             )
             page.drawer = drawer
+            page.appbar = ft.AppBar(
+                title=ft.Text("NotebookBridge"),
+                leading=ft.IconButton(
+                    icon=ft.Icons.MENU,
+                    tooltip="Open Navigation",
+                    on_click=lambda _: page.run_task(page.show_drawer),
+                ),
+            )
         else:
             bar_destinations: list[ft.NavigationBarDestination] = [
                 ft.NavigationBarDestination(
@@ -666,17 +805,13 @@ class NotebookBridgeUniversalApp:
             self.navigate_to_view(self._views[index])
 
     def _build_active_view_content(self) -> ft.Control:
-        if self._active_view == "Source Checklist":
-            return self._build_source_checklist_view()
-        if self._active_view == "Progress Monitor":
-            return self._build_progress_monitor_view()
-        if self._active_view == "Settings & Overrides":
-            return self._build_settings_overrides_view()
-        return ft.Text(f"View: {self._active_view}", size=24)
+        workspace = self._workspaces[self._active_view]
+        return workspace.build()
 
     def _update_ui(self) -> None:
-        if self._page is not None and self._content_container is not None:
-            self._content_container.content = self._build_active_view_content()
+        if self._page is not None:
+            if self._content_container is not None:
+                self._content_container.content = self._build_active_view_content()
             self._page.update()
 
     def run(self) -> None:
@@ -684,13 +819,48 @@ class NotebookBridgeUniversalApp:
         run_universal_app(desktop=self.form_factor == "DESKTOP")
 
 
-def run_universal_app(desktop: bool = True) -> None:  # noqa: FBT001, FBT002
+def run_universal_app(
+    desktop: bool = True,  # noqa: FBT001, FBT002
+    *,
+    web: bool = False,
+    host: str = "127.0.0.1",
+    port: int = 8550,
+    open_browser: bool = True,
+) -> None:
     """Dispatch and launch the NotebookBridge universal application.
 
     Args:
         desktop: True for desktop form factor ("DESKTOP"), False for mobile ("MOBILE").
+        web: When True, serve the Flet app over HTTP/WebSocket instead of native window.
+        host: Host address to bind in web mode.
+        port: TCP port to bind in web mode.
+        open_browser: When web=True, open the user's browser automatically if True.
     """
     form_factor = "DESKTOP" if desktop else "MOBILE"
     app = NotebookBridgeUniversalApp(form_factor=form_factor)
+    if web:
+        view = ft.AppView.WEB_BROWSER if open_browser else ft.AppView.FLET_APP_WEB
+        logger.info(
+            "Launching NotebookBridge Universal App (form_factor=%s, view=%s, host=%s, port=%s)...",
+            form_factor,
+            view.value,
+            host,
+            port,
+        )
+        if not open_browser:
+            prev_force_web = os.environ.get("FLET_FORCE_WEB_SERVER")
+            os.environ["FLET_FORCE_WEB_SERVER"] = "1"
+            try:
+                ft_app.run(app.main, host=host, port=port, view=view)
+            finally:
+                if prev_force_web is None:
+                    os.environ.pop("FLET_FORCE_WEB_SERVER", None)
+                else:
+                    os.environ["FLET_FORCE_WEB_SERVER"] = prev_force_web
+            return
+
+        ft_app.run(app.main, host=host, port=port, view=view)
+        return
+
     logger.info("Launching NotebookBridge Universal App (form_factor=%s)...", form_factor)
-    ft_app.run(app.main)
+    ft_app.run(app.main, view=ft.AppView.FLET_APP)
