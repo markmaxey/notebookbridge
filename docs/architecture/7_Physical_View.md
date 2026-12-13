@@ -1,35 +1,36 @@
 # 7. Physical View
 
-The Physical View maps the software components of the `notebooklm` system to physical hardware nodes, runtime execution processes, local file storage boundaries, external service endpoints, and network topologies.
+The Physical View maps the software components of the [src/notebookbridge/](../../src/notebookbridge/) system to physical hardware nodes, runtime execution processes, local file storage boundaries, external service endpoints, and network topologies.
 
 ## 1. System Deployment & Runtime Topology
 
-The system operates primarily as a local client workstation engine interacting with file storage and remote Web/IMAP interfaces.
+The system operates as a local workstation/mobile client engine (Desktop GUI, Web mode, CLI, and embedded/remote `WebDashboard`) interacting with local storage and remote Web/IMAP/AI backends.
 
 ```mermaid
 flowchart LR
-    subgraph ClientHost ["Local Workstation / Execution Node"]
-        subgraph PythonRuntime ["Python 3.11+ Runtime Environment"]
-            CLI_PROC["notebooklm CLI Process<br/>(cli.py dispatcher)"]
-            DOMAIN_SVC["Domain & Services Engine<br/>(validation, consolidation, policy)"]
-            JSON_REPO["JsonStateRepository Adapter"]
+    subgraph ClientHost ["Local Workstation / Execution Node (Windows, macOS, Linux)"]
+        subgraph PythonRuntime ["Python 3.11+ / PyInstaller Runtime Environment"]
+            CLI_PROC["notebookbridge CLI Process<br/>(cli/__init__.py)"]
+            DOMAIN_SVC["Domain, STT & Compaction Engine<br/>(services/ + faster-whisper [Planned])"]
+            JSON_REPO["AtomicJsonStateRepository"]
         end
 
         subgraph LocalFS ["Local Storage & File System"]
-            STATE_FILE["state.json<br/>(Ingestion State Database)"]
+            STATE_FILE["state.json & session_checkpoint.json"]
             TMP_FILE["state.json.tmp.uuid<br/>(Atomic Temporary Write File)"]
-            INPUT_DOCS["input_sources.json / Markdown Vault"]
-            LOGS["errors.log / Diagnostic Bundles"]
+            INPUT_DOCS["Local Docs, Obsidian Vault & Downloads"]
+            PW_PROFILE["Persistent Chromium Profile<br/>(~/.config/notebooklm/playwright)"]
+            LOGS["errors.log, diagnostics.zip & sbom.spdx.json"]
         end
 
-        subgraph HeadlessBrowser ["Headless Execution Subsystem [Planned]"]
-            PLAYWRIGHT_PROC["Playwright / Chromium Subprocess<br/>[Planned]"]
+        subgraph HeadlessBrowser ["Playwright / Chromium Subprocess"]
+            PLAYWRIGHT_PROC["Playwright Chromium<br/>(Auth, Upload, Media Passthrough [Planned])"]
         end
 
-        subgraph DesktopUI["Universal GUI & Live WebDashboard Subsystem [Cap 24/25]"]
+        subgraph DesktopUI["Universal GUI & Live WebDashboard Subsystem"]
             TRAY_PROC["System Tray Daemon<br/>(pystray / TrayScheduler)"]
             FLET_UI["Flet 1.1.4 6-Workspace GUI<br/>(Desktop / Mobile / FLET_APP_WEB)"]
-            WEB_DASH["WebDashboard ASGI Server<br/>(uvicorn + WS /status + WS /metrics)"]
+            WEB_DASH["WebDashboard ASGI Server<br/>(uvicorn + WS + /api/v1/jobs/ingest [Planned])"]
         end
     end
 
@@ -37,40 +38,32 @@ flowchart LR
         ROBOTS_HTTP["HTTP/HTTPS Requests<br/>(robots.txt & Crawl Target Sites)"]
     end
 
-    subgraph ExternalServices ["External Cloud Services & Runtimes [Planned]"]
-        GOOGLE_NLM["Google NotebookLM Web App<br/>[Planned] (notebooklm.google.com)"]
-        IMAP_SERVERS["IMAP Email Gateways<br/>[Planned] (imap.gmail.com / imap.aol.com)"]
-        CLOUD_MIRROR["Optional Cloud Storage Sync<br/>[Planned] (S3 / GCS Sync Mirror)"]
+    subgraph ExternalServices ["External AI & Cloud Services"]
+        GOOGLE_NLM["Google NotebookLM Web App<br/>(notebooklm.google.com)"]
+        ANYTHING_RAG["AnythingLLM / LocalRAG REST APIs"]
+        IMAP_SERVERS["IMAP Email Gateways<br/>(imap.gmail.com / imap.aol.com)"]
+        CLOUD_MIRROR["Cloud Storage & Webhook Targets<br/>(Drive / OneDrive / Dropbox / Webhooks)"]
     end
 
     CLI_PROC --> DOMAIN_SVC
+    CLI_PROC --> FLET_UI
+    CLI_PROC --> WEB_DASH
     DOMAIN_SVC --> JSON_REPO
     JSON_REPO -->|Atomic File Write & Rename| TMP_FILE
     TMP_FILE -->|Replace| STATE_FILE
-    CLI_PROC -->|Read Input| INPUT_DOCS
-    CLI_PROC -->|Write Diagnostics| LOGS
-
+    DOMAIN_SVC -->|Read/Write| INPUT_DOCS
+    DOMAIN_SVC -->|Write Diagnostics| LOGS
     DOMAIN_SVC -->|Ethical Policy Check| ROBOTS_HTTP
 
-    %% Planned external linkages
-    CLI_PROC -.->|Subprocess IPC| PLAYWRIGHT_PROC
-    PLAYWRIGHT_PROC -.->|HTTPS Auth & Form Upload| GOOGLE_NLM
-    CLI_PROC -.->|TLS IMAP Protocol| IMAP_SERVERS
-    CLI_PROC -.->|Optional Backup Sync| CLOUD_MIRROR
-    TRAY_PROC -.->|IPC Schedule| CLI_PROC
-    FLET_UI -.->|Direct Python / EventHub| DOMAIN_SVC
-    FLET_UI -.->|In-Process Thread| WEB_DASH
-
-    %% Styling
-    classDef runtimeStyle fill:#1d3557,stroke:#457b9d,color:#fff,stroke-width:1px;
-    classDef storageStyle fill:#1b4332,stroke:#2d6a4f,color:#fff,stroke-width:1px;
-    classDef plannedStyle fill:#333333,stroke:#666666,color:#aaa,stroke-dasharray: 5 5;
-    classDef externalStyle fill:#4a4e69,stroke:#9a8c98,color:#fff,stroke-width:1px;
-
-    class CLI_PROC,DOMAIN_SVC,JSON_REPO,TRAY_PROC runtimeStyle;
-    class STATE_FILE,TMP_FILE,INPUT_DOCS,LOGS storageStyle;
-    class PLAYWRIGHT_PROC,FLET_UI,WEB_DASH plannedStyle;
-    class GOOGLE_NLM,IMAP_SERVERS,CLOUD_MIRROR externalStyle;
+    CLI_PROC -->|auth & Sync| PLAYWRIGHT_PROC
+    PLAYWRIGHT_PROC -->|Persisted Session Cookies| PW_PROFILE
+    PLAYWRIGHT_PROC -->|HTTPS Automation| GOOGLE_NLM
+    DOMAIN_SVC -->|REST API| ANYTHING_RAG
+    DOMAIN_SVC -->|TLS IMAPS 993| IMAP_SERVERS
+    DOMAIN_SVC -->|HTTPS Sync / HMAC Webhook| CLOUD_MIRROR
+    TRAY_PROC -->|Schedule Trigger| DOMAIN_SVC
+    FLET_UI -->|LOCAL_ENGINE| DOMAIN_SVC
+    FLET_UI -->|REMOTE_SERVER HTTP/WS &#91;Planned&#93;| WEB_DASH
 ```
 
 ---
@@ -79,13 +72,13 @@ flowchart LR
 
 | Node / Runtime | Platform / Binary Requirements | Network / I-O Protocols | Security & Privacy Boundaries | Status |
 |---|---|---|---|---|
-| **Python CLI Engine** | Python 3.11+ on Linux/macOS/Windows | Standard I/O, File System Access | Sandboxed local execution; zero elevated root privileges required | Implemented (Layer 0) |
-| **State Repository** | Local File System (JSON format) | Atomic File System Replacement (`rename` / `replace`) | Single-writer local lock via atomic replace | Implemented (Layer 0) |
-| **Ethical Crawler Policy** | Standard Library (`urllib.parse`, `urllib.robotparser`) | Outbound HTTP/HTTPS GET requests | Respects `robots.txt` disallowed rules & crawl delays | Implemented (Layer 0) |
-| **Playwright Subprocess** | Headless Chromium binary (`playwright install chromium`) | Playwright DevTools Protocol (CDP) / HTTPS | Persistent user profile directory; zero credential logging | `[Planned]` (Layer 1) |
-| **Universal IMAP Adapter** | Python standard `imaplib` + SSL/TLS | Outbound TLS Port 993 (Gmail, AOL, Outlook) | Password / App Password read-only access for code extraction | `[Planned]` (Layer 2) |
-| **Tesseract OCR Engine** | Binary `tesseract` + `liblept` (Leptonica) | Local subprocess stream / CFFI bindings | In-memory image processing; no external data transmission | `[Planned]` (Layer 2) |
-| **System Tray Scheduler** | `pystray` + `PIL` (Pillow) | Native OS System Tray APIs | Background background process indicator | `[Planned]` (Layer 3) |
+| **Python CLI & GUI Engine** | Python 3.11+ / PyInstaller on Linux, macOS, Windows | Standard I/O, Local File System, Flet UI | Zero elevated privileges; PII scrubbed from logs/reports | Implemented (`auth` & 3-OS smoke `[Planned - Cap 26]`) |
+| **State Repository** | Local File System (JSON format) | Atomic File Replacement (`replace`) | Single-writer atomic replace; hashes/IDs only (no passwords) | Implemented |
+| **Playwright Subprocess** | Headless/Headed Chromium (`playwright install chromium`) | CDP / HTTPS | Persistent profile directory (`NOTEBOOKLM_USER_DATA_DIR`); zero credential logging | Implemented (`has_saved_session` & media `[Planned - Cap 26]`) |
+| **WebDashboard Server** | FastAPI + Uvicorn ASGI (`127.0.0.1` default) | HTTP REST + WebSockets (`/ws/status`, `/ws/metrics`) | Localhost origin regex CORS; injectable `job_executor` | Implemented (`/api/v1/jobs/ingest` `[Planned - Cap 26]`) |
+| **Universal IMAP Adapter** | Python `imaplib` + SSL/TLS | Outbound IMAPS Port 993 | Read-only verification/attachment extraction | Implemented |
+| **Tesseract OCR + Pillow** | Binary `tesseract` + `Pillow` (`PIL`) | Local subprocess stream (`SubprocessGuard`) | In-memory image preprocessing; no `OpenCV` dependency | Implemented (`Pillow` docs sync `[Planned - Cap 26]`) |
+| **Local STT Fallback** | Optional `faster-whisper` (`[stt]` extra) | Local CPU/int8 inference | `$0.00` offline transcription; no audio sent to paid APIs | `[Planned - Cap 26]` |
 
 ---
 
@@ -94,20 +87,22 @@ flowchart LR
 ```mermaid
 flowchart TD
     subgraph LocalMachine ["Host Workstation (Local Machine)"]
-        CLIENT_ENGINE["notebooklm Engine Process"]
+        CLIENT_ENGINE["notebookbridge Engine & Flet GUI"]
+        LOCAL_WEB["Localhost WebDashboard / Web Clipper<br/>(127.0.0.1 ephemeral or configured port)"]
     end
 
     subgraph ExternalNetwork ["External Network Endpoints"]
-        HTTP_WEB["HTTP (Port 80) / HTTPS (Port 443)<br/>Crawl Target Websites & Google Auth"]
-        IMAP_TLS["IMAPS (Port 993)<br/>TLS Encrypted Email Verification"]
-        CLOUD_BACKUP["HTTPS (Port 443)<br/>Cloud Storage Sync REST API [Planned]"]
+        HTTP_WEB["HTTP (80) / HTTPS (443)<br/>Crawl Targets & Google NotebookLM"]
+        IMAP_TLS["IMAPS (993)<br/>TLS Email Retrieval"]
+        REST_TARGETS["HTTP/HTTPS<br/>AnythingLLM / LocalRAG / Webhooks"]
     end
 
-    CLIENT_ENGINE -->|Outbound Port 80/443| HTTP_WEB
-    CLIENT_ENGINE -->|Outbound Port 993| IMAP_TLS
-    CLIENT_ENGINE -->|Outbound Port 443| CLOUD_BACKUP
+    CLIENT_ENGINE -->|Localhost IPC / HTTP| LOCAL_WEB
+    CLIENT_ENGINE -->|Outbound 80/443| HTTP_WEB
+    CLIENT_ENGINE -->|Outbound 993| IMAP_TLS
+    CLIENT_ENGINE -->|Outbound REST| REST_TARGETS
 ```
 
-- **Inbound Connections:** None. `notebooklm` exposes zero listening network server ports, eliminating remote network attack vectors.
-- **Outbound Connections:** Strictly client-initiated outbound HTTP/HTTPS (for crawling and Playwright remote interaction) and IMAPS (Port 993 for verification email reading).
-- **Data Protection at Rest:** `state.json` contains SHA-256 hashes and remote IDs only (no cleartext passwords or document body text stored in state repository). PII data profiles scrubbed prior to diagnostic logging.
+- **Local Listeners:** `WebDashboard` and `WebClipperEndpoint` bind to `127.0.0.1` by default (never exposing unauthenticated wildcard interfaces unless explicitly configured).
+- **Outbound Connections:** Client-initiated outbound HTTP/HTTPS (crawling, Playwright NotebookLM, REST targets, webhooks) and IMAPS (Port 993).
+- **Supply Chain Integrity:** Full transitive Python dependency inventory exported to `sbom.spdx.json` from [uv.lock](../../uv.lock) (`[Planned - Cap 26]`), strictly excluding external SaaS endpoints.

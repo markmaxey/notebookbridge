@@ -1,0 +1,27 @@
+# Goldfish Review Report: Capability 26 — Production GUI Parity, Full BDD/Security Hardening, Transitive SBOM & Affinity Documentation
+
+**Date:** 2026-12-13
+**Spec Reviewed:** [docs/superpowers/specs/2026-12-13-cap26-production-parity-bdd-sbom-docs-spec.md](2026-12-13-cap26-production-parity-bdd-sbom-docs-spec.md)
+**Pre-Mortem Reviewed:** [docs/superpowers/specs/2026-12-13-cap26-pre-mortem-audit.md](2026-12-13-cap26-pre-mortem-audit.md)
+**Final Verdict:** **CLEAN (Round 3)**
+
+---
+
+## Round 1 & Round 2 Findings & Resolutions
+
+Isolated zero-context Goldfish reviewers (`Zoom-Out & Design Critic` and `Comprehension & Implementation Readiness Auditor`) evaluated the Capability 26 specification across three rounds and verified every Blocker and Major finding resolved:
+
+1. **Global Error Banner UI Sync & Playwright Scrim Collision (Resolved):** Added `_sync_error_banner()` on `NotebookBridgeUniversalApp` ([universal_app.py](../../../src/notebookbridge/gui/universal_app.py)) invoked defensively via `getattr(self.app, "_sync_error_banner", None)` from [\_base.py](../../../src/notebookbridge/gui/workspaces/_base.py) without rebuilding `_content_container`; renamed the banner action button to `"Clear Error"` and tightened [test_80_gui_playwright_browser_e2e.py](../../../tests/e2e/gui/test_80_gui_playwright_browser_e2e.py) drawer scrim locators to `re.compile(r"^Dismiss$")`.
+2. **`PlaywrightNotebookLMGateway` Protocol, Session Guard & Test Isolation (Resolved):** Aligned `NotebookLMGateway.authenticate() -> bool | None` in [protocols.py](../../../src/notebookbridge/domain/protocols.py); added `has_saved_session()`, `close()`, `NOTEBOOKLM_USER_DATA_DIR` resolution, `download_audio_and_transcript()`, and `upload_media_source()` on [playwright_gateway.py](../../../src/notebookbridge/adapters/playwright_gateway.py); isolated `NOTEBOOKLM_USER_DATA_DIR` to temp directories in [conftest.py](../../../tests/e2e/gui/conftest.py) and [test_74_gui_6workspace_web_dashboard.py](../../../tests/step_defs/test_74_gui_6workspace_web_dashboard.py); and added gateway cleanup on `page.on_disconnect` / `coordinator.shutdown()`.
+3. **`WebDashboard` Circular Import Prevention & `REMOTE_SERVER` Dispatch (Resolved):** Extracted `ObsidianTargetProvider` and `build_target_provider` to `src/notebookbridge/gui/targets.py` (re-exported in [pipeline.py](../../../src/notebookbridge/gui/pipeline.py), added to PyInstaller `hiddenimports` in [packaging.py](../../../src/notebookbridge/utils/packaging.py) and [notebookbridge.spec](../../../packaging/notebookbridge.spec)); added `RemoteIngestRequest` (`target_endpoint`, `target_api_key`, `vault_dir`), HTTP `400` `DomainError` handling, and injectable `job_executor` on [web_dashboard.py](../../../src/notebookbridge/gui/web_dashboard.py).
+4. **100% AST Gherkin BDD Migration & `sync_version.py` Co-Update (Resolved):** Scoped Feature 26.2 to all 53 plain `def test_*` functions across 23 files (14 standalone + 9 mixed [tests/step_defs/](../../../tests/step_defs/)), co-updating [scripts/sync_version.py](../../../scripts/sync_version.py) and [AGENTS.md](../../../AGENTS.md) inside Feature 26.2 when retiring `tests/test_version.py`.
+5. **Real Security Gates & Fail-Closed `--live` Probes (Resolved):** Normalized `CVEAuditService` (`pip-audit`), `ASTSecurityService` (`# nosec B108`, avoiding Ruff `RUF100`), and `bandit -c pyproject.toml` into `CISecurityGate.run_project_security_scan()`; enforced fail-closed unauthenticated checks when `NOTEBOOKLM_LIVE_SMOKE=true` in [test_notebooklm_live_probe.py](../../../tests/e2e/smoke/test_notebooklm_live_probe.py); and added `NOTEBOOKLM_RELEASE_TAG` / `notebookbridge.__version__` resolution in [test_published_packages_probe.py](../../../tests/e2e/smoke/test_published_packages_probe.py).
+6. **Transitive `uv.lock` SPDX 2.3 SBOM Resolver (Resolved):** Specified `(norm_name, version)` keying for multi-version entries (e.g., `soupsieve`), `[package.dev-dependencies]` dict parsing, `PackageNotFoundError` handling for non-Linux platform packages, PEP 639 / OSI classifier SPDX license mapping, and SaaS endpoint exclusion in [sbom.py](../../../src/notebookbridge/packaging/sbom.py).
+7. **Audio STT Fallback & Passthrough Ordering (Resolved):** Added `[project.optional-dependencies] stt` in [pyproject.toml](../../../pyproject.toml), `importlib.import_module("faster_whisper")` lazy loading (`ty check`-safe), pre-download NotebookLM native media passthrough without `transcript_path` cache poisoning, and updated [test_46_audio_stt_fallback.py](../../../tests/step_defs/test_46_audio_stt_fallback.py) Scenario 3 to pass `MockSTTEngine()`.
+8. **`HelpLinker`, Affinity Docs & `FilePicker` Modes (Resolved):** Specified explicit anchor/slug/subset matching and heading-level subsection capture in [help_linker.py](../../../src/notebookbridge/gui/help_linker.py), excluded historical [CHANGELOG.md](../../../CHANGELOG.md) from phantom-CLI scanning in [scripts/sync_version.py](../../../scripts/sync_version.py), and differentiated `save_file` vs `pick_files` on `StateDiagnosticsWorkspace` browse buttons.
+
+---
+
+## Round 3 Verification Verdict
+
+- **Status:** **CLEAN** — Zero Blockers and zero Majors remain; 6/6 Features and 24/24 Gherkin Scenarios trace 1:1 to [docs/adr/0009-wsjf-feature-prioritization-matrix.md](../../adr/0009-wsjf-feature-prioritization-matrix.md); `0` broken document-relative hyperlinks across both spec and pre-mortem audit.

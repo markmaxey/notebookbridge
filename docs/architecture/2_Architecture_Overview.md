@@ -13,7 +13,7 @@ graph TB
     LocalVault["Local Markdown Archive / Obsidian Vault<br/>& state.json"]
 
     User -->|Runs Flet 6-Workspace GUI, WebDashboard, or CLI| System
-    System -->|Uploads consolidated bundles via TargetProvider| NotebookLM
+    System -->|Uploads consolidated bundles & native media via TargetProvider| NotebookLM
     System -->|Crawls pages, feeds, email, & media| WebSources
     System -->|Exports Obsidian Markdown, audio, & state.json| LocalVault
 ```
@@ -22,24 +22,24 @@ graph TB
 
 ## Container Architecture (C4 Level 2)
 
-The Container diagram depicts the high-level boundary containers and execution environments within the software factory, including the Capability 25 6-workspace Flet GUI shell and live `WebDashboard` server.
+The Container diagram depicts the high-level boundary containers and execution environments within the software factory, including the 6-workspace Flet GUI shell, live `WebDashboard` server, and Capability 26 `[Planned]` production auth, `REMOTE_SERVER` dispatch, transitive SBOM, security scanning, and `$0.00` local STT containers.
 
 ```mermaid
 graph TB
     subgraph ClientEnv["Client Environment (Desktop / Mobile / Localhost)"]
-        CLI["NotebookBridge CLI Dispatcher<br/>(cli/__init__.py)"]
+        CLI["NotebookBridge CLI Dispatcher<br/>(cli/__init__.py + auth [Planned])"]
         FletGUI["Flet 1.1.4 6-Workspace Universal GUI<br/>(gui/universal_app.py + workspaces/)"]
-        WebDash["Live WebDashboard ASGI Server<br/>(gui/web_dashboard.py + uvicorn)"]
-        DomainCore["Core Ingestion, Compaction & Studio Services<br/>(domain/ & services/)"]
+        WebDash["Live WebDashboard ASGI Server<br/>(gui/web_dashboard.py + /api/v1/jobs/ingest [Planned])"]
+        DomainCore["Core Ingestion, Compaction, STT & Studio Services<br/>(domain/ & services/)"]
         StateStore["AtomicJsonStateRepository<br/>(state.json)"]
-        Diagnostics["Diagnostic Exporter & Bug Reporter<br/>(utils/diagnostics.py & cli/bug_reporter.py)"]
+        Diagnostics["Diagnostic Exporter, Bug Reporter & Security/SBOM<br/>(diagnostics.py, ci_security_gate.py, sbom.py [Planned])"]
     end
 
     subgraph AdaptersLayer["Adapters & Extractor Layer"]
         Scraper["Dynamic & Recursive Web Scrapers<br/>(dynamic_scraper.py / recursive_url_crawler.py)"]
         Parsers["Multi-Format & Media Extractors<br/>(extractors/parsers.py & media.py)"]
-        OCR["Tesseract OCR Engine<br/>(adapters/ocr_engine.py)"]
-        Gateway["TargetProvider & Playwright Gateways<br/>(target_provider.py / playwright_gateway.py)"]
+        OCR["Tesseract OCR & Pillow Engine<br/>(adapters/ocr_engine.py)"]
+        Gateway["TargetProvider & Playwright Gateways<br/>(targets.py [Planned] / playwright_gateway.py)"]
         IMAP["Universal IMAP & Gmail Adapters<br/>(imap_adapter.py / gmail_scraper.py)"]
         CloudStorage["Cloud Storage Scrapers<br/>(adapters/cloud_storage.py)"]
         Scheduler["System Tray Scheduler<br/>(adapters/tray_scheduler.py)"]
@@ -50,7 +50,7 @@ graph TB
     CLI --> WebDash
     CLI --> DomainCore
     FletGUI --> DomainCore
-    FletGUI -->|In-process Server & Shared EventHub| WebDash
+    FletGUI -->|In-process Server & REMOTE_SERVER HTTP/WS &#91;Planned&#93;| WebDash
     FletGUI --> Diagnostics
     DomainCore --> StateStore
     DomainCore --> Parsers
@@ -64,54 +64,60 @@ graph TB
 
 ## Component Architecture (C4 Level 3)
 
-The Component diagram breaks down the module relationships within `src/notebooklm/`.
+The Component diagram breaks down the module relationships within [src/notebookbridge/](../../src/notebookbridge/), including Capability 26 `[Planned]` modules and extensions.
 
 ```mermaid
 graph TB
-    subgraph "Domain Layer (Zero External Runtime Imports)"
+    subgraph DomainLayer["Domain Layer (Zero External Runtime Imports)"]
         Models["models.py<br/>(Notebook, SourceDocument, ConsolidatedSource)"]
         State["state.py<br/>(IngestionState, StateRepository Protocol)"]
+        Protocols["protocols.py<br/>(NotebookLMGateway)"]
     end
 
-    subgraph "Service Layer"
+    subgraph ServiceLayer["Service Layer"]
         Consolidation["consolidation.py<br/>(ConsolidationService)"]
         Validation["validation.py<br/>(PreflightValidator)"]
         Policy["policy.py<br/>(EthicalCrawlingPolicy)"]
-        Checkpoint["checkpoint.py<br/>(CheckpointService)"]
+        Checkpoint["checkpoint.py & session_recovery.py"]
+        AudioSTT["audio_downloader.py<br/>(FasterWhisperSTTEngine [Planned])"]
+        SecGate["ci_security_gate.py<br/>(CISecurityGate + pip-audit/bandit [Planned])"]
     end
 
-    subgraph "Infrastructure Adapters & GUI Layer"
-        JsonState["json_state.py<br/>(JsonStateRepository)"]
-        PWGateway["playwright_gateway.py<br/>(PlaywrightNotebookLMGateway)"]
-        DynScraper["dynamic_scraper.py<br/>(DynamicWebScraper)"]
-        HTMLCleaner["extractors/html_cleaner.py<br/>(clean_html_to_markdown, discover_rss_feeds)"]
-        IMAPAdapter["imap_adapter.py<br/>(UniversalImapAdapter)"]
-        GmailScraper["gmail_scraper.py<br/>(GmailAttachmentScraper)"]
-        CloudStorage["cloud_storage.py<br/>(CloudStorageFactory)"]
-        BookmarkWizard["gui/bookmark_wizard.py<br/>(BookmarkImporter)"]
-        DesktopInstaller["gui/desktop_installer.py<br/>(DesktopInstallerGenerator)"]
-        BugReporter["cli/bug_reporter.py<br/>(GitHubBugReporter)"]
-        SBOMGenerator["packaging/sbom.py<br/>(SPDXSBOMGenerator)"]
-        DistMatrix["packaging/distribution.py<br/>(PackageDistributionMatrix)"]
-        PresetsLib["presets/library.py<br/>(PresetLibrary)"]
-        ViralityEngine["presets/virality.py<br/>(ViralityShareEngine)"]
+    subgraph AdapterGuiLayer["Infrastructure Adapters, Packaging & GUI Layer"]
+        JsonState["atomic_json_state.py<br/>(AtomicJsonStateRepository)"]
+        PWGateway["playwright_gateway.py<br/>(PlaywrightNotebookLMGateway + Audio/Media [Planned])"]
+        DynScraper["dynamic_scraper.py & html_cleaner.py"]
+        IMAPAdapter["imap_adapter.py & gmail_scraper.py"]
+        CloudStorage["cloud_storage.py"]
+        GuiShell["gui/universal_app.py & targets.py [Planned]<br/>(Default Gateways, Error Banner, FilePicker)"]
+        WebDashComp["gui/web_dashboard.py<br/>(POST /api/v1/jobs/ingest [Planned])"]
+        HelpLinker["gui/help_linker.py<br/>(Affinity Anchor Matcher [Planned])"]
+        SBOMGenerator["packaging/sbom.py<br/>(uv.lock Transitive SPDXSBOMGenerator [Planned])"]
+        DistMatrix["packaging/distribution.py"]
+        PresetsLib["presets/library.py, encrypted_vault.py & virality.py"]
     end
 
     Consolidation --> Models
     JsonState -.->|implements| State
+    PWGateway -.->|implements| Protocols
     Validation --> Models
     Checkpoint --> JsonState
     PWGateway --> Models
     DynScraper --> Policy
-    DynScraper --> HTMLCleaner
     DynScraper --> Models
+    AudioSTT --> PWGateway
+    GuiShell --> Consolidation
+    GuiShell --> PWGateway
+    GuiShell --> WebDashComp
+    GuiShell --> PresetsLib
+    GuiShell --> HelpLinker
 ```
 
 ---
 
 ## Key Design Decisions & ADR Traceability
 
-1. **Layered DDD Architecture (ADR 0001 & EGM Spec):** Domain logic in `src/notebooklm/domain/` has zero third-party dependencies, making state tracking and document consolidation unit-testable in isolation.
-2. **Dependency-First WSJF Roadmap (ADR 0009):** Layer 0 (`state.json` store, consolidation service, pre-flight validator, ethical crawler) is established as the foundational prerequisite before Layer 1–3 automation.
-3. **Modern Python Toolchain Standard (`modern-python`):** Enforces `uv`, Python 3.11+, strict `ty check` typing, `ruff` formatting/linting, and `pytest` (>=80% coverage).
-4. **Pre-Mortem Hardened Invariants:** Strict value object stringification (`ContentHash.__str__`), explicit `StateError` handling on corrupted JSON persistence, and SHA-256 slug prefixing in `ConsolidationService` to prevent bundle ID collisions.
+1. **Layered DDD Architecture ([ADR 0001](../adr/0001-notebooklm-ingestion-architecture.md) & [ADR 0013](../adr/0013-notebookbridge-rebranding-multi-target-distribution-and-zero-pii-acceptance-testing.md)):** Domain logic in [src/notebookbridge/domain/](../../src/notebookbridge/domain/) has zero third-party dependencies, making state tracking and document consolidation unit-testable in isolation.
+2. **Dependency-First WSJF Roadmap ([ADR 0009](../adr/0009-wsjf-feature-prioritization-matrix.md)):** Capabilities 0–25 are completed and tagged; Capability 26 (`[Planned]`) hardens production GUI parity, 100% Gherkin BDD compliance, real security/live probes, transitive `uv.lock` SBOMs, affinity documentation, and `$0.00` STT fallback.
+3. **Modern Python Toolchain Standard (`modern-python`):** Enforces `uv`, Python 3.11+, strict `uv run ty check` typing, `ruff` formatting/linting, `pytest-bdd` (>=80% coverage), and `Pillow` image preprocessing (`_Avoid_: OpenCV`).
+4. **Unified Flet GUI & Two-Tier E2E ([ADR 0014](../adr/0014-unified-flet-gui-and-e2e-verification-architecture.md)):** Six adaptive workspaces share synchronized `GuiWorkspaceState`, event-loop-safe `PipelineCoordinator`, and decoupled `src/notebookbridge/gui/targets.py` `[Planned]` target factories.

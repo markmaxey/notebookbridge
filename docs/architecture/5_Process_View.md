@@ -1,10 +1,10 @@
 # 5. Process View
 
-The Process View captures the dynamic runtime behavior of the `notebooklm` system, illustrating concurrency models, process boundaries, state transitions, atomic persistence, fault isolation, and retry flows.
+The Process View captures the dynamic runtime behavior of the [src/notebookbridge/](../../src/notebookbridge/) system, illustrating concurrency models, process boundaries, state transitions, atomic persistence, fault isolation, and retry flows.
 
 ## 1. Document Ingestion & Synchronization State Transitions
 
-The system manages document lifecycle transitions via the `IngestionState` aggregate root and `JsonStateRepository`.
+The system manages document lifecycle transitions via `IngestionState` and `AtomicJsonStateRepository`.
 
 ```mermaid
 stateDiagram-v2
@@ -15,9 +15,9 @@ stateDiagram-v2
         ComputingHash --> PendingRegistration : Hash Computed
     }
 
-    PendingRegistration --> SyncingRemote : Gateway Invoked [Planned]
-    SyncingRemote --> Synced : Upload Success & ID Assigned [Planned]
-    SyncingRemote --> Failed : Upload Error / Rate Limit [Planned]
+    PendingRegistration --> SyncingRemote : TargetProvider Invoked
+    SyncingRemote --> Synced : Upload Success & ID Assigned
+    SyncingRemote --> Failed : Upload Error / Rate Limit
 
     state Synced {
         [*] --> Idle
@@ -26,11 +26,11 @@ stateDiagram-v2
         CheckingHash --> ContentChanged : Content Hash Differs
     }
 
-    ContentChanged --> SyncingRemote : Re-upload Delta Payload [Planned]
+    ContentChanged --> SyncingRemote : Re-upload Delta Payload
     UpToDate --> Idle : No Operation Needed
 
-    Failed --> SyncingRemote : Retried via Exponential Backoff [Planned]
-    Failed --> Quarantine : Exceeded Max Retries [Planned]
+    Failed --> SyncingRemote : Retried via Exponential Backoff
+    Failed --> Quarantine : Exceeded Max Retries
 
     state StatePersistence {
         [*] --> ReadFile
@@ -45,36 +45,33 @@ stateDiagram-v2
 
 ---
 
-## 2. CLI Preflight Health Check Process Flow
+## 2. CLI Preflight Health & Session Authentication Process Flow
 
-When the user runs `notebooklm test-health --path . --min-disk-gb 1.0`, the system inspects system resources before allowing pipeline execution.
+When the operator runs `notebookbridge test-health` or `notebookbridge auth` (`[Planned - Cap 26]`), the CLI validates environment readiness and Google NotebookLM persistent Chromium cookies.
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor CLI User
-    participant CLI as notebooklm CLI (cli.py)
+    actor CLIUser as CLI User
+    participant CLI as notebookbridge CLI (cli/__init__.py)
     participant Val as PreflightValidator (services/validation.py)
-    participant System as System (shutil.disk_usage)
+    participant PW as PlaywrightNotebookLMGateway [Planned - Cap 26]
+    participant System as System / Chromium Profile
 
-    CLI User->>CLI: notebooklm test-health --path . --min-disk-gb 1.0
+    CLIUser->>CLI: notebookbridge test-health --path . --min-disk-gb 1.0
     CLI->>Val: check_environment_health(path=".", min_disk_gb=1.0)
     Val->>System: shutil.disk_usage(resolved_path)
-    alt Disk Inspection Success
-        System-->>Val: Usage(free, total, used)
-        Val->>Val: Compute free_gb & compare with min_disk_gb
-        alt free_gb >= min_disk_gb
-            Val-->>CLI: ValidationResult(is_valid=True, metrics={...})
-            CLI-->>CLI User: Return exit code 0 (Health check passed)
-        else free_gb < min_disk_gb
-            Val-->>CLI: ValidationResult(is_valid=False, errors=["Disk space below minimum..."])
-            CLI-->>CLI User: Return exit code 1 (Health check failed error)
-        end
-    else OSError / Path Access Error
-        System-->>Val: OSError exception
-        Val-->>CLI: ValidationResult(is_valid=False, errors=["Failed to inspect disk..."])
-        CLI-->>CLI User: Return exit code 1 (Print error to stderr)
-    end
+    System-->>Val: Usage(free, total, used)
+    Val-->>CLI: ValidationResult(is_valid=True/False)
+    CLI-->>CLIUser: Exit code 0 or 1
+
+    CLIUser->>CLI: notebookbridge auth --user-data-dir ~/.config/notebooklm/playwright
+    CLI->>PW: authenticate(timeout_ms=120000)
+    PW->>System: Open interactive Chromium context & wait for session
+    System-->>PW: Saved cookies in user_data_dir
+    PW->>PW: close()
+    PW-->>CLI: True
+    CLI-->>CLIUser: Authentication verified (Exit code 0)
 ```
 
 ---
@@ -86,52 +83,46 @@ When consolidating raw source documents via `ConsolidationService`, documents ar
 ```mermaid
 sequenceDiagram
     autonumber
-    actor CLI User
-    participant CLI as notebooklm CLI (cli.py)
+    actor CLIUser as CLI User
+    participant CLI as notebookbridge CLI (cli/__init__.py)
     participant CS as ConsolidationService (services/consolidation.py)
     participant Doc as SourceDocument (domain/models.py)
     participant CSrc as ConsolidatedSource (domain/models.py)
     participant Hash as ContentHash (domain/models.py)
 
-    CLI User->>CLI: notebooklm consolidate --source-file docs.json --max-words 500000
+    CLIUser->>CLI: notebookbridge consolidate --source-file docs.json --max-words 500000
     CLI->>CLI: Load & deserialize docs.json into list[SourceDocument]
     CLI->>CS: consolidate(documents, notebook_name="default", max_words=500000)
     loop For each SourceDocument
         CS->>Doc: word_count
         alt doc_words > max_words
-            CS->>CS: Flush any active pending bundle
-            CS->>CS: _split_document_content(doc, max_words)
-            loop For each chunk
-                CS->>Hash: from_payload(chunk_text)
-                Hash-->>CS: ContentHash
-                CS->>CSrc: Instantiate ConsolidatedSource(chunk_id, content, composite_hash)
-            end
+            CS->>CS: Flush pending bundle & split content
+            CS->>Hash: from_payload(chunk_text)
+            Hash-->>CS: ContentHash
+            CS->>CSrc: Instantiate ConsolidatedSource
         else current_bundle_words + doc_words <= max_words
             CS->>CS: Append doc to active pending bundle
         else current_bundle_words + doc_words > max_words
-            CS->>CS: Flush active pending bundle
             CS->>Hash: from_payload(bundle_content)
             Hash-->>CS: Composite ContentHash
-            CS->>CSrc: Instantiate ConsolidatedSource(bundle_id, content, composite_hash)
-            CS->>CS: Start new bundle with doc
+            CS->>CSrc: Instantiate ConsolidatedSource & start new bundle
         end
     end
-    CS->>CS: Flush final bundle
     CS-->>CLI: list[ConsolidatedSource]
-    CLI-->>CLI User: Print summary & Return exit code 0
+    CLI-->>CLIUser: Print summary & Return exit code 0
 ```
 
 ---
 
 ## 4. Atomic State Repository Persistence Flow
 
-To prevent state file corruption during abrupt shutdowns or system crashes, `JsonStateRepository` enforces atomic temporary file writes followed by file replacements.
+To prevent state file corruption during abrupt shutdowns or system crashes, `AtomicJsonStateRepository` enforces atomic temporary file writes followed by file replacements.
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant Client as Service / CLI Handler
-    participant Repo as JsonStateRepository (adapters/json_state.py)
+    participant Client as Service / CLI / GUI Coordinator
+    participant Repo as AtomicJsonStateRepository (adapters/atomic_json_state.py)
     participant FS as Local File System
 
     Client->>Repo: save(ingestion_state)
@@ -140,22 +131,20 @@ sequenceDiagram
     Repo->>FS: Open temp_path for writing
     alt Successful Write
         Repo->>FS: json.dump(state_dict, temp_file, indent=2)
-        Repo->>FS: Close temp_file
         Repo->>FS: temp_path.replace(target_file_path)
         FS-->>Repo: Atomic file replace completed
         Repo-->>Client: Save completed cleanly
     else Exception during write/flush
-        Repo->>FS: Check if temp_path exists
         opt temp_path exists
-            Repo->>FS: temp_path.unlink() (Cleanup partial temp file)
+            Repo->>FS: temp_path.unlink()
         end
-        Repo-->>Client: Re-raise exception
+        Repo-->>Client: Re-raise StateError / OSError
     end
 ```
 
 ---
 
-## 6. Resumable Session Checkpoint & Recovery Process Flow
+## 5. Resumable Session Checkpoint & Recovery Process Flow
 
 `SessionRecoveryEngine` saves atomic checkpoints during document ingestion runs and recovers execution state after network drops or crashes.
 
@@ -189,16 +178,16 @@ sequenceDiagram
 
 ---
 
-## 5. Ethical Crawling Policy & Throttling Process Flow
+## 6. Ethical Crawling Policy & Fault Tolerance Flow
 
-`EthicalCrawlingPolicy` enforces rate limits and domain politeness before dynamic web scraping requests are issued.
+`EthicalCrawlingPolicy` enforces rate limits and domain politeness before dynamic web scraping requests are issued, and transient gateway errors are retried with exponential backoff.
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant Scraper as DynamicWebScraper [Planned]
+    participant Scraper as DynamicWebScraper
     participant Policy as EthicalCrawlingPolicy (services/policy.py)
-    participant Robot as RobotsParser [Planned]
+    participant Robot as RobotFileParser
     participant Target as External Web Server
 
     Scraper->>Policy: can_fetch(target_url)
@@ -217,69 +206,36 @@ sequenceDiagram
     end
 
     Scraper->>Policy: get_crawl_delay(target_url)
-    Policy-->>Scraper: Return crawl_delay (>= default_delay_seconds e.g. 2.0s)
-    Scraper->>Scraper: sleep(crawl_delay)
-    Scraper->>Target: Issue HTTP Request with Policy headers (User-Agent)
+    Policy-->>Scraper: Return crawl_delay
+    Scraper->>Target: Issue HTTP Request with Policy headers
 ```
 
 ---
 
-## 6. Fault Tolerance & Retry Flow [Planned - Layer 1]
+## 7. Event-Loop-Safe Flet GUI Execution, Global Error Sync & `REMOTE_SERVER` Dispatch (Cap 25 & 26)
 
-When interacting with external NotebookLM Playwright sessions, transient network errors or rate limits are retried using Tenacity exponential backoff.
-
-```mermaid
-sequenceDiagram
-    autonumber
-    participant Engine as CheckpointService [Planned]
-    participant GW as PlaywrightGateway [Planned]
-    participant Remote as NotebookLM Remote Web App
-
-    Engine->>GW: upload_source(notebook_id, content)
-    loop Retry Loop (Tenacity: max_attempts=5, exponential_backoff)
-        GW->>Remote: Playwright file upload interaction
-        alt Remote Success
-            Remote-->>GW: Source created (remote_source_id)
-            GW-->>Engine: Return remote_source_id
-        else Transient Network Error / Rate Limit (429)
-            Remote-->>GW: Exception / Timeout
-            GW->>GW: Compute exponential backoff delay (2s, 4s, 8s, 16s)
-            GW->>GW: Wait delay
-        end
-    end
-    alt Max Retries Exceeded
-        GW-->>Engine: Raise MaxRetriesExceededError
-        Engine->>Engine: Record checkpoint error & mark source failed
-    end
-```
-
----
-
-## 7. Event-Loop-Safe Flet GUI Background Execution & Thread-Safe Event Bridge (Cap 25)
-
-Because `DynamicWebScraper` and `PlaywrightNotebookLMGateway` use `sync_playwright()` while Flet runs an active `asyncio` event loop, `PipelineCoordinator` offloads all blocking workspace actions to worker threads and bridges `HardenedEventHub` events safely back to `WebDashboard` WebSocket queues.
+Because `DynamicWebScraper` and `PlaywrightNotebookLMGateway` use `sync_playwright()` while Flet runs an active `asyncio` event loop, `PipelineCoordinator` offloads blocking actions to worker threads, bridges `HardenedEventHub` events to `WebDashboard`, and syncs `_error_banner_container` across all 6 workspaces (`[Planned - Cap 26]`).
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor User as Flet Desktop/Web User
     participant WS as Workspace Control Callback
+    participant App as NotebookBridgeUniversalApp
     participant Coord as PipelineCoordinator
-    participant Worker as Worker Thread (asyncio.to_thread)
-    participant Hub as HardenedEventHub (Thread-Safe Bridge)
-    participant WSQ as WebDashboard WS Queue
+    participant Hub as HardenedEventHub
+    participant Web as WebDashboard (WS /status & /api/v1/jobs/ingest [Planned])
 
     User->>WS: Click Action (Crawl / Prune / Sync / Studio)
     WS->>Coord: run_background_task(fn)
-    alt Active Flet Event Loop
-        Coord->>Worker: Schedule via page.run_task + asyncio.to_thread
-        Worker->>Hub: publish_sync(PipelineEvent)
-        Hub->>WSQ: loop.call_soon_threadsafe(queue.put_nowait, event)
-        Worker-->>Coord: Return result or DomainError
-        Coord->>WS: Update Flet controls or FriendlyErrorTranslator banner
-    else Headless / Synchronous Tier 1 Test
-        Coord->>Coord: Execute fn inline deterministically
+    alt Active Flet Event Loop (LOCAL_ENGINE)
         Coord->>Hub: publish_sync(PipelineEvent)
-        Coord-->>WS: Return result immediately
+        Hub->>Web: loop.call_soon_threadsafe(queue.put_nowait, event)
+        Coord-->>WS: Complete or call BaseWorkspace.record_error()
+        WS->>App: _sync_error_banner() [Planned - Cap 26]
+    else REMOTE_SERVER Mode [Planned - Cap 26]
+        Coord->>Web: HTTP POST /api/v1/jobs/ingest
+        Web-->>Coord: JSON result or HTTP 400 error
+        Coord-->>App: Update ProgressBar / Global Error Banner
     end
 ```

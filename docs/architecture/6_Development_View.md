@@ -1,216 +1,134 @@
 # 6. Development View
 
-The Development View documents the codebase organization, module architecture, package layout, layer isolation rules, build system configuration, and testing boundaries for the `notebooklm` package.
+The Development View documents the codebase organization, module architecture, package layout, layer isolation rules, build system configuration, and testing boundaries for the [src/notebookbridge/](../../src/notebookbridge/) package.
 
 ## 1. Package Organization & Module Dependency Graph
 
-The package follows the `src/` layout pattern (`src/notebooklm/`) with strict unidirectional dependency flow from upper layers down to the core domain.
+The package follows the `src/` layout pattern ([src/notebookbridge/](../../src/notebookbridge/)) with strict unidirectional dependency flow from upper layers down to the core domain.
 
 ```mermaid
 flowchart TD
     subgraph CLI ["Entrypoint Application Layer"]
-        CLI_PY["notebooklm.cli<br/>(Entrypoint Dispatcher)"]
+        CLI_PY["notebookbridge.cli<br/>(8 Subcommands + auth [Planned])"]
     end
 
     subgraph Services ["Core Services Layer (services/)"]
-        CONSOLIDATION["services.consolidation<br/>(ConsolidationService)"]
-        VALIDATION["services.validation<br/>(PreflightValidator)"]
-        POLICY["services.policy<br/>(EthicalCrawlingPolicy)"]
-        CHECKPOINT["services.checkpoint<br/>[Planned] (CheckpointService)"]
+        CONSOLIDATION["services.consolidation & bundling"]
+        VALIDATION["services.validation & policy"]
+        RESILIENCE["services.resilience, checkpoint & session_recovery"]
+        SECURITY["services.ci_security_gate, cve_audit & ast_security [Planned - Cap 26]"]
+        AUDIO["services.audio_studio & audio_downloader [faster-whisper Planned]"]
     end
 
     subgraph Adapters ["Infrastructure Adapters Layer (adapters/)"]
-        JSON_STATE["adapters.json_state<br/>(JsonStateRepository)"]
-        PLAYWRIGHT_GW["adapters.playwright_gateway<br/>[Planned] (PlaywrightGateway)"]
-        SCRAPER["adapters.dynamic_scraper<br/>[Planned] (DynamicWebScraper)"]
-        IMAP_GW["adapters.imap_adapter<br/>[Planned] (UniversalIMAPAdapter)"]
-        OCR_ENG["adapters.ocr_engine<br/>[Planned] (OCREngine)"]
-        TRAY_SCHED["adapters.tray_scheduler<br/>[Planned] (TrayScheduler)"]
-        CLOUD_SYNC["adapters.cloud_sync<br/>(CloudSyncGateway)"]
+        JSON_STATE["adapters.atomic_json_state & json_state"]
+        PLAYWRIGHT_GW["adapters.playwright_gateway (+ Audio/Media [Planned])"]
+        SCRAPER["adapters.dynamic_scraper, cloud_storage & imap_adapter"]
+        OCR_ENG["adapters.ocr_engine (Tesseract + Pillow)"]
+        TRAY_SCHED["adapters.tray_scheduler, cloud_sync & webhook_relay"]
     end
 
-    subgraph Extractors ["Universal Extractors Layer [Planned] (extractors/)"]
-        PARSERS["extractors.parsers<br/>[Planned] (PDF/DOCX/HTML Parsers)"]
-        OBSIDIAN["extractors.obsidian<br/>[Planned] (Obsidian Vault Exporter)"]
-        MEDIA["extractors.media<br/>(YouTube & Podcast Transcripts)"]
-        TABLES["extractors.tables<br/>(Markdown Table Extractor)"]
+    subgraph Extractors ["Universal Extractors Layer (extractors/)"]
+        PARSERS["extractors.parsers, tables & html_cleaner"]
+        OBSIDIAN["extractors.obsidian & boilerplate_filter"]
+        MEDIA["extractors.media & recursive_url_crawler"]
     end
 
     subgraph GUI ["Universal Cross-Platform GUI Layer (gui/)"]
-        UAPP["gui.universal_app<br/>(Flet 1.1.4 6-Workspace Shell)"]
-        GSTATE["gui.state<br/>(GuiWorkspaceState, FriendlyErrorTranslator)"]
-        PCOORD["gui.pipeline<br/>(PipelineCoordinator, Factories)"]
-        WORKSPACES["gui.workspaces<br/>(6 Workspace Builders)"]
-        WEBDASH["gui.web_dashboard<br/>(FastAPI + uvicorn Live UI)"]
-        WIZARD["gui.wizard & bookmark_wizard<br/>(Setup Wizard & Bookmarks)"]
-        DASHBOARD["gui.dashboard<br/>(Source Inspector & Sync History)"]
-        HELP_LINKER["gui.help_linker<br/>(Help Linker)"]
+        UAPP["gui.universal_app (+ default gateways & error banner [Planned])"]
+        GSTATE["gui.state (GuiWorkspaceState, FriendlyErrorTranslator)"]
+        TARGETS["gui.targets [Planned - Cap 26] (ObsidianTargetProvider, build_target_provider)"]
+        PCOORD["gui.pipeline (PipelineCoordinator + REMOTE_SERVER [Planned])"]
+        WORKSPACES["gui.workspaces (6 Builders + FilePicker [Planned])"]
+        WEBDASH["gui.web_dashboard (+ POST /api/v1/jobs/ingest [Planned])"]
+        HELP_LINKER["gui.help_linker (Affinity Anchors [Planned])"]
     end
 
-    subgraph Utils ["Support Utilities Layer (utils/)"]
-        DIAGNOSTICS["utils.diagnostics<br/>(Diagnostic Exporter)"]
-        PACKAGING["utils.packaging<br/>(PyInstaller Spec Generator - No desktop_app)"]
+    subgraph PackagingPresets ["Packaging & Presets (packaging/ & presets/)"]
+        SBOM["packaging.sbom (uv.lock Transitive SPDXSBOMGenerator [Planned])"]
+        DIST["packaging.distribution & utils.packaging"]
+        PRESETS["presets.library, encrypted_vault & virality"]
     end
 
     subgraph Domain ["Pure Core Domain Layer (domain/) -- ZERO Third-Party Dependencies"]
-        DOM_MODELS["domain.models<br/>(ContentHash, SourceDocument, ConsolidatedSource, Notebook)"]
-        DOM_STATE["domain.state<br/>(IngestionState, StateEntry, StateRepository Protocol)"]
-        DOM_EXC["domain.exceptions<br/>(DomainError, ValidationError, ConsolidationError, StateError)"]
+        DOM_MODELS["domain.models, audio_studio & citation_lineage"]
+        DOM_STATE["domain.state & target"]
+        DOM_PROTO["domain.protocols (NotebookLMGateway)"]
+        DOM_EXC["domain.exceptions"]
     end
 
     CLI_PY --> Services
     CLI_PY --> Adapters
-    CLI_PY --> Domain
-
+    CLI_PY --> GUI
     Services --> Domain
     Adapters --> Domain
     Extractors --> Domain
     GUI --> Services
     GUI --> Adapters
-    Utils --> Domain
-
-    %% Layer isolation styling
-    classDef domainStyle fill:#1b4332,stroke:#2d6a4f,color:#fff,stroke-width:2px
-    classDef serviceStyle fill:#1d3557,stroke:#457b9d,color:#fff,stroke-width:1px
-    classDef adapterStyle fill:#3d5a80,stroke:#98c1d9,color:#fff,stroke-width:1px
-    classDef plannedStyle fill:#333333,stroke:#666666,color:#aaa,stroke-dasharray: 5 5
-
-    class DOM_MODELS,DOM_STATE,DOM_EXC domainStyle
-    class CONSOLIDATION,VALIDATION,POLICY serviceStyle
-    class JSON_STATE,PLAYWRIGHT_GW,SCRAPER,IMAP_GW,OCR_ENG,TRAY_SCHED,CLOUD_SYNC,PARSERS,OBSIDIAN,MEDIA,TABLES,WIZARD,DASHBOARD,HELP_LINKER,DIAGNOSTICS adapterStyle
+    GUI --> TARGETS
+    TARGETS --> Domain
+    PackagingPresets --> Domain
 ```
 
 ---
 
 ## 2. Layer Isolation & Dependency Rules
 
-To maintain long-term maintainability, testability, and architecture hygiene, `notebooklm` enforces strict layer dependency boundaries:
+To maintain long-term maintainability, testability, and architecture hygiene, [src/notebookbridge/](../../src/notebookbridge/) enforces strict layer dependency boundaries:
 
-```
-[Layer 3: CLI / GUI / Utils]
-       │
-       ▼
-[Layer 2: Extractors & Adapters]
-       │
-       ▼
-[Layer 1: Domain Services]
-       │
-       ▼
-[Layer 0: Pure Domain Models & Protocols]
-```
-
-1. **Pure Domain Boundary (`src/notebooklm/domain/`):**
-   - **Rule:** Absolute zero external third-party runtime imports (`Playwright`, `Tenacity`, `Pillow`, `Tesseract`, `CustomTkinter`, etc.) and zero imports from `services`, `adapters`, or `cli`.
+1. **Pure Domain Boundary ([src/notebookbridge/domain/](../../src/notebookbridge/domain/)):**
+   - **Rule:** Absolute zero external third-party runtime imports (`Playwright`, `Tenacity`, `Pillow`, `Tesseract`, `Flet`, `FastAPI`, etc.) and zero imports from `services`, `adapters`, `gui`, or `cli`.
    - **Allowed Imports:** Python standard library (`hashlib`, `re`, `dataclasses`, `datetime`, `typing`, `pathlib`).
-   - **Purpose:** Ensures core entities, value objects, domain aggregates, and exception hierarchies remain 100% portable and isolated from framework changes.
-
-2. **Domain Services Boundary (`src/notebooklm/services/`):**
-   - **Rule:** May import from `notebooklm.domain.*`. Must not import from infrastructure adapters or desktop GUI modules.
-   - **Purpose:** Pure business logic execution (consolidation word capping, preflight environment validation, ethical crawl rate limiting).
-
-3. **Infrastructure Adapters Boundary (`src/notebooklm/adapters/`):**
-   - **Rule:** Implements protocols defined in `notebooklm.domain` (e.g. `JsonStateRepository` implements `StateRepository`). Adapters isolated behind domain protocols allow easy swapping (e.g. replacing JSON file persistence with SQLite or PostgreSQL without touching domain logic).
+2. **Domain Services Boundary ([src/notebookbridge/services/](../../src/notebookbridge/services/)):**
+   - **Rule:** May import from `notebookbridge.domain.*`. Must not import from desktop GUI modules.
+3. **Infrastructure Adapters & GUI Target Boundary ([src/notebookbridge/adapters/](../../src/notebookbridge/adapters/), `src/notebookbridge/gui/targets.py` `[Planned]`):**
+   - **Rule:** Implements protocols defined in `notebookbridge.domain` (e.g. `AtomicJsonStateRepository` implements `StateRepository`; `PlaywrightNotebookLMGateway` implements `NotebookLMGateway` and `AudioDownloadGatewayProtocol`; `ObsidianTargetProvider` implements `TargetProvider`). Extracting `targets.py` `[Planned - Cap 26]` keeps `web_dashboard.py` decoupled from `pipeline.py`.
 
 ---
 
 ## 3. Toolchain & Quality Verification Gate (`modern-python`)
 
-The project uses modern Python tooling exclusively (`uv`, `ty`, `ruff`, `pytest-bdd`, `prek`) orchestrated via `./scripts/validate_all.sh`.
+The project uses modern Python tooling exclusively (`uv`, `ty`, `ruff`, `pytest-bdd`, `bandit`, `pip-audit`, `prek`) orchestrated via [scripts/validate_all.sh](../../scripts/validate_all.sh) and [.github/workflows/ci.yml](../../.github/workflows/ci.yml) (`3-OS matrix [Planned - Cap 26]`).
 
 ```mermaid
 flowchart LR
     subgraph DeveloperWorkspace ["Developer Local Environment"]
         CODE_EDIT["Source Code Edits<br/>(src/notebookbridge/)"]
-        FEATURE_EDIT["Gherkin Feature Edits<br/>(tests/features/)"]
+        FEATURE_EDIT["Gherkin Feature Edits<br/>(tests/features/*.feature)"]
     end
 
-    subgraph VerificationGate ["Unified Local Validation Gate (./scripts/validate_all.sh)"]
-        SYNC_DEPS["1. uv sync --all-groups"]
-        RUFF_LINT["2. uv run ruff check ."]
-        RUFF_FMT["3. uv run ruff format --check ."]
-        TY_CHECK["4. uv run ty check"]
-        PYTEST["5. uv run pytest (BDD & 80%+ cov)"]
-        SECURITY_GATE["6. CISecurityGate evaluation"]
-        MERMAID_VAL["7. validate-mermaid docs/architecture/*.md"]
-        RELEASE_PROBE["8. Release Assets Probe (--mock)"]
-        LIVE_PROBE["9. Opt-In Live Probes (if --live)"]
+    subgraph VerificationGate ["Unified Local Validation Gate (scripts/validate_all.sh)"]
+        SYNC_DEPS["1. uv sync --all-groups & sync_version.py (SemVer 2.0.0)"]
+        RUFF_LINT["2. uv run ruff check . & ruff format --check ."]
+        TY_CHECK["3. uv run ty check"]
+        PYTEST["4. uv run pytest (100% Gherkin BDD + >=80% cov)"]
+        SECURITY_GATE["5. CISecurityGate.run_project_security_scan [Planned - Cap 26]"]
+        MERMAID_VAL["6. validate-mermaid docs/architecture/*.md"]
+        RELEASE_PROBE["7. Release Assets Probe (--mock / --live)"]
     end
 
-    subgraph PreCommitHooks ["Pre-commit Security & Guardrails (prek)"]
-        SECRETS["detect-secrets"]
-        AUDIT["pip-audit"]
-        ACTIONLINT["actionlint"]
-        ZIZMOR["zizmor"]
-        SHELLCHECK["shellcheck"]
+    subgraph CIMatrix ["GitHub Actions 3-OS CI Matrix [Planned - Cap 26]"]
+        OS_MATRIX["ubuntu-latest / windows-latest / macos-latest"]
+        PYINST_SMOKE["PyInstaller binary --help startup smoke"]
     end
 
     DeveloperWorkspace --> VerificationGate
-    VerificationGate --> PreCommitHooks
-    PreCommitHooks -->|All Checks Pass| GIT_COMMIT["Git Commit & Push"]
+    VerificationGate --> CIMatrix
 ```
 
 ---
 
-## 4. PEP 735 Dependency Group Layout ([pyproject.toml](../../pyproject.toml))
+## 4. PEP 735 Dependency Groups & Optional Extras ([pyproject.toml](../../pyproject.toml))
 
-Dependencies are segregated into PEP 735 dependency groups to ensure lightweight production builds:
+Dependencies are managed exclusively via `uv` (`uv add`, `uv sync --all-groups`, [uv.lock](../../uv.lock)):
 
-```toml
-[build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
-
-[project]
-name = "notebooklm"
-version = "1.0.0"
-description = "NotebookLM Ingestion Software Factory"
-readme = "README.md"
-requires-python = ">=3.11"
-dependencies = []  # Zero mandatory runtime external dependencies for Layer 0 core
-
-[dependency-groups]
-dev = [
-    "pytest>=8.0.0",
-    "pytest-bdd>=7.0.0",
-    "pytest-cov>=5.0.0",
-    "ruff>=0.4.0",
-    "ty>=0.0.1",
-]
-lint = [
-    "ruff>=0.4.0",
-    "ty>=0.0.1",
-]
-test = [
-    "pytest>=8.0.0",
-    "pytest-bdd>=7.0.0",
-    "pytest-cov>=5.0.0",
-]
-audit = [
-    "pip-audit>=2.7.0",
-    "detect-secrets>=1.5.0",
-]
-```
+- **`[build-system]`:** `uv_build`
+- **`[project].dependencies`:** `beautifulsoup4`, `cryptography`, `fastapi`, `flet`, `flet-web`, `httpx`, `openpyxl`, `pdfplumber`, `pillow`, `playwright`, `pyinstaller`, `pysocks`, `pytesseract`, `python-docx`, `python-pptx`, `pyyaml`, `tenacity`, `trafilatura`, `uvicorn`, `websockets`
+- **`[project.optional-dependencies]`:** `stt = ["faster-whisper>=1.1.0"]` `[Planned - Cap 26]` (lazy-imported via `importlib.import_module("faster_whisper")`)
+- **`[dependency-groups]`:** `dev` (`lint` + `test` + `audit`), `lint` (`ruff`, `ty`), `test` (`httpx2`, `pytest`, `pytest-bdd`, `pytest-cov`), `audit` (`bandit`, `pip-audit`)
 
 ---
 
-## 5. Global BDD & Gherkin Testing Architecture
+## 5. 100% Gherkin BDD Testing Architecture
 
-All features across all layers follow **Behavior-Driven Development (BDD)** using Gherkin `.feature` specifications and `pytest-bdd` step implementations.
-
-```
-tests/
-├── features/
-│   ├── domain_models.feature        # BDD specs for ContentHash, SourceDocument, ConsolidatedSource
-│   ├── consolidation.feature        # BDD specs for ConsolidationService word-capping & bundling
-│   ├── preflight_validation.feature # BDD specs for PreflightValidator health & PII checks
-│   ├── policy.feature               # BDD specs for EthicalCrawlingPolicy delays & user-agent
-│   ├── json_state.feature           # BDD specs for JsonStateRepository atomic save & load
-│   └── cli.feature                  # BDD specs for CLI subcommands dispatching
-└── step_defs/
-    ├── test_domain_models.py        # pytest-bdd step definitions mapping feature steps
-    ├── test_consolidation.py
-    ├── test_preflight_validation.py
-    ├── test_policy.py
-    ├── test_json_state.py
-    └── test_cli.py
-```
+Per [AGENTS.md](../../AGENTS.md), 100% of test suites use Behavior-Driven Development (`tests/features/*.feature` + `pytest-bdd` `@scenario` step definitions in [tests/step_defs/](../../tests/step_defs/) and [tests/e2e/](../../tests/e2e/)). Capability 26 Feature 26.2 (`[Planned]`) migrates all remaining 53 plain `def test_*` functions across 23 files and enforces zero non-`@scenario` `test_*` functions via an AST compliance gate.

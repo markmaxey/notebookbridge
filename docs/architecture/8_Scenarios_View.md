@@ -1,324 +1,250 @@
 # 8. +1 Scenarios View
 
-The +1 Scenarios View binds together the Logical, Process, Development, and Physical views through end-to-end user journeys, execution traces, audit metrics, and benchmark performance metrics. It validates that the overall system architecture satisfies functional requirements, performance targets, and operational constraints across Layers 0 to 3.
+The +1 Scenarios View binds together the Logical, Process, Development, and Physical views through end-to-end user journeys, a Capability→Feature affinity atlas, execution traces, and audit metrics.
 
-## 1. Comprehensive System Use-Case Model
+## 1. Capability→Feature Affinity Atlas (Cap 0–26)
+
+```mermaid
+flowchart TB
+    subgraph AffinitySetup ["Affinity 1: Setup, Accounts, Vault & Auth"]
+        F02["0.2 Pre-Flight & PII"]
+        F23["2.3 / 18.1 Setup Wizard"]
+        F35["3.5 Multi-Account & Cloud Sync"]
+        F118["11.8 Presets & Virality"]
+        F124["12.4 Encrypted RBAC Vault"]
+        F252["25.2 Setup Workspace"]
+        F261A["26.1 auth CLI/GUI & Share Import [Planned]"]
+    end
+
+    subgraph AffinitySources ["Affinity 2: Sources, Crawling, Email, Cloud & Media"]
+        F03["0.3 Ethical Policy"]
+        F13["1.3 Dynamic Scraper"]
+        F21["2.1 Multi-Format Parsers"]
+        F25["2.5 IMAP & Gmail"]
+        F26["2.6 Tesseract + Pillow OCR"]
+        F115["11.5 Cloud Storage"]
+        F121["12.1 Recursive Crawler"]
+        F131["13.1 & 16.2 Recommender"]
+        F152["15.2-15.5 Media & Metadata"]
+        F253["25.3 Sources Workspace"]
+        F266["26.6 faster-whisper & NLM Media [Planned]"]
+    end
+
+    subgraph AffinityProcess ["Affinity 3: Cleaning, Pruning, Compaction & Targets"]
+        F01["0.1 Consolidation & State"]
+        F91["9.1-9.3 Boilerplate, Dedup & Bundle"]
+        F111["11.1 TargetProvider & 11.3 Modes"]
+        F122["12.2 Clustering & 12.3 Webhooks"]
+        F125["12.5 Pruning & 20.1 Guardrail"]
+        F161["16.1 Merge & 16.3 Compaction"]
+        F254["25.4 Process Workspace"]
+        F261B["26.1 Default Gateways & REMOTE_SERVER [Planned]"]
+    end
+
+    subgraph AffinityStudio ["Affinity 4: Audio Studio & Citation Lineage"]
+        F141["14.1 Audio Studio & 14.2 Downloader"]
+        F143["14.3 Citation Lineage"]
+        F255A["25.5 Audio Studio Workspace"]
+        F261C["26.1 Wired Audio/Download Gateways [Planned]"]
+    end
+
+    subgraph AffinityMonitor ["Affinity 5: Monitor, Tray, Extractor & Diagnostics"]
+        F11["1.1 Resilience & 12.6 Checkpoints"]
+        F22["2.2 Obsidian & 20.3 Extractor"]
+        F31["3.1 Diagnostics & 11.6 Bug Reporter"]
+        F32["3.2 Tray & 18.2 Live Monitor"]
+        F51["5.1-7.2 WebDashboard & Metrics"]
+        F251["25.1 & 25.5 Monitor & State Workspaces"]
+        F261D["26.1 Error Banner, FilePicker & Token Modal [Planned]"]
+    end
+
+    subgraph AffinityQuality ["Affinity 6: BDD, Security, SBOM & Affinity Docs"]
+        F117["11.7 Packaging & 3.3 PyInstaller"]
+        F171["17.1-20.5 Smoke & Risk Mitigation"]
+        F221["22.1-22.3 CVE/AST Security Gate"]
+        F256["25.6-25.7 Two-Tier GUI E2E"]
+        F262["26.2 100% BDD, E2E Matrix & 3-OS CI [Planned]"]
+        F263["26.3 Real pip-audit/bandit & Live Probes [Planned]"]
+        F264["26.4 Transitive uv.lock SBOM [Planned]"]
+        F265["26.5 Affinity Docs, SemVer & Atlas [Planned]"]
+    end
+
+    AffinitySetup --> AffinitySources
+    AffinitySources --> AffinityProcess
+    AffinityProcess --> AffinityStudio
+    AffinityProcess --> AffinityMonitor
+    AffinityQuality -.-> AffinitySetup
+    AffinityQuality -.-> AffinitySources
+    AffinityQuality -.-> AffinityProcess
+```
+
+---
+
+## 2. Comprehensive System Use-Case Model
 
 ```mermaid
 flowchart LR
     User["Software Factory Operator"]
-    Admin["System Administrator"]
-    TargetWeb["External Web Server"]
+    Admin["System Administrator / CI"]
+    TargetWeb["External Web / AI Backends"]
 
-    subgraph Layer0Cases ["Layer 0 Implemented Use Cases"]
-        UC1("Run Pre-flight Environment Health Check")
-        UC2("Validate User Registration Profile PII")
-        UC3("Consolidate Documents into Capped Bundles")
-        UC4("Compute SHA-256 Composite Content Hashes")
-        UC5("Inspect & Update Atomic Ingestion State")
-        UC6("Check Ethical Crawling Rate Limits")
+    subgraph Cap0to24Cases ["Capabilities 0-24 Core Use Cases"]
+        UC1("Pre-Flight Health & PII Validation")
+        UC3("Consolidate & Deduplicate Bundles")
+        UC5("Inspect & Update Atomic state.json")
+        UC7("Playwright NotebookLM & Multi-Target Upload")
+        UC11("Multi-Format, OCR, IMAP, Cloud & Media Extraction")
+        UC30("Audio Studio & Citation Lineage Verification")
     end
 
-    subgraph Layer1Cases ["Layer 1 Implemented Use Cases"]
-        UC7("Remote NotebookLM Upload & Auth via Playwright")
-        UC8("Automated Retries via ResilientExecutionEngine")
-        UC9("Headless Dynamic Web Scraping & HTML Cleaning")
-    end
-
-    subgraph Layer2Cases ["Layer 2 Implemented Use Cases"]
-        UC10("Universal IMAP Code Verification")
-        UC11("Multi-Format Extraction (PDF, Docx, Pptx, Xlsx)")
-        UC12("Obsidian Markdown Vault Export")
-        UC13("Desktop Setup Wizard & Help Linker")
-        UC14("Tesseract OCR & Image Preprocessing")
-    end
-
-    subgraph Layer3Cases ["Layer 3 Implemented Use Cases"]
-        UC15("System Tray Background Sync Scheduler")
-        UC16("PII-Free Diagnostic Support Zip Export")
-        UC17("Multi-Account Profile Isolation & Cloud Sync")
-        UC18("PyInstaller Executable Spec Generation")
-    end
-
-    subgraph Layer18Cases ["Capability 18 Planned Use Cases"]
-        UC33("Non-technical Visual Setup Wizard & Zero-PII Config UI [Planned]")
-        UC34("Live System Tray Status Icons & Indicator Tooltips [Planned]")
-    end
-
-    subgraph Layer19Cases ["Capability 19 Planned Use Cases"]
-        UC35("Run Synthetic Multi-Format Offline Batch Scale Tests [Planned]")
-        UC36("Validate Multi-Backend Gateway Offline REST/WebSocket Contracts [Planned]")
-        UC37("Fast HTTP Preflight Session Check & Tray Expiry Warning [Planned]")
-        UC38("Execute Opt-In Multi-Source Live Google Canary Probe [Planned]")
-    end
-
-    subgraph Layer14Cases ["Capability 14 Use Cases"]
-        UC30("Trigger Audio Overview & Host Profile Customization")
-        UC31("Download Audio Studio MP3 & Transcript")
-        UC32("Verify Citation Lineage Graph")
-    end
-
-    subgraph Cap25Cases ["Capability 25 Use Cases"]
+    subgraph Cap25Cases ["Capability 25 Use Cases (Completed)"]
         UC39("Navigate 6-Workspace Flet GUI on Desktop and Mobile")
-        UC40("Run Setup, Bookmarks, Presets, Vault & Multi-Account Flows")
-        UC41("Ingest Multi-Format, OCR, Web, IMAP, Cloud & Media/STT via GUI")
-        UC42("Configure Pruning, Clustering, Compaction, Targets & Webhooks")
-        UC43("Monitor Live Progress, Tray, Extractor, State & Diagnostics + WebDashboard")
-        UC44("Verify Control-Tree BDD & Playwright Chromium Browser E2E")
+        UC40("Execute All Workspaces via Real Backend Services")
+        UC44("Run Two-Tier Control-Tree & Chromium Browser E2E")
+    end
+
+    subgraph Cap26Cases ["Capability 26 Use Cases [Planned]"]
+        UC45("Authenticate via notebookbridge auth & Wired Gateways")
+        UC46("Dispatch REMOTE_SERVER Jobs & Inspect Tokens / Error Banner")
+        UC47("Enforce 100% Gherkin BDD & 3-OS CI PyInstaller Smoke")
+        UC48("Run Real pip-audit/bandit Gates & Unmocked Live Probes")
+        UC49("Generate Transitive uv.lock SPDX 2.3 SBOM")
+        UC50("Transcribe via $0.00 faster-whisper or NotebookLM Passthrough")
     end
 
     User --> UC1
-    User --> UC39
-    User --> UC40
-    User --> UC41
-    User --> UC42
-    User --> UC43
-    Admin --> UC44
-    User --> UC2
     User --> UC3
     User --> UC5
     User --> UC7
-    User --> UC9
-    User --> UC10
     User --> UC11
-    User --> UC13
-    User --> UC15
-    User --> UC17
+    User --> UC30
+    User --> UC39
+    User --> UC40
+    User --> UC45
+    User --> UC46
+    User --> UC50
 
-    Admin --> UC1
-    Admin --> UC14
-    Admin --> UC16
-    Admin --> UC18
+    Admin --> UC44
+    Admin --> UC47
+    Admin --> UC48
+    Admin --> UC49
 
-    UC6 --> TargetWeb
-    UC9 --> TargetWeb
+    UC7 --> TargetWeb
+    UC11 --> TargetWeb
+    UC50 --> TargetWeb
 ```
 
 ---
 
-## 2. End-to-End Execution Trace: Scenario 1 — Pre-flight System Health Check, Desktop GUI Setup Wizard & Profile Validation (Implemented Layer 0-2)
-
-**Context:** The operator executes a pre-flight system health check via CLI or Desktop Setup Wizard to ensure disk space (`>= 1GB`) and user profile PII formatting are valid prior to batch ingestion.
+## 3. End-to-End Execution Trace: Scenario 1 — Pre-flight Health Check & Authentication
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor Operator as Factory Operator
-    participant GUI as Desktop Setup Wizard
-    participant CLI as CLI Dispatcher
+    participant GUI as Flet Universal GUI
+    participant CLI as notebookbridge CLI
     participant Val as PreflightValidator
-    participant Prof as GatedRegistrationProfile
-    participant OS as Operating System
+    participant PW as PlaywrightNotebookLMGateway [Planned - Cap 26]
 
     alt CLI Execution Mode
-        Operator->>CLI: notebooklm test-health --path . --min-disk-gb 1.0
-        CLI->>Val: PreflightValidator(min_disk_gb=1.0)
-        CLI->>Val: check_environment_health(path='.', min_disk_gb=1.0)
-        Val->>OS: shutil.disk_usage(resolved_path)
-        OS-->>Val: usage metrics (free_bytes, total_bytes)
+        Operator->>CLI: notebookbridge test-health --path . --min-disk-gb 1.0
+        CLI->>Val: check_environment_health(path=".", min_disk_gb=1.0)
         Val-->>CLI: ValidationResult(is_valid=True)
-        CLI-->>Operator: Print success message & exit code 0
-    else GUI First-Run Setup Wizard Mode
-        Operator->>GUI: Launch SetupWizardController
-        GUI->>Prof: GatedRegistrationProfile(name='Test User', primary_email='user@example.com')
-        Prof->>Prof: Validate email regex & non-empty name
-        Prof-->>GUI: Valid Profile Instance
-        GUI->>Val: check_environment_health(workspace_dir)
-        Val->>OS: shutil.disk_usage(workspace_dir)
-        OS-->>Val: free_disk_gb
-        Val-->>GUI: ValidationResult(is_valid=True)
-        GUI->>GUI: complete_setup() returns WizardConfiguration
-        GUI-->>Operator: Setup Complete Notification
+        Operator->>CLI: notebookbridge auth
+        CLI->>PW: authenticate()
+        PW-->>CLI: True (Session cookies persisted)
+    else GUI Diagnostics Mode
+        Operator->>GUI: Click Run Preflight / Check Session Health / Authenticate
+        GUI->>Val: check_session_health(user_data_dir)
+        Val-->>GUI: ValidationResult(status_code, latency_ms, redirected)
     end
 ```
 
 ---
 
-## 3. End-to-End Execution Trace: Scenario 2 — Multi-Format Extraction, Document Consolidation & SHA-256 Hashing (Implemented Layer 0-2)
-
-**Context:** Multi-format documents (Text, HTML, PDF, Docx, Media Transcripts, Tables) are extracted, cleaned, bundled into composite Markdown sources staying under 500,000 words, and assigned deterministic SHA-256 composite content hashes.
+## 4. End-to-End Execution Trace: Scenario 2 — Extraction, Consolidation & `REMOTE_SERVER` Sync
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor Operator as Factory Operator
-    participant CLI as CLI Dispatcher
+    participant CLI as notebookbridge CLI / GUI
     participant Parser as CompositeDocumentParser
-    participant HTML as HTMLCleaner
-    participant Table as MarkdownTableConverter
     participant CS as ConsolidationService
-    participant Hash as ContentHash
-    participant CSrc as ConsolidatedSource
+    participant Web as WebDashboard (/api/v1/jobs/ingest [Planned])
+    participant Target as TargetProvider
 
-    Operator->>CLI: notebooklm consolidate --source-file docs.json --notebook-name Research --max-words 500000
-    CLI->>CLI: Read & deserialize docs.json
-    loop For each input file
-        CLI->>Parser: parse(file_path)
-        Parser-->>CLI: SourceDocument instance
-        opt Raw HTML Content
-            CLI->>HTML: clean_html_to_markdown(raw_html)
-            HTML-->>CLI: Cleaned Markdown text
-        end
-        opt Tabular Data
-            CLI->>Table: matrix_to_markdown(headers, rows)
-            Table-->>CLI: GFM Markdown Table
-        end
-        CLI->>Hash: from_payload(content)
-        Hash-->>CLI: ContentHash (64-char hex string)
-    end
-
-    CLI->>CS: consolidate(documents, notebook_name='Research', max_words=500000)
-    loop Document Grouping & Word Count Checking
-        CS->>CS: Accumulate Markdown content until 500k word limit
-        alt Limit Exceeded
-            CS->>Hash: from_payload(accumulated_markdown)
-            Hash-->>CS: Composite ContentHash
-            CS->>CSrc: Instantiate ConsolidatedSource(id='bundle_1', hash)
-            CS->>CS: Start new bundle
-        end
-    end
-    CS->>CSrc: Instantiate final ConsolidatedSource(id='bundle_N')
+    Operator->>CLI: notebookbridge consolidate / Execute Ingestion Job
+    CLI->>Parser: parse(file_path)
+    Parser-->>CLI: SourceDocument
+    CLI->>CS: consolidate(documents, max_words=500000)
     CS-->>CLI: list[ConsolidatedSource]
-    CLI-->>Operator: Print consolidation summary & exit code 0
-```
-
----
-
-## 4. End-to-End Execution Trace: Scenario 3 — Delta State Tracking, GUI Source Inspector & Atomic JSON State Persistence (Implemented Layer 0-3)
-
-**Context:** The system inspects current ingestion state in `state.json`, registers new source upload deltas, renders updates in the GUI Source Inspector Dashboard, and atomically persists state updates to disk.
-
-```mermaid
-sequenceDiagram
-    autonumber
-    actor Operator as Factory Operator
-    participant GUI as SourceInspectorDashboard
-    participant CLI as CLI Dispatcher
-    participant Repo as JsonStateRepository
-    participant State as IngestionState
-    participant FS as Local File System
-
-    Operator->>CLI: notebooklm sync-state --state-file state.json --source-id doc_101 --notebooklm-id nlm_999
-    CLI->>Repo: JsonStateRepository(state.json)
-    CLI->>Repo: load()
-    Repo->>FS: Read state.json
-    FS-->>Repo: Raw JSON text
-    Repo->>State: Instantiate IngestionState(entries)
-    Repo-->>CLI: IngestionState instance
-
-    CLI->>State: register_source(source_id='doc_101', content_hash=hash, notebooklm_id='nlm_999')
-    State->>State: Create & store StateEntry
-    State-->>CLI: StateEntry registered
-
-    CLI->>Repo: save(state)
-    Repo->>FS: Write to temporary file
-    Repo->>FS: Atomic replace to state.json
-    FS-->>Repo: Atomic write complete
-    Repo-->>CLI: Save success
-
-    CLI->>GUI: load_state(state)
-    GUI->>GUI: Compute DashboardStats(total=N, synced=M, pending=P)
-    GUI-->>Operator: Render Dashboard View & Display Sync Metrics
-```
-
----
-
-## 5. End-to-End Execution Trace: Scenario 4 — Dynamic Web Scraping, Ethical Crawling & Playwright Remote Ingestion Gateway (Implemented Layer 1-3)
-
-**Context:** The ingestion engine dynamically crawls external feeds under ethical rate limits, handles transient errors via tenacity backoff retries, and uploads documents to Google NotebookLM via Playwright browser automation.
-
-```mermaid
-sequenceDiagram
-    autonumber
-    actor Operator as Factory Operator
-    participant Engine as Ingestion Engine
-    participant Policy as EthicalCrawlingPolicy
-    participant Scraper as DynamicWebScraper
-    participant GW as PlaywrightNotebookLMGateway
-    participant Remote as Google NotebookLM Web App
-
-    Operator->>Engine: Trigger web crawl & remote upload
-    Engine->>Policy: can_fetch(url)
-    Policy-->>Engine: True (Allowed by robots.txt)
-    Engine->>Policy: get_crawl_delay(url)
-    Policy-->>Engine: 0.1 seconds delay
-
-    Engine->>Engine: sleep(0.1)
-    Engine->>Scraper: crawl(url)
-    Scraper->>Scraper: DOM extraction & content cleaning
-    Scraper-->>Engine: SourceDocument instance
-
-    loop Resilient Execution with Exponential Backoff
-        Engine->>GW: upload_source(notebook_id='nb_123', document=doc)
-        GW->>Remote: Interact with Playwright DOM elements
-        alt Transient Network Error
-            Remote-->>GW: Timeout / Network Disconnect
-            GW-->>Engine: Raise Transient Network Exception
-            Engine->>Engine: Wait exponential backoff delay & retry attempt
-        else Upload Success
-            Remote-->>GW: Source upload success (remote_id='src_456')
-            GW-->>Engine: remote_id='src_456'
-        end
+    alt REMOTE_SERVER Mode [Planned - Cap 26]
+        CLI->>Web: POST /api/v1/jobs/ingest
+        Web->>Target: ensure_notebook_exists & upload_document
+        Target-->>Web: remote_doc_id
+        Web-->>CLI: Summary & WebSocket events
+    else LOCAL_ENGINE Mode
+        CLI->>Target: ensure_notebook_exists & upload_document
+        Target-->>CLI: remote_doc_id
     end
-
-    Engine->>Engine: Register remote_source_id in IngestionState
 ```
 
 ---
 
-## 6. End-to-End Execution Trace: Scenario 5 — Gated Registration, Universal IMAP Verification & Cloud Sync / Tray Scheduling (Implemented Layer 2-3)
-
-**Context:** For gated sources requiring email verification, the system submits registration profiles, polls IMAP mailboxes for codes, and updates periodic background sync status via TrayScheduler and CloudSyncGateway.
+## 5. End-to-End Execution Trace: Scenario 3 — Delta State Tracking, Source Inspection & Diagnostics
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor Operator as Factory Operator
-    participant Scraper as DynamicWebScraper
-    participant IMAP as IMAPEmailAdapter
-    participant Cloud as CloudSyncGateway
-    participant Tray as TrayScheduler
-    participant GatedSite as External Gated Web Server
+    participant GUI as StateDiagnosticsWorkspace
+    participant CLI as notebookbridge CLI
+    participant Repo as AtomicJsonStateRepository
+    participant Dash as SourceInspectorDashboard
 
-    Operator->>Tray: TrayScheduler.start()
-    Tray->>Tray: Set status to RUNNING
-
-    Scraper->>GatedSite: Submit registration form with primary email
-    GatedSite-->>Scraper: Verification code sent confirmation
-
-    loop Poll Mailbox (max_attempts=5, interval=2s)
-        Scraper->>IMAP: fetch_verification_code(sender='noreply@gatedsite.com')
-        IMAP->>IMAP: Connect to IMAP server over TLS & parse unread emails
-        alt Verification Code Found
-            IMAP-->>Scraper: Code 849201
-        else Code Not Yet Received
-            IMAP-->>Scraper: None
-            Scraper->>Scraper: Sleep 2.0s
-        end
-    end
-
-    Scraper->>GatedSite: Submit verification code 849201
-    GatedSite-->>Scraper: Access Granted & Session Cookie set
-
-    Scraper->>Cloud: sync_archive_to_cloud(account_id='acc1')
-    Cloud->>Cloud: Backup local ingestion state to cloud target
-    Cloud-->>Scraper: CloudSyncResult(status='SUCCESS')
-
-    Tray->>Tray: Increment sync_count and return to IDLE
+    Operator->>CLI: notebookbridge sync-state --state-file state.json --source-id doc_101
+    CLI->>Repo: load() & register_source(...) & save()
+    Repo-->>CLI: Saved atomically
+    Operator->>GUI: Click Inspect on State Inspector row [Planned - Cap 26]
+    GUI->>Dash: get_detailed_source_inspection("doc_101")
+    Dash-->>GUI: char_count, word_count, estimated_tokens, preview
+    GUI-->>Operator: Render AlertDialog modal
 ```
 
 ---
 
-## 7. System Performance Audit Metrics & Benchmark Results
+## 6. End-to-End Execution Trace: Scenario 4 — Security Scan & Transitive SBOM Verification `[Planned - Cap 26]`
 
-The end-to-end audit test suite ([tests/e2e/test_system_flow.py](../../tests/e2e/test_system_flow.py) and [tests/e2e/test_e2e_benchmarks.py](../../tests/e2e/test_e2e_benchmarks.py)) measures system throughput, hashing determinism, state persistence latency, and PII sanitization performance.
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Maintainer as Maintainer / CI Matrix
+    participant Gate as scripts/validate_all.sh & CI
+    participant Sec as CISecurityGate
+    participant CVE as CVEAuditService (pip-audit)
+    participant AST as ASTSecurityService + bandit
+    participant SBOM as SPDXSBOMGenerator
 
-| Audit Metric / Benchmark Scenario | Target Benchmark Threshold | Measured Performance | Pass / Fail Status |
-| :--- | :--- | :--- | :--- |
-| **Document Consolidation & SHA-256 Hashing** | 50 docs / 50k words < 1.00s | **0.0842s** | **PASS** |
-| **Sequential Atomic State Persistence** | 100 save/load ops < 1.00s | **0.0519s** | **PASS** |
-| **HTML Cleaning & PII Redaction Speed** | 100KB payload (500 PII patterns x 20) < 1.00s | **0.3120s** | **PASS** |
-| **PII Redaction Accuracy** | 0 unredacted email/token/path strings | **100.0% Redacted (0 Leaks)** | **PASS** |
-| **BDD Executable Test Suite Coverage** | 100% features passing | **131 / 131 Scenarios (100%)** | **PASS** |
-| **Static Type Safety (`ty check`)** | 0 type errors | **0 Errors** | **PASS** |
-| **Code Formatting & Linting (`ruff check`)** | 0 lint violations | **0 Violations** | **PASS** |
+    Maintainer->>Gate: ./scripts/validate_all.sh
+    Gate->>Sec: run_project_security_scan("src")
+    Sec->>CVE: audit_dependencies(strict=...)
+    Sec->>AST: run_remediation("src") & bandit -c pyproject.toml
+    Sec-->>Gate: CISecurityReport(exit_code=0/1)
+    Gate->>SBOM: export_sbom_json("dist/sbom.spdx.json")
+    SBOM-->>Gate: Transitive SPDX 2.3 JSON from uv.lock (no SaaS nodes)
+```
+
+---
+
+## 7. System Verification Targets & Quality Metrics
+
+| Verification Gate / Metric | Target Threshold | Scope |
+| :--- | :--- | :--- |
+| **Gherkin BDD Compliance** | 100% `@scenario` functions (`0` plain `def test_*`) `[Planned - Cap 26]` | All files under [tests/](../../tests/) |
+| **Test Coverage** | >= 80% branch/line coverage (`pytest --cov=notebookbridge`) | [src/notebookbridge/](../../src/notebookbridge/) |
+| **Static Type Safety (`ty check`)** | 0 errors | `uv run ty check` |
+| **Code Formatting & Linting (`ruff`)** | 0 lint/format violations | `uv run ruff check . && uv run ruff format --check .` |
+| **Security Vulnerability Gate** | 0 un-remediated high CVEs or AST flaws `[Planned - Cap 26]` | `CISecurityGate.run_project_security_scan()` |
+| **Mermaid Diagram Syntax** | 0 parse errors | `validate-mermaid docs/architecture/*.md` |

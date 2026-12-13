@@ -10,9 +10,9 @@
 - **Consolidation Modes & Capacity Management:** Support `full_sync`, `consolidate_only`, and `fill_capacity` to bundle documents staying within NotebookLM capacity limits (~500,000 words max).
 - **Non-Technical Desktop Accessibility:** Desktop installers (`.msi`, `.dmg`), Start Menu shortcuts, and visual setup wizards guiding bookmark and credential procurement.
 - **Unmocked Zero-PII Acceptance Testing:** Live acceptance tests backed by automated config helpers ([scripts/setup_test_config.py](../../scripts/setup_test_config.py)), strictly guaranteeing zero PII or credentials committed to Git.
-- **Packaging & Matrix Distribution:** PyInstaller spec compilation, SPDX 2.3 SBOM generation, Docker containers, native DEB/RPM Linux specs, NPM wrapper installers, and automated package validation.
-- **Presets & Viral Share Engine:** Pre-configured workflow presets (`academic_research`, `tech_doc_digest`, `finance_earnings`, `podcast_prep`, `legal_discovery`), JSON export/import, URL-encoded preset sharing, and markdown/HTML badge generator ("Powered by NotebookBridge").
-- **Privacy & Ethical Compliance:** Enforce `robots.txt` rate delays, scrub PII from diagnostic reports, and provide 1-click GitHub bug reporting ([cli/bug_reporter.py](../../src/notebookbridge/cli/bug_reporter.py)).
+- **Packaging & Matrix Distribution:** PyInstaller spec compilation, transitive `uv.lock` SPDX 2.3 SBOM generation (`[Planned - Cap 26]` upgrading [sbom.py](../../src/notebookbridge/packaging/sbom.py)), Docker containers, native DEB/RPM Linux specs, NPM wrapper installers, and automated package validation.
+- **Presets & Viral Share Engine:** Pre-configured workflow presets (`academic_research`, `tech_doc_digest`, `finance_earnings`, `podcast_prep`, `legal_discovery`), JSON export/import, URL-encoded preset sharing (`decode_share_link` GUI import `[Planned - Cap 26]`), and markdown/HTML badge generator ("Powered by NotebookBridge").
+- **Privacy, Ethical Compliance & Zero-API-Cost Media:** Enforce `robots.txt` rate delays, scrub PII from diagnostic reports, provide 1-click GitHub bug reporting ([cli/bug_reporter.py](../../src/notebookbridge/cli/bug_reporter.py)), and transcribe uncaptioned media via `$0.00` local `faster-whisper` or NotebookLM native media passthrough (`[Planned - Cap 26]`).
 
 ## Technology Stack
 
@@ -29,7 +29,7 @@
 src/notebookbridge/
 ├── __init__.py
 ├── cli/                       # Entrypoint Dispatcher & Bug Reporter
-│   ├── __init__.py            # test-health, consolidate, sync-state, bug-report, extract-notebook, gui, web-dashboard
+│   ├── __init__.py            # test-health, consolidate, sync-state, bug-report, extract-notebook, gui, web-dashboard, auth [Planned - Cap 26]
 │   ├── __main__.py
 │   └── bug_reporter.py        # 1-Click PII-Scrubbed GitHub Bug Reporter
 ├── packaging/                 # Package Distribution & SBOM Generation
@@ -89,6 +89,7 @@ src/notebookbridge/
 │   ├── universal_app.py       # Canonical Flet 1.1.4 6-Workspace Shell
 │   ├── state.py               # GuiWorkspaceState, WorkspaceName, VIEW_ALIASES, FriendlyErrorTranslator
 │   ├── pipeline.py            # PipelineCoordinator & Target/Audio Factories
+│   ├── targets.py             # Shared ObsidianTargetProvider & build_target_provider [Planned - Cap 26]
 │   ├── workspaces/            # 6 Modular Workspace Builders (_base + 6 workspaces)
 │   ├── web_dashboard.py       # FastAPI + uvicorn Live WebDashboard UI
 │   ├── wizard.py              # First-Run Setup Wizard Controller
