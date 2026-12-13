@@ -9,6 +9,9 @@ fi
 echo "=== 1. Checking Dependencies & Lockfile ==="
 uv sync --all-groups
 
+echo "=== 1.5. Auditing Version Synchronization & Documentation Integrity ==="
+uv run python scripts/sync_version.py
+
 echo "=== 2. Running Ruff Linter ==="
 uv run ruff check .
 
