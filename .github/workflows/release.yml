@@ -16,11 +16,11 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            asset_name: notebooklm-linux-x86_64
+            asset_name: notebookbridge-linux-x86_64
           - os: windows-latest
-            asset_name: notebooklm-windows-x86_64.exe
+            asset_name: notebookbridge-windows-x86_64.exe
           - os: macos-latest
-            asset_name: notebooklm-macos-x86_64
+            asset_name: notebookbridge-macos-x86_64
     steps:
       - uses: actions/checkout@v4
       - name: Install uv
@@ -32,15 +32,15 @@ jobs:
       - name: Install dependencies
         run: uv sync --all-groups
       - name: Build PyInstaller Binary
-        run: uv run pyinstaller packaging/notebooklm.spec --noconfirm --clean
+        run: uv run pyinstaller packaging/notebookbridge.spec --noconfirm --clean
       - name: Rename Executable for Release Asset
         shell: bash
         run: |
           mkdir -p release_assets
           if [ "${{ matrix.os }}" = "windows-latest" ]; then
-            cp dist/notebooklm.exe release_assets/${{ matrix.asset_name }}
+            cp dist/notebookbridge.exe release_assets/${{ matrix.asset_name }}
           else
-            cp dist/notebooklm release_assets/${{ matrix.asset_name }}
+            cp dist/notebookbridge release_assets/${{ matrix.asset_name }}
           fi
       - name: Upload Executable Artifact
         uses: actions/upload-artifact@v4
