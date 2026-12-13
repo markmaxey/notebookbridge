@@ -25,7 +25,7 @@ echo "=== 5. Running Full Pytest Test Suite (Offline & Mock) ==="
 uv run pytest
 
 echo "=== 6. Evaluating CI Security Vulnerability Gate ==="
-uv run python -c "from notebookbridge.services.ci_security_gate import CISecurityGate; gate = CISecurityGate(); report = gate.evaluate_vulnerabilities(); exit(report.exit_code)"
+uv run python -c "import os; from notebookbridge.services.ci_security_gate import CISecurityGate; gate = CISecurityGate(); report = gate.run_project_security_scan(offline_cve_warn_only=(not bool(os.getenv('CI')))); print(report.metrics); exit(report.exit_code)"
 
 echo "=== 7. Validating Mermaid Diagrams in Documentation ==="
 validate-mermaid docs/architecture/*.md

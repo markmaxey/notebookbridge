@@ -8,6 +8,8 @@ from typing import Any
 
 REQUIRED_ARG_COUNT = 2
 WORLD_WRITABLE_MODE = 0o777
+_NOSEC_RE = re.compile(r"#\s*nosec\b(.*)$", re.IGNORECASE)
+_NOSEC_RULE_RE = re.compile(r"\b([BS]\d{3})\b", re.IGNORECASE)
 
 
 @dataclass
@@ -49,9 +51,30 @@ class ASTSecurityReport:
 class _ASTSecurityVisitor(ast.NodeVisitor):
     """AST visitor for detecting security vulnerabilities and anti-patterns."""
 
-    def __init__(self, filename: str = "") -> None:
+    def __init__(self, filename: str = "", source_lines: list[str] | None = None) -> None:
         self.filename = filename
+        self.source_lines = source_lines or []
         self.findings: list[ASTSecurityFinding] = []
+
+    def _is_suppressed(self, line_number: int, rule_id: str) -> bool:
+        if line_number < 1 or line_number > len(self.source_lines):
+            return False
+        line = self.source_lines[line_number - 1]
+        match = _NOSEC_RE.search(line)
+        if not match:
+            return False
+        tokens = _NOSEC_RULE_RE.findall(match.group(1))
+        if not tokens:
+            return True
+        normalized_rule = rule_id.upper()
+        equiv_bandit = (
+            f"B{normalized_rule[1:]}" if normalized_rule.startswith("S") else normalized_rule
+        )
+        return any(tok.upper() in {normalized_rule, equiv_bandit} for tok in tokens)
+
+    def _add_finding(self, finding: ASTSecurityFinding) -> None:
+        if not self._is_suppressed(finding.line_number, finding.rule_id):
+            self.findings.append(finding)
 
     def visit_Call(self, node: ast.Call) -> None:
         self._check_eval_exec(node)
@@ -63,7 +86,7 @@ class _ASTSecurityVisitor(ast.NodeVisitor):
 
     def _check_eval_exec(self, node: ast.Call) -> None:
         if isinstance(node.func, ast.Name) and node.func.id == "eval":
-            self.findings.append(
+            self._add_finding(
                 ASTSecurityFinding(
                     rule_id="S307",
                     severity="high",
@@ -75,7 +98,7 @@ class _ASTSecurityVisitor(ast.NodeVisitor):
                 )
             )
         elif isinstance(node.func, ast.Name) and node.func.id == "exec":
-            self.findings.append(
+            self._add_finding(
                 ASTSecurityFinding(
                     rule_id="S307",
                     severity="high",
@@ -96,7 +119,7 @@ class _ASTSecurityVisitor(ast.NodeVisitor):
         )
         is_mktemp_name = isinstance(node.func, ast.Name) and node.func.id == "mktemp"
         if is_tempfile_attr or is_mktemp_name:
-            self.findings.append(
+            self._add_finding(
                 ASTSecurityFinding(
                     rule_id="S108",
                     severity="high",
@@ -117,7 +140,7 @@ class _ASTSecurityVisitor(ast.NodeVisitor):
         )
         is_system_name = isinstance(node.func, ast.Name) and node.func.id == "system"
         if is_os_system or is_system_name:
-            self.findings.append(
+            self._add_finding(
                 ASTSecurityFinding(
                     rule_id="S602",
                     severity="high",
@@ -133,7 +156,7 @@ class _ASTSecurityVisitor(ast.NodeVisitor):
         if self._is_subprocess_call(node.func):
             for kw in node.keywords:
                 if kw.arg == "shell" and self._is_truthy_node(kw.value):
-                    self.findings.append(
+                    self._add_finding(
                         ASTSecurityFinding(
                             rule_id="S602",
                             severity="high",
@@ -156,7 +179,7 @@ class _ASTSecurityVisitor(ast.NodeVisitor):
         if is_chmod and has_required_args and isinstance(node.args[1], ast.Constant):
             mode_val = node.args[1].value
             if isinstance(mode_val, int) and mode_val == WORLD_WRITABLE_MODE:
-                self.findings.append(
+                self._add_finding(
                     ASTSecurityFinding(
                         rule_id="S108",
                         severity="high",
@@ -171,8 +194,8 @@ class _ASTSecurityVisitor(ast.NodeVisitor):
     def visit_Constant(self, node: ast.Constant) -> None:
         if isinstance(node.value, str):
             val = node.value
-            if val.startswith(("/tmp/", "/var/tmp/")):
-                self.findings.append(
+            if val.startswith(("/tmp/", "/var/tmp/")):  # nosec B108
+                self._add_finding(
                     ASTSecurityFinding(
                         rule_id="S108",
                         severity="medium",
@@ -230,7 +253,7 @@ class ASTSecurityService:
                 ]
             )
 
-        visitor = _ASTSecurityVisitor(filename=filename)
+        visitor = _ASTSecurityVisitor(filename=filename, source_lines=code.splitlines())
         visitor.visit(tree)
         return ASTSecurityReport(findings=visitor.findings)
 

@@ -35,12 +35,47 @@ class CVEAuditService:
         self.quality_gate_runner = quality_gate_runner
         self.lock_upgrader = lock_upgrader
 
-    def audit_dependencies(self) -> list[dict[str, Any]]:
+    @staticmethod
+    def _audit_error(detail: str) -> list[dict[str, Any]]:
+        return [
+            {
+                "name": "pip-audit",
+                "version": "0.0.0",
+                "id": "AUDIT_EXECUTION_ERROR",
+                "error": detail,
+            }
+        ]
+
+    @staticmethod
+    def _parse_pip_audit_json(data: object) -> list[dict[str, Any]]:
+        if isinstance(data, list):
+            return [item for item in data if isinstance(item, dict)]
+        if isinstance(data, dict) and "dependencies" in data:
+            vulns: list[dict[str, Any]] = []
+            deps: list[dict[str, Any]] = data.get("dependencies", [])
+            for dep in deps:
+                vulns.extend(
+                    [
+                        {
+                            "name": dep.get("name"),
+                            "version": dep.get("version"),
+                            "id": vul.get("id"),
+                            "fix_versions": vul.get("fix_versions", []),
+                        }
+                        for vul in dep.get("vulns", [])
+                    ]
+                )
+            return vulns
+        return []
+
+    def audit_dependencies(self, *, strict: bool = False) -> list[dict[str, Any]]:
         """Audit dependencies using pip-audit or mock vulnerability data."""
         if self.mock_vulnerabilities is not None:
             return self.mock_vulnerabilities
 
         cmd = ["uv", "run", "pip-audit", "--format", "json"]
+        vulns: list[dict[str, Any]] = []
+        error_detail: str | None = None
         try:
             res = subprocess.run(  # noqa: S603
                 cmd,
@@ -51,27 +86,21 @@ class CVEAuditService:
             )
             if res.returncode == 0:
                 return []
-            data = json.loads(res.stdout) if res.stdout else []
-            if isinstance(data, list):
-                return data
-            if isinstance(data, dict) and "dependencies" in data:
-                vulns: list[dict[str, Any]] = []
-                deps: list[dict[str, Any]] = data.get("dependencies", [])
-                for dep in deps:
-                    vulns.extend(
-                        [
-                            {
-                                "name": dep.get("name"),
-                                "version": dep.get("version"),
-                                "id": vul.get("id"),
-                                "fix_versions": vul.get("fix_versions", []),
-                            }
-                            for vul in dep.get("vulns", [])
-                        ]
+            if not res.stdout.strip():
+                error_detail = res.stderr.strip() or f"pip-audit exited with code {res.returncode}"
+            else:
+                vulns = self._parse_pip_audit_json(json.loads(res.stdout))
+                if not vulns:
+                    error_detail = (
+                        res.stderr.strip() or f"pip-audit exited with code {res.returncode}"
                     )
-                return vulns
-        except (subprocess.SubprocessError, json.JSONDecodeError, OSError):
-            return []
+        except (subprocess.SubprocessError, json.JSONDecodeError, OSError) as exc:
+            error_detail = str(exc)
+
+        if vulns:
+            return vulns
+        if strict and error_detail:
+            return self._audit_error(error_detail)
         return []
 
     def upgrade_dependency_lock(self, package_name: str) -> bool:
