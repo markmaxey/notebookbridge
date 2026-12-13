@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import importlib.util
 import re
+import shutil
+import tomllib
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -44,6 +47,22 @@ def test_cli_and_gui_docs_cover_real_subcommands_and_workspaces() -> None:
     "Verifying HelpLinker topic anchors resolve cleanly to USER_GUIDE.md sections",
 )
 def test_helplinker_topic_anchors_and_subsection_matching() -> None:
+    pass
+
+
+@scenario(
+    FEATURE_FILE,
+    "Validating all 3rd-party dependencies and consuming target tools are documented accurately",
+)
+def test_3rd_party_dependencies_and_consuming_tools_documented() -> None:
+    pass
+
+
+@scenario(
+    FEATURE_FILE,
+    "Enforcing SemVer 2.0.0 rules and CHANGELOG completeness in sync_version audit",
+)
+def test_semver_and_changelog_completeness_in_sync_version() -> None:
     pass
 
 
@@ -234,3 +253,263 @@ def then_verify_help_topics_and_hardening(docs_context: dict[str, Any]) -> None:
     obsidian_md = synthetic_results["obsidian"]
     assert "Exact slug match content." in obsidian_md
     assert "### Wikilinks" in obsidian_md
+
+
+EXPECTED_CONSUMING_TOOLS = (
+    "Google NotebookLM",
+    "AnythingLLM",
+    "LocalRAG",
+    "Obsidian",
+    "Logseq",
+)
+
+EXPECTED_CHANGELOG_MILESTONES = (
+    "1.0.0",
+    "1.1.0",
+    "1.2.0",
+    "1.3.0",
+    "1.4.0",
+    "2.0.0",
+    "2.1.0",
+    "2.2.0",
+    "2.3.0",
+    "2.4.0",
+    "2.5.0",
+    "2.6.0",
+    "2.7.0",
+    "2.8.0",
+    "2.9.0",
+    "3.0.0",
+    "3.1.0",
+    "3.2.0",
+    "3.3.0",
+)
+
+
+def _extract_dep_name(spec: str) -> str:
+    match = re.match(r"^[A-Za-z0-9_.-]+", spec.strip())
+    return match.group(0).lower() if match else spec.strip().lower()
+
+
+def _load_sync_version_module() -> Any:
+    script_path = Path("scripts/sync_version.py").resolve()
+    spec = importlib.util.spec_from_file_location("sync_version", script_path)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@given(
+    "README.md, docs/USER_GUIDE.md, pyproject.toml, and src/notebookbridge/adapters/ocr_engine.py"
+)
+def given_dependency_and_ocr_docs(docs_context: dict[str, Any]) -> None:
+    docs_context["readme"] = Path("README.md").read_text(encoding="utf-8")
+    docs_context["user_guide"] = Path("docs/USER_GUIDE.md").read_text(encoding="utf-8")
+    docs_context["glossary"] = Path("GLOSSARY.md").read_text(encoding="utf-8")
+    adr_path = Path("docs/adr/0009-wsjf-feature-prioritization-matrix.md")
+    docs_context["adr_0009"] = adr_path.read_text(encoding="utf-8")
+    docs_context["ocr_engine"] = Path("src/notebookbridge/adapters/ocr_engine.py").read_text(
+        encoding="utf-8"
+    )
+    with Path("pyproject.toml").open("rb") as fh:
+        docs_context["pyproject"] = tomllib.load(fh)
+
+
+@when(
+    "auditing runtime dependencies, OCR preprocessing library references, "
+    "and consuming target tools"
+)
+def when_auditing_dependencies_and_ocr(docs_context: dict[str, Any]) -> None:
+    project_cfg = docs_context["pyproject"]["project"]
+    runtime_deps = [_extract_dep_name(dep) for dep in project_cfg.get("dependencies", [])]
+    optional_deps: list[str] = []
+    for extra_deps in project_cfg.get("optional-dependencies", {}).values():
+        optional_deps.extend(_extract_dep_name(dep) for dep in extra_deps)
+    if "faster-whisper" not in optional_deps:
+        optional_deps.append("faster-whisper")
+    docs_context["all_deps"] = sorted(set(runtime_deps + optional_deps))
+
+
+@then(
+    "Pillow should be documented accurately without false OpenCV claims and all consuming tools "
+    "and key dependencies should be listed"
+)
+def then_verify_pillow_and_dependency_matrix(docs_context: dict[str, Any]) -> None:
+    ocr_engine: str = docs_context["ocr_engine"]
+    readme: str = docs_context["readme"]
+    user_guide: str = docs_context["user_guide"]
+    glossary: str = docs_context["glossary"]
+    adr_0009: str = docs_context["adr_0009"]
+    all_deps: list[str] = docs_context["all_deps"]
+
+    for name, content in (
+        ("src/notebookbridge/adapters/ocr_engine.py", ocr_engine),
+        ("README.md", readme),
+        ("docs/USER_GUIDE.md", user_guide),
+    ):
+        lowered = content.lower()
+        assert "opencv" not in lowered, f"{name} still contains false OpenCV claim"
+        assert "cv2" not in lowered, f"{name} still contains false cv2 claim"
+        assert "pillow" in lowered, f"{name} must document Pillow for OCR preprocessing"
+
+    assert "pillow" in glossary.lower(), "GLOSSARY.md must document Pillow"
+    assert "**2.6** | **Bundled Tesseract OCR & Pillow Engine**" in adr_0009, (
+        "ADR 0009 Feature 2.6 row must reference Pillow instead of OpenCV"
+    )
+    assert "- **Feature 2.6: Bundled Tesseract OCR & Pillow Engine**" in adr_0009, (
+        "ADR 0009 Feature 2.6 traceability heading must reference Pillow instead of OpenCV"
+    )
+
+    for doc_name, content in (("README.md", readme), ("docs/USER_GUIDE.md", user_guide)):
+        lowered = content.lower()
+        for dep in all_deps:
+            assert dep in lowered, f"{doc_name} missing 3rd-party dependency '{dep}'"
+        for tool in EXPECTED_CONSUMING_TOOLS:
+            assert tool in content, f"{doc_name} missing consuming target tool '{tool}'"
+
+    for tool in EXPECTED_CONSUMING_TOOLS:
+        assert tool in glossary, f"GLOSSARY.md missing consuming target tool '{tool}'"
+
+
+@given("scripts/sync_version.py and CHANGELOG.md")
+def given_sync_version_and_changelog(docs_context: dict[str, Any]) -> None:
+    docs_context["sync_mod"] = _load_sync_version_module()
+    docs_context["changelog"] = Path("CHANGELOG.md").read_text(encoding="utf-8")
+
+
+@when("running SemVer 2.0.0 validation and historical changelog completeness checks")
+def when_running_semver_and_changelog_checks(
+    docs_context: dict[str, Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sync_mod = docs_context["sync_mod"]
+    docs_context["has_validate_semver"] = hasattr(sync_mod, "validate_semver")
+    if not docs_context["has_validate_semver"]:
+        return
+
+    validate_semver = sync_mod.validate_semver
+    docs_context["valid_semver_results"] = {
+        v: validate_semver(v)
+        for v in ("3.4.0", "3.4.0-rc.1+build.42", "0.1.0", "2.0.0+20130313144700")
+    }
+    docs_context["invalid_semver_results"] = {
+        v: validate_semver(v) for v in ("v3.4.0", "3.4", "03.4.0", "3.4.0.1", "3.4.0-01", "")
+    }
+
+    canonical_version = sync_mod.get_canonical_version()
+    docs_context["real_repo_errors"] = sync_mod.audit_or_sync_versions(
+        canonical_version, apply_fixes=False
+    )
+
+    # Set up isolated repo copy to test failure detections & CHANGELOG exclusion
+    sandbox = tmp_path / "repo"
+    sandbox.mkdir()
+    (sandbox / "docs").mkdir()
+
+    for ro_entry in (
+        ".github",
+        "src",
+        "tests",
+        "scripts",
+        "packaging",
+        "LICENSE",
+        "GLOSSARY.md",
+        "pyproject.toml",
+    ):
+        src_path = Path(ro_entry).resolve()
+        if src_path.exists():
+            (sandbox / ro_entry).symlink_to(src_path)
+
+    for docs_ro in ("adr", "architecture", "superpowers"):
+        docs_src = Path("docs", docs_ro).resolve()
+        if docs_src.exists():
+            (sandbox / "docs" / docs_ro).symlink_to(docs_src)
+
+    for mutable_rel in (
+        "README.md",
+        "CHANGELOG.md",
+        "docs/USER_GUIDE.md",
+        "docs/ACCEPTANCE_TESTING.md",
+    ):
+        shutil.copy2(Path(mutable_rel), sandbox / mutable_rel)
+
+    monkeypatch.setattr(sync_mod, "ROOT_DIR", sandbox)
+
+    # 1. Invalid SemVer version rejected
+    docs_context["bad_semver_audit_errors"] = sync_mod.audit_or_sync_versions(
+        "v3.4.0", apply_fixes=False
+    )
+
+    # 2. Missing milestone in CHANGELOG.md flagged
+    original_changelog = (sandbox / "CHANGELOG.md").read_text(encoding="utf-8")
+    (sandbox / "CHANGELOG.md").write_text(
+        original_changelog.replace("## [1.1.0]", "## [0.9.0]"), encoding="utf-8"
+    )
+    docs_context["missing_milestone_errors"] = sync_mod.audit_or_sync_versions(
+        canonical_version, apply_fixes=False
+    )
+    # Restore CHANGELOG.md, add historical phantom command to CHANGELOG.md (must be excluded)
+    (sandbox / "CHANGELOG.md").write_text(
+        original_changelog + "\n- Historical note: `notebooklm sync` `[missing](bad.md)`\n",
+        encoding="utf-8",
+    )
+    docs_context["changelog_exclusion_errors"] = sync_mod.audit_or_sync_versions(
+        canonical_version, apply_fixes=False
+    )
+
+    # 3. Phantom CLI command in active doc flagged
+    original_guide = (sandbox / "docs" / "USER_GUIDE.md").read_text(encoding="utf-8")
+    (sandbox / "docs" / "USER_GUIDE.md").write_text(
+        original_guide + "\nRun `notebookbridge doctor` for checks.\n", encoding="utf-8"
+    )
+    docs_context["phantom_cli_errors"] = sync_mod.audit_or_sync_versions(
+        canonical_version, apply_fixes=False
+    )
+
+    # 4. Broken relative link in active doc flagged
+    (sandbox / "docs" / "USER_GUIDE.md").write_text(
+        original_guide + "\nSee [Broken Link](nonexistent/file.md).\n", encoding="utf-8"
+    )
+    docs_context["broken_link_errors"] = sync_mod.audit_or_sync_versions(
+        canonical_version, apply_fixes=False
+    )
+
+
+@then(
+    "sync_version.py should accept valid SemVer 2.0.0 strings, reject malformed versions, "
+    "and verify all release milestones exist in CHANGELOG.md"
+)
+def then_verify_semver_and_changelog_audit(docs_context: dict[str, Any]) -> None:
+    assert docs_context["has_validate_semver"], "scripts/sync_version.py missing validate_semver"
+
+    for ver, valid in docs_context["valid_semver_results"].items():
+        assert valid is True, f"Expected valid SemVer 2.0.0 for '{ver}'"
+
+    for ver, valid in docs_context["invalid_semver_results"].items():
+        assert valid is False, f"Expected invalid SemVer 2.0.0 for '{ver}'"
+
+    changelog: str = docs_context["changelog"]
+    for milestone in EXPECTED_CHANGELOG_MILESTONES:
+        assert f"## [{milestone}]" in changelog, (
+            f"CHANGELOG.md missing milestone section '## [{milestone}]'"
+        )
+
+    assert docs_context["real_repo_errors"] == [], (
+        f"sync_version.py reported errors on repository: {docs_context['real_repo_errors']}"
+    )
+    assert docs_context["bad_semver_audit_errors"], "Invalid SemVer must fail audit"
+    assert any("1.1.0" in err for err in docs_context["missing_milestone_errors"]), (
+        "Missing 1.1.0 milestone in CHANGELOG.md must be flagged"
+    )
+    assert docs_context["changelog_exclusion_errors"] == [], (
+        "Historical CHANGELOG.md entries must be excluded from active-doc phantom/link scans"
+    )
+    assert any("notebookbridge doctor" in err for err in docs_context["phantom_cli_errors"]), (
+        "Phantom CLI command in active doc must be flagged"
+    )
+    assert any("nonexistent/file.md" in err for err in docs_context["broken_link_errors"]), (
+        "Broken relative link in active doc must be flagged"
+    )

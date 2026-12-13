@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Automated version synchronization, docs audit, and release tagging tool for NotebookBridge."""
+"""Automated version synchronization, SemVer 2.0.0 audit, and active docs verification tool."""
 
 import argparse
 import re
@@ -8,6 +8,56 @@ import sys
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
+
+SEMVER_2_0_0_REGEX = re.compile(
+    r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)"
+    r"(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)"
+    r"(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?"
+    r"(?:\+([0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?$"
+)
+
+SEMVER_INLINE_PATTERN = r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?"
+
+EXPECTED_CHANGELOG_MILESTONES = (
+    "1.0.0",
+    "1.1.0",
+    "1.2.0",
+    "1.3.0",
+    "1.4.0",
+    "2.0.0",
+    "2.1.0",
+    "2.2.0",
+    "2.3.0",
+    "2.4.0",
+    "2.5.0",
+    "2.6.0",
+    "2.7.0",
+    "2.8.0",
+    "2.9.0",
+    "3.0.0",
+    "3.1.0",
+    "3.2.0",
+    "3.3.0",
+)
+
+PHANTOM_CLI_COMMANDS = (
+    "notebooklm sync",
+    "notebooklm test auth",
+    "notebooklm test",
+    "notebooklm export-diagnostics",
+    "notebooklm gui",
+    "notebooklm-gui",
+    "notebooklm-ingest",
+    "uv run notebooklm",
+    "notebookbridge ingest",
+    "notebookbridge doctor",
+    "notebookbridge export-diagnostics",
+)
+
+
+def validate_semver(version: str) -> bool:
+    """Validate that a version string strictly conforms to SemVer 2.0.0."""
+    return bool(SEMVER_2_0_0_REGEX.fullmatch(version))
 
 
 def get_canonical_version() -> str:
@@ -21,9 +71,90 @@ def get_canonical_version() -> str:
     return match.group(1)
 
 
+def _strip_code_segments(markdown_text: str) -> str:
+    without_fences = re.sub(r"```.*?```", "", markdown_text, flags=re.DOTALL)
+    return re.sub(r"`[^`\n]+`", "", without_fences)
+
+
+def _audit_active_docs() -> list[str]:
+    """Audit active docs (explicitly excluding CHANGELOG.md) for phantom CLI & broken links."""
+    errors: list[str] = []
+    active_docs = [
+        ROOT_DIR / "README.md",
+        ROOT_DIR / "docs" / "USER_GUIDE.md",
+        ROOT_DIR / "docs" / "ACCEPTANCE_TESTING.md",
+    ]
+    arch_dir = ROOT_DIR / "docs" / "architecture"
+    if arch_dir.exists():
+        active_docs.extend(sorted(arch_dir.glob("*.md")))
+
+    for doc_path in active_docs:
+        if not doc_path.exists() or doc_path.name == "CHANGELOG.md":
+            continue
+        rel_doc = doc_path.relative_to(ROOT_DIR)
+        text = doc_path.read_text(encoding="utf-8")
+        lowered = text.lower()
+
+        errors.extend(
+            f"Phantom CLI command '{phantom}' found in active doc {rel_doc}"
+            for phantom in PHANTOM_CLI_COMMANDS
+            if re.search(rf"(?<![a-z0-9_-]){re.escape(phantom)}(?![a-z0-9_-])", lowered)
+        )
+
+        cleaned = _strip_code_segments(text)
+        for target in re.findall(r"(?<!!)\[[^\]]+\]\(([^)]+)\)", cleaned):
+            target_stripped = target.strip()
+            if not target_stripped or target_stripped.startswith(
+                ("http://", "https://", "mailto:", "#")
+            ):
+                continue
+            path_part = target_stripped.split("#", 1)[0].strip()
+            if not path_part:
+                continue
+            resolved = (doc_path.parent / path_part).resolve()
+            if not resolved.exists():
+                errors.append(f"Broken relative file hyperlink in {rel_doc}: '{target_stripped}'")
+
+    return errors
+
+
+def _audit_affinity_headings() -> list[str]:
+    """Verify affinity-organized section headings exist in README.md and docs/USER_GUIDE.md."""
+    errors: list[str] = []
+    required_headings = [
+        (
+            ROOT_DIR / "README.md",
+            r"^##\s+.*Workflows by Functional Affinity",
+            "Workflows by Functional Affinity",
+        ),
+        (
+            ROOT_DIR / "README.md",
+            r"^##\s+.*3rd-Party Dependencies & Consuming Target Tools",
+            "3rd-Party Dependencies & Consuming Target Tools",
+        ),
+        (
+            ROOT_DIR / "docs" / "USER_GUIDE.md",
+            r"^##\s+3rd-Party Dependencies & Consuming Target Tools",
+            "3rd-Party Dependencies & Consuming Target Tools",
+        ),
+    ]
+    for filepath, pattern, label in required_headings:
+        if not filepath.exists():
+            continue
+        text = filepath.read_text(encoding="utf-8")
+        if not re.search(pattern, text, flags=re.MULTILINE):
+            rel = filepath.relative_to(ROOT_DIR)
+            errors.append(f"Missing affinity heading '{label}' in {rel}")
+    return errors
+
+
 def audit_or_sync_versions(version: str, apply_fixes: bool = False) -> list[str]:
     """Audit or update version strings across repository documentation, code, specs, and tests."""
     errors: list[str] = []
+
+    if not validate_semver(version):
+        errors.append(f"Invalid SemVer 2.0.0 version string: '{version}'")
+        return errors
 
     # File targets and regex replacements for version synchronization
     targets = [
@@ -34,7 +165,7 @@ def audit_or_sync_versions(version: str, apply_fixes: bool = False) -> list[str]
         ),
         (
             ROOT_DIR / "packaging" / "notebookbridge-rpm.spec",
-            r"Version:\s*[0-9\.]+",
+            rf"Version:\s*{SEMVER_INLINE_PATTERN}",
             f"Version:        {version}",
         ),
         (
@@ -44,27 +175,27 @@ def audit_or_sync_versions(version: str, apply_fixes: bool = False) -> list[str]
         ),
         (
             ROOT_DIR / "scripts" / "verify_published_packages.py",
-            r"NotebookBridge-Package-Verifier/[0-9\.]+",
+            rf"NotebookBridge-Package-Verifier/{SEMVER_INLINE_PATTERN}",
             f"NotebookBridge-Package-Verifier/{version}",
         ),
         (
             ROOT_DIR / "scripts" / "verify_published_packages.py",
-            r"notebookbridge_[0-9\.]+-1_all\.deb",
+            rf"notebookbridge_{SEMVER_INLINE_PATTERN}-1_all\.deb",
             f"notebookbridge_{version}-1_all.deb",
         ),
         (
             ROOT_DIR / "scripts" / "verify_published_packages.py",
-            r"notebookbridge-[0-9\.]+-1\.x86_64\.rpm",
+            rf"notebookbridge-{SEMVER_INLINE_PATTERN}-1\.x86_64\.rpm",
             f"notebookbridge-{version}-1.x86_64.rpm",
         ),
         (
             ROOT_DIR / "scripts" / "verify_published_packages.py",
-            r"notebookbridge-[0-9\.]+-py3-none-any\.whl",
+            rf"notebookbridge-{SEMVER_INLINE_PATTERN}-py3-none-any\.whl",
             f"notebookbridge-{version}-py3-none-any.whl",
         ),
         (
             ROOT_DIR / "scripts" / "verify_published_packages.py",
-            r"notebookbridge-[0-9\.]+\.tar\.gz",
+            rf"notebookbridge-{SEMVER_INLINE_PATTERN}\.tar\.gz",
             f"notebookbridge-{version}.tar.gz",
         ),
         (
@@ -74,63 +205,108 @@ def audit_or_sync_versions(version: str, apply_fixes: bool = False) -> list[str]
         ),
         (
             ROOT_DIR / "tests" / "test_version.py",
-            r"synchronized to [0-9\.]+",
+            rf"synchronized to {SEMVER_INLINE_PATTERN}",
             f"synchronized to {version}",
         ),
         (
             ROOT_DIR / "tests" / "features" / "34_web_dashboard.feature",
-            r'version "[0-9\.]+"',
+            rf'version "{SEMVER_INLINE_PATTERN}"',
             f'version "{version}"',
         ),
         (
             ROOT_DIR / "README.md",
-            r"version-[0-9\.]+-blue",
+            rf"version-{SEMVER_INLINE_PATTERN}-blue",
             f"version-{version}-blue",
         ),
         (
             ROOT_DIR / "README.md",
-            r"Key Features \(v[0-9\.]+\)",
+            rf"Key Features \(v{SEMVER_INLINE_PATTERN}\)",
             f"Key Features (v{version})",
         ),
         (
             ROOT_DIR / "README.md",
-            r"Changelog \(v[0-9\.]+\)",
+            rf"Changelog \(v{SEMVER_INLINE_PATTERN}\)",
             f"Changelog (v{version})",
         ),
         (
             ROOT_DIR / "README.md",
-            r"notebookbridge_[0-9\.]+-1_all\.deb",
+            rf"notebookbridge_{SEMVER_INLINE_PATTERN}-1_all\.deb",
             f"notebookbridge_{version}-1_all.deb",
         ),
         (
             ROOT_DIR / "README.md",
-            r"notebookbridge-[0-9\.]+-1\.x86_64\.rpm",
+            rf"notebookbridge-{SEMVER_INLINE_PATTERN}-1\.x86_64\.rpm",
             f"notebookbridge-{version}-1.x86_64.rpm",
         ),
         (
             ROOT_DIR / "README.md",
-            r"notebookbridge-[0-9\.]+-py3-none-any\.whl",
+            rf"notebookbridge-{SEMVER_INLINE_PATTERN}-py3-none-any\.whl",
             f"notebookbridge-{version}-py3-none-any.whl",
         ),
         (
             ROOT_DIR / "README.md",
-            r"--tag v[0-9\.]+",
+            rf"--tag v{SEMVER_INLINE_PATTERN}",
             f"--tag v{version}",
         ),
         (
             ROOT_DIR / "README.md",
-            r"latest v[0-9\.]+ executable",
+            rf"latest v{SEMVER_INLINE_PATTERN} executable",
             f"latest v{version} executable",
         ),
         (
             ROOT_DIR / "docs" / "USER_GUIDE.md",
-            r"\(v[0-9\.]+\)",
+            rf"\(v{SEMVER_INLINE_PATTERN}\)",
             f"(v{version})",
         ),
         (
             ROOT_DIR / "docs" / "USER_GUIDE.md",
-            r"v[0-9\.]+ Capabilities",
-            f"v{version} Capabilities",
+            r"#overview--core-v[0-9a-z-]+-capabilities",
+            f"#overview--core-v{re.sub(r'[^0-9a-z_-]', '', version.lower())}-capabilities",
+        ),
+        (
+            ROOT_DIR / "docs" / "USER_GUIDE.md",
+            rf"Overview & Core v{SEMVER_INLINE_PATTERN} Capabilities",
+            f"Overview & Core v{version} Capabilities",
+        ),
+        (
+            ROOT_DIR / "docs" / "USER_GUIDE.md",
+            rf"Software Factory v{SEMVER_INLINE_PATTERN}!",
+            f"Software Factory v{version}!",
+        ),
+        (
+            ROOT_DIR / "docs" / "USER_GUIDE.md",
+            rf"notebookbridge_{SEMVER_INLINE_PATTERN}-1_all\.deb",
+            f"notebookbridge_{version}-1_all.deb",
+        ),
+        (
+            ROOT_DIR / "docs" / "USER_GUIDE.md",
+            rf"notebookbridge-{SEMVER_INLINE_PATTERN}-1\.x86_64\.rpm",
+            f"notebookbridge-{version}-1.x86_64.rpm",
+        ),
+        (
+            ROOT_DIR / "docs" / "USER_GUIDE.md",
+            rf"notebookbridge-{SEMVER_INLINE_PATTERN}-py3-none-any\.whl",
+            f"notebookbridge-{version}-py3-none-any.whl",
+        ),
+        (
+            ROOT_DIR / "docs" / "ACCEPTANCE_TESTING.md",
+            rf"notebookbridge_{SEMVER_INLINE_PATTERN}-1_all\.deb",
+            f"notebookbridge_{version}-1_all.deb",
+        ),
+        (
+            ROOT_DIR / "docs" / "ACCEPTANCE_TESTING.md",
+            rf"notebookbridge-{SEMVER_INLINE_PATTERN}-1\.x86_64\.rpm",
+            f"notebookbridge-{version}-1.x86_64.rpm",
+        ),
+        (
+            ROOT_DIR / "docs" / "ACCEPTANCE_TESTING.md",
+            rf"notebookbridge-{SEMVER_INLINE_PATTERN}-py3-none-any\.whl",
+            f"notebookbridge-{version}-py3-none-any.whl",
+        ),
+        (
+            ROOT_DIR / "docs" / "ACCEPTANCE_TESTING.md",
+            rf"--tag v{SEMVER_INLINE_PATTERN}",
+            f"--tag v{version}",
         ),
     ]
 
@@ -153,13 +329,20 @@ def audit_or_sync_versions(version: str, apply_fixes: bool = False) -> list[str]
             else:
                 errors.append(f"Out-of-sync version reference in {rel_path}")
 
-    # Verify CHANGELOG.md entry exists for canonical version
+    # Verify CHANGELOG.md milestone completeness + canonical version section
     changelog_path = ROOT_DIR / "CHANGELOG.md"
-    if changelog_path.exists():
+    if not changelog_path.exists():
+        errors.append("Target file missing: CHANGELOG.md")
+    else:
         changelog_text = changelog_path.read_text(encoding="utf-8")
-        if f"## [{version}]" not in changelog_text:
-            msg = f"CHANGELOG.md missing release section heading for version ## [{version}]"
-            errors.append(msg)
+        expected_releases = dict.fromkeys([*EXPECTED_CHANGELOG_MILESTONES, version])
+        for release_ver in expected_releases:
+            if f"## [{release_ver}]" not in changelog_text:
+                msg = f"CHANGELOG.md missing release section heading for version ## [{release_ver}]"
+                errors.append(msg)
+
+    errors.extend(_audit_affinity_headings())
+    errors.extend(_audit_active_docs())
 
     return errors
 
@@ -215,8 +398,12 @@ def main() -> int:
     version = get_canonical_version()
     print(f"Canonical project version: {version}")
 
+    if not validate_semver(version):
+        print(f"Invalid SemVer 2.0.0 canonical version: '{version}'", file=sys.stderr)
+        return 1
+
     errors = audit_or_sync_versions(version, apply_fixes=args.apply)
-    if errors and not args.apply:
+    if errors:
         print("Version Audit Failures Found:", file=sys.stderr)
         for err in errors:
             print(f"  - {err}", file=sys.stderr)

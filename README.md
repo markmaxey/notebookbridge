@@ -282,9 +282,10 @@ uv run notebookbridge bug-report \
 | `httpx` | HTTP client for remote dashboard dispatch, webhook relay, and downloads |
 | `trafilatura` / `beautifulsoup4` | HTML boilerplate removal, article extraction, and bookmark parsing |
 | `pdfplumber` / `python-docx` / `python-pptx` / `openpyxl` | Multi-format document and table parsing |
-| `pytesseract` / `pillow` | OCR text extraction from images and scanned PDFs using `Pillow` image preprocessing (grayscale, thresholding, deskew) |
+| `pytesseract` / `pillow` | OCR text extraction from images and scanned PDFs using `Pillow` image preprocessing (grayscale, contrast enhancement, binarization/thresholding) |
 | `cryptography` | Encrypted credential vault and HMAC webhook signing |
 | `tenacity` / `pyyaml` / `pysocks` | Exponential backoff retries, YAML front matter generation, and proxy transport |
+| `pyinstaller` | Native single-file executable packaging for Windows (`.exe`), macOS (`.dmg`), and Linux binaries |
 | `faster-whisper` *(optional `[stt]` extra)* | `$0.00` local audio/video Speech-to-Text fallback when native captions are unavailable |
 
 ### Supported Consuming Target Platforms

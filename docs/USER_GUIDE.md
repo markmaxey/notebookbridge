@@ -311,9 +311,10 @@ uv run notebookbridge auth --user-data-dir ~/.config/notebooklm/playwright --tim
 | `httpx` | Remote ingestion client, webhook delivery, and media download requests |
 | `trafilatura` / `beautifulsoup4` | HTML boilerplate removal and bookmark parsing |
 | `pdfplumber` / `python-docx` / `python-pptx` / `openpyxl` | Multi-format document and table parsing |
-| `pytesseract` / `pillow` | OCR text recognition from images using `Pillow` grayscale, thresholding, and deskew preprocessing |
+| `pytesseract` / `pillow` | OCR text recognition from images using `Pillow` grayscale, contrast enhancement, and binarization/thresholding preprocessing |
 | `cryptography` | Encrypted credential vault and HMAC webhook signing |
 | `tenacity` / `pyyaml` / `pysocks` | Resilient retries, Obsidian YAML front matter, and proxy support |
+| `pyinstaller` | Native single-file executable packaging for Windows (`.exe`), macOS (`.dmg`), and Linux distributions |
 | `faster-whisper` *(optional `[stt]` extra)* | `$0.00` local audio/video Speech-to-Text fallback |
 
 ### Consuming Target Platforms

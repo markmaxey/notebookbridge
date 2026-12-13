@@ -123,7 +123,7 @@ Where:
 | **2.3** | **Desktop GUI & First-Run Setup Wizard** | Guides non-technical users through initial pipeline setup and desktop configuration. | [tests/features/18_gui_wizard.feature](../../tests/features/18_gui_wizard.feature) | 26 | 5 | **5.20** | Completed (`feat/layer2-3-desktop-gui-setup-wizard` @ `6cc750f`) |
 | **2.4** | **GUI Help & Documentation Linker ([docs/USER_GUIDE.md](../USER_GUIDE.md))** | Connects desktop GUI directly to local user guide documentation and help topics. | [tests/features/20_gui_help_linker.feature](../../tests/features/20_gui_help_linker.feature) | 13 | 1 | **13.00** | Completed (`feat/layer2-4-gui-help-linker` @ `81b9fda`) |
 | **2.5** | **Universal IMAP Adapter (Gmail, AOL, Outlook, Custom)** | Ingests email messages and processes gated registration confirmation links via IMAP. | [tests/features/21_imap_adapter.feature](../../tests/features/21_imap_adapter.feature) | 16 | 3 | **5.33** | Completed (`feat/layer2-5-universal-imap-adapter` @ `c6ec6e2`) |
-| **2.6** | **Bundled Tesseract OCR & OpenCV Engine** | Extracts embedded text from scanned PDF documents and standalone image files. | [tests/features/22_ocr_engine.feature](../../tests/features/22_ocr_engine.feature) | 21 | 5 | **4.20** | Completed (`feat/layer2-6-tesseract-ocr-adapter` @ `4b088a8`) |
+| **2.6** | **Bundled Tesseract OCR & Pillow Engine** | Extracts embedded text from scanned PDF documents and standalone image files using `Pillow` preprocessing. | [tests/features/22_ocr_engine.feature](../../tests/features/22_ocr_engine.feature) | 21 | 5 | **4.20** | Completed (`feat/layer2-6-tesseract-ocr-adapter` @ `4b088a8`) |
 
 #### Gherkin Traceability Matrix
 - **Feature 2.1: Multi-Format Parsers (PDF, DOCX, PPTX, XLSX, HTML)**
@@ -166,7 +166,7 @@ Where:
     - `Scenario: Failing to find verification code in message body raises VerificationCodeNotFoundError`
     - `Scenario: Connection or authentication failure raises appropriate exceptions`
     - `Scenario: Converting email summary with attachment to SourceDocument list`
-- **Feature 2.6: Bundled Tesseract OCR & OpenCV Engine**
+- **Feature 2.6: Bundled Tesseract OCR & Pillow Engine**
   - **File:** [tests/features/22_ocr_engine.feature](../../tests/features/22_ocr_engine.feature) (`Feature: Bundled Tesseract OCR and OpenCV Engine`)
     - `Scenario: Checking OCR engine availability`
     - `Scenario: Preprocessing image bytes with grayscale and binarization`
