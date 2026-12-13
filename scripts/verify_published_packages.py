@@ -48,7 +48,7 @@ def verify_published_assets(
 
     api_url = f"https://api.github.com/repos/{repo}/releases/tags/{tag}"
     req = urllib.request.Request(api_url)
-    req.add_header("User-Agent", "NotebookBridge-Package-Verifier/3.0.0")
+    req.add_header("User-Agent", "NotebookBridge-Package-Verifier/3.2.0")
     req.add_header("Accept", "application/vnd.github.v3+json")
 
     assets_checked: list[dict[str, Any]] = []

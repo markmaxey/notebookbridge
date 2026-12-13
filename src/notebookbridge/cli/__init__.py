@@ -200,7 +200,7 @@ def handle_extract_notebook(args: argparse.Namespace) -> int:
 
 def handle_gui(args: argparse.Namespace) -> int:
     """Handle gui subcommand execution by launching the universal GUI."""
-    from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
+    from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp  # noqa: PLC0415
 
     form_factor = "MOBILE" if getattr(args, "mobile", False) else "DESKTOP"
     app = NotebookBridgeUniversalApp(form_factor=form_factor, headless=False)
@@ -225,7 +225,7 @@ def main(args: list[str] | None = None) -> int:
 
     # Auto-launch GUI if double-clicked or executed with no arguments
     if not args:
-        from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
+        from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp  # noqa: PLC0415
 
         app = NotebookBridgeUniversalApp(form_factor="DESKTOP", headless=False)
         app.run()
