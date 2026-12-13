@@ -36,15 +36,20 @@ flowchart TD
         TABLES["extractors.tables<br/>(Markdown Table Extractor)"]
     end
 
-    subgraph GUI ["Desktop GUI Layer (gui/)"]
-        WIZARD["gui.wizard<br/>(Setup Wizard)"]
+    subgraph GUI ["Universal Cross-Platform GUI Layer (gui/)"]
+        UAPP["gui.universal_app<br/>(Flet 1.1.4 6-Workspace Shell)"]
+        GSTATE["gui.state [Planned]<br/>(GuiWorkspaceState, FriendlyErrorTranslator)"]
+        PCOORD["gui.pipeline [Planned]<br/>(PipelineCoordinator, Factories)"]
+        WORKSPACES["gui.workspaces [Planned]<br/>(6 Workspace Builders)"]
+        WEBDASH["gui.web_dashboard<br/>(FastAPI + uvicorn Live UI)"]
+        WIZARD["gui.wizard & bookmark_wizard<br/>(Setup Wizard & Bookmarks)"]
         DASHBOARD["gui.dashboard<br/>(Source Inspector & Sync History)"]
         HELP_LINKER["gui.help_linker<br/>(Help Linker)"]
     end
 
     subgraph Utils ["Support Utilities Layer (utils/)"]
         DIAGNOSTICS["utils.diagnostics<br/>(Diagnostic Exporter)"]
-        PACKAGING["utils.packaging<br/>(PyInstaller Spec Generator)"]
+        PACKAGING["utils.packaging<br/>(PyInstaller Spec Generator - No desktop_app)"]
     end
 
     subgraph Domain ["Pure Core Domain Layer (domain/) -- ZERO Third-Party Dependencies"]

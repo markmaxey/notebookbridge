@@ -35,6 +35,34 @@ sequenceDiagram
 
 ---
 
+### Capability 25 GUI-Orchestrated Pipeline Workflow `[Planned]`
+
+This sequence diagram illustrates how the 6-workspace Flet GUI executes end-user workflows safely via `PipelineCoordinator` (`[Planned]`), streaming live updates through `HardenedEventHub` to both Flet and `WebDashboard`.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User as GUI User (Desktop / Mobile)
+    participant UI as Flet 6-Workspace Shell
+    participant Coord as PipelineCoordinator [Planned]
+    participant Hub as HardenedEventHub
+    participant Web as WebDashboard (WS /status)
+    participant Backend as Parsers / Pruning / Consolidation / TargetProvider
+
+    User->>UI: Click Execute Sync Pipeline
+    UI->>Coord: run_background_task(run_ingestion)
+    Coord->>Hub: publish_sync(stage_progress, 10%)
+    Hub-->>Web: call_soon_threadsafe -> WS JSON frame
+    Coord->>Backend: Parse, Scrub, Prune, Cluster & Consolidate
+    Backend-->>Coord: ConsolidatedSource bundles
+    Coord->>Backend: Upload via TargetProvider & save AtomicJsonStateRepository
+    Coord->>Hub: publish_sync(stage_progress, 100%)
+    Hub-->>UI: Update ProgressBar & Stage Status Label
+    Hub-->>Web: Broadcast completion event to Chromium DOM
+```
+
+---
+
 ## Workflow Step Summary
 
 1. **Pre-Flight Environment Check:** `PreflightValidator` checks disk space (>1GB), network reachability, Playwright browser status, and PII email format (`user@example.com`, `user2@example.com`).

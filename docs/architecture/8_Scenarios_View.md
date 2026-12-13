@@ -52,13 +52,28 @@ flowchart LR
         UC38("Execute Opt-In Multi-Source Live Google Canary Probe [Planned]")
     end
 
-    subgraph Layer14Cases ["Capability 14 Planned Use Cases"]
-        UC30("Trigger Audio Overview & Host Profile Customization [Planned]")
-        UC31("Download Audio Studio MP3 & Transcript [Planned]")
-        UC32("Verify Citation Lineage Graph [Planned]")
+    subgraph Layer14Cases ["Capability 14 Use Cases"]
+        UC30("Trigger Audio Overview & Host Profile Customization")
+        UC31("Download Audio Studio MP3 & Transcript")
+        UC32("Verify Citation Lineage Graph")
+    end
+
+    subgraph Cap25Cases ["Capability 25 Planned Use Cases"]
+        UC39("Navigate 6-Workspace Flet GUI on Desktop and Mobile [Planned]")
+        UC40("Run Setup, Bookmarks, Presets, Vault & Multi-Account Flows [Planned]")
+        UC41("Ingest Multi-Format, OCR, Web, IMAP, Cloud & Media/STT via GUI [Planned]")
+        UC42("Configure Pruning, Clustering, Compaction, Targets & Webhooks [Planned]")
+        UC43("Monitor Live Progress, Tray, Extractor, State & Diagnostics + WebDashboard [Planned]")
+        UC44("Verify Control-Tree BDD & Playwright Chromium Browser E2E [Planned]")
     end
 
     User --> UC1
+    User --> UC39
+    User --> UC40
+    User --> UC41
+    User --> UC42
+    User --> UC43
+    Admin --> UC44
     User --> UC2
     User --> UC3
     User --> UC5

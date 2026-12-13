@@ -26,9 +26,10 @@ flowchart LR
             PLAYWRIGHT_PROC["Playwright / Chromium Subprocess<br/>[Planned]"]
         end
 
-        subgraph DesktopUI ["Desktop UX Subsystem [Planned]"]
-            TRAY_PROC["System Tray Daemon<br/>[Planned] (pystray)"]
-            WIZARD_UI["Setup Wizard & Dashboards<br/>[Planned] (CustomTkinter)"]
+        subgraph DesktopUI["Universal GUI & Live WebDashboard Subsystem [Cap 24/25]"]
+            TRAY_PROC["System Tray Daemon<br/>(pystray / TrayScheduler)"]
+            FLET_UI["Flet 1.1.4 6-Workspace GUI<br/>(Desktop / Mobile / FLET_APP_WEB) [Planned]"]
+            WEB_DASH["WebDashboard ASGI Server<br/>(uvicorn + WS /status + WS /metrics) [Planned]"]
         end
     end
 
@@ -57,7 +58,8 @@ flowchart LR
     CLI_PROC -.->|TLS IMAP Protocol| IMAP_SERVERS
     CLI_PROC -.->|Optional Backup Sync| CLOUD_MIRROR
     TRAY_PROC -.->|IPC Schedule| CLI_PROC
-    WIZARD_UI -.-> CLI_PROC
+    FLET_UI -.->|Direct Python / EventHub| DOMAIN_SVC
+    FLET_UI -.->|In-Process Thread| WEB_DASH
 
     %% Styling
     classDef runtimeStyle fill:#1d3557,stroke:#457b9d,color:#fff,stroke-width:1px;
@@ -65,9 +67,9 @@ flowchart LR
     classDef plannedStyle fill:#333333,stroke:#666666,color:#aaa,stroke-dasharray: 5 5;
     classDef externalStyle fill:#4a4e69,stroke:#9a8c98,color:#fff,stroke-width:1px;
 
-    class CLI_PROC,DOMAIN_SVC,JSON_REPO runtimeStyle;
+    class CLI_PROC,DOMAIN_SVC,JSON_REPO,TRAY_PROC runtimeStyle;
     class STATE_FILE,TMP_FILE,INPUT_DOCS,LOGS storageStyle;
-    class PLAYWRIGHT_PROC,TRAY_PROC,WIZARD_UI plannedStyle;
+    class PLAYWRIGHT_PROC,FLET_UI,WEB_DASH plannedStyle;
     class GOOGLE_NLM,IMAP_SERVERS,CLOUD_MIRROR externalStyle;
 ```
 

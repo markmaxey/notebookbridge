@@ -21,53 +21,82 @@
 - **Static Type Checking:** `ty` (`uv run ty check`)
 - **Linting & Formatting:** `ruff` (`uv run ruff check .`, `uv run ruff format --check .`)
 - **Testing & Coverage:** `pytest`, `pytest-cov` (>= 80% coverage requirement)
-- **Key External Runtime Libraries:** `playwright` (Web automation), `tenacity` (Retries), `trafilatura` (Boilerplate removal), `pdfplumber` / `python-docx` (Parsers), `pytesseract` / `opencv-python` (OCR engine), `pystray` (System tray scheduler).
+- **Key External Runtime Libraries:** `flet` + `flet-web` (Cross-Platform Universal GUI), `fastapi` + `uvicorn` (Live WebDashboard), `playwright` (Web automation & `@pytest.mark.gui_e2e` browser E2E), `tenacity` (Retries), `trafilatura` (Boilerplate removal), `pdfplumber` / `python-docx` / `python-pptx` / `openpyxl` (Parsers), `pytesseract` / `pillow` (OCR engine).
 
-## Project Structure (`src/notebooklm/`)
+## Project Structure ([src/notebookbridge/](../../src/notebookbridge/))
 
-```
-src/notebooklm/
+```text
+src/notebookbridge/
 ├── __init__.py
-├── py.typed
-├── cli.py                     # Entrypoint CLI dispatcher
-├── cli/                       # Entrypoint & Bug Reporter
+├── cli/                       # Entrypoint Dispatcher & Bug Reporter
+│   ├── __init__.py            # test-health, consolidate, sync-state, bug-report, extract-notebook, gui, web-dashboard [Planned]
+│   ├── __main__.py
 │   └── bug_reporter.py        # 1-Click PII-Scrubbed GitHub Bug Reporter
 ├── packaging/                 # Package Distribution & SBOM Generation
 │   ├── sbom.py                # SPDX 2.3 JSON SBOM Generator
 │   └── distribution.py        # Distribution Matrix Inspector & Spec Generator
-├── presets/                   # Workflow Presets & Viral Share Engine
+├── presets/                   # Workflow Presets, Team Vault & Viral Share Engine
 │   ├── library.py             # Preset Library & Built-in Workflows
+│   ├── encrypted_vault.py     # Encrypted Team Vault & RBAC
 │   └── virality.py            # URL-encoded Preset Share Engine & Badge Snippets
 ├── domain/                    # Pure Domain Layer (Zero third-party imports)
 │   ├── models.py              # Core entities & VOs
 │   ├── state.py               # IngestionState & StateRepository Protocol
+│   ├── target.py              # TargetProvider Protocol
+│   ├── audio_studio.py        # PodcastHostProfile, AudioOverviewRequest, Artifacts
+│   ├── citation_lineage.py    # SourceLineageGraph
 │   └── exceptions.py          # Domain Exceptions
 ├── services/                  # Business Logic & Core Domain Services
 │   ├── consolidation.py       # ConsolidationService
-│   ├── validation.py          # PreflightValidator
+│   ├── validation.py          # PreflightValidator (+ check_session_health [Planned])
 │   ├── policy.py              # EthicalCrawlingPolicy
 │   ├── resilience.py          # Tenacity Retry Policies
 │   ├── checkpoint.py          # Checkpoint & Recovery
-│   └── event_hub.py           # Pipeline Event Hub & Subscriber Hub
+│   ├── session_recovery.py    # Resumable Session Checkpoints
+│   ├── pruning_service.py     # SourcePruningEngine & ContentLossGuardrail
+│   ├── semantic_clustering.py # SemanticClusteringEngine
+│   ├── notebook_compaction.py # SingleNotebookCompactionEngine & LocalNotebookExporter
+│   ├── notebook_consolidation.py # MultiNotebookConsolidationEngine
+│   ├── resource_recommender.py   # ResourceRecommendationEngine
+│   ├── audio_studio_service.py   # AudioStudioService
+│   ├── audio_downloader.py       # AudioDownloaderService & AudioSTTFallbackPipeline
+│   ├── citation_service.py       # CitationVerificationService
+│   ├── event_hub.py              # Pipeline Event Hub
+│   └── hardened_event_hub.py     # Thread/Async HardenedEventHub (+ call_soon_threadsafe [Planned])
 ├── extractors/                # Multi-Format Parsers & Vault Exporters
 │   ├── parsers.py             # PDF, DOCX, PPTX, XLSX, HTML, TXT Parsers
 │   ├── obsidian.py            # Obsidian Vault Markdown & Wikilink Exporter
+│   ├── media.py               # MediaTranscriptExtractor (YouTube, Vimeo, Apple Podcasts)
+│   ├── recursive_url_crawler.py # RecursiveUrlCrawler
+│   ├── boilerplate_filter.py  # BoilerplateFilter
 │   └── html_cleaner.py        # Trafilatura HTML & RSS cleaner
 ├── adapters/                  # Infrastructure & Automation Adapters
+│   ├── atomic_json_state.py   # AtomicJsonStateRepository
 │   ├── json_state.py          # JsonStateRepository
+│   ├── target_provider.py     # NotebookLM, AnythingLLM, LocalRAG TargetProviders
 │   ├── playwright_gateway.py  # Playwright NotebookLM Gateway
 │   ├── dynamic_scraper.py     # Playwright Web Crawler
 │   ├── imap_adapter.py        # Universal IMAP Adapter
-│   ├── ocr_engine.py          # Tesseract OCR & OpenCV Adapter
-│   ├── tray_scheduler.py      # System Tray Scheduler
-│   ├── cloud_sync.py          # Optional Cloud Sync
-│   └── web_clipper.py         # Lightweight Web Clipper Endpoint
-├── gui/                       # Desktop & Web Dashboards
-│   ├── wizard.py              # First-Run Setup Wizard
+│   ├── gmail_scraper.py       # Gmail Attachment Scraper
+│   ├── cloud_storage.py       # Google Drive, OneDrive, Dropbox Scrapers
+│   ├── ocr_engine.py          # Tesseract OCR & Image Preprocessor
+│   ├── tray_scheduler.py      # System Tray Scheduler & Status Icon Monitor
+│   ├── cloud_sync.py          # Multi-Account Profile Gateway & Cloud Sync
+│   ├── webhook_relay.py       # HMAC-Signed Webhook Relay Hub
+│   ├── web_clipper.py         # Lightweight Web Clipper Endpoint
+│   └── web/routers/           # FastAPI WebSocket & Metrics Routers
+├── gui/                       # Universal Flet GUI & Remote WebDashboard
+│   ├── universal_app.py       # Canonical Flet 1.1.4 6-Workspace Shell
+│   ├── state.py               # GuiWorkspaceState, WorkspaceName, FriendlyErrorTranslator [Planned]
+│   ├── pipeline.py            # PipelineCoordinator & Target/Audio Factories [Planned]
+│   ├── workspaces/            # 6 Modular Workspace Builders [Planned]
+│   ├── web_dashboard.py       # FastAPI + uvicorn Live WebDashboard UI
+│   ├── wizard.py              # First-Run Setup Wizard Controller
+│   ├── bookmark_wizard.py     # Visual Setup Wizard & Bookmark Importer
 │   ├── dashboard.py           # Source Inspector & Sync History Dashboard
-│   ├── web_dashboard.py       # FastAPI Web Dashboard & WebSockets Event Stream
 │   └── help_linker.py         # Documentation Help Linker
 └── utils/                     # Diagnostic & Packaging Utilities
-    ├── diagnostics.py         # Diagnostic Bundle Exporter
+    ├── diagnostics.py         # Diagnostic Bundle Exporter & PII Sanitizer
+    ├── metadata.py            # ContextMetadata Extractor
     └── packaging.py           # PyInstaller Specification Generator
 ```

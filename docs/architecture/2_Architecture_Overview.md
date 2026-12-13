@@ -2,51 +2,56 @@
 
 ## System Context Diagram (C4 Level 1)
 
-The System Context diagram illustrates how the `notebooklm` ingestion pipeline interacts with users, target data sources, and external cloud services.
+The System Context diagram illustrates how the [src/notebookbridge/](../../src/notebookbridge/) ingestion software factory interacts with desktop/mobile GUI users, CLI operators, target data sources, and external AI/cloud backends.
 
 ```mermaid
 graph TB
-    User["User / Research Team"]
-    System["NotebookLM Ingestion Software Factory<br/>(src/notebooklm)"]
-    NotebookLM["Google NotebookLM Web UI<br/>(External Service)"]
-    WebSources["External Web / Feeds / Gated Sites<br/>(HTTP / RSS / IMAP)"]
-    LocalVault["Local Markdown Archive / Obsidian Vault"]
+    User["User / Research Team<br/>(Desktop, Mobile, Browser)"]
+    System["NotebookBridge Universal Software Factory<br/>(src/notebookbridge)"]
+    NotebookLM["Google NotebookLM / AnythingLLM / LocalRAG<br/>(Target Backends)"]
+    WebSources["External Web / Feeds / IMAP / Media / Cloud<br/>(HTTP / RSS / IMAPS)"]
+    LocalVault["Local Markdown Archive / Obsidian Vault<br/>& state.json"]
 
-    User -->|Configures jobs / launches GUI| System
-    System -->|Automates source uploads via Playwright| NotebookLM
-    System -->|Crawls pages & verifies gated registration| WebSources
-    System -->|Exports consolidated Markdown & state.json| LocalVault
+    User -->|Runs Flet 6-Workspace GUI, WebDashboard, or CLI| System
+    System -->|Uploads consolidated bundles via TargetProvider| NotebookLM
+    System -->|Crawls pages, feeds, email, & media| WebSources
+    System -->|Exports Obsidian Markdown, audio, & state.json| LocalVault
 ```
 
 ---
 
 ## Container Architecture (C4 Level 2)
 
-The Container diagram depicts the high-level boundary containers and execution environments within the software factory.
+The Container diagram depicts the high-level boundary containers and execution environments within the software factory, including the Capability 25 `[Planned]` 6-workspace Flet GUI shell and live `WebDashboard` server.
 
 ```mermaid
 graph TB
-    subgraph Client Environment
-        CLI["NotebookLM CLI / GUI Launcher<br/>(cli.py / gui/)"]
-        DomainCore["Core Ingestion Engine<br/>(domain/ & services/)"]
-        StateStore["JsonStateRepository<br/>(state.json)"]
-        Diagnostics["Diagnostic Support Exporter<br/>(utils/diagnostics.py)"]
+    subgraph ClientEnv["Client Environment (Desktop / Mobile / Localhost)"]
+        CLI["NotebookBridge CLI Dispatcher<br/>(cli/__init__.py)"]
+        FletGUI["Flet 1.1.4 6-Workspace Universal GUI<br/>(gui/universal_app.py + workspaces/ [Planned])"]
+        WebDash["Live WebDashboard ASGI Server<br/>(gui/web_dashboard.py + uvicorn [Planned])"]
+        DomainCore["Core Ingestion, Compaction & Studio Services<br/>(domain/ & services/)"]
+        StateStore["AtomicJsonStateRepository<br/>(state.json)"]
+        Diagnostics["Diagnostic Exporter & Bug Reporter<br/>(utils/diagnostics.py & cli/bug_reporter.py)"]
     end
 
     subgraph AdaptersLayer["Adapters & Extractor Layer"]
-        Scraper["Dynamic Web Scraper<br/>(adapters/dynamic_scraper.py)"]
-        Parsers["Multi-Format Extractor Engine<br/>(extractors/)"]
-        OCR["Tesseract OCR & OpenCV Engine<br/>(adapters/ocr_engine.py)"]
-        Gateway["Playwright Gateway Adapter<br/>(adapters/playwright_gateway.py)"]
-        IMAP["Universal IMAP Adapter<br/>(adapters/imap_adapter.py)"]
-        Gmail["Gmail Attachment Scraper<br/>(adapters/gmail_scraper.py)"]
+        Scraper["Dynamic & Recursive Web Scrapers<br/>(dynamic_scraper.py / recursive_url_crawler.py)"]
+        Parsers["Multi-Format & Media Extractors<br/>(extractors/parsers.py & media.py)"]
+        OCR["Tesseract OCR Engine<br/>(adapters/ocr_engine.py)"]
+        Gateway["TargetProvider & Playwright Gateways<br/>(target_provider.py / playwright_gateway.py)"]
+        IMAP["Universal IMAP & Gmail Adapters<br/>(imap_adapter.py / gmail_scraper.py)"]
         CloudStorage["Cloud Storage Scrapers<br/>(adapters/cloud_storage.py)"]
         Scheduler["System Tray Scheduler<br/>(adapters/tray_scheduler.py)"]
-        CloudSync["Cloud Sync Gateway<br/>(adapters/cloud_sync.py)"]
+        CloudSync["Multi-Account & Cloud Sync<br/>(adapters/cloud_sync.py)"]
     end
 
+    CLI --> FletGUI
+    CLI --> WebDash
     CLI --> DomainCore
-    CLI --> Diagnostics
+    FletGUI --> DomainCore
+    FletGUI -->|In-process Server & Shared EventHub| WebDash
+    FletGUI --> Diagnostics
     DomainCore --> StateStore
     DomainCore --> Parsers
     DomainCore --> Scraper

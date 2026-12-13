@@ -252,3 +252,34 @@ sequenceDiagram
         Engine->>Engine: Record checkpoint error & mark source failed
     end
 ```
+
+---
+
+## 7. Event-Loop-Safe Flet GUI Background Execution & Thread-Safe Event Bridge `[Planned - Cap 25]`
+
+Because `DynamicWebScraper` and `PlaywrightNotebookLMGateway` use `sync_playwright()` while Flet runs an active `asyncio` event loop, `PipelineCoordinator` offloads all blocking workspace actions to worker threads and bridges `HardenedEventHub` events safely back to `WebDashboard` WebSocket queues.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User as Flet Desktop/Web User
+    participant WS as Workspace Control Callback
+    participant Coord as PipelineCoordinator [Planned]
+    participant Worker as Worker Thread (asyncio.to_thread)
+    participant Hub as HardenedEventHub [Planned Bridge]
+    participant WSQ as WebDashboard WS Queue
+
+    User->>WS: Click Action (Crawl / Prune / Sync / Studio)
+    WS->>Coord: run_background_task(fn)
+    alt Active Flet Event Loop
+        Coord->>Worker: Schedule via page.run_task + asyncio.to_thread
+        Worker->>Hub: publish_sync(PipelineEvent)
+        Hub->>WSQ: loop.call_soon_threadsafe(queue.put_nowait, event)
+        Worker-->>Coord: Return result or DomainError
+        Coord->>WS: Update Flet controls or FriendlyErrorTranslator banner
+    else Headless / Synchronous Tier 1 Test
+        Coord->>Coord: Execute fn inline deterministically
+        Coord->>Hub: publish_sync(PipelineEvent)
+        Coord-->>WS: Return result immediately
+    end
+```
