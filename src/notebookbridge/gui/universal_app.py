@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from typing import Any, Final
 
 import flet as ft
@@ -31,6 +32,9 @@ VIEW_ICONS: Final[dict[str, ft.IconData]] = {
 NAVIGATION_STYLE_SIDE_DRAWER: Final[str] = "SIDE_DRAWER"
 NAVIGATION_STYLE_BOTTOM_NAV_BAR: Final[str] = "BOTTOM_NAV_BAR"
 
+FILTER_CATEGORIES: Final[list[str]] = ["All", "Web", "PDF", "Media", "Email"]
+MAX_INSPECT_FILE_SIZE: Final[int] = 1_000_000
+
 
 class NotebookBridgeUniversalApp:
     """Adaptive cross-platform Flet UI application for NotebookBridge."""
@@ -53,6 +57,11 @@ class NotebookBridgeUniversalApp:
         self._active_view: str = self._views[0]
         self._page: ft.Page | None = None
         self._content_container: ft.Container | None = None
+
+        # Source discovery & checklist matrix state (Feature 24.2)
+        self._candidate_sources: list[dict[str, Any]] = []
+        self._active_category_filter: str = "All"
+        self._search_query: str = ""
 
     def get_navigation_style(self) -> str:
         """Return the navigation shell style for the configured form factor."""
@@ -80,6 +89,306 @@ class NotebookBridgeUniversalApp:
     def get_active_view_title(self) -> str:
         """Return the title of the currently active view."""
         return self._active_view
+
+    # --- Feature 24.2: Candidate Source Discovery & Checklist Matrix ---
+
+    def load_candidate_sources_from_path(self, source_path: str) -> None:
+        """Scan candidate sources from a local directory or path.
+
+        Args:
+            source_path: Target directory or file path string.
+        """
+        path = Path(source_path)
+        found_sources: list[dict[str, Any]] = []
+
+        if path.exists() and path.is_dir():
+            files = [p for p in path.iterdir() if p.is_file()]
+            for idx, p in enumerate(files, start=1):
+                ext = p.suffix.lower()
+                file_type = (
+                    "pdf"
+                    if ext == ".pdf"
+                    else "web"
+                    if ext in (".html", ".url")
+                    else "email"
+                    if ext in (".eml", ".msg")
+                    else "media"
+                    if ext in (".mp3", ".mp4", ".m4a")
+                    else "doc"
+                )
+                word_count = (
+                    len(p.read_text(encoding="utf-8", errors="ignore").split())
+                    if p.stat().st_size < MAX_INSPECT_FILE_SIZE
+                    else 1000
+                )
+                found_sources.append(
+                    {
+                        "id": f"doc_{idx}",
+                        "title": p.name,
+                        "file_type": file_type,
+                        "word_count": max(word_count, 100),
+                        "selected": True,
+                        "path_or_url": str(p),
+                        "content_preview": f"Content preview for {p.name}",
+                    }
+                )
+
+        if not found_sources:
+            # Fallback mock candidate loading when directory is empty or missing
+            self.populate_mock_candidate_sources(3)
+        else:
+            self._candidate_sources = found_sources
+            self._update_ui()
+
+    def populate_mock_candidate_sources(self, count: int) -> None:
+        """Populate candidate sources with generic mock items.
+
+        Args:
+            count: Number of mock items to generate.
+        """
+        types = ["pdf", "web", "email", "media"]
+        self._candidate_sources = [
+            {
+                "id": f"doc_{i + 1}",
+                "title": f"Candidate Source {i + 1}",
+                "file_type": types[i % len(types)],
+                "word_count": (i + 1) * 750,
+                "selected": True,
+                "path_or_url": f"/mock/path/doc_{i + 1}.txt",
+                "content_preview": f"Mock content preview for candidate source {i + 1}.",
+            }
+            for i in range(count)
+        ]
+        self._update_ui()
+
+    def populate_typed_candidate_sources(self) -> None:
+        """Populate candidate sources with explicit mixed PDF, Web, Email, and Media items."""
+        self._candidate_sources = [
+            {
+                "id": "doc_pdf",
+                "title": "Annual_Report.pdf",
+                "file_type": "pdf",
+                "word_count": 3400,
+                "selected": True,
+                "path_or_url": "/docs/Annual_Report.pdf",
+                "content_preview": "PDF report content preview.",
+            },
+            {
+                "id": "doc_web",
+                "title": "TechCrunch Article",
+                "file_type": "web",
+                "word_count": 1200,
+                "selected": True,
+                "path_or_url": "https://techcrunch.com/article",
+                "content_preview": "Web article content preview.",
+            },
+            {
+                "id": "doc_email",
+                "title": "Project Update Email",
+                "file_type": "email",
+                "word_count": 450,
+                "selected": True,
+                "path_or_url": "mailto:update@example.com",
+                "content_preview": "Email thread content preview.",
+            },
+            {
+                "id": "doc_media",
+                "title": "Podcast Episode 42 Transcript",
+                "file_type": "media",
+                "word_count": 5600,
+                "selected": True,
+                "path_or_url": "/media/podcast_ep42.mp3",
+                "content_preview": "Audio transcript preview.",
+            },
+        ]
+        self._update_ui()
+
+    def get_candidate_sources(self) -> list[dict[str, Any]]:
+        """Return all loaded candidate sources."""
+        return list(self._candidate_sources)
+
+    def get_selected_candidate_count(self) -> int:
+        """Return total number of currently selected candidate items."""
+        return sum(1 for item in self._candidate_sources if item.get("selected"))
+
+    def select_all_candidates(self) -> None:
+        """Select all candidate sources in the matrix."""
+        for item in self._candidate_sources:
+            item["selected"] = True
+        self._update_ui()
+
+    def deselect_all_candidates(self) -> None:
+        """Deselect all candidate sources in the matrix."""
+        for item in self._candidate_sources:
+            item["selected"] = False
+        self._update_ui()
+
+    def toggle_candidate_selection(self, candidate_id: str) -> None:
+        """Toggle selection state for a single candidate by ID.
+
+        Args:
+            candidate_id: Unique candidate item identifier.
+        """
+        for item in self._candidate_sources:
+            if item.get("id") == candidate_id:
+                item["selected"] = not item.get("selected", False)
+                break
+        self._update_ui()
+
+    def apply_category_filter(self, category: str) -> None:
+        """Apply active category filter chip.
+
+        Args:
+            category: Category name e.g. "All", "Web", "PDF", "Media", "Email".
+        """
+        self._active_category_filter = category
+        self._update_ui()
+
+    def set_search_filter(self, query: str) -> None:
+        """Set search query string filter.
+
+        Args:
+            query: Search query text.
+        """
+        self._search_query = query
+        self._update_ui()
+
+    def get_visible_candidate_sources(self) -> list[dict[str, Any]]:
+        """Return candidate sources matching current category and search filters."""
+        cat_lower = self._active_category_filter.strip().lower()
+        query_lower = self._search_query.strip().lower()
+
+        visible: list[dict[str, Any]] = []
+        for item in self._candidate_sources:
+            item_type = str(item.get("file_type", "")).lower()
+
+            # Category match
+            if cat_lower not in ("all", item_type):
+                continue
+
+            # Search query match
+            if query_lower:
+                title = str(item.get("title", "")).lower()
+                cid = str(item.get("id", "")).lower()
+                path = str(item.get("path_or_url", "")).lower()
+                if query_lower not in title and query_lower not in cid and query_lower not in path:
+                    continue
+
+            visible.append(item)
+        return visible
+
+    # --- UI Layout & Navigation Engine ---
+
+    def _build_source_checklist_view(self) -> ft.Control:
+        """Build the Flet UI control tree for the Source Checklist matrix view."""
+        chip_controls: list[ft.Control] = []
+        for cat in FILTER_CATEGORIES:
+            is_selected = self._active_category_filter.lower() == cat.lower()
+            chip_controls.append(
+                ft.Chip(
+                    label=ft.Text(f"[{cat}]" if is_selected else cat),
+                    selected=is_selected,
+                    on_select=lambda _e, category=cat: self.apply_category_filter(category),
+                )
+            )
+
+        category_row = ft.Row(controls=chip_controls, scroll=ft.ScrollMode.AUTO)
+
+        search_field = ft.TextField(
+            label="Search sources...",
+            value=self._search_query,
+            on_change=lambda e: self.set_search_filter(e.control.value or ""),
+            expand=True,
+        )
+
+        select_all_btn = ft.FilledButton(
+            "Select All",
+            icon=ft.Icons.CHECK_BOX,
+            on_click=lambda _: self.select_all_candidates(),
+        )
+        deselect_all_btn = ft.OutlinedButton(
+            "Deselect All",
+            icon=ft.Icons.CHECK_BOX_OUTLINE_BLANK,
+            on_click=lambda _: self.deselect_all_candidates(),
+        )
+
+        total = len(self._candidate_sources)
+        selected_cnt = self.get_selected_candidate_count()
+        counter_text = ft.Text(f"Selected: {selected_cnt} / {total}", weight=ft.FontWeight.BOLD)
+
+        action_row = ft.Row(
+            controls=[select_all_btn, deselect_all_btn, counter_text],
+            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+        )
+
+        visible_items = self.get_visible_candidate_sources()
+        checklist_rows: list[ft.Control] = []
+
+        if not visible_items:
+            checklist_rows.append(ft.Text("No candidate sources found.", italic=True))
+        else:
+            for item in visible_items:
+                cid = str(item.get("id"))
+                title = str(item.get("title"))
+                file_type = str(item.get("file_type")).upper()
+                word_count = item.get("word_count", 0)
+                is_checked = bool(item.get("selected", False))
+
+                chk = ft.Checkbox(
+                    label=f"{title} [{file_type}] (~{word_count} words)",
+                    value=is_checked,
+                    on_change=lambda _e, candidate_id=cid: self.toggle_candidate_selection(
+                        candidate_id
+                    ),
+                )
+                preview_btn = ft.IconButton(
+                    icon=ft.Icons.PREVIEW,
+                    tooltip="Preview Source Content",
+                    on_click=lambda _e, source_item=item: self._show_preview_dialog(source_item),
+                )
+                item_row = ft.Row(
+                    controls=[chk, preview_btn],
+                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                )
+                checklist_rows.append(item_row)
+
+        list_container = ft.Column(controls=checklist_rows, scroll=ft.ScrollMode.AUTO, expand=True)
+
+        return ft.Column(
+            controls=[
+                ft.Text("Candidate Source Discovery Checklist", size=20, weight=ft.FontWeight.BOLD),
+                search_field,
+                category_row,
+                action_row,
+                ft.Divider(),
+                list_container,
+            ],
+            expand=True,
+        )
+
+    def _show_preview_dialog(self, item: dict[str, Any]) -> None:
+        """Show content preview modal dialog for a selected source item."""
+        if self._page is None:
+            return
+
+        title = str(item.get("title", "Source Preview"))
+        preview_text = str(item.get("content_preview", "No preview content available."))
+
+        dialog = ft.AlertDialog(
+            title=ft.Text(title),
+            content=ft.Text(preview_text),
+            actions=[
+                ft.TextButton("Close", on_click=lambda _e: self._close_dialog(dialog)),
+            ],
+        )
+        self._page.overlay.append(dialog)
+        dialog.open = True
+        self._page.update()
+
+    def _close_dialog(self, dialog: ft.AlertDialog) -> None:
+        dialog.open = False
+        if self._page is not None:
+            self._page.update()
 
     def main(self, page: ft.Page) -> None:
         """Flet entrypoint method for building the application layout.
@@ -121,9 +430,15 @@ class NotebookBridgeUniversalApp:
             )
             page.navigation_bar = nav_bar
 
+        if self._active_view == "Source Checklist":
+            content = self._build_source_checklist_view()
+        else:
+            content = ft.Text(f"View: {self._active_view}", size=24)
+
         self._content_container = ft.Container(
-            content=ft.Text(f"View: {self._active_view}", size=24),
+            content=content,
             padding=20,
+            expand=True,
         )
         page.add(self._content_container)
 
@@ -147,7 +462,10 @@ class NotebookBridgeUniversalApp:
 
     def _update_ui(self) -> None:
         if self._page is not None and self._content_container is not None:
-            self._content_container.content = ft.Text(f"View: {self._active_view}", size=24)
+            if self._active_view == "Source Checklist":
+                self._content_container.content = self._build_source_checklist_view()
+            else:
+                self._content_container.content = ft.Text(f"View: {self._active_view}", size=24)
             self._page.update()
 
 
