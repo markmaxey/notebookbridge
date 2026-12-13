@@ -166,7 +166,7 @@ def _start_http_server(
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
             _ = (format, args)
 
-        def do_GET(self) -> None:  # noqa: N802
+        def _handle_get(self) -> None:
             entry = self.routes_map.get(self.path)
             if entry is None:
                 self.send_response(404)
@@ -179,6 +179,8 @@ def _start_http_server(
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+
+    setattr(_FixtureHandler, "do_GET", _FixtureHandler._handle_get)  # noqa: B010, SLF001
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), _FixtureHandler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -381,9 +383,9 @@ def then_verify_multiformat_candidates(context: dict[str, Any]) -> None:
         assert doc.metadata.file_format.startswith(".")
 
     checkbox_labels = [
-        c.label for c in _walk_controls(page) if isinstance(c, ft.Checkbox) and c.label
+        str(c.label) for c in _walk_controls(page) if isinstance(c, ft.Checkbox) and c.label
     ]
-    assert any("gamma.pdf" in lbl or "Untitled PDF Document" in lbl for lbl in checkbox_labels)
+    assert any("gamma" in lbl and "[PDF]" in lbl for lbl in checkbox_labels)
     assert any("eta_scan.png" in lbl for lbl in checkbox_labels)
 
 
@@ -438,7 +440,7 @@ def given_http_crawl_fixture(context: dict[str, Any], tmp_path: Path) -> None:
     context["crawl_base_url"] = base_url
 
     app, _page = _mount_app(context, tmp_path)
-    app._dynamic_page_factory = _LocalHttpDynamicPage  # type: ignore[attr-defined]  # noqa: SLF001
+    setattr(app, "_dynamic_page_factory", _LocalHttpDynamicPage)  # noqa: B010
 
 
 @when('the user runs dynamic and recursive web crawling from the "Sources & Discovery" workspace')
@@ -556,6 +558,7 @@ def given_imap_and_cloud_fixtures(context: dict[str, Any], tmp_path: Path) -> No
     'in "Sources & Discovery"'
 )
 def when_ingest_imap_and_cloud(context: dict[str, Any]) -> None:
+    app: NotebookBridgeUniversalApp = context["app"]
     page: ft.Page = context["page"]
     try:
         _set_textfield(page, "Cloud Storage / Web Clipper URL", context["cloud_url"])
@@ -567,9 +570,30 @@ def when_ingest_imap_and_cloud(context: dict[str, Any]) -> None:
         _set_textfield(page, "IMAP Folder", "INBOX")
         _set_checkbox(page, "Extract Email Attachments", value=True)
         _click_button(page, "Fetch IMAP Emails")
+
+        _set_textfield(page, "Web Clipper Port", "0")
+        _click_button(page, "Start Web Clipper")
+        ws_discovery = app._workspaces[WorkspaceName.SOURCES_DISCOVERY.value]  # noqa: SLF001
+        clipper = getattr(ws_discovery, "_clipper_endpoint", None)
+        assert clipper is not None
+        assert clipper.is_running()
+        try:
+            clip_resp = httpx.post(
+                f"http://127.0.0.1:{clipper.port}/api/clip",
+                json={
+                    "url": "https://clipped.example.org/note",
+                    "title": "Clipped Architecture Note",
+                    "content": "<p>Clipped HTML body from browser extension.</p>",
+                },
+                timeout=3.0,
+            )
+            assert clip_resp.status_code == 200
+            _click_button(page, "Drain Web Clipper")
+        finally:
+            _click_button(page, "Stop Web Clipper")
     finally:
         scraper_cls = context.get("cloud_scraper_cls")
-        if scraper_cls in CloudStorageFactory._scrapers:  # noqa: SLF001
+        if scraper_cls is not None and scraper_cls in CloudStorageFactory._scrapers:  # noqa: SLF001
             CloudStorageFactory._scrapers.remove(scraper_cls)  # noqa: SLF001
 
 
@@ -585,8 +609,10 @@ def then_verify_imap_and_cloud_candidates(context: dict[str, Any]) -> None:
     assert "Quarterly Architecture Digest" in titles
     assert "benchmark_notes.txt" in titles
     assert "Cloud Roadmap Brief" in titles
+    assert "Clipped Architecture Note" in titles
     assert "Benchmark latency decreased by 42 percent." in contents
     assert "multi-target sync roadmap" in contents
+    assert "Clipped HTML body from browser extension." in contents
 
 
 # --- Scenario 4 ---
@@ -597,12 +623,11 @@ def then_verify_imap_and_cloud_candidates(context: dict[str, Any]) -> None:
     "lacking native captions"
 )
 def given_local_media_fixtures(context: dict[str, Any], tmp_path: Path) -> None:
-    server, base_url = _start_http_server(
-        {
-            "/audio/ep2.mp3": (200, "audio/mpeg", b"ID3-FAKE-AUDIO-STREAM"),
-            "/podcast.xml": (200, "application/rss+xml; charset=utf-8", b""),
-        }
-    )
+    routes: dict[str, tuple[int, str, bytes]] = {
+        "/audio/ep2.mp3": (200, "audio/mpeg", b"ID3-FAKE-AUDIO-STREAM"),
+        "/podcast.xml": (200, "application/rss+xml; charset=utf-8", b""),
+    }
+    server, base_url = _start_http_server(routes)
     rss_xml = (
         '<?xml version="1.0" encoding="UTF-8"?>'
         "<rss version='2.0'><channel><title>Engineering Deep Dive</title>"
@@ -620,7 +645,7 @@ def given_local_media_fixtures(context: dict[str, Any], tmp_path: Path) -> None:
         "</item>"
         "</channel></rss>"
     ).encode()
-    server.RequestHandlerClass.routes_map["/podcast.xml"] = (  # type: ignore[attr-defined]
+    routes["/podcast.xml"] = (
         200,
         "application/rss+xml; charset=utf-8",
         rss_xml,
@@ -629,8 +654,12 @@ def given_local_media_fixtures(context: dict[str, Any], tmp_path: Path) -> None:
     context["media_feed_url"] = f"{base_url}/podcast.xml"
 
     app, _page = _mount_app(context, tmp_path)
-    app._stt_engine = functools.partial(  # type: ignore[attr-defined]  # noqa: SLF001
-        lambda audio_path: f"Local STT transcript for {audio_path}: spoken audio synthesis."
+    setattr(  # noqa: B010
+        app,
+        "_stt_engine",
+        functools.partial(
+            lambda audio_path: f"Local STT transcript for {audio_path}: spoken audio synthesis."
+        ),
     )
 
 
@@ -639,12 +668,45 @@ def given_local_media_fixtures(context: dict[str, Any], tmp_path: Path) -> None:
     'in "Sources & Discovery"'
 )
 def when_expand_media_with_stt(context: dict[str, Any]) -> None:
+    app: NotebookBridgeUniversalApp = context["app"]
     page: ft.Page = context["page"]
     _set_textfield(page, "Media / Playlist URL", context["media_feed_url"])
     _select_dropdown(page, "Media Source Type", "rss")
     _set_textfield(page, "Max Media Items", "2")
     _set_textfield(page, "Title Filter Pattern (regex)", "AI Episode")
     _set_checkbox(page, "Enable Local Audio STT Fallback", value=True)
+    _click_button(page, "Expand & Extract Media")
+
+    # Also exercise YouTube playlist & Vimeo showcase expansion with deterministic caption fixtures
+    setattr(  # noqa: B010
+        app,
+        "_youtube_playlist_items",
+        [
+            "https://www.youtube.com/watch?v=yt_vid_demo",
+            "https://www.youtube.com/watch?v=yt_vid_two2",
+        ],
+    )
+    setattr(  # noqa: B010
+        app,
+        "_youtube_caption_data",
+        {"yt_vid_demo": "YouTube playlist caption transcript text."},
+    )
+    _set_textfield(page, "Media / Playlist URL", "https://www.youtube.com/playlist?list=PL123")
+    _select_dropdown(page, "Media Source Type", "youtube")
+    _set_textfield(page, "Max Media Items", "1")
+    _set_textfield(page, "Title Filter Pattern (regex)", "")
+    _set_checkbox(page, "Enable Local Audio STT Fallback", value=False)
+    _click_button(page, "Expand & Extract Media")
+
+    setattr(app, "_vimeo_showcase_items", ["https://vimeo.com/99887766"])  # noqa: B010
+    setattr(  # noqa: B010
+        app,
+        "_vimeo_vtt_map",
+        {"99887766": "WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nVimeo showcase VTT caption text."},
+    )
+    _set_textfield(page, "Media / Playlist URL", "https://vimeo.com/showcase/54321")
+    _select_dropdown(page, "Media Source Type", "vimeo")
+    _set_textfield(page, "Max Media Items", "1")
     _click_button(page, "Expand & Extract Media")
 
 
@@ -662,6 +724,8 @@ def then_verify_media_and_stt_fallback(context: dict[str, Any]) -> None:
     assert "Off-Topic Gardening Special" not in titles
     assert "Native transcript covering agent orchestration patterns." in contents
     assert "spoken audio synthesis" in contents
+    assert "YouTube playlist caption transcript text." in contents
+    assert "Vimeo showcase VTT caption text." in contents
     assert (app.workspace_state.downloads_dir / "ep2.mp3").exists()
     assert (app.workspace_state.downloads_dir / "ep2_transcript.txt").exists()
 
@@ -703,9 +767,11 @@ def given_docs_and_search_endpoint(context: dict[str, Any], tmp_path: Path) -> N
             metadata=ContextMetadata(title="Quantum Computing Notes", is_local=True),
         )
     )
-    app._search_adapter = lambda _query: httpx.get(  # type: ignore[attr-defined]  # noqa: SLF001
-        f"{base_url}/search", timeout=5.0
-    ).json()
+    setattr(  # noqa: B010
+        app,
+        "_search_adapter",
+        lambda _query: httpx.get(f"{base_url}/search", timeout=5.0).json(),
+    )
 
 
 @when(
