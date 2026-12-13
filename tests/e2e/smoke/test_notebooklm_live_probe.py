@@ -114,9 +114,11 @@ def when_executing_live_probe(live_context: dict[str, Any], fixtures_dir: Path) 
         live_context["remote_source_id"] = remote_source_id
     finally:
         # Teardown / Cleanup: Delete created remote canary source if registered
-        if remote_source_id and notebook_id:
-            gateway.delete_source(notebook_id, remote_source_id)
-        _close_gateway(gateway)
+        try:
+            if remote_source_id and notebook_id:
+                gateway.delete_source(notebook_id, remote_source_id)
+        finally:
+            _close_gateway(gateway)
 
 
 @then("the probe successfully authenticates, creates a notebook, and attaches sources")
@@ -281,12 +283,14 @@ def when_uploading_multi_source_payload(live_context: dict[str, Any], fixtures_d
         live_context["uploaded_sources"] = uploaded_sources
     finally:
         # Immediate teardown cleanup: delete uploaded remote sources
-        for item in uploaded_sources:
-            remote_id = item.get("remote_id")
-            if notebook_id and remote_id:
-                gateway.delete_source(notebook_id, remote_id)
-        _close_gateway(gateway)
-        live_context["teardown_executed"] = True
+        try:
+            for item in uploaded_sources:
+                remote_id = item.get("remote_id")
+                if notebook_id and remote_id:
+                    gateway.delete_source(notebook_id, remote_id)
+        finally:
+            _close_gateway(gateway)
+            live_context["teardown_executed"] = True
 
 
 @then("all multi-source files are uploaded and context metadata tags are preserved before teardown")

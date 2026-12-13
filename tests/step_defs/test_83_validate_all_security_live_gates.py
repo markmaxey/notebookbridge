@@ -124,6 +124,17 @@ def when_executing_security_scans_and_inspecting_scripts(
         ),
     )
     context["strict_json_vulns"] = strict_err_service.audit_dependencies(strict=True)
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda *_args, **_kwargs: subprocess.CompletedProcess(
+            args=["uv", "run", "pip-audit"],
+            returncode=1,
+            stdout='{"dependencies": [{"name": "clean-pkg", "version": "1.0.0", "vulns": null}]}',
+            stderr="",
+        ),
+    )
+    context["null_vulns_parsed"] = strict_err_service.audit_dependencies(strict=False)
 
     # Restore real subprocess.run for bandit / AST scans
     monkeypatch.undo()
@@ -200,6 +211,7 @@ def then_real_security_evaluations_enforce_gates(context: dict[str, Any]) -> Non
     strict_json = context["strict_json_vulns"]
     assert len(strict_json) == 1
     assert strict_json[0]["id"] == "AUDIT_EXECUTION_ERROR"
+    assert context["null_vulns_parsed"] == []
 
     flawed_report = context["flawed_ast_bandit_report"]
     assert flawed_report.passed is False
@@ -212,6 +224,7 @@ def then_real_security_evaluations_enforce_gates(context: dict[str, Any]) -> Non
     assert offline_clean.passed is True
     assert offline_clean.exit_code == 0
     assert "AUDIT_EXECUTION_ERROR" in offline_clean.remediation_log
+    assert "[WARNING]" in offline_clean.remediation_log
 
     offline_strict = context["offline_strict_fail_report"]
     assert offline_strict.passed is False
@@ -228,9 +241,12 @@ def then_real_security_evaluations_enforce_gates(context: dict[str, Any]) -> Non
     ci_yml_text: str = context["ci_yml_text"]
     assert "run_project_security_scan" in validate_sh_text
     assert "gate.evaluate_vulnerabilities()" not in validate_sh_text
+    assert "offline_cve_warn_only=(not bool(os.getenv('CI')))" in validate_sh_text
+    assert "remediation_log" in validate_sh_text
     assert "run_project_security_scan" in ci_yml_text
     assert "gate.evaluate_vulnerabilities()" not in ci_yml_text
     assert "offline_cve_warn_only=False" in ci_yml_text
+    assert "remediation_log" in ci_yml_text
 
 
 def _scan_live_probe_ast(probe_source: str) -> tuple[list[str], list[ast.Call]]:
@@ -275,6 +291,11 @@ def when_inspecting_live_probe_execution(
     live_probe_context: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    validate_sh_text = live_probe_context["validate_sh"].read_text(encoding="utf-8")
+    live_probe_context["validate_sh_live_section"] = validate_sh_text.split(
+        'if [ "$RUN_LIVE" = true ]; then', maxsplit=1
+    )[-1]
+
     probe_source = live_probe_context["probe_path"].read_text(encoding="utf-8")
     magic_mock_refs, gateway_calls = _scan_live_probe_ast(probe_source)
 
@@ -292,7 +313,6 @@ def when_inspecting_live_probe_execution(
     monkeypatch.setenv("NOTEBOOKLM_USER_DATA_DIR", str(empty_dir))
 
     live_probe_mod = importlib.import_module("tests.e2e.smoke.test_notebooklm_live_probe")
-    live_probe_mod = importlib.reload(live_probe_mod)
 
     single_ctx: dict[str, Any] = {"tmp_dir": live_probe_context["tmp_path"]}
     live_probe_mod.given_live_env(single_ctx)
@@ -349,6 +369,10 @@ def then_live_probe_uses_real_gateway_without_magic_mock(
     assert "notebookbridge auth" in live_probe_context["single_failure_msg"]
     assert "notebookbridge auth" in live_probe_context["multi_failure_msg"]
 
+    live_section: str = live_probe_context["validate_sh_live_section"]
+    assert "NOTEBOOKLM_LIVE_SMOKE=true" in live_section
+    assert "tests/e2e/smoke/test_notebooklm_live_probe.py" in live_section
+
 
 @given(
     "scripts/validate_all.sh and tests/e2e/smoke/test_published_packages_probe.py",
@@ -370,7 +394,6 @@ def when_inspecting_live_published_probe_and_version(
     probe_source = published_probe_context["published_probe"].read_text(encoding="utf-8")
 
     published_probe_mod = importlib.import_module("tests.e2e.smoke.test_published_packages_probe")
-    published_probe_mod = importlib.reload(published_probe_mod)
 
     recorded_calls: list[dict[str, Any]] = []
 

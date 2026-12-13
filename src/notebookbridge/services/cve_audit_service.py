@@ -62,7 +62,7 @@ class CVEAuditService:
                             "id": vul.get("id"),
                             "fix_versions": vul.get("fix_versions", []),
                         }
-                        for vul in dep.get("vulns", [])
+                        for vul in (dep.get("vulns") or [])
                     ]
                 )
             return vulns
