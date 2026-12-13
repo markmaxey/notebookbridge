@@ -44,6 +44,13 @@ class STTEngineProtocol(Protocol):
     def transcribe(self, audio_path: str) -> str | dict[str, Any]: ...
 
 
+@runtime_checkable
+class MediaPassthroughGatewayProtocol(Protocol):
+    """Protocol for gateways supporting NotebookLM native media transcription passthrough."""
+
+    def upload_media_source(self, notebook_id: str, media_url: str, *, title: str = "") -> str: ...
+
+
 class _WhisperModelProtocol(Protocol):
     """Structural protocol for faster-whisper WhisperModel instances."""
 
@@ -269,12 +276,16 @@ class AudioSTTFallbackPipeline:
         media_url: str,
         downloads_dir: str | pathlib.Path,
         stt_engine: object | None = None,
+        *,
+        passthrough_gateway: MediaPassthroughGatewayProtocol | None = None,
+        notebook_id: str = "default",
     ) -> AudioFallbackResult:
-        """Download audio file to downloads_dir and generate transcript via local STT.
+        """Download audio to downloads_dir and generate transcript via local STT or passthrough.
 
         Reuses cached transcript if transcript file already exists in downloads_dir.
-        Logs failure details and raises MediaExtractionError if media is unaccessible
-        or no local STT engine is available.
+        Delegates to passthrough_gateway before downloading audio when local STT is unavailable.
+        Raises MediaExtractionError if media is unaccessible or neither local STT nor
+        NotebookLM passthrough is configured.
         """
         target_dir = pathlib.Path(downloads_dir).resolve()
         target_dir.mkdir(parents=True, exist_ok=True)
@@ -293,34 +304,62 @@ class AudioSTTFallbackPipeline:
             )
 
         engine = self._resolve_stt_engine(stt_engine)
-        if engine is None:
-            msg = (
-                "No local STT engine (install 'faster-whisper') and no "
-                "NotebookLM passthrough gateway configured."
+        if engine is not None:
+            self._download_audio(media_url, audio_path)
+
+            transcript_text = self._transcribe(audio_path, engine)
+            transcript_path.write_text(transcript_text, encoding="utf-8")
+            logger.info("Generated STT transcript for %s at %s", media_url, transcript_path)
+
+            return AudioFallbackResult(
+                audio_path=str(audio_path),
+                transcript_path=str(transcript_path),
+                transcript=transcript_text,
+                cached=False,
+                status="success",
             )
-            raise MediaExtractionError(msg)
 
-        self._download_audio(media_url, audio_path)
+        upload_media_fn = getattr(passthrough_gateway, "upload_media_source", None)
+        if passthrough_gateway is not None and callable(upload_media_fn):
+            remote_id = str(upload_media_fn(notebook_id, media_url))
+            logger.info(
+                "Delegated %s to NotebookLM native media transcription (%s)",
+                media_url,
+                remote_id,
+            )
+            return AudioFallbackResult(
+                audio_path="",
+                transcript_path="",
+                transcript=(
+                    f"[Delegated to NotebookLM native media transcription ({remote_id}): "
+                    f"{media_url}]"
+                ),
+                cached=False,
+                status="passthrough_notebooklm",
+            )
 
-        transcript_text = self._transcribe(audio_path, engine)
-        transcript_path.write_text(transcript_text, encoding="utf-8")
-        logger.info("Generated STT transcript for %s at %s", media_url, transcript_path)
-
-        return AudioFallbackResult(
-            audio_path=str(audio_path),
-            transcript_path=str(transcript_path),
-            transcript=transcript_text,
-            cached=False,
-            status="success",
+        msg = (
+            "No local STT engine (install 'faster-whisper') and no "
+            "NotebookLM passthrough gateway configured."
         )
+        raise MediaExtractionError(msg)
 
 
-def process_audio_fallback(
+def process_audio_fallback(  # noqa: PLR0913
     media_url: str,
     downloads_dir: str | pathlib.Path,
     stt_engine: object | None = None,
     downloader: Callable[[str, pathlib.Path], None] | None = None,
+    *,
+    passthrough_gateway: MediaPassthroughGatewayProtocol | None = None,
+    notebook_id: str = "default",
 ) -> AudioFallbackResult:
-    """Download audio to downloads_dir and generate transcript using local STT fallback."""
+    """Download audio to downloads_dir and generate transcript using local STT or passthrough."""
     pipeline = AudioSTTFallbackPipeline(stt_engine=stt_engine, downloader=downloader)
-    return pipeline.process_audio_fallback(media_url, downloads_dir, stt_engine=stt_engine)
+    return pipeline.process_audio_fallback(
+        media_url,
+        downloads_dir,
+        stt_engine=stt_engine,
+        passthrough_gateway=passthrough_gateway,
+        notebook_id=notebook_id,
+    )
