@@ -1,7 +1,13 @@
 # -*- mode: python ; coding: utf-8 -*-
 
-import os
 from pathlib import Path
+
+try:
+    from PyInstaller.utils.hooks import collect_data_files
+
+    flet_web_datas = collect_data_files("flet_web")
+except Exception:
+    flet_web_datas = []
 
 block_cipher = None
 
@@ -10,41 +16,58 @@ if (spec_dir / "src" / "notebookbridge" / "cli" / "__init__.py").exists():
     root_dir = spec_dir
 elif (spec_dir.parent / "src" / "notebookbridge" / "cli" / "__init__.py").exists():
     root_dir = spec_dir.parent
-elif (spec_dir / "src" / "notebooklm" / "cli.py").exists():
-    root_dir = spec_dir
-elif (spec_dir.parent / "src" / "notebooklm" / "cli.py").exists():
-    root_dir = spec_dir.parent
 else:
     root_dir = spec_dir
 
-if (root_dir / "src" / "notebookbridge" / "cli" / "__init__.py").exists():
-    entrypoint = str((root_dir / "src" / "notebookbridge" / "cli" / "__init__.py").resolve())
-else:
-    entrypoint = str((root_dir / "src" / "notebooklm" / "cli.py").resolve())
+entrypoint = str((root_dir / "src" / "notebookbridge" / "cli" / "__init__.py").resolve())
 src_dir = str((root_dir / "src").resolve())
 
 a = Analysis(
     [entrypoint],
     pathex=[src_dir],
     binaries=[],
-    datas=[],
+    datas=flet_web_datas,
     hiddenimports=[
         "notebookbridge",
         "notebookbridge.cli",
         "notebookbridge.gui",
+        "notebookbridge.gui.state",
+        "notebookbridge.gui.pipeline",
+        "notebookbridge.gui.workspaces",
+        "notebookbridge.gui.workspaces.setup_presets",
+        "notebookbridge.gui.workspaces.sources_discovery",
+        "notebookbridge.gui.workspaces.process_targets",
+        "notebookbridge.gui.workspaces.audio_studio",
+        "notebookbridge.gui.workspaces.monitor_extract",
+        "notebookbridge.gui.workspaces.state_diagnostics",
         "notebookbridge.gui.dashboard",
         "notebookbridge.gui.wizard",
         "notebookbridge.gui.help_linker",
         "notebookbridge.gui.diagnostics",
-        "notebookbridge.gui.desktop_app",
         "notebookbridge.gui.universal_app",
+        "notebookbridge.gui.web_dashboard",
+        "notebookbridge.gui.bookmark_wizard",
+        "notebookbridge.gui.desktop_installer",
         "notebookbridge.adapters",
+        "notebookbridge.adapters.web",
+        "notebookbridge.adapters.web.routers",
+        "notebookbridge.adapters.web.routers.ws",
+        "notebookbridge.adapters.web.routers.metrics",
         "notebookbridge.extractors",
         "notebookbridge.services",
         "notebookbridge.domain",
+        "notebookbridge.presets",
+        "notebookbridge.packaging",
         "notebookbridge.utils",
         "notebookbridge.utils.packaging",
         "notebookbridge.utils.diagnostics",
+        "uvicorn",
+        "uvicorn.logging",
+        "uvicorn.loops.auto",
+        "uvicorn.protocols.http.auto",
+        "uvicorn.protocols.websockets.auto",
+        "uvicorn.lifespan.on",
+        "flet_web",
     ],
     hookspath=[],
     hooksconfig={},

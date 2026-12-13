@@ -3,6 +3,7 @@
 import argparse
 import json
 import sys
+import webbrowser
 from collections.abc import Callable
 from pathlib import Path
 
@@ -10,6 +11,7 @@ from notebookbridge.adapters.json_state import JsonStateRepository
 from notebookbridge.cli.bug_reporter import GitHubBugReporter, create_bug_report
 from notebookbridge.domain.exceptions import ValidationError
 from notebookbridge.domain.models import SourceDocument
+from notebookbridge.gui import universal_app, web_dashboard
 
 __all__ = ["GitHubBugReporter", "create_bug_report", "main"]
 from notebookbridge.services.consolidation import ConsolidationService
@@ -99,6 +101,48 @@ def build_parser() -> argparse.ArgumentParser:
     )
     gui_parser.add_argument(
         "--mobile", action="store_true", help="Launch in mobile form-factor simulation mode"
+    )
+    gui_parser.add_argument(
+        "--web",
+        action="store_true",
+        help="Serve the Flet GUI over HTTP/WebSocket in web mode",
+    )
+    gui_parser.add_argument(
+        "--no-browser",
+        action="store_true",
+        help="Do not automatically open a browser window in web mode",
+    )
+    gui_parser.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="Host address to bind when launching GUI in web mode",
+    )
+    gui_parser.add_argument(
+        "--port",
+        type=int,
+        default=8550,
+        help="TCP port to bind when launching GUI in web mode",
+    )
+
+    # web-dashboard subcommand
+    web_dashboard_parser = subparsers.add_parser(
+        "web-dashboard", help="Launch the FastAPI WebDashboard monitoring server"
+    )
+    web_dashboard_parser.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="Host address to bind for WebDashboard",
+    )
+    web_dashboard_parser.add_argument(
+        "--port",
+        type=int,
+        default=8000,
+        help="TCP port to bind for WebDashboard",
+    )
+    web_dashboard_parser.add_argument(
+        "--no-browser",
+        action="store_true",
+        help="Do not automatically open the WebDashboard URL in a browser",
     )
 
     return parser
@@ -200,11 +244,28 @@ def handle_extract_notebook(args: argparse.Namespace) -> int:
 
 def handle_gui(args: argparse.Namespace) -> int:
     """Handle gui subcommand execution by launching the universal GUI."""
-    from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp  # noqa: PLC0415
+    is_desktop = not getattr(args, "mobile", False)
+    is_web = bool(getattr(args, "web", False))
+    host = str(getattr(args, "host", "127.0.0.1"))
+    port = int(getattr(args, "port", 8550))
+    open_browser = not bool(getattr(args, "no_browser", False))
+    universal_app.run_universal_app(
+        desktop=is_desktop,
+        web=is_web,
+        host=host,
+        port=port,
+        open_browser=open_browser,
+    )
+    return 0
 
-    form_factor = "MOBILE" if getattr(args, "mobile", False) else "DESKTOP"
-    app = NotebookBridgeUniversalApp(form_factor=form_factor, headless=False)
-    app.run()
+
+def handle_web_dashboard(args: argparse.Namespace) -> int:
+    """Handle web-dashboard subcommand execution by serving the FastAPI WebDashboard."""
+    host = str(getattr(args, "host", "127.0.0.1"))
+    port = int(getattr(args, "port", 8000))
+    if not getattr(args, "no_browser", False):
+        webbrowser.open(f"http://{host}:{port}")
+    web_dashboard.serve_web_dashboard(host=host, port=port)
     return 0
 
 
@@ -215,6 +276,7 @@ COMMAND_HANDLERS: dict[str, Callable[[argparse.Namespace], int]] = {
     "bug-report": handle_bug_report,
     "extract-notebook": handle_extract_notebook,
     "gui": handle_gui,
+    "web-dashboard": handle_web_dashboard,
 }
 
 
@@ -225,9 +287,7 @@ def main(args: list[str] | None = None) -> int:
 
     # Auto-launch GUI if double-clicked or executed with no arguments
     if not args:
-        from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp  # noqa: PLC0415
-
-        app = NotebookBridgeUniversalApp(form_factor="DESKTOP", headless=False)
+        app = universal_app.NotebookBridgeUniversalApp(form_factor="DESKTOP", headless=False)
         app.run()
         return 0
 
