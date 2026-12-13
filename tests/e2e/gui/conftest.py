@@ -1,0 +1,284 @@
+"""Shared fixtures, port allocation, and Chromium preflight for Tier 2 GUI E2E tests."""
+
+from __future__ import annotations
+
+import contextlib
+import os
+import re
+import signal
+import socket
+import subprocess
+import tempfile
+import time
+from typing import IO, TYPE_CHECKING
+
+import httpx
+import pytest
+from playwright.sync_api import Browser, Page, sync_playwright
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Generator
+
+_DEFAULT_READY_TIMEOUT_SECONDS = 25.0
+_DEFAULT_TERMINATE_TIMEOUT_SECONDS = 5.0
+_POLL_INTERVAL_SECONDS = 0.2
+
+
+def _allocate_free_port() -> int:
+    """Bind an ephemeral localhost TCP socket and return the assigned port."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+def _read_log_tail(log_file: IO[str] | None, max_chars: int = 2000) -> str:
+    """Read tail of a temporary server log file without raising."""
+    if log_file is None:
+        return ""
+    try:
+        log_file.flush()
+        log_file.seek(0)
+        content = log_file.read()
+    except OSError:
+        return ""
+    else:
+        return content[-max_chars:]
+
+
+def _terminate_subprocess(
+    process: subprocess.Popen[str],
+    *,
+    timeout: float = _DEFAULT_TERMINATE_TIMEOUT_SECONDS,
+) -> None:
+    """Terminate a subprocess (and its process group) cleanly, escalating to kill on timeout."""
+    if process.poll() is not None:
+        return
+
+    pgid: int | None = None
+    if hasattr(os, "getpgid") and hasattr(os, "killpg"):
+        with contextlib.suppress(OSError):
+            pgid = os.getpgid(process.pid)
+
+    if pgid is not None and hasattr(os, "killpg"):
+        with contextlib.suppress(ProcessLookupError, OSError):
+            os.killpg(pgid, signal.SIGTERM)
+    else:
+        with contextlib.suppress(OSError):
+            process.terminate()
+
+    try:
+        process.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        if pgid is not None and hasattr(os, "killpg"):
+            with contextlib.suppress(ProcessLookupError, OSError):
+                os.killpg(pgid, signal.SIGKILL)
+        else:
+            with contextlib.suppress(OSError):
+                process.kill()
+        with contextlib.suppress(subprocess.TimeoutExpired, OSError):
+            process.wait(timeout=timeout)
+
+
+def _wait_for_http_ready(
+    url: str,
+    *,
+    process: subprocess.Popen[str] | None = None,
+    log_file: IO[str] | None = None,
+    timeout: float = _DEFAULT_READY_TIMEOUT_SECONDS,
+) -> None:
+    """Poll an HTTP endpoint until it returns 200 or raise if the process exits/times out."""
+    deadline = time.monotonic() + timeout
+    last_error: str = ""
+    while time.monotonic() < deadline:
+        if process is not None:
+            exit_code = process.poll()
+            if exit_code is not None:
+                logs = _read_log_tail(log_file)
+                msg = (
+                    f"Server process exited prematurely with code {exit_code} "
+                    f"while waiting for {url}. Logs:\n{logs}"
+                )
+                raise RuntimeError(msg)
+
+        try:
+            response = httpx.get(url, timeout=1.0)
+            if response.status_code == 200:
+                return
+            last_error = f"HTTP {response.status_code}"
+        except httpx.HTTPError as exc:
+            last_error = str(exc)
+
+        time.sleep(_POLL_INTERVAL_SECONDS)
+
+    logs = _read_log_tail(log_file)
+    msg = f"Timed out after {timeout:.1f}s waiting for {url} ({last_error}). Logs:\n{logs}"
+    raise TimeoutError(msg)
+
+
+@contextlib.contextmanager
+def managed_server_subprocess(
+    cmd: list[str],
+    *,
+    ready_url: str,
+    timeout: float = _DEFAULT_READY_TIMEOUT_SECONDS,
+) -> Generator[subprocess.Popen[str], None, None]:
+    """Launch a server subprocess in its own session, wait for readiness, and terminate on exit."""
+    with tempfile.TemporaryFile(mode="w+", encoding="utf-8") as log_file:
+        process = subprocess.Popen(  # noqa: S603
+            cmd,
+            stdout=log_file,
+            stderr=subprocess.STDOUT,
+            text=True,
+            start_new_session=True,
+        )
+        try:
+            _wait_for_http_ready(ready_url, process=process, log_file=log_file, timeout=timeout)
+            yield process
+        finally:
+            _terminate_subprocess(process)
+
+
+def _probe_playwright_chromium() -> None:
+    """Launch and close headless Chromium via Playwright to verify driver and shared libs."""
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        browser.close()
+
+
+def _is_ci_environment() -> bool:
+    ci_raw = os.environ.get("CI", "").strip()
+    return bool(ci_raw) and ci_raw.lower() not in {"0", "false", "no"}
+
+
+def _is_explicit_gui_e2e_requested(pytest_config: pytest.Config) -> bool:
+    try:
+        raw_markexpr = pytest_config.getoption("-m")
+    except ValueError:
+        raw_markexpr = ""
+    markexpr = str(raw_markexpr or "")
+    has_marker = bool(re.search(r"\bgui_e2e\b", markexpr))
+    is_negated = bool(re.search(r"\bnot\s+gui_e2e\b", markexpr))
+    return has_marker and not is_negated
+
+
+def check_chromium_e2e_readiness(
+    pytest_config: pytest.Config,
+    *,
+    probe_fn: Callable[[], None] | None = None,
+) -> None:
+    """Verify Playwright Chromium launches cleanly; fail in CI/-m gui_e2e, skip only locally."""
+    probe = probe_fn if probe_fn is not None else _probe_playwright_chromium
+    try:
+        probe()
+    except Exception as exc:  # noqa: BLE001
+        diagnostic = (
+            f"Playwright Chromium E2E preflight failed: {exc}. "
+            "Missing system shared libraries such as libatomic.so.1? "
+            "Run: uv run playwright install --with-deps chromium"
+        )
+        if _is_ci_environment() or _is_explicit_gui_e2e_requested(pytest_config):
+            pytest.fail(diagnostic, pytrace=False)
+        pytest.skip(diagnostic)
+
+
+@pytest.fixture(scope="session")
+def chromium_e2e_ready(request: pytest.FixtureRequest) -> None:
+    """Enforce ADR 0014 Decision 4 Chromium readiness once per session."""
+    check_chromium_e2e_readiness(request.config)
+
+
+@pytest.fixture(scope="session")
+def playwright_browser(chromium_e2e_ready: None) -> Generator[Browser, None, None]:  # noqa: ARG001
+    """Provide a shared headless Chromium Browser instance for Tier 2 E2E tests."""
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        try:
+            yield browser
+        finally:
+            browser.close()
+
+
+@pytest.fixture
+def browser_page(playwright_browser: Browser) -> Generator[Page, None, None]:
+    """Provide an isolated Playwright Page per scenario."""
+    context = playwright_browser.new_context()
+    page = context.new_page()
+    try:
+        yield page
+    finally:
+        context.close()
+
+
+@pytest.fixture(scope="module")
+def flet_desktop_server_url(
+    chromium_e2e_ready: None,  # noqa: ARG001
+) -> Generator[str, None, None]:
+    """Launch Flet Universal App in desktop web mode on an ephemeral port."""
+    port = _allocate_free_port()
+    base_url = f"http://127.0.0.1:{port}"
+    with managed_server_subprocess(
+        [
+            "uv",
+            "run",
+            "notebookbridge",
+            "gui",
+            "--web",
+            "--no-browser",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(port),
+        ],
+        ready_url=f"{base_url}/",
+    ):
+        yield base_url
+
+
+@pytest.fixture(scope="module")
+def flet_mobile_server_url(
+    chromium_e2e_ready: None,  # noqa: ARG001
+) -> Generator[str, None, None]:
+    """Launch Flet Universal App in mobile web mode on an ephemeral port."""
+    port = _allocate_free_port()
+    base_url = f"http://127.0.0.1:{port}"
+    with managed_server_subprocess(
+        [
+            "uv",
+            "run",
+            "notebookbridge",
+            "gui",
+            "--mobile",
+            "--web",
+            "--no-browser",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(port),
+        ],
+        ready_url=f"{base_url}/",
+    ):
+        yield base_url
+
+
+@pytest.fixture(scope="module")
+def web_dashboard_server_url(
+    chromium_e2e_ready: None,  # noqa: ARG001
+) -> Generator[str, None, None]:
+    """Launch FastAPI WebDashboard on an ephemeral port."""
+    port = _allocate_free_port()
+    base_url = f"http://127.0.0.1:{port}"
+    with managed_server_subprocess(
+        [
+            "uv",
+            "run",
+            "notebookbridge",
+            "web-dashboard",
+            "--no-browser",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(port),
+        ],
+        ready_url=f"{base_url}/health",
+    ):
+        yield base_url
