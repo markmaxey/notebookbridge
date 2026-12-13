@@ -21,8 +21,16 @@ def given_args_help(context: dict[str, Any]) -> None:
 
 
 @given("the CLI arguments []")
-def given_args_empty(context: dict[str, Any]) -> None:
+def given_args_empty(context: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    launched_form_factors: list[str] = []
+    universal_app = pytest.importorskip("notebookbridge.gui.universal_app")
+
+    def _fake_run(self: Any) -> None:
+        launched_form_factors.append(self.form_factor)
+
+    monkeypatch.setattr(universal_app.NotebookBridgeUniversalApp, "run", _fake_run)
     context["args"] = []
+    context["launched_form_factors"] = launched_form_factors
 
 
 @given('the CLI arguments ["test-health", "--path", ".", "--min-disk-gb", "0.001"]')
@@ -90,6 +98,8 @@ def when_main_executed(context: dict[str, Any]) -> None:
 @then("the return exit code should be 0")
 def then_exit_code_zero(context: dict[str, Any]) -> None:
     assert context["exit_code"] == 0
+    if "launched_form_factors" in context:
+        assert context["launched_form_factors"] == ["DESKTOP"]
 
 
 @then("the return exit code should be 1")

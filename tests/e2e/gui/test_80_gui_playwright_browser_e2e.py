@@ -26,7 +26,7 @@ _WORKSPACE_SIGNATURES: dict[str, str] = {
     "State, Settings & Diagnostics": "State Inspector",
 }
 
-_FLET_BOOT_TIMEOUT_MS = 30_000
+_FLET_BOOT_TIMEOUT_MS = 45_000
 _UI_ACTION_TIMEOUT_MS = 15_000
 
 
@@ -47,12 +47,21 @@ def _semantic_by_text(page: Page, text: str) -> Locator:
     )
 
 
+def _wait_for_drawer_closed(page: Page) -> None:
+    """Wait until the NavigationDrawer Dismiss scrim finishes closing."""
+    dismiss = page.locator('flt-semantics[role="button"]', has_text="Dismiss")
+    expect(dismiss).to_have_count(0, timeout=_UI_ACTION_TIMEOUT_MS)
+
+
 def _click_open_navigation(page: Page) -> None:
     """Click the AppBar navigation drawer toggle button in Flutter Web."""
+    _wait_for_drawer_closed(page)
+    dismiss = page.locator('flt-semantics[role="button"]', has_text="Dismiss")
     named_btn = page.get_by_role("button", name=re.compile(r"Open Navigation"))
     if named_btn.count() > 0:
         named_btn.first.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
         named_btn.first.click()
+        dismiss.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
         return
 
     buttons = page.locator('flt-semantics[role="button"]')
@@ -67,10 +76,21 @@ def _click_open_navigation(page: Page) -> None:
             ):
                 btn.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
                 btn.click()
+                dismiss.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
                 return
+
+    for idx in range(button_count):
+        btn = buttons.nth(idx)
+        box = btn.bounding_box()
+        if box is not None and box["y"] < 64 and box["x"] < 64 and box["width"] <= 64:
+            btn.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
+            btn.click()
+            dismiss.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
+            return
 
     buttons.first.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
     buttons.first.click()
+    dismiss.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
 
 
 def _click_flet_button(page: Page, label: str) -> None:
@@ -154,6 +174,7 @@ def when_desktop_browser_navigates_and_submits(context: dict[str, Any]) -> None:
         drawer_item = page.get_by_role("button", name=re.compile(re.escape(workspace_name))).last
         drawer_item.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
         drawer_item.click()
+        _wait_for_drawer_closed(page)
 
         sig_text = _WORKSPACE_SIGNATURES[workspace_name]
         _semantic_by_text(page, sig_text).first.wait_for(
@@ -168,6 +189,7 @@ def when_desktop_browser_navigates_and_submits(context: dict[str, Any]) -> None:
     ).last
     settings_ws.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
     settings_ws.click()
+    _wait_for_drawer_closed(page)
 
     _click_flet_tab(page, "Settings & Overrides")
     _fill_flet_textfield(page, "Maximum Words Cap (max_words)", "250000")

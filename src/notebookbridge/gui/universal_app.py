@@ -947,7 +947,7 @@ def run_universal_app(
             prev_force_web = os.environ.get("FLET_FORCE_WEB_SERVER")
             os.environ["FLET_FORCE_WEB_SERVER"] = "1"
             try:
-                ft_app.run(app.main, host=host, port=port, view=view)
+                ft_app.run(app.main, host=host, port=port, view=view, no_cdn=True)
             finally:
                 if prev_force_web is None:
                     os.environ.pop("FLET_FORCE_WEB_SERVER", None)
@@ -955,7 +955,7 @@ def run_universal_app(
                     os.environ["FLET_FORCE_WEB_SERVER"] = prev_force_web
             return
 
-        ft_app.run(app.main, host=host, port=port, view=view)
+        ft_app.run(app.main, host=host, port=port, view=view, no_cdn=True)
         return
 
     logger.info("Launching NotebookBridge Universal App (form_factor=%s)...", form_factor)
