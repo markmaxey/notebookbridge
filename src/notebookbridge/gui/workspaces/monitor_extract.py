@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import inspect
+import threading
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import flet as ft
 
@@ -13,13 +14,18 @@ from notebookbridge.adapters.tray_scheduler import (
     TrayScheduler,
     TraySchedulerStatus,
 )
-from notebookbridge.gui.state import WorkspaceName
+from notebookbridge.domain.state import IngestionState
+from notebookbridge.gui.state import GuiWorkspaceState, WorkspaceName
 from notebookbridge.gui.workspaces._base import BaseWorkspace
 from notebookbridge.services.event_hub import PipelineEvent
 from notebookbridge.services.notebook_compaction import LocalNotebookExporter
 from notebookbridge.services.session_recovery import SessionRecoveryEngine
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
 _MAX_EVENT_FEED_ITEMS = 50
+_PROGRESS_COMPLETE = 100
 
 
 class MonitorExtractWorkspace(BaseWorkspace):
@@ -30,6 +36,9 @@ class MonitorExtractWorkspace(BaseWorkspace):
     def __init__(self, app: Any) -> None:  # noqa: ANN401
         super().__init__(app)
         self._hub_listener: Any = None
+        self._checkpoint_status_message: str = "Checkpoint: Not inspected"
+        self._tray_snapshot_lock = threading.Lock()
+        self._tray_snapshot: tuple[GuiWorkspaceState, Any] | None = None
 
     def build(self) -> ft.Control:
         """Build the Flet 1.1.4 control tree for Monitor & Extract."""
@@ -46,6 +55,27 @@ class MonitorExtractWorkspace(BaseWorkspace):
             expand=True,
         )
 
+    def _refresh_tray_snapshot(self) -> None:
+        cloned_state = GuiWorkspaceState(
+            state_dir=self.state.state_dir,
+            downloads_dir=self.state.downloads_dir,
+            active_profile=self.state.active_profile,
+            target_backend=self.state.target_backend,
+            target_endpoint=self.state.target_endpoint,
+            target_api_key=self.state.target_api_key,
+            consolidation_mode=self.state.consolidation_mode,
+            max_words=self.state.max_words,
+            log_level=self.state.log_level,
+            auto_compaction=self.state.auto_compaction,
+            candidate_sources=[dict(item) for item in self.state.candidate_sources],
+            extracted_documents=list(self.state.extracted_documents),
+            consolidated_bundles=list(self.state.consolidated_bundles),
+            ingestion_state=IngestionState(entries=dict(self.state.ingestion_state.entries)),
+        )
+        gateway = getattr(self.app, "_target_gateway", None)
+        with self._tray_snapshot_lock:
+            self._tray_snapshot = (cloned_state, gateway)
+
     def _ensure_tray(self) -> tuple[TrayScheduler, SystemTrayAdapter]:
         scheduler = getattr(self.app, "_tray_scheduler", None)
         adapter = getattr(self.app, "_tray_adapter", None)
@@ -53,15 +83,22 @@ class MonitorExtractWorkspace(BaseWorkspace):
             self.coordinator.attach_tray_scheduler(scheduler)
             return scheduler, adapter
 
+        self._refresh_tray_snapshot()
+
         def _tray_sync() -> None:
-            has_real = bool(self.state.extracted_documents) or any(
+            with self._tray_snapshot_lock:
+                snap = self._tray_snapshot
+            if snap is None:
+                return
+            snap_state, snap_gateway = snap
+            has_real = bool(snap_state.extracted_documents) or any(
                 item.get("selected", True) and not item.get("is_mock", False)
-                for item in self.state.candidate_sources
+                for item in snap_state.candidate_sources
             )
-            if has_real and not self.state.ingestion_state.entries:
+            if has_real and not snap_state.ingestion_state.entries:
                 self.coordinator.run_ingestion(
-                    self.state,
-                    target_gateway=getattr(self.app, "_target_gateway", None),
+                    snap_state,
+                    target_gateway=snap_gateway,
                 )
             else:
                 self.coordinator.event_hub.publish_sync(
@@ -124,15 +161,19 @@ class MonitorExtractWorkspace(BaseWorkspace):
         progress_bar: ft.ProgressBar,
         status_text: ft.Text,
     ) -> tuple[ft.Row, ft.Text]:
-        checkpoint_status = ft.Text("Checkpoint: Not inspected", italic=True)
+        checkpoint_status = ft.Text(self._checkpoint_status_message, italic=True)
+
+        def _set_checkpoint_msg(msg: str) -> None:
+            self._checkpoint_status_message = msg
+            checkpoint_status.value = msg
 
         def _on_inspect_checkpoint(_e: Any) -> None:  # noqa: ANN401
             checkpoint_path = self.state.state_dir / "session_checkpoint.json"
             cp = SessionRecoveryEngine(checkpoint_path).load_checkpoint()
             if cp is None:
-                checkpoint_status.value = "Checkpoint: None active"
+                _set_checkpoint_msg("Checkpoint: None active")
             else:
-                checkpoint_status.value = (
+                _set_checkpoint_msg(
                     f"Checkpoint: session_id={cp.session_id} | step={cp.current_step} | "
                     f"completed={len(cp.completed_source_ids)} | expired={cp.is_expired()}"
                 )
@@ -142,14 +183,26 @@ class MonitorExtractWorkspace(BaseWorkspace):
             checkpoint_path = self.state.state_dir / "session_checkpoint.json"
             cp = SessionRecoveryEngine(checkpoint_path).load_checkpoint()
             if cp is None or cp.is_expired():
-                checkpoint_status.value = "No resumable checkpoint found."
+                _set_checkpoint_msg("No resumable checkpoint found.")
                 self.update_page()
                 return
-            checkpoint_status.value = f"Resumed session {cp.session_id} ({cp.current_step})"
-            self._on_execute_ingestion(progress_text, progress_bar, status_text)
-            if SessionRecoveryEngine(checkpoint_path).load_checkpoint() is None:
-                checkpoint_status.value = f"Resumed and completed session {cp.session_id}"
+
+            _set_checkpoint_msg(f"Resuming session {cp.session_id} ({cp.current_step})...")
             self.update_page()
+
+            def _after_resume() -> None:
+                if SessionRecoveryEngine(checkpoint_path).load_checkpoint() is None:
+                    _set_checkpoint_msg(f"Resumed and completed session {cp.session_id}")
+                else:
+                    _set_checkpoint_msg(f"Resumed session {cp.session_id} ({cp.current_step})")
+                self.update_page()
+
+            self._on_execute_ingestion(
+                progress_text,
+                progress_bar,
+                status_text,
+                on_complete=_after_resume,
+            )
 
         row = ft.Row(
             controls=[
@@ -178,6 +231,7 @@ class MonitorExtractWorkspace(BaseWorkspace):
         tray_status_text = ft.Text(adapter.get_tooltip_text(), weight=ft.FontWeight.BOLD)
 
         def _on_start_tray(_e: Any) -> None:  # noqa: ANN401
+            self._refresh_tray_snapshot()
             sched, adp = self._ensure_tray()
             if sched.status == TraySchedulerStatus.PAUSED:
                 sched.resume()
@@ -199,16 +253,32 @@ class MonitorExtractWorkspace(BaseWorkspace):
             self.update_page()
 
         def _on_trigger_now(_e: Any) -> None:  # noqa: ANN401
+            self._refresh_tray_snapshot()
             sched, adp = self._ensure_tray()
-            triggered = sched.trigger_now()
-            self.coordinator.event_hub.publish_sync(
-                PipelineEvent(
-                    event_type="tray_triggered",
-                    payload={"triggered": triggered, "sync_count": sched.sync_count},
+            page = getattr(self.app, "_page", None)
+            if self.coordinator.is_page_loop_running(page):
+                tray_status_text.value = "NotebookBridge: SYNCING | Triggering..."
+                self.update_page()
+
+            def _complete(triggered: bool) -> None:  # noqa: FBT001
+                self.coordinator.event_hub.publish_sync(
+                    PipelineEvent(
+                        event_type="tray_triggered",
+                        payload={"triggered": triggered, "sync_count": sched.sync_count},
+                    )
                 )
+                tray_status_text.value = adp.get_tooltip_text()
+                self.update_page()
+
+            def _error(exc: BaseException) -> None:
+                self.record_error(exc, tray_status_text)
+
+            self.coordinator.run_background_task(
+                sched.trigger_now,
+                page=page,
+                on_complete=_complete,
+                on_error=_error,
             )
-            tray_status_text.value = adp.get_tooltip_text()
-            self.update_page()
 
         def _on_stop_tray(_e: Any) -> None:  # noqa: ANN401
             sched, adp = self._ensure_tray()
@@ -379,11 +449,17 @@ class MonitorExtractWorkspace(BaseWorkspace):
         status_text.value = f"Stage Status: {stage}"
         self.update_page()
 
+    def _notify_app_ui_update(self) -> None:
+        update_ui_fn = getattr(self.app, "_update_ui", None)
+        if callable(update_ui_fn):
+            update_ui_fn()
+
     def _run_fallback_ingestion(
         self,
         progress_text: ft.Text,
         progress_bar: ft.ProgressBar,
         status_text: ft.Text,
+        on_complete: Callable[[], None] | None = None,
     ) -> None:
         page = getattr(self.app, "_page", None)
         if self.coordinator.is_page_loop_running(page):
@@ -405,19 +481,17 @@ class MonitorExtractWorkspace(BaseWorkspace):
 
         def _on_complete(_summary: dict[str, Any]) -> None:
             self._sync_progress_controls(
-                progress_text, progress_bar, status_text, 100, "Ingestion complete"
+                progress_text, progress_bar, status_text, _PROGRESS_COMPLETE, "Ingestion complete"
             )
-            update_ui_fn = getattr(self.app, "_update_ui", None)
-            if callable(update_ui_fn):
-                update_ui_fn()
+            if on_complete is not None:
+                on_complete()
+            self._notify_app_ui_update()
 
         def _on_error(exc: BaseException) -> None:
             self.record_error(exc, status_text)
             status_text.value = f"Stage Status: {status_text.value}"
             self.update_page()
-            update_ui_fn = getattr(self.app, "_update_ui", None)
-            if callable(update_ui_fn):
-                update_ui_fn()
+            self._notify_app_ui_update()
 
         try:
             self.coordinator.run_background_task(
@@ -437,27 +511,47 @@ class MonitorExtractWorkspace(BaseWorkspace):
         progress_text: ft.Text,
         progress_bar: ft.ProgressBar,
         status_text: ft.Text,
+        on_complete: Callable[[], None] | None = None,
     ) -> None:
         execute_fn = getattr(self.app, "execute_ingestion_job_async", None)
         if not callable(execute_fn):
-            self._run_fallback_ingestion(progress_text, progress_bar, status_text)
+            self._run_fallback_ingestion(
+                progress_text,
+                progress_bar,
+                status_text,
+                on_complete=on_complete,
+            )
             return
+
+        completed_notified = [False]
 
         def _sync(pct: int, stage: str) -> None:
             self._sync_progress_controls(progress_text, progress_bar, status_text, pct, stage)
+            if pct == _PROGRESS_COMPLETE and on_complete is not None and not completed_notified[0]:
+                completed_notified[0] = True
+                on_complete()
 
-        if self._supports_kwarg(execute_fn, "on_update"):
+        page = getattr(self.app, "_page", None)
+        loop_running = self.coordinator.is_page_loop_running(page)
+        supports_on_update = self._supports_kwarg(execute_fn, "on_update")
+
+        if supports_on_update:
             execute_fn(on_update=_sync)
         else:
             execute_fn()
 
-        pct = int(self.app.get_job_progress() if hasattr(self.app, "get_job_progress") else 100)
-        stage = str(
-            self.app.get_stage_status_label()
-            if hasattr(self.app, "get_stage_status_label")
-            else "Ingestion complete"
-        )
-        _sync(pct, stage)
+        if not loop_running or not supports_on_update:
+            pct = int(
+                self.app.get_job_progress()
+                if hasattr(self.app, "get_job_progress")
+                else _PROGRESS_COMPLETE
+            )
+            stage = str(
+                self.app.get_stage_status_label()
+                if hasattr(self.app, "get_stage_status_label")
+                else "Ingestion complete"
+            )
+            _sync(pct, stage)
 
     def _on_launch_dashboard(self, dashboard_status: ft.Text) -> None:
         try:
@@ -476,8 +570,9 @@ class MonitorExtractWorkspace(BaseWorkspace):
         purged = SessionRecoveryEngine(checkpoint_path).purge_checkpoint()
         msg = "Checkpoint purged" if purged else "No active checkpoint"
         status_text.value = f"Stage Status: {msg}"
+        self._checkpoint_status_message = f"Checkpoint: {msg}"
         if checkpoint_status is not None:
-            checkpoint_status.value = f"Checkpoint: {msg}"
+            checkpoint_status.value = self._checkpoint_status_message
         self.update_page()
 
     @staticmethod

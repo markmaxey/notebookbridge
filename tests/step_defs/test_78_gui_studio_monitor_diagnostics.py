@@ -28,10 +28,16 @@ from notebookbridge.domain.audio_studio import (
     PodcastHostProfile,
     TranscriptSegment,
 )
-from notebookbridge.domain.models import ContentHash, ContextMetadata, SourceDocument
+from notebookbridge.domain.models import (
+    ConsolidatedSource,
+    ContentHash,
+    ContextMetadata,
+    SourceDocument,
+)
 from notebookbridge.domain.state import IngestionState
 from notebookbridge.gui.state import FriendlyErrorReport, FriendlyErrorTranslator, WorkspaceName
 from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
+from notebookbridge.gui.workspaces.state_diagnostics import StateDiagnosticsWorkspace
 from notebookbridge.services.notebook_compaction import LocalNotebookExporter
 from notebookbridge.services.session_recovery import SessionRecoveryEngine
 from notebookbridge.services.validation import PreflightValidator
@@ -601,6 +607,37 @@ def then_verify_state_persisted_and_history_exported(context: dict[str, Any]) ->
         item["source_id"] == "src_fail" and item["status"] == "SUCCESS" for item in history_data
     )
 
+    # Also verify _provider_retry resolves ConsolidatedSource bundles from consolidated_bundles
+    bundle_downloads = history_path.parent / "bundle_retry"
+    bundle_state_dir = history_path.parent / "bundle_state"
+    bundle_downloads.mkdir(parents=True, exist_ok=True)
+    bundle_state_dir.mkdir(parents=True, exist_ok=True)
+    bundle_content = "Consolidated bundle body text for Obsidian retry upload."
+    bundle_hash = ContentHash.from_payload(bundle_content)
+    bundle = ConsolidatedSource(
+        id="bundle_retry_1",
+        title="Bundle Retry Note",
+        content=bundle_content,
+        source_ids=("src_a",),
+        composite_hash=bundle_hash,
+    )
+    bundle_state = IngestionState()
+    bundle_state.register_source("bundle_retry_1", bundle_hash, "")
+    AtomicJsonStateRepository(bundle_state_dir / "state.json").save(bundle_state)
+
+    bundle_app = NotebookBridgeUniversalApp(form_factor="DESKTOP")
+    bundle_app.workspace_state.sync_state_dir(bundle_state_dir)
+    bundle_app.workspace_state.downloads_dir = bundle_downloads
+    bundle_app.workspace_state.target_backend = "Obsidian"
+    bundle_app.workspace_state.consolidated_bundles = [bundle]
+    ws = StateDiagnosticsWorkspace(bundle_app)
+    tree = ws.build()
+    _click_button(_walk_controls(tree), "Retry Failed Entries")
+
+    vault_files = list((bundle_downloads / "obsidian_vault").rglob("*.md"))
+    assert vault_files
+    assert bundle_content in vault_files[0].read_text(encoding="utf-8")
+
 
 # --- Scenario 5: Config Portability & Preflight Session Health ---
 
@@ -661,24 +698,48 @@ def when_export_reset_import_and_check_session(context: dict[str, Any]) -> None:
     controls = _walk_controls(page)
 
     try:
-        # Verify positive-integer field.error validation on max_words
+        # Verify positive-integer field.error validation and control identity preservation
         max_words_field = _find_textfield(controls, "Maximum Words Cap (max_words)")
+        settings_status = next(
+            c for c in controls if isinstance(c, ft.Text) and c.value == "Settings synchronized."
+        )
         _set_textfield(controls, "Maximum Words Cap (max_words)", "-10")
         assert max_words_field.error is not None
+        assert max_words_field is _find_textfield(
+            _walk_controls(page), "Maximum Words Cap (max_words)"
+        )
         _set_textfield(controls, "Maximum Words Cap (max_words)", "123456")
         assert max_words_field.error is None
 
         _set_textfield(controls, "Config Export/Import Path", str(context["config_path"]))
         _click_button(controls, "Export Config JSON")
+        assert "Exported PII-scrubbed config" in str(settings_status.value)
 
         _click_button(controls, "Reset to Defaults")
         assert app.get_config_value("max_words") == 500000
         assert app.get_config_value("log_level") == "INFO"
+        assert "reset to defaults" in str(settings_status.value).lower()
+        assert max_words_field is _find_textfield(
+            _walk_controls(page), "Maximum Words Cap (max_words)"
+        )
 
+        # Invalid max_words in imported JSON must set field.error and surface an error status
+        bad_cfg_path = context["config_path"].parent / "bad_config.json"
+        bad_cfg_path.write_text(json.dumps({"max_words": -99}), encoding="utf-8")
+        _set_textfield(controls, "Config Export/Import Path", str(bad_cfg_path))
         _click_button(controls, "Import Config JSON")
+        assert max_words_field.error is not None
+        assert "Imported configuration overrides" not in str(settings_status.value)
 
-        # Refresh control references after update_config_override triggers _update_ui()
-        controls = _walk_controls(page)
+        # Re-import valid exported config using same control instances (no page rebuild needed)
+        _set_textfield(controls, "Config Export/Import Path", str(context["config_path"]))
+        _click_button(controls, "Import Config JSON")
+        assert max_words_field.error is None
+        assert "Imported configuration overrides" in str(settings_status.value)
+        assert max_words_field is _find_textfield(
+            _walk_controls(page), "Maximum Words Cap (max_words)"
+        )
+        assert settings_status in _walk_controls(page)
 
         # Run PreflightValidator.check_session_health against local HTTP fixture
         _set_textfield(controls, "Session Health Endpoint", f"http://127.0.0.1:{port}/ok")
