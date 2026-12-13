@@ -55,7 +55,7 @@ Feature: Layer 11.4 Visual Bookmark Importer & Setup Wizard
   Scenario: Visual Setup Wizard non-technical guidance and bookmark ingestion workflow
     Given a new VisualSetupWizard instance
     When requesting instructions for current step "WELCOME"
-    Then the step instructions should mention "Welcome to NotebookLM!"
+    Then the step instructions should mention "Welcome to NotebookBridge!"
     When advancing the visual wizard to account credentials step
     And updating account credentials with email "user@example.com" and name "Alice"
     And importing HTML bookmark "https://example.com/guide" with title "User Guide"
