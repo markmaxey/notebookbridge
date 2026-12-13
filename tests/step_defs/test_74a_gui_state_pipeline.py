@@ -741,3 +741,74 @@ def then_verify_monitor_extract_controls(context: dict[str, Any]) -> None:
         assert resp.status_code == 200
     finally:
         context["app"].coordinator.shutdown()
+
+
+# --- Scenario 7 ---
+
+
+def _find_monitor_controls(tree: ft.Control) -> tuple[ft.Dropdown, ft.TextField]:
+    controls = _walk_controls(tree)
+    mode_dropdown = next(
+        c for c in controls if isinstance(c, ft.Dropdown) and c.label == "Runtime Mode"
+    )
+    endpoint_field = next(
+        c for c in controls if isinstance(c, ft.TextField) and c.label == "Remote Server Endpoint"
+    )
+    return mode_dropdown, endpoint_field
+
+
+@when(
+    "the user updates the Remote Server Endpoint and then switches Runtime Mode "
+    "in MonitorExtractWorkspace"
+)
+def when_update_endpoint_then_mode(context: dict[str, Any]) -> None:
+    app: _HostAppStub = context["app"]
+    ws = MonitorExtractWorkspace(app)
+    tree = ws.build()
+    mode_dropdown, endpoint_field = _find_monitor_controls(tree)
+
+    endpoint_field.value = "http://remote-node:9100"
+    assert endpoint_field.on_change is not None
+    on_change = cast("Callable[[ft.Event[ft.TextField]], Any]", endpoint_field.on_change)
+    on_change(ft.Event(name="change", control=endpoint_field, data="http://remote-node:9100"))
+
+    mode_dropdown.value = "REMOTE_SERVER"
+    assert mode_dropdown.on_select is not None
+    on_select = cast("Callable[[ft.Event[ft.Dropdown]], Any]", mode_dropdown.on_select)
+    on_select(ft.Event(name="select", control=mode_dropdown, data="REMOTE_SERVER"))
+
+
+@then("the app should preserve both the updated endpoint URL and runtime mode")
+def then_verify_endpoint_and_mode_first_order(context: dict[str, Any]) -> None:
+    app: _HostAppStub = context["app"]
+    assert app.get_server_endpoint() == "http://remote-node:9100"
+    assert app.get_runtime_mode() == "REMOTE_SERVER"
+
+
+@when(
+    "the user rebuilds MonitorExtractWorkspace, switches Runtime Mode first, "
+    "and then updates Remote Server Endpoint"
+)
+def when_switch_mode_then_endpoint(context: dict[str, Any]) -> None:
+    app: _HostAppStub = context["app"]
+    app.set_runtime_mode("LOCAL_ENGINE", endpoint="http://localhost:8000")
+    ws = MonitorExtractWorkspace(app)
+    tree = ws.build()
+    mode_dropdown, endpoint_field = _find_monitor_controls(tree)
+
+    mode_dropdown.value = "REMOTE_SERVER"
+    assert mode_dropdown.on_select is not None
+    on_select = cast("Callable[[ft.Event[ft.Dropdown]], Any]", mode_dropdown.on_select)
+    on_select(ft.Event(name="select", control=mode_dropdown, data="REMOTE_SERVER"))
+
+    endpoint_field.value = "http://second-host:9200"
+    assert endpoint_field.on_change is not None
+    on_change = cast("Callable[[ft.Event[ft.TextField]], Any]", endpoint_field.on_change)
+    on_change(ft.Event(name="change", control=endpoint_field, data="http://second-host:9200"))
+
+
+@then("the app should preserve both the switched runtime mode and updated endpoint URL")
+def then_verify_mode_and_endpoint_second_order(context: dict[str, Any]) -> None:
+    app: _HostAppStub = context["app"]
+    assert app.get_runtime_mode() == "REMOTE_SERVER"
+    assert app.get_server_endpoint() == "http://second-host:9200"

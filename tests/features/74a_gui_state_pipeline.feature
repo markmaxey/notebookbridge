@@ -36,3 +36,10 @@ Feature: 25.1a Shared GUI State, Error Translation, PipelineCoordinator, and 6-W
     When building and mounting all 6 workspace builders onto the Flet Page
     Then every workspace control tree should mount cleanly via get_page_patch with Flet 1.1.4 Tabs and zero "View:" stubs
     And MonitorExtractWorkspace should expose ProgressBar, stage label, runtime mode, endpoint, Execute Ingestion Job, and Launch WebDashboard
+
+  Scenario: MonitorExtractWorkspace preserves live endpoint and runtime mode across sequential callbacks
+    Given a lightweight app host backed by GuiWorkspaceState and PipelineCoordinator mounted on a real Flet Session
+    When the user updates the Remote Server Endpoint and then switches Runtime Mode in MonitorExtractWorkspace
+    Then the app should preserve both the updated endpoint URL and runtime mode
+    When the user rebuilds MonitorExtractWorkspace, switches Runtime Mode first, and then updates Remote Server Endpoint
+    Then the app should preserve both the switched runtime mode and updated endpoint URL

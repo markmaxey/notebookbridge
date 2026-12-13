@@ -57,20 +57,32 @@ class MonitorExtractWorkspace(BaseWorkspace):
                 ft.dropdown.Option("LOCAL_ENGINE"),
                 ft.dropdown.Option("REMOTE_SERVER"),
             ],
-            on_select=lambda e: self._on_runtime_mode_change(
-                getattr(e, "data", None) or e.control.value or "LOCAL_ENGINE",
-                endpoint,
-            ),
         )
 
         endpoint_field = ft.TextField(
             label="Remote Server Endpoint",
             value=endpoint,
-            on_change=lambda e: self._on_runtime_mode_change(
-                runtime_mode,
-                e.control.value or endpoint,
-            ),
         )
+
+        def _on_mode_select(e: Any) -> None:  # noqa: ANN401
+            selected_mode = str(getattr(e, "data", None) or mode_dropdown.value or runtime_mode)
+            mode_dropdown.value = selected_mode
+            current_endpoint = str(
+                endpoint_field.value if endpoint_field.value is not None else endpoint
+            )
+            self._on_runtime_mode_change(selected_mode, current_endpoint)
+
+        def _on_endpoint_change(e: Any) -> None:  # noqa: ANN401
+            current_mode = str(mode_dropdown.value or runtime_mode)
+            ctrl_val = e.control.value if getattr(e, "control", None) is not None else None
+            resolved_endpoint = str(
+                ctrl_val if ctrl_val is not None else (getattr(e, "data", None) or endpoint)
+            )
+            endpoint_field.value = resolved_endpoint
+            self._on_runtime_mode_change(current_mode, resolved_endpoint)
+
+        mode_dropdown.on_select = _on_mode_select
+        endpoint_field.on_change = _on_endpoint_change
 
         progress_text = ft.Text(f"Progress: {job_progress}%", weight=ft.FontWeight.BOLD)
         progress_bar = ft.ProgressBar(value=job_progress / 100.0)
