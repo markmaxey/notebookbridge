@@ -81,16 +81,16 @@ def test_flet_ui_layout_desktop_and_callbacks() -> None:
     app.main(page)
     assert page.drawer is not None
 
-    # Simulate drawer change event
+    # Simulate drawer change event via public control callback
     event = MagicMock()
     event.data = "1"
-    app._on_drawer_change(event)
+    page.drawer.on_change(event)
     assert app.get_active_view_title() == "Progress Monitor"
 
     # Simulate invalid event data fallback
     event_invalid = MagicMock()
     event_invalid.data = "invalid"
-    app._on_drawer_change(event_invalid)
+    page.drawer.on_change(event_invalid)
     assert app.get_active_view_title() == "Source Checklist"
 
 
@@ -100,16 +100,16 @@ def test_flet_ui_layout_mobile_and_callbacks() -> None:
     app.main(page)
     assert page.navigation_bar is not None
 
-    # Simulate nav bar change event
+    # Simulate nav bar change event via public control callback
     event = MagicMock()
     event.data = "2"
-    app._on_nav_bar_change(event)
+    page.navigation_bar.on_change(event)
     assert app.get_active_view_title() == "Notebook Extractor"
 
     # Simulate invalid event data fallback
     event_invalid = MagicMock()
     event_invalid.data = "invalid"
-    app._on_nav_bar_change(event_invalid)
+    page.navigation_bar.on_change(event_invalid)
     assert app.get_active_view_title() == "Source Checklist"
 
 

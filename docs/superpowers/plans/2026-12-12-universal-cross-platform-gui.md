@@ -74,27 +74,42 @@ from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
 
 scenarios("../features/70_universal_cross_platform_gui.feature")
 
-@given(parsers.parse('a NotebookBridgeUniversalApp instance initialized for form factor "{form_factor}"'))
+
+@given(
+    parsers.parse(
+        'a NotebookBridgeUniversalApp instance initialized for form factor "{form_factor}"'
+    )
+)
 def given_universal_app(context: dict[str, Any], form_factor: str) -> None:
     app = NotebookBridgeUniversalApp(form_factor=form_factor, headless=True)
     context["app"] = app
+
 
 @then(parsers.parse('the navigation shell style should be "{expected_style}"'))
 def then_check_nav_style(context: dict[str, Any], expected_style: str) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
     assert app.get_navigation_style() == expected_style
 
-@then(parsers.parse('the available views should include "{v1}", "{v2}", "{v3}", "{v4}", "{v5}", and "{v6}"'))
-def then_check_views(context: dict[str, Any], v1: str, v2: str, v3: str, v4: str, v5: str, v6: str) -> None:
+
+@then(
+    parsers.parse(
+        'the available views should include "{v1}", "{v2}", "{v3}", "{v4}", "{v5}", and "{v6}"'
+    )
+)
+def then_check_views(
+    context: dict[str, Any], v1: str, v2: str, v3: str, v4: str, v5: str, v6: str
+) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
     view_names = app.get_view_names()
     for expected in [v1, v2, v3, v4, v5, v6]:
         assert expected in view_names
 
+
 @when(parsers.parse('the user navigates to "{view_name}"'))
 def when_navigate_to(context: dict[str, Any], view_name: str) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
     app.navigate_to_view(view_name)
+
 
 @then(parsers.parse('the active view title should be "{expected_title}"'))
 def then_check_active_title(context: dict[str, Any], expected_title: str) -> None:
@@ -174,35 +189,44 @@ from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
 
 scenarios("../features/71_source_discovery_checklist.feature")
 
+
 @given("a NotebookBridgeUniversalApp instance")
 def given_universal_app(context: dict[str, Any]) -> None:
     context["app"] = NotebookBridgeUniversalApp(headless=True)
+
 
 @when(parsers.parse('the user scans candidate sources from path "{source_path}"'))
 def when_scan_sources(context: dict[str, Any], source_path: str) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
     app.load_candidate_sources_from_path(source_path)
 
+
 @then(parsers.parse("the candidate checklist should contain {count:d} items"))
 def then_check_candidate_count(context: dict[str, Any], count: int) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
     assert len(app.get_candidate_sources()) == count
+
 
 @then("all candidate items should be selected by default")
 def then_all_selected(context: dict[str, Any]) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
     assert app.get_selected_candidate_count() == len(app.get_candidate_sources())
 
-@given(parsers.parse("a NotebookBridgeUniversalApp instance with {count:d} loaded candidate sources"))
+
+@given(
+    parsers.parse("a NotebookBridgeUniversalApp instance with {count:d} loaded candidate sources")
+)
 def given_app_with_sources(context: dict[str, Any], count: int) -> None:
     app = NotebookBridgeUniversalApp(headless=True)
     app.populate_mock_candidate_sources(count)
     context["app"] = app
 
+
 @when('the user clicks "Deselect All"')
 def when_deselect_all(context: dict[str, Any]) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
     app.deselect_all_candidates()
+
 
 @then(parsers.parse("{count:d} candidate items should be selected"))
 @then(parsers.parse("{count:d} candidate item should be selected"))
@@ -210,10 +234,12 @@ def then_check_selected_count(context: dict[str, Any], count: int) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
     assert app.get_selected_candidate_count() == count
 
+
 @when(parsers.parse('the user toggles selection for candidate "{candidate_id}"'))
 def when_toggle_candidate(context: dict[str, Any], candidate_id: str) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
     app.toggle_candidate_selection(candidate_id)
+
 
 @given("a NotebookBridgeUniversalApp instance loaded with PDF, Web, and Email candidate sources")
 def given_app_mixed_sources(context: dict[str, Any]) -> None:
@@ -221,10 +247,12 @@ def given_app_mixed_sources(context: dict[str, Any]) -> None:
     app.populate_typed_candidate_sources()
     context["app"] = app
 
+
 @when(parsers.parse('the user selects the category filter chip "{category}"'))
 def when_select_filter_chip(context: dict[str, Any], category: str) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
     app.apply_category_filter(category)
+
 
 @then("only PDF candidate sources should be visible in the checklist view")
 def then_check_pdf_visible(context: dict[str, Any]) -> None:
@@ -301,29 +329,35 @@ from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
 
 scenarios("../features/72_config_overrides_manager.feature")
 
+
 @given("a NotebookBridgeUniversalApp instance")
 def given_universal_app(context: dict[str, Any]) -> None:
     context["app"] = NotebookBridgeUniversalApp(headless=True)
+
 
 @when(parsers.parse('the user overrides the "{setting_key}" setting to {setting_value:d}'))
 def when_override_int(context: dict[str, Any], setting_key: str, setting_value: int) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
     app.update_config_override(setting_key, setting_value)
 
+
 @when(parsers.parse('the user overrides the "{setting_key}" setting to "{setting_value}"'))
 def when_override_str(context: dict[str, Any], setting_key: str, setting_value: str) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
     app.update_config_override(setting_key, setting_value)
+
 
 @then(parsers.parse('the active configuration should return "{setting_key}" as {expected_val:d}'))
 def then_check_int_val(context: dict[str, Any], setting_key: str, expected_val: int) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
     assert app.get_config_value(setting_key) == expected_val
 
+
 @then(parsers.parse('the active configuration should return "{setting_key}" as "{expected_val}"'))
 def then_check_str_val(context: dict[str, Any], setting_key: str, expected_val: str) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
     assert app.get_config_value(setting_key) == expected_val
+
 
 @given("a NotebookBridgeUniversalApp instance with custom settings overrides")
 def given_app_custom_overrides(context: dict[str, Any]) -> None:
@@ -331,10 +365,12 @@ def given_app_custom_overrides(context: dict[str, Any]) -> None:
     app.update_config_override("max_words", 100000)
     context["app"] = app
 
+
 @when('the user clicks "Reset to Defaults"')
 def when_reset_defaults(context: dict[str, Any]) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
     app.reset_config_to_defaults()
+
 
 @then("the active configuration should match system default parameters")
 def then_check_defaults_restored(context: dict[str, Any]) -> None:
@@ -408,26 +444,31 @@ from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
 
 scenarios("../features/73_dual_mode_runtime_progress.feature")
 
+
 @given("a NotebookBridgeUniversalApp instance")
 def given_universal_app(context: dict[str, Any]) -> None:
     app = NotebookBridgeUniversalApp(headless=True)
     app.populate_mock_candidate_sources(3)
     context["app"] = app
 
+
 @when(parsers.parse("an ingestion task is executed with {count:d} selected candidate sources"))
 def when_execute_ingestion(context: dict[str, Any], count: int) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
     app.execute_ingestion_job_async()
+
 
 @then("the job progress should reach 100 percent")
 def then_check_progress_100(context: dict[str, Any]) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
     assert app.get_job_progress() == 100
 
+
 @then(parsers.parse('the stage status label should display "{expected_status}"'))
 def then_check_stage_label(context: dict[str, Any], expected_status: str) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
     assert app.get_stage_status_label() == expected_status
+
 
 @given(parsers.parse('a NotebookBridgeUniversalApp instance in "{mode}" mode'))
 def given_app_mode(context: dict[str, Any], mode: str) -> None:
@@ -435,15 +476,18 @@ def given_app_mode(context: dict[str, Any], mode: str) -> None:
     app.set_runtime_mode(mode)
     context["app"] = app
 
+
 @when(parsers.parse('the user switches runtime mode to "{mode}" with endpoint "{endpoint}"'))
 def when_switch_mode(context: dict[str, Any], mode: str, endpoint: str) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
     app.set_runtime_mode(mode, endpoint=endpoint)
 
+
 @then(parsers.parse('the active runtime mode should be "{expected_mode}"'))
 def then_check_active_mode(context: dict[str, Any], expected_mode: str) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
     assert app.get_runtime_mode() == expected_mode
+
 
 @then(parsers.parse('the active server endpoint should be "{expected_endpoint}"'))
 def then_check_active_endpoint(context: dict[str, Any], expected_endpoint: str) -> None:

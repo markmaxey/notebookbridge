@@ -71,9 +71,11 @@ from notebookbridge.gui.desktop_app import NotebookBridgeApp, launch_desktop_gui
 
 scenarios("../features/67_desktop_gui_window.feature")
 
+
 @given("the CLI dispatcher is invoked with no arguments")
 def given_cli_no_args(context: dict[str, Any]) -> None:
     context["args"] = []
+
 
 @then("it should launch the NotebookBridgeApp Desktop GUI")
 def then_launch_app(context: dict[str, Any]) -> None:
@@ -81,21 +83,31 @@ def then_launch_app(context: dict[str, Any]) -> None:
     assert app is not None
     context["app"] = app
 
-@then(parsers.parse('the GUI window should contain navigation tabs for "{t1}", "{t2}", "{t3}", "{t4}", "{t5}", and "{t6}"'))
-def then_check_tabs(context: dict[str, Any], t1: str, t2: str, t3: str, t4: str, t5: str, t6: str) -> None:
+
+@then(
+    parsers.parse(
+        'the GUI window should contain navigation tabs for "{t1}", "{t2}", "{t3}", "{t4}", "{t5}", and "{t6}"'
+    )
+)
+def then_check_tabs(
+    context: dict[str, Any], t1: str, t2: str, t3: str, t4: str, t5: str, t6: str
+) -> None:
     app: NotebookBridgeApp = context["app"]
     tab_names = app.get_tab_names()
     for expected in [t1, t2, t3, t4, t5, t6]:
         assert expected in tab_names
 
+
 @given("a NotebookBridgeApp GUI instance")
 def given_gui_instance(context: dict[str, Any]) -> None:
     context["app"] = NotebookBridgeApp(headless=True)
+
 
 @when(parsers.parse('the user selects the "{tab_name}" navigation tab'))
 def when_select_tab(context: dict[str, Any], tab_name: str) -> None:
     app: NotebookBridgeApp = context["app"]
     app.select_tab(tab_name)
+
 
 @then("the active tab view should display the Document Consolidator controls")
 def then_check_consolidator_controls(context: dict[str, Any]) -> None:
@@ -181,40 +193,48 @@ from notebookbridge.gui.desktop_app import NotebookBridgeApp, FriendlyErrorTrans
 
 scenarios("../features/68_desktop_gui_progress.feature")
 
+
 @given("a NotebookBridgeApp GUI instance")
 def given_gui_instance(context: dict[str, Any]) -> None:
     context["app"] = NotebookBridgeApp(headless=True)
+
 
 @when(parsers.parse("a background consolidation task is triggered with {count:d} source documents"))
 def when_trigger_consolidation(context: dict[str, Any], count: int) -> None:
     app: NotebookBridgeApp = context["app"]
     app.run_consolidation_async(num_docs=count)
 
+
 @then("the progress bar value should advance from 0 to 100")
 def then_check_progress(context: dict[str, Any]) -> None:
     app: NotebookBridgeApp = context["app"]
     assert app.get_progress_value() == 100
+
 
 @then(parsers.parse('the status label should display "{expected_status}"'))
 def then_check_status(context: dict[str, Any], expected_status: str) -> None:
     app: NotebookBridgeApp = context["app"]
     assert app.get_status_label() == expected_status
 
+
 @when(parsers.parse('the user triggers the source file picker with selected path "{file_path}"'))
 def when_file_picker(context: dict[str, Any], file_path: str) -> None:
     app: NotebookBridgeApp = context["app"]
     app.set_source_file_path(file_path)
+
 
 @then(parsers.parse('the source file entry field should contain "{expected_path}"'))
 def then_check_file_entry(context: dict[str, Any], expected_path: str) -> None:
     app: NotebookBridgeApp = context["app"]
     assert app.get_source_file_path() == expected_path
 
+
 @when(parsers.parse('a background operation raises a ValidationError "{msg}"'))
 def when_raise_error(context: dict[str, Any], msg: str) -> None:
     app: NotebookBridgeApp = context["app"]
     friendly = FriendlyErrorTranslator.translate_error(msg)
     app.set_error_display(friendly)
+
 
 @then(parsers.parse('the error panel should display friendly advice "{expected_advice}"'))
 def then_check_error_advice(context: dict[str, Any], expected_advice: str) -> None:
@@ -288,28 +308,34 @@ from notebookbridge.gui.desktop_app import NotebookBridgeApp
 
 scenarios("../features/69_desktop_gui_packaging.feature")
 
+
 @given("a NotebookBridgeApp GUI instance")
 def given_gui_instance(context: dict[str, Any]) -> None:
     context["app"] = NotebookBridgeApp(headless=True)
+
 
 @when('the user clicks the "Launch Web Dashboard" button')
 def when_launch_web_dashboard(context: dict[str, Any]) -> None:
     app: NotebookBridgeApp = context["app"]
     app.start_web_dashboard(port=8000, auto_open=False)
 
+
 @then(parsers.parse('the embedded WebDashboard server status should be "{expected_status}"'))
 def then_check_server_status(context: dict[str, Any], expected_status: str) -> None:
     app: NotebookBridgeApp = context["app"]
     assert app.get_web_dashboard_status() == expected_status
+
 
 @then(parsers.parse('the dashboard URL should be "{expected_url}"'))
 def then_check_dashboard_url(context: dict[str, Any], expected_url: str) -> None:
     app: NotebookBridgeApp = context["app"]
     assert app.get_web_dashboard_url() == expected_url
 
+
 @given(parsers.parse('the PyInstaller specification file "{spec_path}"'))
 def given_spec_file(context: dict[str, Any], spec_path: str) -> None:
     context["spec_content"] = Path(spec_path).read_text(encoding="utf-8")
+
 
 @then(parsers.parse('it should specify hidden imports for "{module_name}"'))
 def then_check_hidden_import(context: dict[str, Any], module_name: str) -> None:

@@ -93,7 +93,6 @@ ignore = [
     "ANN",      # annotations optional in tests
     "INP001",   # implicit namespace package
     "S310",     # urllib open allowed in tests
-    "SLF001",   # private member access in test suites
 ]
 "src/notebookbridge/services/ast_security_service.py" = [
     "N802",     # visit_Call and visit_Constant AST visitor method name overrides

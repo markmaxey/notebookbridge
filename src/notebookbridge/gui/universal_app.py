@@ -103,7 +103,7 @@ class NotebookBridgeUniversalApp:
             drawer = ft.NavigationDrawer(
                 selected_index=active_index,
                 controls=drawer_controls,
-                on_change=lambda e: self._on_drawer_change(e),
+                on_change=self._on_drawer_change,
             )
             page.drawer = drawer
         else:
@@ -117,7 +117,7 @@ class NotebookBridgeUniversalApp:
             nav_bar = ft.NavigationBar(
                 selected_index=active_index,
                 destinations=bar_destinations,
-                on_change=lambda e: self._on_nav_bar_change(e),
+                on_change=self._on_nav_bar_change,
             )
             page.navigation_bar = nav_bar
 
