@@ -9,3 +9,8 @@ Feature: 26.1 Production GUI Gateway Wiring, Auth Flow, Remote Dispatch & UX Par
     Given a NotebookBridgeUniversalApp launched via run_universal_app or default gateway wiring
     When inspecting the app default target_gateway, audio_gateway, and audio_download_gateway
     Then all three gateways should resolve to wired PlaywrightNotebookLMGateway instances without Unconfigured errors
+
+  Scenario: Dispatching ingestion jobs and streaming telemetry in REMOTE_SERVER mode
+    Given a running WebDashboard server with a PipelineCoordinator job executor and NotebookBridgeUniversalApp set to "REMOTE_SERVER"
+    When the user executes an ingestion job from Monitor & Extract targeting the remote endpoint
+    Then NotebookBridgeUniversalApp should POST the job to "/api/v1/jobs/ingest" and stream 0 to 100 percent progress updates

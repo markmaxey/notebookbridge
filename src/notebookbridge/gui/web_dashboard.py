@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import html
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import uvicorn
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
@@ -15,11 +17,16 @@ from pydantic import BaseModel, Field
 from notebookbridge import __version__
 from notebookbridge.adapters.web.routers.metrics import router as metrics_router
 from notebookbridge.adapters.web.routers.ws import router as ws_router
+from notebookbridge.domain.exceptions import DomainError, ValidationError
+from notebookbridge.domain.models import ContextMetadata, SourceDocument
+from notebookbridge.gui.targets import build_target_provider
+from notebookbridge.services.consolidation import ConsolidationMode, ConsolidationService
 from notebookbridge.services.event_hub import EventHub
 from notebookbridge.services.metrics_service import SystemMetricsCollector
+from notebookbridge.services.target_engine import TargetProviderRegistry
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    from collections.abc import Callable, Generator
 
 _LOCALHOST_ORIGIN_REGEX = r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$"
 
@@ -251,6 +258,104 @@ class EventEmitRequest(BaseModel):
     payload: dict[str, Any] = Field(default_factory=dict)
 
 
+class RemoteIngestRequest(BaseModel):
+    """Payload schema for POST /api/v1/jobs/ingest."""
+
+    target_backend: str
+    target_endpoint: str = ""
+    target_api_key: str = ""
+    vault_dir: str | None = None
+    max_words: int = 500_000
+    consolidation_mode: str = "full_sync"
+    documents: list[dict[str, str]] = Field(default_factory=list)
+
+
+def _execute_standalone_ingest(request: RemoteIngestRequest) -> dict[str, Any]:
+    """Execute remote ingestion request via ConsolidationService and build_target_provider."""
+    try:
+        mode = ConsolidationMode(request.consolidation_mode.strip().lower())
+    except ValueError as exc:
+        msg = f"Unsupported consolidation mode '{request.consolidation_mode}'."
+        raise ValidationError(msg) from exc
+
+    consolidation = ConsolidationService(default_max_words=request.max_words)
+    vault_path = Path(request.vault_dir).expanduser() if request.vault_dir else None
+    provider = build_target_provider(
+        request.target_backend,
+        base_url=request.target_endpoint,
+        api_key=request.target_api_key,
+        vault_dir=vault_path,
+        gateway=None,
+    )
+
+    docs: list[SourceDocument] = []
+    for idx, item in enumerate(request.documents, start=1):
+        doc_id = str(item.get("id", "")).strip() or f"remote_doc_{idx}"
+        title = str(item.get("title", "")).strip() or doc_id
+        content = str(item.get("content", "")).strip() or title
+        source_url = str(item.get("source_url", "")).strip()
+        is_local = not source_url.startswith(("http://", "https://"))
+        docs.append(
+            SourceDocument(
+                id=doc_id,
+                title=title,
+                content=content,
+                metadata=ContextMetadata(
+                    source_url=source_url,
+                    title=title,
+                    is_local=is_local,
+                ),
+            )
+        )
+
+    if not docs:
+        return {
+            "status": "skipped",
+            "documents_count": 0,
+            "bundles_count": 0,
+            "uploaded": [],
+        }
+
+    notebook_title = f"NotebookBridge {request.target_backend}"
+    bundles = consolidation.consolidate(
+        docs,
+        notebook_name=notebook_title,
+        max_words=request.max_words,
+        mode=mode,
+    )
+    registry = TargetProviderRegistry()
+    registry.register(provider)
+
+    uploaded: list[dict[str, str]] = []
+    for bundle in bundles:
+        bundle_doc = SourceDocument(
+            id=bundle.id,
+            title=bundle.title,
+            content=bundle.content,
+            metadata=ContextMetadata(title=bundle.title, is_local=True),
+            content_hash=bundle.composite_hash,
+        )
+        remote_nb_id, remote_doc_id = registry.auto_create_and_upload(
+            provider.target_name(),
+            notebook_title,
+            bundle_doc,
+        )
+        uploaded.append(
+            {
+                "bundle_id": bundle.id,
+                "notebook_id": remote_nb_id,
+                "remote_doc_id": remote_doc_id,
+            }
+        )
+
+    return {
+        "status": "completed",
+        "documents_count": len(docs),
+        "bundles_count": len(bundles),
+        "uploaded": uploaded,
+    }
+
+
 class WebDashboard:
     """Manager class for FastAPI Web Dashboard."""
 
@@ -260,14 +365,17 @@ class WebDashboard:
         metrics_collector: SystemMetricsCollector | None = None,
         *,
         allow_origins: list[str] | None = None,
+        job_executor: Callable[[RemoteIngestRequest], dict[str, Any]] | None = None,
     ) -> None:
         """Initialize WebDashboard with dependencies and FastAPI app instance."""
         self.event_hub: EventHub = event_hub or EventHub()
         self.metrics_collector: SystemMetricsCollector | None = metrics_collector
+        self.job_executor: Callable[[RemoteIngestRequest], dict[str, Any]] | None = job_executor
         self.app: FastAPI = create_app(
             event_hub=self.event_hub,
             metrics_collector=self.metrics_collector,
             allow_origins=allow_origins,
+            job_executor=job_executor,
         )
 
 
@@ -276,6 +384,7 @@ def create_app(
     metrics_collector: SystemMetricsCollector | None = None,
     *,
     allow_origins: list[str] | None = None,
+    job_executor: Callable[[RemoteIngestRequest], dict[str, Any]] | None = None,
 ) -> FastAPI:
     """Create and configure FastAPI application for NotebookBridge Web Dashboard."""
     hub = event_hub if event_hub is not None else EventHub()
@@ -341,6 +450,37 @@ def create_app(
             "payload": event.payload,
             "timestamp": event.timestamp,
         }
+
+    @app.post("/api/v1/jobs/ingest")
+    async def ingest_job(request: RemoteIngestRequest) -> dict[str, Any]:
+        """Execute a remote ingestion job via injected executor or standalone fallback."""
+        await hub.publish_event(
+            "pipeline_progress",
+            {
+                "progress": 10,
+                "stage": f"Starting remote ingestion ({request.target_backend})",
+            },
+        )
+        executor = job_executor if job_executor is not None else _execute_standalone_ingest
+        try:
+            result = await asyncio.to_thread(executor, request)
+        except DomainError as exc:
+            await hub.publish_event(
+                "pipeline_error",
+                {"stage": "Remote ingestion failed", "error": str(exc)},
+            )
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        await hub.publish_event(
+            "pipeline_completed",
+            {
+                "progress": 100,
+                "stage": "Ingestion complete",
+                "bundles_count": result.get("bundles_count", 0),
+                "status": result.get("status", "completed"),
+            },
+        )
+        return result
 
     @app.get("/", response_class=HTMLResponse)
     async def get_dashboard_html() -> str:

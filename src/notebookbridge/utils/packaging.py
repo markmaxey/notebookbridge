@@ -37,6 +37,7 @@ a = Analysis(
         "notebookbridge.gui",
         "notebookbridge.gui.state",
         "notebookbridge.gui.pipeline",
+        "notebookbridge.gui.targets",
         "notebookbridge.gui.workspaces",
         "notebookbridge.gui.workspaces.setup_presets",
         "notebookbridge.gui.workspaces.sources_discovery",

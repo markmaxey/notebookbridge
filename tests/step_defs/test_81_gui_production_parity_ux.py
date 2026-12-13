@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import http.server
+import importlib
 import inspect
 import json
 import threading
@@ -11,6 +12,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 import flet as ft
+import httpx
+from fastapi.testclient import TestClient
 from flet.messaging.connection import Connection
 from flet.messaging.session import Session
 from flet.pubsub import PubSubHub
@@ -18,7 +21,9 @@ from pytest_bdd import given, scenario, then, when
 
 import notebookbridge.adapters.playwright_gateway as gateway_module
 import notebookbridge.cli as cli_module
+import notebookbridge.gui.pipeline as pipeline_module
 import notebookbridge.gui.universal_app as universal_app_module
+import notebookbridge.gui.web_dashboard as web_dashboard_module
 from notebookbridge.adapters.playwright_gateway import (
     NOTEBOOKLM_BASE_URL,
     SELECTOR_FALLBACKS,
@@ -34,14 +39,20 @@ from notebookbridge.domain.audio_studio import (
 from notebookbridge.domain.exceptions import ValidationError
 from notebookbridge.domain.models import SourceDocument
 from notebookbridge.domain.protocols import NotebookLMGateway
-from notebookbridge.gui.pipeline import PipelineCoordinator, build_target_provider
+from notebookbridge.gui.pipeline import (
+    ObsidianTargetProvider,
+    PipelineCoordinator,
+    build_target_provider,
+)
 from notebookbridge.gui.state import GuiWorkspaceState, WorkspaceName
 from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp, run_universal_app
+from notebookbridge.gui.web_dashboard import WebDashboard
 from notebookbridge.gui.workspaces.state_diagnostics import StateDiagnosticsWorkspace
 from notebookbridge.services.audio_downloader import (
     AudioDownloaderService,
     AudioDownloadGatewayProtocol,
 )
+from notebookbridge.utils.packaging import DEFAULT_SPEC_CONTENT
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -825,3 +836,286 @@ def then_verify_default_wired_gateways_and_guards(wiring_context: dict[str, Any]
     assert btn_audio_path.read_bytes() == b"ID3-EXPECT-DOWNLOAD-MP3"
     assert "yielded no audio URL or download bytes" in wiring_context["empty_btn_error"]
     assert wiring_context["empty_btn_out_exists"] is False
+
+
+# --- Scenario 3: Decoupled targets.py & Real REMOTE_SERVER Dispatch to WebDashboard ---
+
+
+@scenario(
+    "../features/81_gui_production_parity_ux.feature",
+    "Dispatching ingestion jobs and streaming telemetry in REMOTE_SERVER mode",
+)
+def test_remote_server_dispatch_to_web_dashboard() -> None:
+    """BDD Scenario 3: Decoupled targets.py and REMOTE_SERVER dispatch to WebDashboard."""
+
+
+@given(
+    "a running WebDashboard server with a PipelineCoordinator job executor "
+    'and NotebookBridgeUniversalApp set to "REMOTE_SERVER"',
+    target_fixture="remote_context",
+)
+def given_running_dashboard_and_remote_app(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Any:
+    empty_profile = tmp_path / "empty_pw_profile"
+    empty_profile.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("NOTEBOOKLM_USER_DATA_DIR", str(empty_profile))
+
+    # 1. Start in-process WebDashboard backed by server PipelineCoordinator
+    server_coordinator = PipelineCoordinator()
+    dashboard_url = server_coordinator.start_dashboard_server(host="127.0.0.1", port=0)
+
+    # 2. Prepare local source file and NotebookBridgeUniversalApp in REMOTE_SERVER mode
+    source_file = tmp_path / "remote_note.md"
+    source_file.write_text(
+        "# Remote Ingestion Note\n\nContent dispatched to WebDashboard.",
+        encoding="utf-8",
+    )
+
+    app = NotebookBridgeUniversalApp(
+        form_factor="DESKTOP",
+        target_gateway=None,
+        audio_gateway=None,
+        audio_download_gateway=None,
+    )
+    app.workspace_state.sync_state_dir(tmp_path / "client_state")
+    app.workspace_state.downloads_dir = tmp_path / "client_downloads"
+    app.workspace_state.target_backend = "Obsidian"
+    app.load_candidate_sources_from_path(str(source_file), update_ui=False)
+    app.set_runtime_mode("REMOTE_SERVER", endpoint=dashboard_url)
+
+    sess, page, _conn = _create_real_flet_session()
+    app.main(page)
+    app.navigate_to_view(WorkspaceName.MONITOR_EXTRACT.value)
+    assert sess.get_page_patch() is not None
+
+    ctx: dict[str, Any] = {
+        "tmp_path": tmp_path,
+        "server_coordinator": server_coordinator,
+        "dashboard_url": dashboard_url,
+        "app": app,
+        "page": page,
+        "source_file": source_file,
+    }
+    try:
+        yield ctx
+    finally:
+        server_coordinator.stop_dashboard_server()
+
+
+@when("the user executes an ingestion job from Monitor & Extract targeting the remote endpoint")
+def when_execute_remote_ingestion_from_monitor(
+    remote_context: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tmp_path: Path = remote_context["tmp_path"]
+    dashboard_url: str = remote_context["dashboard_url"]
+    app: NotebookBridgeUniversalApp = remote_context["app"]
+    page: ft.Page = remote_context["page"]
+
+    # 1. Verify bare WebDashboard() instantiation with zero constructor arguments
+    bare_dashboard = WebDashboard()
+    bare_client = TestClient(bare_dashboard.app)
+    bare_vault = tmp_path / "bare_obsidian_vault"
+
+    bare_ok_resp = bare_client.post(
+        "/api/v1/jobs/ingest",
+        json={
+            "target_backend": "Obsidian",
+            "vault_dir": str(bare_vault),
+            "max_words": 500_000,
+            "consolidation_mode": "full_sync",
+            "documents": [
+                {
+                    "id": "bare_doc_1",
+                    "title": "Bare Endpoint Doc",
+                    "content": "Standalone fallback consolidation content.",
+                    "source_url": "",
+                }
+            ],
+        },
+    )
+    bare_invalid_resp = bare_client.post(
+        "/api/v1/jobs/ingest",
+        json={
+            "target_backend": "UnknownBackend",
+            "documents": [],
+        },
+    )
+    bare_notebooklm_resp = bare_client.post(
+        "/api/v1/jobs/ingest",
+        json={
+            "target_backend": "NotebookLM",
+            "documents": [],
+        },
+    )
+    remote_context["bare_ok_resp"] = bare_ok_resp
+    remote_context["bare_vault"] = bare_vault
+    remote_context["bare_events"] = bare_dashboard.event_hub.get_recent_events(limit=20)
+    remote_context["bare_invalid_resp"] = bare_invalid_resp
+    remote_context["bare_notebooklm_resp"] = bare_notebooklm_resp
+
+    # 2. Spy on httpx.post while clicking "Execute Ingestion Job" in Monitor & Extract
+    post_calls: list[dict[str, Any]] = []
+    real_httpx_post = httpx.post
+
+    def _spy_post(url: str, *args: Any, **kwargs: Any) -> httpx.Response:
+        post_calls.append({"url": url, "json": kwargs.get("json")})
+        return real_httpx_post(url, *args, **kwargs)
+
+    monkeypatch.setattr(httpx, "post", _spy_post)
+
+    # Also capture coordinator progress events from Monitor & Extract
+    ui_progress_steps: list[tuple[int, str]] = []
+    app.coordinator.event_hub.subscribe(
+        lambda evt: (
+            ui_progress_steps.append(
+                (int(evt.payload["progress"]), str(evt.payload.get("stage", "")))
+            )
+            if isinstance(evt.payload.get("progress"), int)
+            else None
+        )
+    )
+
+    _click_button(_walk_controls(page), "Execute Ingestion Job")
+    remote_context["gui_post_calls"] = list(post_calls)
+    remote_context["ui_progress_steps"] = ui_progress_steps
+    remote_context["gui_job_progress"] = app.get_job_progress()
+    remote_context["gui_stage_label"] = app.get_stage_status_label()
+
+    # 3. Exercise PipelineCoordinator.run_remote_ingestion() directly
+    #    for exact 0 -> 25 -> 75 -> 100 progress sequence
+    direct_progress: list[tuple[int, str]] = []
+    direct_coordinator = PipelineCoordinator()
+    direct_state = GuiWorkspaceState(
+        state_dir=tmp_path / "direct_state",
+        downloads_dir=tmp_path / "direct_downloads",
+        target_backend="Obsidian",
+        extracted_documents=[
+            SourceDocument(
+                id="direct_1",
+                title="Direct Remote Doc",
+                content="Direct remote dispatch document payload.",
+            )
+        ],
+    )
+    direct_result = direct_coordinator.run_remote_ingestion(
+        direct_state,
+        f"{dashboard_url}/",
+        progress_callback=lambda pct, stage: direct_progress.append((pct, stage)),
+    )
+    remote_context["direct_progress"] = direct_progress
+    remote_context["direct_result"] = direct_result
+    remote_context["direct_events"] = direct_coordinator.event_hub.get_recent_events(limit=50)
+
+    # 4. Exercise HTTP 400 and httpx.HTTPError failure handling -> ValidationError
+    bad_backend_state = GuiWorkspaceState(
+        state_dir=tmp_path / "bad_state",
+        downloads_dir=tmp_path / "bad_downloads",
+        target_backend="NotebookLM",
+        extracted_documents=[
+            SourceDocument(id="bad_1", title="Bad Doc", content="Will fail with 400")
+        ],
+    )
+    http_400_error = ""
+    try:
+        direct_coordinator.run_remote_ingestion(bad_backend_state, dashboard_url)
+    except ValidationError as exc:
+        http_400_error = str(exc)
+
+    # Verify NotebookBridgeUniversalApp records friendly error in REMOTE_SERVER mode on HTTP 400
+    app.workspace_state.target_backend = "NotebookLM"
+    app.execute_ingestion_job_async()
+    remote_context["app_remote_error"] = app.workspace_state.last_error
+
+    def _failing_post(url: str, *args: Any, **kwargs: Any) -> httpx.Response:
+        _ = (args, kwargs)
+        msg = "Connection refused"
+        raise httpx.ConnectError(msg, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx, "post", _failing_post)
+    transport_error = ""
+    try:
+        direct_coordinator.run_remote_ingestion(direct_state, "http://127.0.0.1:9")
+    except ValidationError as exc:
+        transport_error = str(exc)
+
+    remote_context["http_400_error"] = http_400_error
+    remote_context["transport_error"] = transport_error
+
+
+@then(
+    "NotebookBridgeUniversalApp should POST the job to "
+    '"/api/v1/jobs/ingest" and stream 0 to 100 percent progress updates'
+)
+def then_verify_remote_dispatch_and_targets_decoupling(remote_context: dict[str, Any]) -> None:
+    tmp_path: Path = remote_context["tmp_path"]
+    dashboard_url: str = remote_context["dashboard_url"]
+
+    # 1. Verify decoupled targets.py & re-exports + zero circular import + hiddenimports
+    targets_mod = importlib.import_module("notebookbridge.gui.targets")
+    assert targets_mod.ObsidianTargetProvider is ObsidianTargetProvider
+    assert targets_mod.build_target_provider is build_target_provider
+    assert pipeline_module.ObsidianTargetProvider is targets_mod.ObsidianTargetProvider
+    assert pipeline_module.build_target_provider is targets_mod.build_target_provider
+    assert ObsidianTargetProvider.__module__ == "notebookbridge.gui.targets"
+    assert build_target_provider.__module__ == "notebookbridge.gui.targets"
+
+    web_dash_source = inspect.getsource(web_dashboard_module)
+    assert "notebookbridge.gui.pipeline" not in web_dash_source
+
+    spec_text = Path("packaging/notebookbridge.spec").read_text(encoding="utf-8")
+    assert '"notebookbridge.gui.targets"' in DEFAULT_SPEC_CONTENT
+    assert '"notebookbridge.gui.targets"' in spec_text
+
+    # 2. Verify bare WebDashboard() POST /api/v1/jobs/ingest responses & events
+    bare_ok_resp = remote_context["bare_ok_resp"]
+    assert bare_ok_resp.status_code == 200
+    bare_json = bare_ok_resp.json()
+    assert bare_json["status"] == "completed"
+    assert bare_json["bundles_count"] >= 1
+    bare_vault: Path = remote_context["bare_vault"]
+    assert list(bare_vault.rglob("*.md")), "Bare WebDashboard Obsidian bundle was not written"
+    bare_event_types = [e.event_type for e in remote_context["bare_events"]]
+    assert "pipeline_progress" in bare_event_types
+    assert "pipeline_completed" in bare_event_types
+
+    assert remote_context["bare_invalid_resp"].status_code == 400
+    assert remote_context["bare_notebooklm_resp"].status_code == 400
+
+    # 3. Verify Monitor & Extract REMOTE_SERVER execution hit POST /api/v1/jobs/ingest
+    gui_post_calls = remote_context["gui_post_calls"]
+    assert len(gui_post_calls) >= 1
+    first_post = gui_post_calls[0]
+    assert first_post["url"] == f"{dashboard_url}/api/v1/jobs/ingest"
+    posted_json = first_post["json"]
+    assert posted_json["target_backend"] == "Obsidian"
+    assert len(posted_json["documents"]) == 1
+    assert posted_json["documents"][0]["title"]
+    assert "Content dispatched to WebDashboard." in posted_json["documents"][0]["content"]
+
+    assert remote_context["gui_job_progress"] == 100
+    assert remote_context["gui_stage_label"] == "Ingestion complete"
+    ui_progress_pcts = [pct for pct, _ in remote_context["ui_progress_steps"]]
+    for milestone in (0, 25, 75, 100):
+        assert milestone in ui_progress_pcts
+    gui_vault = tmp_path / "client_downloads" / "obsidian_vault"
+    assert list(gui_vault.rglob("*.md")), "Remote WebDashboard should write Obsidian bundle"
+
+    # 4. Verify direct run_remote_ingestion 0 -> 25 -> 75 -> 100 progress & forwarded events
+    direct_progress_pcts = [pct for pct, _ in remote_context["direct_progress"]]
+    assert direct_progress_pcts == [0, 25, 75, 100]
+    assert remote_context["direct_result"]["status"] == "completed"
+    direct_event_types = [e.event_type for e in remote_context["direct_events"]]
+    assert "pipeline_progress" in direct_event_types
+    assert "pipeline_completed" in direct_event_types
+    forwarded_stages = [e.payload.get("stage") for e in remote_context["direct_events"]]
+    assert "Consolidating source bundles" in forwarded_stages
+
+    # 5. Verify HTTP 400 and transport errors map to ValidationError and app records last_error
+    assert "400" in remote_context["http_400_error"]
+    assert "Connection refused" in remote_context["transport_error"]
+    app_remote_err = remote_context["app_remote_error"]
+    assert app_remote_err is not None
+    assert "400" in app_remote_err.technical_summary

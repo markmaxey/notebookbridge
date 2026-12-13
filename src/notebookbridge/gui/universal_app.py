@@ -694,6 +694,12 @@ class NotebookBridgeUniversalApp:
             self._notify_ingestion_progress(on_update, pct, stage)
 
         def _run_real() -> dict[str, Any]:
+            if self._runtime_mode == "REMOTE_SERVER":
+                return self.coordinator.run_remote_ingestion(
+                    self.workspace_state,
+                    self._server_endpoint,
+                    progress_callback=_on_progress,
+                )
             return self.coordinator.run_ingestion(
                 self.workspace_state,
                 target_gateway=self._target_gateway,

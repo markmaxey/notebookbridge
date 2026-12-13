@@ -6,7 +6,6 @@ import asyncio
 import concurrent.futures
 import inspect
 import logging
-import re
 import threading
 import time
 from contextlib import suppress
@@ -14,18 +13,18 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar
 from uuid import uuid4
 
+import httpx
+
 from notebookbridge.adapters.atomic_json_state import AtomicJsonStateRepository
-from notebookbridge.adapters.target_provider import (
-    AnythingLLMProvider,
-    LocalRAGProvider,
-    NotebookLMTargetProvider,
-)
 from notebookbridge.domain.exceptions import ValidationError
 from notebookbridge.domain.models import ContentHash, ContextMetadata, SourceDocument
-from notebookbridge.domain.target import TargetProvider
-from notebookbridge.extractors.obsidian import ObsidianExporter
-from notebookbridge.gui.web_dashboard import WebDashboard, create_dashboard_server
-from notebookbridge.services.consolidation import ConsolidationService
+from notebookbridge.gui.targets import ObsidianTargetProvider, build_target_provider
+from notebookbridge.gui.web_dashboard import (
+    RemoteIngestRequest,
+    WebDashboard,
+    create_dashboard_server,
+)
+from notebookbridge.services.consolidation import ConsolidationMode, ConsolidationService
 from notebookbridge.services.event_hub import PipelineEvent
 from notebookbridge.services.hardened_event_hub import HardenedEventHub
 from notebookbridge.services.metrics_service import SystemMetricsCollector
@@ -53,88 +52,21 @@ T = TypeVar("T")
 
 _DASHBOARD_START_TIMEOUT_SECONDS = 5.0
 _DASHBOARD_STOP_TIMEOUT_SECONDS = 5.0
+_HTTP_ERROR_STATUS = 400
+_REMOTE_HTTP_OK = 200
+_REMOTE_PROGRESS_START = 0
+_REMOTE_PROGRESS_SUBMIT = 25
+_REMOTE_PROGRESS_CONSOLIDATE = 50
+_REMOTE_PROGRESS_TELEMETRY = 75
+_REMOTE_PROGRESS_COMPLETE = 100
 
-
-class ObsidianTargetProvider(TargetProvider):
-    """TargetProvider adapter wrapping ObsidianExporter for local Obsidian vaults."""
-
-    def __init__(
-        self,
-        vault_dir: Path | str,
-        exporter: ObsidianExporter | None = None,
-    ) -> None:
-        self.vault_dir: Path = Path(vault_dir).expanduser()
-        self.exporter: ObsidianExporter = exporter or ObsidianExporter()
-
-    def target_name(self) -> str:
-        """Return the unique backend identifier."""
-        return "obsidian"
-
-    def ensure_notebook_exists(self, title: str) -> str:
-        """Ensure an Obsidian vault subdirectory exists for title and return its ID."""
-        cleaned = re.sub(r"[^\w\s-]", "", title).strip()
-        folder_name = re.sub(r"[-\s]+", "_", cleaned).strip("_").lower() or "notebook_vault"
-        target_dir = self.vault_dir / folder_name
-        target_dir.mkdir(parents=True, exist_ok=True)
-        return folder_name
-
-    def upload_document(self, notebook_id: str, document: SourceDocument) -> str:
-        """Export a SourceDocument into the Obsidian vault notebook folder."""
-        target_dir = self.vault_dir / notebook_id if notebook_id else self.vault_dir
-        target_dir.mkdir(parents=True, exist_ok=True)
-        hash_prefix = document.content_hash.hash_value[:8] if document.content_hash else ""
-        exported_path = self.exporter.export_document(
-            document,
-            target_dir,
-            hash_prefix=hash_prefix,
-        )
-        return str(exported_path)
-
-    def list_notebooks(self) -> list[dict[str, str]]:
-        """List available notebook folders in the Obsidian vault directory."""
-        if not self.vault_dir.exists():
-            return []
-        return [
-            {"id": entry.name, "title": entry.name}
-            for entry in sorted(self.vault_dir.iterdir())
-            if entry.is_dir()
-        ]
-
-
-def build_target_provider(
-    backend: str,
-    *,
-    base_url: str = "",
-    api_key: str = "",
-    vault_dir: Path | None = None,
-    gateway: NotebookLMGateway | None = None,
-) -> TargetProvider:
-    """Factory building a TargetProvider instance for the selected backend."""
-    normalized = backend.strip().lower().replace("_", "").replace("-", "").replace(" ", "")
-    if normalized == "notebooklm":
-        if gateway is None:
-            msg = (
-                "NotebookLM target requires an authenticated NotebookLMGateway. "
-                "Select LocalRAG, AnythingLLM, or Obsidian for local/REST targets."
-            )
-            raise ValidationError(msg)
-        return NotebookLMTargetProvider(gateway=gateway)
-    if normalized == "anythingllm":
-        resolved_url = base_url.strip() or "http://localhost:3001"
-        return AnythingLLMProvider(base_url=resolved_url, api_key=api_key or None)
-    if normalized == "localrag":
-        resolved_url = base_url.strip() or "http://localhost:8000"
-        return LocalRAGProvider(base_url=resolved_url)
-    if normalized == "obsidian":
-        resolved_vault = (
-            Path(vault_dir).expanduser()
-            if vault_dir is not None
-            else Path.home() / ".notebookbridge" / "obsidian_vault"
-        )
-        return ObsidianTargetProvider(vault_dir=resolved_vault)
-
-    msg = f"Unsupported target backend '{backend}'."
-    raise ValidationError(msg)
+__all__ = [
+    "ObsidianTargetProvider",
+    "PipelineCoordinator",
+    "UnconfiguredAudioDownloadGateway",
+    "UnconfiguredAudioGateway",
+    "build_target_provider",
+]
 
 
 class UnconfiguredAudioGateway:
@@ -455,7 +387,250 @@ class PipelineCoordinator:
 
         return docs
 
-    def start_dashboard_server(self, host: str = "127.0.0.1", port: int = 0) -> str:
+    def execute_remote_request(
+        self,
+        request: RemoteIngestRequest,
+        *,
+        target_gateway: NotebookLMGateway | None = None,
+    ) -> dict[str, Any]:
+        """Execute a RemoteIngestRequest on behalf of the in-process WebDashboard."""
+        try:
+            mode = ConsolidationMode(request.consolidation_mode.strip().lower())
+        except ValueError as exc:
+            msg = f"Unsupported consolidation mode '{request.consolidation_mode}'."
+            raise ValidationError(msg) from exc
+
+        consolidation = ConsolidationService(default_max_words=request.max_words)
+        vault_path = Path(request.vault_dir).expanduser() if request.vault_dir else None
+        provider = build_target_provider(
+            request.target_backend,
+            base_url=request.target_endpoint,
+            api_key=request.target_api_key,
+            vault_dir=vault_path,
+            gateway=target_gateway,
+        )
+
+        docs: list[SourceDocument] = []
+        for idx, item in enumerate(request.documents, start=1):
+            doc_id = str(item.get("id", "")).strip() or f"remote_doc_{idx}"
+            title = str(item.get("title", "")).strip() or doc_id
+            content = str(item.get("content", "")).strip() or title
+            source_url = str(item.get("source_url", "")).strip()
+            is_local = not source_url.startswith(("http://", "https://"))
+            docs.append(
+                SourceDocument(
+                    id=doc_id,
+                    title=title,
+                    content=content,
+                    metadata=ContextMetadata(
+                        source_url=source_url,
+                        title=title,
+                        is_local=is_local,
+                    ),
+                )
+            )
+
+        if not docs:
+            return {
+                "status": "skipped",
+                "documents_count": 0,
+                "bundles_count": 0,
+                "uploaded": [],
+            }
+
+        self.event_hub.publish_sync(
+            PipelineEvent(
+                event_type="pipeline_progress",
+                payload={
+                    "progress": _REMOTE_PROGRESS_CONSOLIDATE,
+                    "stage": "Consolidating source bundles",
+                },
+            )
+        )
+        notebook_title = f"NotebookBridge {request.target_backend}"
+        bundles = consolidation.consolidate(
+            docs,
+            notebook_name=notebook_title,
+            max_words=request.max_words,
+            mode=mode,
+        )
+
+        self.event_hub.publish_sync(
+            PipelineEvent(
+                event_type="pipeline_progress",
+                payload={
+                    "progress": _REMOTE_PROGRESS_TELEMETRY,
+                    "stage": f"Uploading bundles to {request.target_backend}",
+                },
+            )
+        )
+        registry = TargetProviderRegistry()
+        registry.register(provider)
+
+        uploaded: list[dict[str, str]] = []
+        for bundle in bundles:
+            bundle_doc = SourceDocument(
+                id=bundle.id,
+                title=bundle.title,
+                content=bundle.content,
+                metadata=ContextMetadata(title=bundle.title, is_local=True),
+                content_hash=bundle.composite_hash,
+            )
+            remote_nb_id, remote_doc_id = registry.auto_create_and_upload(
+                provider.target_name(),
+                notebook_title,
+                bundle_doc,
+            )
+            uploaded.append(
+                {
+                    "bundle_id": bundle.id,
+                    "notebook_id": remote_nb_id,
+                    "remote_doc_id": remote_doc_id,
+                }
+            )
+
+        return {
+            "status": "completed",
+            "documents_count": len(docs),
+            "bundles_count": len(bundles),
+            "uploaded": uploaded,
+        }
+
+    @staticmethod
+    def _serialize_remote_documents(documents: list[SourceDocument]) -> list[dict[str, str]]:
+        return [
+            {
+                "id": doc.id,
+                "title": doc.title,
+                "content": doc.content,
+                "source_url": doc.metadata.source_url if doc.metadata else doc.url,
+            }
+            for doc in documents
+        ]
+
+    @staticmethod
+    def _post_remote_ingest(
+        normalized_endpoint: str,
+        request_payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        try:
+            response = httpx.post(
+                f"{normalized_endpoint}/api/v1/jobs/ingest",
+                json=request_payload,
+                timeout=30.0,
+            )
+        except httpx.HTTPError as exc:
+            msg = f"Remote ingestion request failed for {normalized_endpoint}: {exc}"
+            raise ValidationError(msg) from exc
+
+        if response.status_code >= _HTTP_ERROR_STATUS:
+            detail = ""
+            with suppress(Exception):
+                body = response.json()
+                if isinstance(body, dict):
+                    detail = str(body.get("detail", "")).strip()
+            msg = (
+                f"Remote ingestion failed with HTTP {response.status_code}: "
+                f"{detail or response.text or 'Unknown error'}"
+            )
+            raise ValidationError(msg)
+
+        result: dict[str, Any] = response.json()
+        return result
+
+    def _forward_remote_events(self, normalized_endpoint: str) -> None:
+        with suppress(httpx.HTTPError):
+            events_resp = httpx.get(f"{normalized_endpoint}/api/v1/events", timeout=10.0)
+            if events_resp.status_code != _REMOTE_HTTP_OK:
+                return
+            remote_events = events_resp.json()
+            if not isinstance(remote_events, list):
+                return
+            existing_keys = {
+                (ev.event_type, ev.timestamp) for ev in self.event_hub.get_recent_events(limit=100)
+            }
+            for item in remote_events:
+                if not isinstance(item, dict):
+                    continue
+                ev_type = str(item.get("event_type", "")).strip()
+                if not ev_type:
+                    continue
+                ev_ts = str(item.get("timestamp", ""))
+                if (ev_type, ev_ts) in existing_keys:
+                    continue
+                raw_payload = item.get("payload")
+                ev_payload = raw_payload if isinstance(raw_payload, dict) else {}
+                self.event_hub.publish_sync(
+                    PipelineEvent(
+                        event_type=ev_type,
+                        payload=ev_payload,
+                        timestamp=ev_ts or PipelineEvent(event_type=ev_type).timestamp,
+                    )
+                )
+                existing_keys.add((ev_type, ev_ts))
+
+    def run_remote_ingestion(
+        self,
+        workspace_state: GuiWorkspaceState,
+        endpoint: str,
+        *,
+        progress_callback: Callable[[int, str], None] | None = None,
+    ) -> dict[str, Any]:
+        """Dispatch collected documents to a remote WebDashboard /api/v1/jobs/ingest endpoint."""
+        normalized_endpoint = endpoint.strip().rstrip("/")
+        if not normalized_endpoint:
+            msg = "Remote server endpoint must not be empty."
+            raise ValidationError(msg)
+
+        def _emit(
+            progress: int,
+            stage: str,
+            event_type: str = "pipeline_progress",
+            extra: dict[str, Any] | None = None,
+        ) -> None:
+            if progress_callback is not None:
+                progress_callback(progress, stage)
+            payload: dict[str, Any] = {"progress": progress, "stage": stage}
+            if extra:
+                payload.update(extra)
+            self.event_hub.publish_sync(PipelineEvent(event_type=event_type, payload=payload))
+
+        _emit(_REMOTE_PROGRESS_START, f"Connecting to remote server {normalized_endpoint}")
+        documents = self._collect_documents(workspace_state)
+        request_payload: dict[str, Any] = {
+            "target_backend": workspace_state.target_backend,
+            "target_endpoint": workspace_state.target_endpoint,
+            "target_api_key": workspace_state.target_api_key,
+            "vault_dir": str(workspace_state.downloads_dir / "obsidian_vault"),
+            "max_words": workspace_state.max_words,
+            "consolidation_mode": workspace_state.consolidation_mode.value,
+            "documents": self._serialize_remote_documents(documents),
+        }
+
+        _emit(_REMOTE_PROGRESS_SUBMIT, f"Submitting remote ingestion job to {normalized_endpoint}")
+        result = self._post_remote_ingest(normalized_endpoint, request_payload)
+
+        _emit(_REMOTE_PROGRESS_TELEMETRY, "Fetching remote pipeline telemetry")
+        self._forward_remote_events(normalized_endpoint)
+
+        _emit(
+            _REMOTE_PROGRESS_COMPLETE,
+            "Ingestion complete",
+            event_type="pipeline_completed",
+            extra={
+                "bundles_count": result.get("bundles_count", 0),
+                "remote_endpoint": normalized_endpoint,
+            },
+        )
+        return result
+
+    def start_dashboard_server(
+        self,
+        host: str = "127.0.0.1",
+        port: int = 0,
+        *,
+        target_gateway: NotebookLMGateway | None = None,
+    ) -> str:
         """Start an in-process WebDashboard uvicorn server in a daemon thread and return its URL."""
         with self._server_lock:
             if (
@@ -469,6 +644,10 @@ class PipelineCoordinator:
             dashboard = WebDashboard(
                 event_hub=self.event_hub,
                 metrics_collector=self.metrics_collector,
+                job_executor=lambda req: self.execute_remote_request(
+                    req,
+                    target_gateway=target_gateway,
+                ),
             )
             server = create_dashboard_server(
                 host=host,
