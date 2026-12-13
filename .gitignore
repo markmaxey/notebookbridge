@@ -47,3 +47,6 @@ worktrees/
 .env.test
 .env.live
 *.credential.json
+
+# Harness scratch & superpowers SDD workspaces
+.superpowers/
