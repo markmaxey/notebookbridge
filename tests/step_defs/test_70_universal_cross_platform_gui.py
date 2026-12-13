@@ -317,19 +317,21 @@ def test_load_candidate_sources_update_ui_false_and_typed_is_mock(tmp_path: Path
     app.main(page)
     assert sess.get_page_patch() is not None
 
-    sample_file = tmp_path / "notes.pdf"
-    sample_file.write_text("PDF text content", encoding="utf-8")
+    sample_file = tmp_path / "notes.txt"
+    sample_file.write_text("Real local source text content", encoding="utf-8")
 
     ui_updates: list[str] = []
     with patch.object(app, "_update_ui", side_effect=lambda: ui_updates.append("updated")):
         app.load_candidate_sources_from_path(str(tmp_path), update_ui=False)
         assert ui_updates == []
         assert len(app.get_candidate_sources()) == 1
+        assert app.get_candidate_sources()[0]["is_mock"] is False
 
         app.load_candidate_sources_from_path(str(tmp_path / "missing_dir"), update_ui=False)
         assert ui_updates == []
-        assert len(app.get_candidate_sources()) == 3
-        assert all(item.get("is_mock") is True for item in app.get_candidate_sources())
+        assert len(app.get_candidate_sources()) == 1
+        assert all(item.get("is_mock") is False for item in app.get_candidate_sources())
+        assert app.workspace_state.last_error is not None
 
         app.load_candidate_sources_from_path(str(tmp_path), update_ui=True)
         assert ui_updates == ["updated"]

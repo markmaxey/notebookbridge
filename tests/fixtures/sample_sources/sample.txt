@@ -1,0 +1,3 @@
+NotebookBridge Sample Text Source
+
+This plain text document describes the architecture of universal knowledge ingestion pipelines across local filesystems, cloud endpoints, and semantic clustering workflows.
