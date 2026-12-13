@@ -18,13 +18,17 @@ import httpx
 from notebookbridge.adapters.atomic_json_state import AtomicJsonStateRepository
 from notebookbridge.domain.exceptions import ValidationError
 from notebookbridge.domain.models import ContentHash, ContextMetadata, SourceDocument
-from notebookbridge.gui.targets import ObsidianTargetProvider, build_target_provider
+from notebookbridge.gui.targets import (
+    ObsidianTargetProvider,
+    build_target_provider,
+    execute_target_ingestion,
+)
 from notebookbridge.gui.web_dashboard import (
     RemoteIngestRequest,
     WebDashboard,
     create_dashboard_server,
 )
-from notebookbridge.services.consolidation import ConsolidationMode, ConsolidationService
+from notebookbridge.services.consolidation import ConsolidationService
 from notebookbridge.services.event_hub import PipelineEvent
 from notebookbridge.services.hardened_event_hub import HardenedEventHub
 from notebookbridge.services.metrics_service import SystemMetricsCollector
@@ -56,7 +60,6 @@ _HTTP_ERROR_STATUS = 400
 _REMOTE_HTTP_OK = 200
 _REMOTE_PROGRESS_START = 0
 _REMOTE_PROGRESS_SUBMIT = 25
-_REMOTE_PROGRESS_CONSOLIDATE = 50
 _REMOTE_PROGRESS_TELEMETRY = 75
 _REMOTE_PROGRESS_COMPLETE = 100
 
@@ -394,107 +397,26 @@ class PipelineCoordinator:
         target_gateway: NotebookLMGateway | None = None,
     ) -> dict[str, Any]:
         """Execute a RemoteIngestRequest on behalf of the in-process WebDashboard."""
-        try:
-            mode = ConsolidationMode(request.consolidation_mode.strip().lower())
-        except ValueError as exc:
-            msg = f"Unsupported consolidation mode '{request.consolidation_mode}'."
-            raise ValidationError(msg) from exc
 
-        consolidation = ConsolidationService(default_max_words=request.max_words)
-        vault_path = Path(request.vault_dir).expanduser() if request.vault_dir else None
-        provider = build_target_provider(
-            request.target_backend,
-            base_url=request.target_endpoint,
-            api_key=request.target_api_key,
-            vault_dir=vault_path,
-            gateway=target_gateway,
-        )
-
-        docs: list[SourceDocument] = []
-        for idx, item in enumerate(request.documents, start=1):
-            doc_id = str(item.get("id", "")).strip() or f"remote_doc_{idx}"
-            title = str(item.get("title", "")).strip() or doc_id
-            content = str(item.get("content", "")).strip() or title
-            source_url = str(item.get("source_url", "")).strip()
-            is_local = not source_url.startswith(("http://", "https://"))
-            docs.append(
-                SourceDocument(
-                    id=doc_id,
-                    title=title,
-                    content=content,
-                    metadata=ContextMetadata(
-                        source_url=source_url,
-                        title=title,
-                        is_local=is_local,
-                    ),
+        def _publish_progress(pct: int, stage: str) -> None:
+            self.event_hub.publish_sync(
+                PipelineEvent(
+                    event_type="pipeline_progress",
+                    payload={"progress": pct, "stage": stage},
                 )
             )
 
-        if not docs:
-            return {
-                "status": "skipped",
-                "documents_count": 0,
-                "bundles_count": 0,
-                "uploaded": [],
-            }
-
-        self.event_hub.publish_sync(
-            PipelineEvent(
-                event_type="pipeline_progress",
-                payload={
-                    "progress": _REMOTE_PROGRESS_CONSOLIDATE,
-                    "stage": "Consolidating source bundles",
-                },
-            )
-        )
-        notebook_title = f"NotebookBridge {request.target_backend}"
-        bundles = consolidation.consolidate(
-            docs,
-            notebook_name=notebook_title,
+        return execute_target_ingestion(
+            target_backend=request.target_backend,
+            documents=request.documents,
+            target_endpoint=request.target_endpoint,
+            target_api_key=request.target_api_key,
+            vault_dir=request.vault_dir,
             max_words=request.max_words,
-            mode=mode,
+            consolidation_mode=request.consolidation_mode,
+            gateway=target_gateway,
+            progress_callback=_publish_progress,
         )
-
-        self.event_hub.publish_sync(
-            PipelineEvent(
-                event_type="pipeline_progress",
-                payload={
-                    "progress": _REMOTE_PROGRESS_TELEMETRY,
-                    "stage": f"Uploading bundles to {request.target_backend}",
-                },
-            )
-        )
-        registry = TargetProviderRegistry()
-        registry.register(provider)
-
-        uploaded: list[dict[str, str]] = []
-        for bundle in bundles:
-            bundle_doc = SourceDocument(
-                id=bundle.id,
-                title=bundle.title,
-                content=bundle.content,
-                metadata=ContextMetadata(title=bundle.title, is_local=True),
-                content_hash=bundle.composite_hash,
-            )
-            remote_nb_id, remote_doc_id = registry.auto_create_and_upload(
-                provider.target_name(),
-                notebook_title,
-                bundle_doc,
-            )
-            uploaded.append(
-                {
-                    "bundle_id": bundle.id,
-                    "notebook_id": remote_nb_id,
-                    "remote_doc_id": remote_doc_id,
-                }
-            )
-
-        return {
-            "status": "completed",
-            "documents_count": len(docs),
-            "bundles_count": len(bundles),
-            "uploaded": uploaded,
-        }
 
     @staticmethod
     def _serialize_remote_documents(documents: list[SourceDocument]) -> list[dict[str, str]]:
@@ -538,7 +460,12 @@ class PipelineCoordinator:
         result: dict[str, Any] = response.json()
         return result
 
-    def _forward_remote_events(self, normalized_endpoint: str) -> None:
+    def _forward_remote_events(
+        self,
+        normalized_endpoint: str,
+        *,
+        min_progress: int = 0,
+    ) -> None:
         with suppress(httpx.HTTPError):
             events_resp = httpx.get(f"{normalized_endpoint}/api/v1/events", timeout=10.0)
             if events_resp.status_code != _REMOTE_HTTP_OK:
@@ -549,17 +476,30 @@ class PipelineCoordinator:
             existing_keys = {
                 (ev.event_type, ev.timestamp) for ev in self.event_hub.get_recent_events(limit=100)
             }
+            last_pct = min_progress
             for item in remote_events:
                 if not isinstance(item, dict):
                     continue
                 ev_type = str(item.get("event_type", "")).strip()
-                if not ev_type:
+                if not ev_type or ev_type == "pipeline_completed":
                     continue
                 ev_ts = str(item.get("timestamp", ""))
                 if (ev_type, ev_ts) in existing_keys:
                     continue
                 raw_payload = item.get("payload")
-                ev_payload = raw_payload if isinstance(raw_payload, dict) else {}
+                ev_payload = dict(raw_payload) if isinstance(raw_payload, dict) else {}
+
+                if ev_type == "pipeline_progress":
+                    remote_pct = ev_payload.get("progress")
+                    if isinstance(remote_pct, int) and (
+                        remote_pct <= last_pct or remote_pct >= _REMOTE_PROGRESS_COMPLETE
+                    ):
+                        ev_type = "remote_pipeline_stage"
+                        ev_payload.pop("progress", None)
+                        ev_payload["remote_progress"] = remote_pct
+                    elif isinstance(remote_pct, int):
+                        last_pct = remote_pct
+
                 self.event_hub.publish_sync(
                     PipelineEvent(
                         event_type=ev_type,
@@ -611,7 +551,10 @@ class PipelineCoordinator:
         result = self._post_remote_ingest(normalized_endpoint, request_payload)
 
         _emit(_REMOTE_PROGRESS_TELEMETRY, "Fetching remote pipeline telemetry")
-        self._forward_remote_events(normalized_endpoint)
+        self._forward_remote_events(
+            normalized_endpoint,
+            min_progress=_REMOTE_PROGRESS_TELEMETRY,
+        )
 
         _emit(
             _REMOTE_PROGRESS_COMPLETE,

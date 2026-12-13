@@ -48,6 +48,7 @@ class BaseWorkspace:
         sync_fn = getattr(self.app, "_sync_error_banner", None)
         if callable(sync_fn):
             sync_fn()
+            return
         page = getattr(self.app, "_page", None)
         if page is not None:
             page.update()
@@ -58,9 +59,6 @@ class BaseWorkspace:
         self.state.last_error = report
         if feedback_control is not None:
             feedback_control.value = f"{report.title}: {report.user_guidance}"
-        sync_fn = getattr(self.app, "_sync_error_banner", None)
-        if callable(sync_fn):
-            sync_fn()
         self.update_page()
 
     def _ensure_file_picker(self) -> ft.FilePicker | None:

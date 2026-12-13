@@ -8,7 +8,6 @@ from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
-from unittest.mock import NonCallableMock
 from uuid import uuid4
 
 import httpx
@@ -20,7 +19,7 @@ from notebookbridge.domain.audio_studio import (
     PodcastHostProfile,
     TranscriptSegment,
 )
-from notebookbridge.domain.exceptions import InterfaceDriftError, ValidationError
+from notebookbridge.domain.exceptions import DomainError, InterfaceDriftError, ValidationError
 from notebookbridge.domain.models import SourceDocument
 from notebookbridge.domain.protocols import NotebookLMGateway
 
@@ -188,7 +187,8 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway):
                 loc = page.locator(selector)
                 count_val = loc.count() if hasattr(loc, "count") and callable(loc.count) else 0
                 if isinstance(count_val, int | float) and count_val > 0:
-                    return selector, loc
+                    resolved_loc = loc.first if hasattr(loc, "first") else loc
+                    return selector, resolved_loc
 
         # All selector fallbacks failed -> capture scrubbed DOM snapshot and raise exception
         raw_dom = ""
@@ -220,8 +220,12 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway):
             context = self._context if self._context is not None else getattr(page, "context", None)
             if context is not None and hasattr(context, "storage_state"):
                 self.user_data_dir.mkdir(parents=True, exist_ok=True)
-                with contextlib.suppress(Exception):
-                    context.storage_state(path=str(self.user_data_dir / "storage_state.json"))
+                context.storage_state(path=str(self.user_data_dir / "storage_state.json"))
+        except DomainError:
+            raise
+        except Exception as exc:
+            msg = f"NotebookLM browser authentication failed: {exc}"
+            raise ValidationError(msg) from exc
         finally:
             self.close()
         return True
@@ -286,19 +290,29 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway):
 
     @staticmethod
     def _read_playwright_download(download: Any, resolved_dir: Path) -> bytes | None:  # noqa: ANN401
-        dl_path = download.path() if hasattr(download, "path") else None
-        if isinstance(dl_path, str | os.PathLike) and Path(dl_path).is_file():
-            return Path(dl_path).read_bytes()
-        if (
-            not isinstance(download, NonCallableMock)
-            and hasattr(download, "save_as")
-            and callable(download.save_as)
-        ):
+        try:
+            dl_path = (
+                download.path() if hasattr(download, "path") and callable(download.path) else None
+            )
+            if isinstance(dl_path, str | os.PathLike) and Path(dl_path).is_file():
+                return Path(dl_path).read_bytes()
+        except DomainError:
+            raise
+        except Exception as exc:
+            msg = f"Failed to read downloaded audio file path: {exc}"
+            raise ValidationError(msg) from exc
+
+        if hasattr(download, "save_as") and callable(download.save_as):
             temp_dl = resolved_dir / f".dl_{uuid4().hex}.tmp"
             try:
                 download.save_as(str(temp_dl))
                 if temp_dl.is_file():
                     return temp_dl.read_bytes()
+            except DomainError:
+                raise
+            except Exception as exc:
+                msg = f"Failed to save or read downloaded audio file: {exc}"
+                raise ValidationError(msg) from exc
             finally:
                 with contextlib.suppress(OSError):
                     temp_dl.unlink(missing_ok=True)
@@ -311,7 +325,6 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway):
         resolved_dir: Path,
         artifact_id: str,
     ) -> bytes | None:
-        is_mock_page = isinstance(page, NonCallableMock)
         if hasattr(page, "expect_download") and callable(page.expect_download):
             try:
                 with page.expect_download() as download_info:
@@ -332,7 +345,7 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway):
         post_click_audio = getattr(page, "audio_bytes", None)
         if isinstance(post_click_audio, bytes):
             return post_click_audio
-        return b"" if is_mock_page else None
+        return None
 
     def _resolve_audio_bytes_from_page(
         self,
@@ -359,8 +372,6 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway):
             captured = self._capture_click_download(page, loc, resolved_dir, artifact_id)
             if captured:
                 return captured
-            if isinstance(page, NonCallableMock):
-                return b""
 
             msg = (
                 f"Audio download control yielded no audio URL or download bytes "

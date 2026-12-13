@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from notebookbridge.adapters.target_provider import (
     AnythingLLMProvider,
@@ -12,11 +12,15 @@ from notebookbridge.adapters.target_provider import (
     NotebookLMTargetProvider,
 )
 from notebookbridge.domain.exceptions import ValidationError
+from notebookbridge.domain.models import ContextMetadata, SourceDocument
 from notebookbridge.domain.target import TargetProvider
 from notebookbridge.extractors.obsidian import ObsidianExporter
+from notebookbridge.services.consolidation import ConsolidationMode, ConsolidationService
+from notebookbridge.services.target_engine import TargetProviderRegistry
 
 if TYPE_CHECKING:
-    from notebookbridge.domain.models import SourceDocument
+    from collections.abc import Callable, Mapping, Sequence
+
     from notebookbridge.domain.protocols import NotebookLMGateway
 
 
@@ -102,4 +106,108 @@ def build_target_provider(
     raise ValidationError(msg)
 
 
-__all__ = ["ObsidianTargetProvider", "build_target_provider"]
+def execute_target_ingestion(  # noqa: PLR0913
+    *,
+    target_backend: str,
+    documents: Sequence[Mapping[str, str]],
+    target_endpoint: str = "",
+    target_api_key: str = "",
+    vault_dir: str | Path | None = None,
+    max_words: int = 500_000,
+    consolidation_mode: str = "full_sync",
+    gateway: NotebookLMGateway | None = None,
+    progress_callback: Callable[[int, str], None] | None = None,
+) -> dict[str, Any]:
+    """Consolidate serialized documents and upload bundles to the selected target backend."""
+    try:
+        mode = ConsolidationMode(consolidation_mode.strip().lower())
+    except ValueError as exc:
+        msg = f"Unsupported consolidation mode '{consolidation_mode}'."
+        raise ValidationError(msg) from exc
+
+    consolidation = ConsolidationService(default_max_words=max_words)
+    vault_path = Path(vault_dir).expanduser() if vault_dir else None
+    provider = build_target_provider(
+        target_backend,
+        base_url=target_endpoint,
+        api_key=target_api_key,
+        vault_dir=vault_path,
+        gateway=gateway,
+    )
+
+    docs: list[SourceDocument] = []
+    for idx, item in enumerate(documents, start=1):
+        doc_id = str(item.get("id", "")).strip() or f"remote_doc_{idx}"
+        title = str(item.get("title", "")).strip() or doc_id
+        content = str(item.get("content", "")).strip() or title
+        source_url = str(item.get("source_url", "")).strip()
+        is_local = not source_url.startswith(("http://", "https://"))
+        docs.append(
+            SourceDocument(
+                id=doc_id,
+                title=title,
+                content=content,
+                metadata=ContextMetadata(
+                    source_url=source_url,
+                    title=title,
+                    is_local=is_local,
+                ),
+            )
+        )
+
+    if not docs:
+        return {
+            "status": "skipped",
+            "documents_count": 0,
+            "bundles_count": 0,
+            "uploaded": [],
+        }
+
+    if progress_callback is not None:
+        progress_callback(50, "Consolidating source bundles")
+
+    notebook_title = f"NotebookBridge {target_backend}"
+    bundles = consolidation.consolidate(
+        docs,
+        notebook_name=notebook_title,
+        max_words=max_words,
+        mode=mode,
+    )
+
+    if progress_callback is not None:
+        progress_callback(75, f"Uploading bundles to {target_backend}")
+
+    registry = TargetProviderRegistry()
+    registry.register(provider)
+
+    uploaded: list[dict[str, str]] = []
+    for bundle in bundles:
+        bundle_doc = SourceDocument(
+            id=bundle.id,
+            title=bundle.title,
+            content=bundle.content,
+            metadata=ContextMetadata(title=bundle.title, is_local=True),
+            content_hash=bundle.composite_hash,
+        )
+        remote_nb_id, remote_doc_id = registry.auto_create_and_upload(
+            provider.target_name(),
+            notebook_title,
+            bundle_doc,
+        )
+        uploaded.append(
+            {
+                "bundle_id": bundle.id,
+                "notebook_id": remote_nb_id,
+                "remote_doc_id": remote_doc_id,
+            }
+        )
+
+    return {
+        "status": "completed",
+        "documents_count": len(docs),
+        "bundles_count": len(bundles),
+        "uploaded": uploaded,
+    }
+
+
+__all__ = ["ObsidianTargetProvider", "build_target_provider", "execute_target_ingestion"]

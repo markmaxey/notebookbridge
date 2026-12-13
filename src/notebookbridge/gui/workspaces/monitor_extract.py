@@ -556,7 +556,11 @@ class MonitorExtractWorkspace(BaseWorkspace):
 
     def _on_launch_dashboard(self, dashboard_status: ft.Text) -> None:
         try:
-            url = self.coordinator.start_dashboard_server(host="127.0.0.1", port=0)
+            url = self.coordinator.start_dashboard_server(
+                host="127.0.0.1",
+                port=0,
+                target_gateway=getattr(self.app, "_target_gateway", None),
+            )
             dashboard_status.value = f"WebDashboard URL: {url}"
             self.update_page()
         except Exception as exc:  # noqa: BLE001

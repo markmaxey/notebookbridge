@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 from flet.messaging.connection import Connection
 from flet.messaging.session import Session
 from flet.pubsub import PubSubHub
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from pytest_bdd import given, scenario, then, when
 
 import notebookbridge.adapters.playwright_gateway as gateway_module
@@ -181,6 +182,81 @@ def given_cli_parser_and_diagnostics_workspace(tmp_path: Path) -> dict[str, Any]
     }
 
 
+def _exercise_auth_timeout_and_storage_errors(
+    env_dir: Path,
+    tmp_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> dict[str, Any]:
+    class _TimeoutPage:
+        def goto(self, url: str) -> None:
+            _ = url
+
+        def wait_for_selector(self, selector: str, *, timeout: int) -> None:
+            _ = (selector, timeout)
+            msg = "Timeout 5000ms exceeded waiting for selector"
+            raise PlaywrightTimeoutError(msg)
+
+    timeout_gw = PlaywrightNotebookLMGateway(
+        user_data_dir=env_dir,
+        headless=False,
+        page_factory=_TimeoutPage,
+    )
+    timeout_error = ""
+    try:
+        timeout_gw.authenticate(timeout_ms=5_000)
+    except ValidationError as exc:
+        timeout_error = str(exc)
+
+    class _FailingStorageContext:
+        def storage_state(self, *, path: str) -> None:
+            _ = path
+            msg = "Permission denied writing storage_state"
+            raise OSError(msg)
+
+        def close(self) -> None:
+            pass
+
+    class _StorageErrorPage:
+        context = _FailingStorageContext()
+
+        def goto(self, url: str) -> None:
+            _ = url
+
+    storage_gw = PlaywrightNotebookLMGateway(
+        user_data_dir=env_dir,
+        headless=True,
+        page_factory=_StorageErrorPage,
+    )
+    storage_error = ""
+    try:
+        storage_gw.authenticate(timeout_ms=5_000)
+    except ValidationError as exc:
+        storage_error = str(exc)
+
+    real_gateway_cls = PlaywrightNotebookLMGateway
+    monkeypatch.setattr(
+        gateway_module,
+        "PlaywrightNotebookLMGateway",
+        lambda user_data_dir=None, *, headless=True: real_gateway_cls(
+            user_data_dir=user_data_dir,
+            headless=headless,
+            page_factory=_TimeoutPage,
+        ),
+    )
+    capsys.readouterr()
+    timeout_cli_code = main(["auth", "--user-data-dir", str(tmp_dir), "--timeout", "5"])
+    timeout_cli_captured = capsys.readouterr()
+
+    return {
+        "timeout_error": timeout_error,
+        "timeout_gw_closed": timeout_gw._page is None,  # noqa: SLF001
+        "storage_error": storage_error,
+        "timeout_cli_code": timeout_cli_code,
+        "timeout_cli_stderr": timeout_cli_captured.err,
+    }
+
+
 @when(
     'executing "notebookbridge auth" and clicking "Authenticate NotebookLM" '
     "with an injected PlaywrightNotebookLMGateway"
@@ -188,6 +264,7 @@ def given_cli_parser_and_diagnostics_workspace(tmp_path: Path) -> dict[str, Any]
 def when_executing_auth_cli_and_gui_button(
     auth_context: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     parser = auth_context["parser"]
     tmp_dir: Path = auth_context["tmp_dir"]
@@ -302,6 +379,12 @@ def when_executing_auth_cli_and_gui_button(
     auth_context["waited"] = waited
     auth_context["saved_states"] = saved_states
 
+    # 5. Verify Playwright timeout and storage_state errors wrap into ValidationError
+    #    and main(["auth", ...]) exits cleanly with code 1 and stderr message
+    auth_context.update(
+        _exercise_auth_timeout_and_storage_errors(env_dir, tmp_dir, monkeypatch, capsys)
+    )
+
 
 @then(
     "PlaywrightNotebookLMGateway.authenticate should execute against the configured user_data_dir "
@@ -355,6 +438,14 @@ def then_verify_auth_cli_gateway_and_gui_status(auth_context: dict[str, Any]) ->
     assert real_gw._page is None  # noqa: SLF001
     assert real_gw._context is None  # noqa: SLF001
     assert real_gw._playwright is None  # noqa: SLF001
+
+    # Playwright timeout & storage_state wrapping assertions
+    assert "Timeout 5000ms exceeded" in auth_context["timeout_error"]
+    assert auth_context["timeout_gw_closed"] is True
+    assert "Permission denied writing storage_state" in auth_context["storage_error"]
+    assert auth_context["timeout_cli_code"] == 1
+    assert "Authentication failed:" in auth_context["timeout_cli_stderr"]
+    assert "Timeout 5000ms exceeded" in auth_context["timeout_cli_stderr"]
 
 
 # --- Scenario 2: Default Gateway Auto-Wiring, Session Guard & AudioDownloadGatewayProtocol ---
@@ -469,6 +560,7 @@ def _exercise_unauthenticated_guards(
     ops: tuple[tuple[str, Callable[[], Any]], ...] = (
         ("select_notebook", lambda: unauth_gw.select_notebook("My Notebook")),
         ("upload_source", lambda: unauth_gw.upload_source("nb_1", sample_doc)),
+        ("delete_source", lambda: unauth_gw.delete_source("nb_1", "src_1")),
         (
             "trigger_audio_overview",
             lambda: unauth_gw.trigger_audio_overview(
@@ -516,6 +608,23 @@ class _DualSelectorFakeLocator:
     def click(self) -> None:
         if self._on_click is not None:
             self._on_click()
+
+
+def _exercise_save_as_error(tmp_path: Path) -> str:
+    class _FailingSaveAsDownload:
+        def save_as(self, path: str) -> None:
+            _ = path
+            msg = "Disk full during save_as"
+            raise OSError(msg)
+
+    try:
+        PlaywrightNotebookLMGateway._read_playwright_download(  # noqa: SLF001
+            _FailingSaveAsDownload(),
+            tmp_path,
+        )
+    except ValidationError as exc:
+        return str(exc)
+    return ""
 
 
 def _exercise_button_expect_download(empty_profile: Path, tmp_path: Path) -> dict[str, Any]:
@@ -579,6 +688,7 @@ def _exercise_button_expect_download(empty_profile: Path, tmp_path: Path) -> dic
         "btn_audio_path": btn_audio_p,
         "empty_btn_error": empty_btn_error,
         "empty_btn_out_exists": (tmp_path / "out_empty_btn" / "art_btn_261.mp3").exists(),
+        "save_as_error": _exercise_save_as_error(tmp_path),
     }
 
 
@@ -792,6 +902,7 @@ def then_verify_default_wired_gateways_and_guards(wiring_context: dict[str, Any]
     assert set(guard_errors) == {
         "select_notebook",
         "upload_source",
+        "delete_source",
         "trigger_audio_overview",
         "download_audio_and_transcript",
     }
@@ -845,6 +956,7 @@ def then_verify_default_wired_gateways_and_guards(wiring_context: dict[str, Any]
     assert btn_audio_path.read_bytes() == b"ID3-EXPECT-DOWNLOAD-MP3"
     assert "yielded no audio URL or download bytes" in wiring_context["empty_btn_error"]
     assert wiring_context["empty_btn_out_exists"] is False
+    assert "Disk full during save_as" in wiring_context["save_as_error"]
 
 
 # --- Scenario 3: Decoupled targets.py & Real REMOTE_SERVER Dispatch to WebDashboard ---
@@ -989,9 +1101,30 @@ def when_execute_remote_ingestion_from_monitor(
 
     _click_button(_walk_controls(page), "Execute Ingestion Job")
     remote_context["gui_post_calls"] = list(post_calls)
-    remote_context["ui_progress_steps"] = ui_progress_steps
+    remote_context["ui_progress_steps"] = list(ui_progress_steps)
+    remote_context["ui_events_after_success"] = app.coordinator.event_hub.get_recent_events(
+        limit=50
+    )
     remote_context["gui_job_progress"] = app.get_job_progress()
     remote_context["gui_stage_label"] = app.get_stage_status_label()
+
+    # Verify MonitorExtractWorkspace._on_launch_dashboard passes app._target_gateway
+    launch_calls: list[dict[str, Any]] = []
+    sentinel_gw = object()
+    orig_start_dashboard = app.coordinator.start_dashboard_server
+    monkeypatch.setattr(app, "_target_gateway", sentinel_gw)
+    monkeypatch.setattr(
+        app.coordinator,
+        "start_dashboard_server",
+        lambda host="127.0.0.1", port=0, *, target_gateway=None: (
+            launch_calls.append({"host": host, "port": port, "target_gateway": target_gateway})
+            or "http://127.0.0.1:9999"
+        ),
+    )
+    _click_button(_walk_controls(page), "Launch WebDashboard")
+    monkeypatch.setattr(app.coordinator, "start_dashboard_server", orig_start_dashboard)
+    monkeypatch.setattr(app, "_target_gateway", None)
+    remote_context["launch_calls"] = launch_calls
 
     # 3. Exercise PipelineCoordinator.run_remote_ingestion() directly
     #    for exact 0 -> 25 -> 75 -> 100 progress sequence
@@ -1107,8 +1240,13 @@ def then_verify_remote_dispatch_and_targets_decoupling(remote_context: dict[str,
     assert remote_context["gui_job_progress"] == 100
     assert remote_context["gui_stage_label"] == "Ingestion complete"
     ui_progress_pcts = [pct for pct, _ in remote_context["ui_progress_steps"]]
-    for milestone in (0, 25, 75, 100):
-        assert milestone in ui_progress_pcts
+    assert ui_progress_pcts == [0, 25, 75, 100]
+    ui_completed_events = [
+        e for e in remote_context["ui_events_after_success"] if e.event_type == "pipeline_completed"
+    ]
+    assert len(ui_completed_events) == 1
+    assert len(remote_context["launch_calls"]) == 1
+    assert remote_context["launch_calls"][0]["target_gateway"] is not None
     gui_vault = tmp_path / "client_downloads" / "obsidian_vault"
     assert list(gui_vault.rglob("*.md")), "Remote WebDashboard should write Obsidian bundle"
 
@@ -1116,6 +1254,16 @@ def then_verify_remote_dispatch_and_targets_decoupling(remote_context: dict[str,
     direct_progress_pcts = [pct for pct, _ in remote_context["direct_progress"]]
     assert direct_progress_pcts == [0, 25, 75, 100]
     assert remote_context["direct_result"]["status"] == "completed"
+    direct_hub_progress_pcts = [
+        e.payload["progress"]
+        for e in remote_context["direct_events"]
+        if isinstance(e.payload.get("progress"), int)
+    ]
+    assert direct_hub_progress_pcts == [0, 25, 75, 100]
+    direct_completed_events = [
+        e for e in remote_context["direct_events"] if e.event_type == "pipeline_completed"
+    ]
+    assert len(direct_completed_events) == 1
     direct_event_types = [e.event_type for e in remote_context["direct_events"]]
     assert "pipeline_progress" in direct_event_types
     assert "pipeline_completed" in direct_event_types

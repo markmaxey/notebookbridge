@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import html
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import uvicorn
@@ -17,13 +16,10 @@ from pydantic import BaseModel, Field
 from notebookbridge import __version__
 from notebookbridge.adapters.web.routers.metrics import router as metrics_router
 from notebookbridge.adapters.web.routers.ws import router as ws_router
-from notebookbridge.domain.exceptions import DomainError, ValidationError
-from notebookbridge.domain.models import ContextMetadata, SourceDocument
-from notebookbridge.gui.targets import build_target_provider
-from notebookbridge.services.consolidation import ConsolidationMode, ConsolidationService
+from notebookbridge.domain.exceptions import DomainError
+from notebookbridge.gui.targets import execute_target_ingestion
 from notebookbridge.services.event_hub import EventHub
 from notebookbridge.services.metrics_service import SystemMetricsCollector
-from notebookbridge.services.target_engine import TargetProviderRegistry
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
@@ -271,89 +267,17 @@ class RemoteIngestRequest(BaseModel):
 
 
 def _execute_standalone_ingest(request: RemoteIngestRequest) -> dict[str, Any]:
-    """Execute remote ingestion request via ConsolidationService and build_target_provider."""
-    try:
-        mode = ConsolidationMode(request.consolidation_mode.strip().lower())
-    except ValueError as exc:
-        msg = f"Unsupported consolidation mode '{request.consolidation_mode}'."
-        raise ValidationError(msg) from exc
-
-    consolidation = ConsolidationService(default_max_words=request.max_words)
-    vault_path = Path(request.vault_dir).expanduser() if request.vault_dir else None
-    provider = build_target_provider(
-        request.target_backend,
-        base_url=request.target_endpoint,
-        api_key=request.target_api_key,
-        vault_dir=vault_path,
+    """Execute remote ingestion request via shared execute_target_ingestion helper."""
+    return execute_target_ingestion(
+        target_backend=request.target_backend,
+        documents=request.documents,
+        target_endpoint=request.target_endpoint,
+        target_api_key=request.target_api_key,
+        vault_dir=request.vault_dir,
+        max_words=request.max_words,
+        consolidation_mode=request.consolidation_mode,
         gateway=None,
     )
-
-    docs: list[SourceDocument] = []
-    for idx, item in enumerate(request.documents, start=1):
-        doc_id = str(item.get("id", "")).strip() or f"remote_doc_{idx}"
-        title = str(item.get("title", "")).strip() or doc_id
-        content = str(item.get("content", "")).strip() or title
-        source_url = str(item.get("source_url", "")).strip()
-        is_local = not source_url.startswith(("http://", "https://"))
-        docs.append(
-            SourceDocument(
-                id=doc_id,
-                title=title,
-                content=content,
-                metadata=ContextMetadata(
-                    source_url=source_url,
-                    title=title,
-                    is_local=is_local,
-                ),
-            )
-        )
-
-    if not docs:
-        return {
-            "status": "skipped",
-            "documents_count": 0,
-            "bundles_count": 0,
-            "uploaded": [],
-        }
-
-    notebook_title = f"NotebookBridge {request.target_backend}"
-    bundles = consolidation.consolidate(
-        docs,
-        notebook_name=notebook_title,
-        max_words=request.max_words,
-        mode=mode,
-    )
-    registry = TargetProviderRegistry()
-    registry.register(provider)
-
-    uploaded: list[dict[str, str]] = []
-    for bundle in bundles:
-        bundle_doc = SourceDocument(
-            id=bundle.id,
-            title=bundle.title,
-            content=bundle.content,
-            metadata=ContextMetadata(title=bundle.title, is_local=True),
-            content_hash=bundle.composite_hash,
-        )
-        remote_nb_id, remote_doc_id = registry.auto_create_and_upload(
-            provider.target_name(),
-            notebook_title,
-            bundle_doc,
-        )
-        uploaded.append(
-            {
-                "bundle_id": bundle.id,
-                "notebook_id": remote_nb_id,
-                "remote_doc_id": remote_doc_id,
-            }
-        )
-
-    return {
-        "status": "completed",
-        "documents_count": len(docs),
-        "bundles_count": len(bundles),
-        "uploaded": uploaded,
-    }
 
 
 class WebDashboard:
