@@ -91,8 +91,14 @@ def _fill_flet_textfield(page: Page, label: str, value: str) -> None:
     """Fill a Flet TextField input by its accessible label."""
     field = page.get_by_label(re.compile(re.escape(label))).first
     field.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
+    # Flutter TabBarView transitions animate horizontally; let layout settle before focusing.
+    page.wait_for_timeout(350)
     field.click()
+    expect(field).to_be_focused(timeout=_UI_ACTION_TIMEOUT_MS)
+    field.press("Control+a")
     field.fill(value)
+    expect(field).to_have_value(value, timeout=_UI_ACTION_TIMEOUT_MS)
+    page.wait_for_timeout(150)
 
 
 @pytest.fixture
@@ -212,7 +218,7 @@ def when_mobile_browser_taps_nav_and_toggles_checklist(context: dict[str, Any]) 
     )
 
     # Tap Sources & Discovery destination on the bottom NavigationBar
-    sources_nav = page.get_by_role("button", name=re.compile(r"Sources & Discovery")).first
+    sources_nav = page.get_by_role("tab", name=re.compile(r"Sources & Discovery")).first
     sources_nav.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
     sources_nav.click()
 
@@ -229,7 +235,7 @@ def when_mobile_browser_taps_nav_and_toggles_checklist(context: dict[str, Any]) 
     _semantic_by_text(page, "Selected: 3 / 3").first.wait_for(
         state="visible", timeout=_UI_ACTION_TIMEOUT_MS
     )
-    first_checkbox = page.get_by_role("checkbox").first
+    first_checkbox = page.get_by_role("checkbox", name=re.compile(r"words\)")).first
     first_checkbox.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
     first_checkbox.click()
 
@@ -239,7 +245,7 @@ def when_mobile_browser_taps_nav_and_toggles_checklist(context: dict[str, Any]) 
     context["checklist_updated"] = True
 
     # Tap Monitor & Extract on bottom NavigationBar to verify multi-destination switching
-    monitor_nav = page.get_by_role("button", name=re.compile(r"Monitor & Extract")).first
+    monitor_nav = page.get_by_role("tab", name=re.compile(r"Monitor & Extract")).first
     monitor_nav.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
     monitor_nav.click()
     _semantic_by_text(page, "Live Monitor & Tray").first.wait_for(

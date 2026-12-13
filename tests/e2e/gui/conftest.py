@@ -187,7 +187,7 @@ def chromium_e2e_ready(request: pytest.FixtureRequest) -> None:
     check_chromium_e2e_readiness(request.config)
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="module")
 def playwright_browser(chromium_e2e_ready: None) -> Generator[Browser, None, None]:  # noqa: ARG001
     """Provide a shared headless Chromium Browser instance for Tier 2 E2E tests."""
     with sync_playwright() as playwright:
