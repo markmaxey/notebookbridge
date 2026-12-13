@@ -47,7 +47,7 @@ def create_app(
     hub = event_hub if event_hub is not None else EventHub()
     metrics_coll = metrics_collector if metrics_collector is not None else SystemMetricsCollector()
 
-    app = FastAPI(title="NotebookLM Web Dashboard", version="1.1.0")
+    app = FastAPI(title="NotebookBridge Web Dashboard", version="3.2.0")
 
     app.add_middleware(
         CORSMiddleware,
@@ -66,7 +66,7 @@ def create_app(
     @app.get("/health")
     async def health_check() -> dict[str, str]:
         """Health check endpoint returning system status and version."""
-        return {"status": "ok", "version": "1.1.0"}
+        return {"status": "ok", "version": "3.2.0"}
 
     @app.get("/api/v1/status")
     async def get_status() -> dict[str, Any]:
@@ -74,7 +74,7 @@ def create_app(
         recent_events = hub.get_recent_events(limit=100)
         return {
             "status": "ok",
-            "version": "1.1.0",
+            "version": "3.2.0",
             "pipeline_status": "active",
             "event_count": len(recent_events),
             "subscriber_count": hub.subscriber_count,

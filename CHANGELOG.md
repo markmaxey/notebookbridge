@@ -1,11 +1,49 @@
 # Changelog
 
-All notable changes to the **NotebookLM Ingestion Software Factory** will be documented in this file.
+All notable changes to **NotebookBridge** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
+
+## [3.2.0] - 2026-12-12
+
+### Added
+- **Universal Cross-Device GUI Application Matrix (Capability 24)**:
+  - Flet/Flutter universal application (`src/notebookbridge/gui/universal_app.py`) for iOS (iPhone), Android, Windows, and macOS.
+  - Adaptive UI shell: Multi-column side drawer on Desktop (Windows/macOS) and touch-optimized bottom navigation bar on Mobile (iOS/Android).
+  - Interactive Source Discovery & Checklist Matrix with category filter chips (`[All]`, `[Web]`, `[PDF]`, `[Media]`, `[Email]`), search query bar, individual checkboxes, Select All / Deselect All controls, and content preview modals.
+  - Settings & Parameter Overrides Manager with form fields for default settings overrides and 1-click **Reset to Defaults**.
+  - Dual-Mode execution runtime (`LOCAL_ENGINE` vs `REMOTE_SERVER` connection) and real-time 0–100% progress notifications.
+
+## [3.1.0] - 2026-12-12
+
+### Added
+- **Full Cross-Platform Non-Technical Desktop GUI Matrix (Capability 23)**:
+  - CustomTkinter/Tkinter Desktop GUI application (`src/notebookbridge/gui/desktop_app.py`).
+  - Auto-launch dispatcher in CLI `main()` opening GUI window on double-click or execution without arguments.
+  - Asynchronous background thread worker engine driving visual progress bars (0-100%) and friendly non-technical error translator.
+  - Windowed PyInstaller spec packaging (`packaging/notebookbridge.spec`) and 1-click embedded FastAPI Web Dashboard launcher.
+
+## [3.0.0] - 2026-12-12
+
+### Added
+- **Ethical Performance Acceleration Engine & CVE Audit Gate (Capability 21 & 22)**:
+  - Parallel extraction worker pool, payload cache indexing, and streaming compaction pipeline.
+  - Automated dependency CVE auditing (`pip-audit`), AST security scanner (`bandit` & `ruff` S-rules), and CI vulnerability gate.
+
+## [2.9.0] - 2026-12-11
+
+### Added
+- **Advanced Reliability, Content Loss Safety & Anti-Fragility (Capability 20)**:
+  - Content loss pruning guardrails, playlist/podcast item selection, and local Markdown notebook source extractor.
+
+## [2.8.0] - 2026-12-11
+
+### Added
+- **Production Operational Risk Mitigation Suite (Capability 19)**:
+  - High-capacity offline synthetic batch scale tests, multi-target mock contract suites, fast preflight session health checking, and live canary probes.
 
 ## [2.7.0] - 2026-12-11
 
