@@ -292,15 +292,22 @@ A non-destructive diagnostic execution mode that calculates projected compaction
 
 #### Visual Setup Wizard & Live Monitor (GUI Component / UX)
 
-A non-technical desktop interface (`src/notebookbridge/gui/wizard.py` and `src/notebookbridge/gui/dashboard.py`) providing step-by-step pipeline initialization, real-time stage progress bars, 1-click zero-PII configuration generation, and interactive pipeline control.
+A headless setup and inspection model (`src/notebookbridge/gui/wizard.py` and `src/notebookbridge/gui/dashboard.py`, respectively [wizard.py](src/notebookbridge/gui/wizard.py) and [dashboard.py](src/notebookbridge/gui/dashboard.py)) providing step-by-step pipeline initialization, real-time stage progress tracking, 1-click zero-PII configuration generation, and sync history view-models rendered inside the **Universal Cross-Device GUI Application**.
 
-#### Cross-Platform Non-Technical Desktop GUI Application (GUI Component / UX)
+#### Cross-Platform Non-Technical Desktop GUI Application (Superseded)
 
-A native windowed desktop application (`src/notebookbridge/gui/desktop_app.py`) built for Windows (`.exe`) and macOS (`.app`), launching on double-click or CLI invocation to provide non-technical users with visual progress bars (0-100%), tabbed navigation across all CLI subcommands (`test-health`, `consolidate`, `sync-state`, `extract-notebook`, `bug-report`), native file pickers, and 1-click Web Dashboard launching without displaying terminal windows.
+A previously planned `CustomTkinter` windowed desktop shell (`desktop_app.py`, Capability 23) that was superseded by the **Universal Cross-Device GUI Application** ([universal_app.py](src/notebookbridge/gui/universal_app.py)).
+_Avoid_: `CustomTkinter Desktop App`, `desktop_app.py`, `Legacy Desktop GUI`
 
 #### Universal Cross-Device GUI Application (GUI Component / UX)
 
-A universal multi-platform application (`src/notebookbridge/gui/universal_app.py`) powered by Flet/Flutter running across iOS (iPhone), Android, Windows, and macOS. Provides adaptive navigation (desktop side drawer / mobile bottom navigation bar), interactive source discovery checklist with filter chips and select/deselect controls, visual settings manager for overriding default parameters, real-time progress bars (0-100%), and dual-mode local/remote server execution without terminal commands or test runners.
+The single canonical Flet-powered cross-platform GUI ([universal_app.py](src/notebookbridge/gui/universal_app.py)) running across desktop (Windows, macOS, Linux) and mobile (iOS, Android) form factors (`SIDE_DRAWER` on desktop, `BOTTOM_NAV_BAR` on mobile). Organizes 100% of end-user functional capabilities into six adaptive workspaces (**Setup & Presets**, **Sources & Discovery**, **Process & Targets**, **Audio Studio**, **Monitor & Extract**, and **State, Settings & Diagnostics**) wired directly to real backend services, and verified via unmocked Flet control-tree BDD tests and Playwright rendered-UI E2E tests (`@pytest.mark.gui_e2e`).
+_Avoid_: `CustomTkinter Desktop App`, `desktop_app.py`
+
+#### Web Monitoring Dashboard (GUI Component / Remote Server)
+
+An optional FastAPI + WebSocket remote monitoring UI and REST control gateway ([web_dashboard.py](src/notebookbridge/gui/web_dashboard.py)) rendering live pipeline status, real-time `EventHub` streams, and `SystemMetricsCollector` telemetry in a browser (`GET /`) and serving `REMOTE_SERVER` mode for the **Universal Cross-Device GUI Application**.
+_Avoid_: `Primary Desktop GUI`
 
 #### Live System Tray Status Monitor (Infrastructure Adapter / Observer)
 

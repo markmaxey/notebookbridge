@@ -828,34 +828,31 @@ Where:
 
 ---
 
-### Capability 23: Full Cross-Platform Non-Technical Desktop GUI Application Matrix (v3.1.0)
-*Depends on Capability 2, 3, 5, 11, and 18 GUI and CLI adapters.*
-- **Capability AC:** *Non-technical users on Windows and macOS can double-click the application executable or launch `notebookbridge-gui` to open a native windowed Desktop GUI that hides terminal complexity, provides visual progress bars (0-100%) for all CLI subcommands (`test-health`, `consolidate`, `sync-state`, `extract-notebook`, `bug-report`), provides step-by-step first-run visual setup wizard and native OS file/directory selection dialogs, and includes 1-click launch of the embedded Web Dashboard.*
+### Capability 23: Full Cross-Platform Non-Technical Desktop GUI Application Matrix (Superseded by Capability 24 / 25)
+*Superseded by Capability 24 (`Flet` `universal_app.py`) and Capability 25 per [ADR 14](0014-unified-flet-gui-and-e2e-verification-architecture.md). Historical CustomTkinter `desktop_app.py` specification preserved below for traceability.*
+- **Capability AC:** *Superseded — consolidated into Capability 24 and Capability 25.*
 
 | Rank | Feature | Feature AC | Gherkin Feature File(s) | CoD | Job Size | WSJF | Status |
 | :---: | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
-| **23.1** | **Native Desktop GUI Window, Auto-Launch Dispatcher & Multi-Tab Navigation ([desktop_app.py](../../src/notebookbridge/gui/desktop_app.py))** | Launches native CustomTkinter window on double-click or `notebookbridge-gui` invocation, presenting tabbed navigation for Setup Wizard, Document Consolidator, Notebook Extractor, Source Inspector & State, Preflight & Health, and Web Dashboard. | [tests/features/67_desktop_gui_window.feature](../../tests/features/67_desktop_gui_window.feature) | 38 | 2 | **19.00** | Planned |
-| **23.2** | **Non-Technical Asynchronous Progress Bar & Worker Engine ([desktop_app.py](../../src/notebookbridge/gui/desktop_app.py))** | Executes long-running tasks asynchronously in background threads driving visual 0–100% progress bars, stage status labels, native file/directory dialogs, and non-technical error translation panels. | [tests/features/68_desktop_gui_progress.feature](../../tests/features/68_desktop_gui_progress.feature) | 36 | 2 | **18.00** | Planned |
-| **23.3** | **Cross-Platform PyInstaller Windowed Binary Distribution & Web Dashboard Launcher ([notebooklm.spec](../../packaging/notebooklm.spec))** | Packages windowed binary executables (`noconsole=True` Windows `.exe` and macOS `.app` bundle) and provides 1-click launch of local FastAPI Web Dashboard in default browser. | [tests/features/69_desktop_gui_packaging.feature](../../tests/features/69_desktop_gui_packaging.feature) | 34 | 2 | **17.00** | Planned |
+| **23.1** | **Native Desktop GUI Window, Auto-Launch Dispatcher & Multi-Tab Navigation (`desktop_app.py`)** | Superseded by Capability 24 / 25 (`Flet` 6-workspace shell). | `tests/features/67_desktop_gui_window.feature` | 38 | 2 | **19.00** | Superseded by Cap 24/25 |
+| **23.2** | **Non-Technical Asynchronous Progress Bar & Worker Engine (`desktop_app.py`)** | Superseded by Capability 24 / 25 (`Flet` real-backend worker engine). | `tests/features/68_desktop_gui_progress.feature` | 36 | 2 | **18.00** | Superseded by Cap 24/25 |
+| **23.3** | **Cross-Platform PyInstaller Windowed Binary Distribution & Web Dashboard Launcher (`packaging/notebooklm.spec`)** | Superseded by Capability 25.1 (`Flet` + `WebDashboard` launcher and [packaging/notebookbridge.spec](../../packaging/notebookbridge.spec)). | `tests/features/69_desktop_gui_packaging.feature` | 34 | 2 | **17.00** | Superseded by Cap 24/25 |
 
 #### Gherkin Traceability Matrix
-- **Feature 23.1: Native Desktop GUI Window, Auto-Launch Dispatcher & Multi-Tab Navigation ([desktop_app.py](../../src/notebookbridge/gui/desktop_app.py))**
-  - **File:** [tests/features/67_desktop_gui_window.feature](../../tests/features/67_desktop_gui_window.feature) (`Feature: 23.1 Native Desktop GUI Window, Auto-Launch Dispatcher & Multi-Tab Navigation`)
+- **Feature 23.1: Native Desktop GUI Window, Auto-Launch Dispatcher & Multi-Tab Navigation (`desktop_app.py`)**
+  - **File (Superseded):** `tests/features/67_desktop_gui_window.feature` (`Feature: 23.1 Native Desktop GUI Window, Auto-Launch Dispatcher & Multi-Tab Navigation`)
     - `Scenario: Launching desktop app with no CLI args opens native window with all navigation tabs`
     - `Scenario: Navigating between Setup Wizard, Consolidator, Extractor, State Inspector, and Health tabs`
-- **Feature 23.2: Non-Technical Asynchronous Progress Bar & Worker Engine ([desktop_app.py](../../src/notebookbridge/gui/desktop_app.py))**
-  - **File:** [tests/features/68_desktop_gui_progress.feature](../../tests/features/68_desktop_gui_progress.feature) (`Feature: 23.2 Non-Technical Asynchronous Progress Bar & Worker Engine`)
+- **Feature 23.2: Non-Technical Asynchronous Progress Bar & Worker Engine (`desktop_app.py`)**
+  - **File (Superseded):** `tests/features/68_desktop_gui_progress.feature` (`Feature: 23.2 Non-Technical Asynchronous Progress Bar & Worker Engine`)
     - `Scenario: Executing consolidation task asynchronously updates 0-100% progress bar and status labels`
     - `Scenario: Picking source files and export directories via native OS file dialogs`
     - `Scenario: Translating technical exception into friendly non-technical error guidance`
-- **Feature 23.3: Cross-Platform PyInstaller Windowed Binary Distribution & Web Dashboard Launcher ([notebooklm.spec](../../packaging/notebooklm.spec))**
-  - **File:** [tests/features/69_desktop_gui_packaging.feature](../../tests/features/69_desktop_gui_packaging.feature) (`Feature: 23.3 Cross-Platform PyInstaller Windowed Binary Distribution & Web Dashboard Launcher`)
+- **Feature 23.3: Cross-Platform PyInstaller Windowed Binary Distribution & Web Dashboard Launcher (`packaging/notebooklm.spec`)**
+  - **File (Superseded):** `tests/features/69_desktop_gui_packaging.feature` (`Feature: 23.3 Cross-Platform PyInstaller Windowed Binary Distribution & Web Dashboard Launcher`)
     - `Scenario: Launching Web Dashboard from GUI starts embedded server and opens browser`
     - `Scenario: PyInstaller spec configuration builds windowed GUI executable and CLI binary`
 
-
-## Status
-Accepted (Updated for Capabilities 0 through 23 alignment with Domain Taxonomy & Requirements Hierarchy).
 
 ---
 
@@ -888,3 +885,72 @@ Accepted (Updated for Capabilities 0 through 23 alignment with Domain Taxonomy &
   - **File:** [tests/features/73_dual_mode_runtime_progress.feature](../../tests/features/73_dual_mode_runtime_progress.feature) (`Feature: 24.4 Dual-Mode Local/Remote Runtime & Live Progress Notifications`)
     - `Scenario: Executing ingestion job streams real-time progress updates and completion notifications`
     - `Scenario: Switching runtime execution mode between local embedded engine and remote server`
+
+
+---
+
+### Capability 25: Full-Capability Universal GUI Parity & Automated E2E Verification Suite (v3.3.0 Planned)
+*Depends on Capability 0–22 backend/CLI engines, Capability 24 Flet Universal GUI shell, and [ADR 14](0014-unified-flet-gui-and-e2e-verification-architecture.md).*
+- **Capability AC:** *End-users on desktop and mobile can execute 100% of NotebookBridge's functional capabilities (setup, bookmarks, presets, encrypted vault, multi-account switching, multi-format/OCR/web/IMAP/cloud/media ingestion, semantic discovery/recommender, pruning/clustering/consolidation/compaction, multi-target providers & webhooks, Audio Studio & citation lineage, live progress/checkpoint/tray/extractor monitoring, and state inspection/config portability/preflight/diagnostics/help) through the 6-workspace Flet Universal GUI ([universal_app.py](../../src/notebookbridge/gui/universal_app.py)) and live [web_dashboard.py](../../src/notebookbridge/gui/web_dashboard.py), verified end-to-end by unmocked Flet control-tree BDD tests and Playwright rendered-browser E2E tests (`@pytest.mark.gui_e2e`).*
+
+| Rank | Feature | Feature AC | Gherkin Feature File(s) | CoD | Job Size | WSJF | Status |
+| :---: | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
+| **25.1** | **Universal GUI 6-Workspace Shell, Packaging Cleanup & Live `WebDashboard` UI ([universal_app.py](../../src/notebookbridge/gui/universal_app.py), [web_dashboard.py](../../src/notebookbridge/gui/web_dashboard.py))** | Replaces placeholder views with the 6-workspace adaptive shell, removes dead `desktop_app` hiddenimport from [packaging.py](../../src/notebookbridge/utils/packaging.py), upgrades `WebDashboard` (`GET /`) with live JS WebSocket/metrics rendering and dynamic `NotebookBridge` versioning, and adds `web-dashboard` CLI/GUI launcher support. | `tests/features/74_gui_6workspace_web_dashboard.feature` | 40 | 2 | **20.00** | Planned |
+| **25.2** | **Setup, Bookmarks, Presets, Encrypted Vault & Multi-Account GUI Workspace ([universal_app.py](../../src/notebookbridge/gui/universal_app.py))** | Wires `VisualSetupWizard`, `BookmarkImporter`, `PresetLibrary` / Virality share links, `EncryptedTeamVault`, `MultiAccountGateway`, custom `state_dir`/`downloads_dir` selection, and 1-Click Zero-PII Config into the **Setup & Presets** workspace. | `tests/features/75_gui_setup_presets_vault.feature` | 36 | 2 | **18.00** | Planned |
+| **25.3** | **Sources, Discovery, Media & Recommender GUI Workspace ([universal_app.py](../../src/notebookbridge/gui/universal_app.py))** | Wires multi-format/OCR file parsing, `DynamicWebScraper` & `RecursiveURLCrawler`, `CloudStorageFactory`, `UniversalIMAPAdapter` / Gmail attachments, multi-platform media/playlist extraction + STT fallback, `ResourceRecommender`, and real `SourceChecklist` into the **Sources & Discovery** workspace. | `tests/features/76_gui_sources_discovery_media.feature` | 38 | 3 | **12.67** | Planned |
+| **25.4** | **Processing, Consolidation, Compaction & Multi-Target GUI Workspace ([universal_app.py](../../src/notebookbridge/gui/universal_app.py))** | Wires `BoilerplateFilter`, `PruningService` + `ContentLossGuardrail`, `SemanticClustering`, consolidation modes (`full_sync`, `consolidate_only`, `fill_capacity`), multi-notebook consolidation, single-notebook compaction + dry-run preview, `TargetProvider` (`NotebookLM`, `AnythingLLM`, `LocalRAG`, `Obsidian`), and `WebhookRelay` into **Process & Targets**. | `tests/features/77_gui_processing_targets.feature` | 38 | 3 | **12.67** | Planned |
+| **25.5** | **Audio Studio, Monitor, Tray, State Inspector & Diagnostics GUI Workspace ([universal_app.py](../../src/notebookbridge/gui/universal_app.py))** | Wires `AudioStudio` + `AudioDownloader` + `CitationLineage`, `SessionRecovery`, `TrayScheduler`, `LocalNotebookExporter`, `SourceInspectorDashboard` + retry/history export, PII-scrubbed config import/export, `PreflightValidator` + session health, `DiagnosticExporter` + `GitHubBugReporter`, and `HelpLinker` across **Audio Studio**, **Monitor & Extract**, and **State, Settings & Diagnostics**. | `tests/features/78_gui_studio_monitor_diagnostics.feature` | 36 | 3 | **12.00** | Planned |
+| **25.6** | **Unmocked Flet Control-Tree & Real-Backend BDD Test Matrix** | Instantiates real Flet control trees across all 6 workspaces and invokes real widget callbacks wired to real `notebookbridge` services (using deterministic local I/O boundaries only for external SaaS/network gateways) to verify every end-user Capability & Feature in `uv run pytest`. | `tests/features/79_gui_control_tree_e2e_matrix.feature` | 40 | 3 | **13.33** | Planned |
+| **25.7** | **Playwright Rendered-UI E2E Verification Suite (`@pytest.mark.gui_e2e`)** | Drives rendered `Flet --web` (`AppView.WEB_BROWSER`) and `WebDashboard` UI in headless Chromium via Playwright across desktop and mobile viewports end-to-end, executed unconditionally in CI. | `tests/features/80_gui_playwright_browser_e2e.feature` | 38 | 3 | **12.67** | Planned |
+
+#### Gherkin Traceability Matrix
+- **Feature 25.1: Universal GUI 6-Workspace Shell, Packaging Cleanup & Live `WebDashboard` UI ([universal_app.py](../../src/notebookbridge/gui/universal_app.py), [web_dashboard.py](../../src/notebookbridge/gui/web_dashboard.py))**
+  - **File:** `tests/features/74_gui_6workspace_web_dashboard.feature` (`Feature: 25.1 Universal GUI 6-Workspace Shell and Live WebDashboard UI`)
+    - `Scenario: Rendering 6-workspace adaptive navigation shell on desktop and mobile form factors`
+    - `Scenario: Navigating across all 6 workspaces without placeholder stub views`
+    - `Scenario: Launching WebDashboard via CLI subcommand and GUI Monitor button`
+    - `Scenario: WebDashboard HTML page renders live WebSocket status, metrics, and NotebookBridge version`
+    - `Scenario: PyInstaller packaging hiddenimports exclude superseded desktop_app module`
+- **Feature 25.2: Setup, Bookmarks, Presets, Encrypted Vault & Multi-Account GUI Workspace ([universal_app.py](../../src/notebookbridge/gui/universal_app.py))**
+  - **File:** `tests/features/75_gui_setup_presets_vault.feature` (`Feature: 25.2 Setup, Bookmarks, Presets, Encrypted Vault & Multi-Account GUI Workspace`)
+    - `Scenario: Completing step-by-step setup wizard with custom state and download directories`
+    - `Scenario: Generating 1-click zero-PII configuration profile from Setup workspace`
+    - `Scenario: Importing Netscape HTML and Chrome JSON bookmarks into queued sources`
+    - `Scenario: Selecting preset pipeline templates and generating share links`
+    - `Scenario: Exporting and importing encrypted team vault bundles with passphrase and RBAC role`
+    - `Scenario: Registering and switching active multi-account profiles in Setup workspace`
+- **Feature 25.3: Sources, Discovery, Media & Recommender GUI Workspace ([universal_app.py](../../src/notebookbridge/gui/universal_app.py))**
+  - **File:** `tests/features/76_gui_sources_discovery_media.feature` (`Feature: 25.3 Sources, Discovery, Media & Recommender GUI Workspace`)
+    - `Scenario: Scanning real local files (TXT, HTML, PDF, DOCX, XLSX, PPTX, OCR image) into candidate checklist`
+    - `Scenario: Crawling web URLs dynamically and recursively while enforcing robots.txt ethical policy`
+    - `Scenario: Ingesting sources from IMAP email attachments and cloud storage URLs`
+    - `Scenario: Expanding media playlists (YouTube, Vimeo, Apple Podcasts) and triggering STT fallback`
+    - `Scenario: Running contextual resource recommender and toggling discovered candidate checklist items`
+- **Feature 25.4: Processing, Consolidation, Compaction & Multi-Target GUI Workspace ([universal_app.py](../../src/notebookbridge/gui/universal_app.py))**
+  - **File:** `tests/features/77_gui_processing_targets.feature` (`Feature: 25.4 Processing, Consolidation, Compaction & Multi-Target GUI Workspace`)
+    - `Scenario: Configuring boilerplate scrubbing, content pruning rules, and content loss guardrail override`
+    - `Scenario: Clustering extracted sources semantically and selecting consolidation mode`
+    - `Scenario: Previewing dry-run single-notebook compaction and multi-notebook consolidation statistics`
+    - `Scenario: Selecting TargetProvider backend (NotebookLM, AnythingLLM, LocalRAG, Obsidian) and executing sync`
+    - `Scenario: Configuring and testing HMAC-signed webhook relay endpoints from GUI`
+- **Feature 25.5: Audio Studio, Monitor, Tray, State Inspector & Diagnostics GUI Workspace ([universal_app.py](../../src/notebookbridge/gui/universal_app.py))**
+  - **File:** `tests/features/78_gui_studio_monitor_diagnostics.feature` (`Feature: 25.5 Audio Studio, Monitor, Tray, State Inspector & Diagnostics GUI Workspace`)
+    - `Scenario: Triggering Audio Overview generation with custom host profile and inspecting citation lineage`
+    - `Scenario: Streaming real ingestion progress (0-100%), resuming session checkpoint, and controlling tray scheduler`
+    - `Scenario: Extracting remote notebook sources to local Markdown archive with inline compaction`
+    - `Scenario: Filtering State Inspector entries, retrying failed sources, and exporting sync history JSON`
+    - `Scenario: Exporting/importing PII-scrubbed config overrides and running preflight session health check`
+    - `Scenario: Generating 1-click PII-scrubbed diagnostic bundle, GitHub bug report, and context help modal`
+- **Feature 25.6: Unmocked Flet Control-Tree & Real-Backend BDD Test Matrix**
+  - **File:** `tests/features/79_gui_control_tree_e2e_matrix.feature` (`Feature: 25.6 Unmocked Flet Control-Tree & Real-Backend BDD Test Matrix`)
+    - `Scenario: Driving Flet control-tree widgets end-to-end from Setup through LocalRAG/Obsidian export`
+    - `Scenario: Driving Flet control-tree widgets through media, pruning, compaction, and Audio Studio flows`
+    - `Scenario: Driving Flet control-tree widgets through checkpoint recovery, state retry, and diagnostics export`
+- **Feature 25.7: Playwright Rendered-UI E2E Verification Suite (`@pytest.mark.gui_e2e`)**
+  - **File:** `tests/features/80_gui_playwright_browser_e2e.feature` (`Feature: 25.7 Playwright Rendered-UI E2E Verification Suite`)
+    - `Scenario: Navigating all 6 workspaces and submitting interactive forms in rendered Flet web UI (desktop viewport)`
+    - `Scenario: Navigating adaptive bottom navigation bar and toggling source checklist in rendered Flet web UI (mobile viewport)`
+    - `Scenario: Verifying live WebSocket status, metrics, and event feed updates in rendered WebDashboard browser UI`
+
+## Status
+Accepted (Updated for Capabilities 0 through 25 alignment with Domain Taxonomy, ADR 14, and Requirements Hierarchy).
