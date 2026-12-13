@@ -6,6 +6,7 @@ from notebookbridge.gui.dashboard import (
     SourceItemViewModel,
 )
 from notebookbridge.gui.help_linker import HelpLinker, HelpTopic
+from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp, run_universal_app
 from notebookbridge.gui.web_dashboard import WebDashboard, create_app
 from notebookbridge.gui.wizard import SetupWizardController, WizardConfiguration, WizardStep
 
@@ -13,6 +14,7 @@ __all__ = [
     "DashboardStats",
     "HelpLinker",
     "HelpTopic",
+    "NotebookBridgeUniversalApp",
     "SetupWizardController",
     "SourceInspectorDashboard",
     "SourceItemViewModel",
@@ -20,4 +22,5 @@ __all__ = [
     "WizardConfiguration",
     "WizardStep",
     "create_app",
+    "run_universal_app",
 ]

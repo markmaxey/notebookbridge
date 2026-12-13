@@ -11,6 +11,7 @@ dependencies = [
     "beautifulsoup4>=4.15.0",
     "cryptography>=51.0.1",
     "fastapi>=0.166.0",
+    "flet>=1.1.4",
     "httpx>=0.29.0",
     "openpyxl>=3.1.5",
     "pdfplumber>=0.11.11",
@@ -92,6 +93,7 @@ ignore = [
     "ANN",      # annotations optional in tests
     "INP001",   # implicit namespace package
     "S310",     # urllib open allowed in tests
+    "SLF001",   # private member access in test suites
 ]
 "src/notebookbridge/services/ast_security_service.py" = [
     "N802",     # visit_Call and visit_Constant AST visitor method name overrides
