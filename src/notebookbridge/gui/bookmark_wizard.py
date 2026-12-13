@@ -147,26 +147,28 @@ class VisualSetupWizard(SetupWizardController):
         self.imported_bookmarks: list[dict[str, str]] = []
         self.queued_urls: list[str] = []
         self.current_visual_step: VisualStep = VisualStep.WELCOME
+        self.last_validation_error: str = ""
 
         self._instructions: dict[VisualStep, str] = {
             VisualStep.WELCOME: (
-                "Welcome to NotebookLM! Click 'Next' to begin step-by-step installation."
+                "Welcome to NotebookBridge! Click 'Next' to begin step-by-step installation."
             ),
             VisualStep.ACCOUNT_CREDENTIALS: (
-                "Enter your primary account email address to connect NotebookLM services."
+                "Enter your primary account email address to connect NotebookBridge services."
             ),
             VisualStep.BOOKMARK_IMPORT: (
                 "Import browser bookmarks (HTML or Chrome JSON) to populate your initial "
                 "NotebookBridge processing queue."
             ),
             VisualStep.STATE_STORAGE: (
-                "Choose the location on your computer where NotebookLM state files will be saved."
+                "Choose the location on your computer where NotebookBridge "
+                "state files will be saved."
             ),
             VisualStep.HEALTH_PREFLIGHT: (
                 "System health preflight checks are verifying your setup environment."
             ),
             VisualStep.COMPLETE: (
-                "Setup complete! Your NotebookLM desktop environment is fully configured."
+                "Setup complete! Your NotebookBridge desktop environment is fully configured."
             ),
         }
 
@@ -237,37 +239,66 @@ class VisualSetupWizard(SetupWizardController):
                 count += 1
         return count
 
+    _VISUAL_STEP_ORDER: tuple[VisualStep, ...] = (
+        VisualStep.WELCOME,
+        VisualStep.ACCOUNT_CREDENTIALS,
+        VisualStep.BOOKMARK_IMPORT,
+        VisualStep.STATE_STORAGE,
+        VisualStep.HEALTH_PREFLIGHT,
+        VisualStep.COMPLETE,
+    )
+
+    def sync_base_step(self) -> None:
+        """Align SetupWizardController.current_step with current_visual_step."""
+        mapping = {
+            VisualStep.WELCOME: WizardStep.WELCOME,
+            VisualStep.ACCOUNT_CREDENTIALS: WizardStep.ACCOUNT_CREDENTIALS,
+            VisualStep.BOOKMARK_IMPORT: WizardStep.ACCOUNT_CREDENTIALS,
+            VisualStep.STATE_STORAGE: WizardStep.STATE_STORAGE,
+            VisualStep.HEALTH_PREFLIGHT: WizardStep.HEALTH_PREFLIGHT,
+            VisualStep.COMPLETE: WizardStep.COMPLETE,
+        }
+        self.current_step = mapping[self.current_visual_step]
+
     def advance_visual_step(self) -> bool:
         """Advance to next visual setup step after validating current step.
 
         Returns:
             True if step advanced successfully, False otherwise.
         """
-        if self.current_step == WizardStep.ACCOUNT_CREDENTIALS:
-            valid, _ = self.validate_current_step()
+        if self.current_visual_step != VisualStep.BOOKMARK_IMPORT and self.current_step in (
+            WizardStep.ACCOUNT_CREDENTIALS,
+            WizardStep.STATE_STORAGE,
+            WizardStep.HEALTH_PREFLIGHT,
+        ):
+            valid, error_msg = self.validate_current_step()
             if not valid:
+                self.last_validation_error = error_msg
                 return False
 
-        step_order = [
-            VisualStep.WELCOME,
-            VisualStep.ACCOUNT_CREDENTIALS,
-            VisualStep.BOOKMARK_IMPORT,
-            VisualStep.STATE_STORAGE,
-            VisualStep.HEALTH_PREFLIGHT,
-            VisualStep.COMPLETE,
-        ]
-        curr_idx = step_order.index(self.current_visual_step)
-        if curr_idx < len(step_order) - 1:
-            self.current_visual_step = step_order[curr_idx + 1]
-            # Keep base SetupWizardController current_step roughly in sync
-            if self.current_visual_step == VisualStep.ACCOUNT_CREDENTIALS:
-                self.current_step = WizardStep.ACCOUNT_CREDENTIALS
-            elif self.current_visual_step == VisualStep.STATE_STORAGE:
-                self.current_step = WizardStep.STATE_STORAGE
-            elif self.current_visual_step == VisualStep.HEALTH_PREFLIGHT:
-                self.current_step = WizardStep.HEALTH_PREFLIGHT
-            elif self.current_visual_step == VisualStep.COMPLETE:
-                self.current_step = WizardStep.COMPLETE
+        self.last_validation_error = ""
+        curr_idx = self._VISUAL_STEP_ORDER.index(self.current_visual_step)
+        if curr_idx < len(self._VISUAL_STEP_ORDER) - 1:
+            next_idx = curr_idx + 1
+            self.current_visual_step = self._VISUAL_STEP_ORDER[next_idx]
+            self.sync_base_step()
+            self.set_progress((next_idx / (len(self._VISUAL_STEP_ORDER) - 1)) * 100.0)
+        return True
+
+    def previous_visual_step(self) -> bool:
+        """Move back to the previous visual setup step.
+
+        Returns:
+            True if moved backward, False if already at the first step.
+        """
+        curr_idx = self._VISUAL_STEP_ORDER.index(self.current_visual_step)
+        if curr_idx <= 0:
+            return False
+        prev_idx = curr_idx - 1
+        self.current_visual_step = self._VISUAL_STEP_ORDER[prev_idx]
+        self.last_validation_error = ""
+        self.sync_base_step()
+        self.set_progress((prev_idx / (len(self._VISUAL_STEP_ORDER) - 1)) * 100.0)
         return True
 
     def complete_visual_setup(self) -> VisualWizardConfiguration:
