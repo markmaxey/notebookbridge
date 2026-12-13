@@ -8,15 +8,28 @@ from typing import Any
 
 import flet as ft
 
+from notebookbridge.adapters.tray_scheduler import (
+    SystemTrayAdapter,
+    TrayScheduler,
+    TraySchedulerStatus,
+)
 from notebookbridge.gui.state import WorkspaceName
 from notebookbridge.gui.workspaces._base import BaseWorkspace
+from notebookbridge.services.event_hub import PipelineEvent
+from notebookbridge.services.notebook_compaction import LocalNotebookExporter
 from notebookbridge.services.session_recovery import SessionRecoveryEngine
+
+_MAX_EVENT_FEED_ITEMS = 50
 
 
 class MonitorExtractWorkspace(BaseWorkspace):
     """Workspace 5: Live Monitor & Tray (plus WebDashboard launcher) and Notebook Extractor."""
 
     workspace_name = WorkspaceName.MONITOR_EXTRACT
+
+    def __init__(self, app: Any) -> None:  # noqa: ANN401
+        super().__init__(app)
+        self._hub_listener: Any = None
 
     def build(self) -> ft.Control:
         """Build the Flet 1.1.4 control tree for Monitor & Extract."""
@@ -32,6 +45,203 @@ class MonitorExtractWorkspace(BaseWorkspace):
             ],
             expand=True,
         )
+
+    def _ensure_tray(self) -> tuple[TrayScheduler, SystemTrayAdapter]:
+        scheduler = getattr(self.app, "_tray_scheduler", None)
+        adapter = getattr(self.app, "_tray_adapter", None)
+        if isinstance(scheduler, TrayScheduler) and isinstance(adapter, SystemTrayAdapter):
+            self.coordinator.attach_tray_scheduler(scheduler)
+            return scheduler, adapter
+
+        def _tray_sync() -> None:
+            has_real = bool(self.state.extracted_documents) or any(
+                item.get("selected", True) and not item.get("is_mock", False)
+                for item in self.state.candidate_sources
+            )
+            if has_real and not self.state.ingestion_state.entries:
+                self.coordinator.run_ingestion(
+                    self.state,
+                    target_gateway=getattr(self.app, "_target_gateway", None),
+                )
+            else:
+                self.coordinator.event_hub.publish_sync(
+                    PipelineEvent(
+                        event_type="tray_sync_completed",
+                        payload={"status": "ok"},
+                    )
+                )
+
+        scheduler = TrayScheduler(interval_seconds=60.0, sync_callback=_tray_sync)
+        adapter = SystemTrayAdapter(scheduler=scheduler)
+        self.app._tray_scheduler = scheduler  # noqa: SLF001
+        self.app._tray_adapter = adapter  # noqa: SLF001
+        self.coordinator.attach_tray_scheduler(scheduler)
+        return scheduler, adapter
+
+    @staticmethod
+    def _format_event(event: PipelineEvent) -> str:
+        return f"[{event.event_type}] {event.payload}"
+
+    def _attach_event_hub_listener(
+        self,
+        event_feed_col: ft.Column,
+        progress_text: ft.Text,
+        progress_bar: ft.ProgressBar,
+        status_text: ft.Text,
+    ) -> None:
+        if self._hub_listener is not None:
+            self.coordinator.event_hub.unsubscribe(self._hub_listener)
+
+        def _on_hub_event(event: PipelineEvent) -> None:
+            def _apply() -> None:
+                event_feed_col.controls.append(ft.Text(self._format_event(event)))
+                if len(event_feed_col.controls) > _MAX_EVENT_FEED_ITEMS:
+                    event_feed_col.controls = event_feed_col.controls[-_MAX_EVENT_FEED_ITEMS:]
+                if isinstance(event.payload.get("progress"), int):
+                    pct = int(event.payload["progress"])
+                    progress_text.value = f"Progress: {pct}%"
+                    progress_bar.value = pct / 100.0
+                if isinstance(event.payload.get("stage"), str):
+                    status_text.value = f"Stage Status: {event.payload['stage']}"
+                self.update_page()
+
+            page = getattr(self.app, "_page", None)
+            if page is not None and self.coordinator.is_page_loop_running(page):
+
+                async def _apply_async() -> None:
+                    _apply()
+
+                page.run_task(_apply_async)
+            else:
+                _apply()
+
+        self._hub_listener = _on_hub_event
+        self.coordinator.event_hub.subscribe(_on_hub_event)
+
+    def _build_checkpoint_controls(
+        self,
+        progress_text: ft.Text,
+        progress_bar: ft.ProgressBar,
+        status_text: ft.Text,
+    ) -> tuple[ft.Row, ft.Text]:
+        checkpoint_status = ft.Text("Checkpoint: Not inspected", italic=True)
+
+        def _on_inspect_checkpoint(_e: Any) -> None:  # noqa: ANN401
+            checkpoint_path = self.state.state_dir / "session_checkpoint.json"
+            cp = SessionRecoveryEngine(checkpoint_path).load_checkpoint()
+            if cp is None:
+                checkpoint_status.value = "Checkpoint: None active"
+            else:
+                checkpoint_status.value = (
+                    f"Checkpoint: session_id={cp.session_id} | step={cp.current_step} | "
+                    f"completed={len(cp.completed_source_ids)} | expired={cp.is_expired()}"
+                )
+            self.update_page()
+
+        def _on_resume_session(_e: Any) -> None:  # noqa: ANN401
+            checkpoint_path = self.state.state_dir / "session_checkpoint.json"
+            cp = SessionRecoveryEngine(checkpoint_path).load_checkpoint()
+            if cp is None or cp.is_expired():
+                checkpoint_status.value = "No resumable checkpoint found."
+                self.update_page()
+                return
+            checkpoint_status.value = f"Resumed session {cp.session_id} ({cp.current_step})"
+            self._on_execute_ingestion(progress_text, progress_bar, status_text)
+            if SessionRecoveryEngine(checkpoint_path).load_checkpoint() is None:
+                checkpoint_status.value = f"Resumed and completed session {cp.session_id}"
+            self.update_page()
+
+        row = ft.Row(
+            controls=[
+                ft.OutlinedButton(
+                    "Inspect Checkpoint",
+                    icon=ft.Icons.FIND_IN_PAGE,
+                    on_click=_on_inspect_checkpoint,
+                ),
+                ft.OutlinedButton(
+                    "Resume Session",
+                    icon=ft.Icons.RESTART_ALT,
+                    on_click=_on_resume_session,
+                ),
+                ft.TextButton(
+                    "Purge Checkpoint",
+                    icon=ft.Icons.DELETE_SWEEP,
+                    on_click=lambda _e: self._on_purge_checkpoint(status_text, checkpoint_status),
+                ),
+            ],
+            spacing=10,
+        )
+        return row, checkpoint_status
+
+    def _build_tray_controls(self) -> tuple[ft.Text, ft.Row]:
+        _, adapter = self._ensure_tray()
+        tray_status_text = ft.Text(adapter.get_tooltip_text(), weight=ft.FontWeight.BOLD)
+
+        def _on_start_tray(_e: Any) -> None:  # noqa: ANN401
+            sched, adp = self._ensure_tray()
+            if sched.status == TraySchedulerStatus.PAUSED:
+                sched.resume()
+            else:
+                sched.start()
+            self.coordinator.event_hub.publish_sync(
+                PipelineEvent(event_type="tray_started", payload={"status": sched.status.value})
+            )
+            tray_status_text.value = adp.get_tooltip_text()
+            self.update_page()
+
+        def _on_pause_tray(_e: Any) -> None:  # noqa: ANN401
+            sched, adp = self._ensure_tray()
+            sched.pause()
+            self.coordinator.event_hub.publish_sync(
+                PipelineEvent(event_type="tray_paused", payload={"status": sched.status.value})
+            )
+            tray_status_text.value = adp.get_tooltip_text()
+            self.update_page()
+
+        def _on_trigger_now(_e: Any) -> None:  # noqa: ANN401
+            sched, adp = self._ensure_tray()
+            triggered = sched.trigger_now()
+            self.coordinator.event_hub.publish_sync(
+                PipelineEvent(
+                    event_type="tray_triggered",
+                    payload={"triggered": triggered, "sync_count": sched.sync_count},
+                )
+            )
+            tray_status_text.value = adp.get_tooltip_text()
+            self.update_page()
+
+        def _on_stop_tray(_e: Any) -> None:  # noqa: ANN401
+            sched, adp = self._ensure_tray()
+            sched.stop()
+            tray_status_text.value = adp.get_tooltip_text()
+            self.update_page()
+
+        row = ft.Row(
+            controls=[
+                ft.FilledButton(
+                    "Start Tray",
+                    icon=ft.Icons.PLAY_CIRCLE,
+                    on_click=_on_start_tray,
+                ),
+                ft.OutlinedButton(
+                    "Pause Tray",
+                    icon=ft.Icons.PAUSE_CIRCLE,
+                    on_click=_on_pause_tray,
+                ),
+                ft.OutlinedButton(
+                    "Trigger Now",
+                    icon=ft.Icons.BOLT,
+                    on_click=_on_trigger_now,
+                ),
+                ft.TextButton(
+                    "Stop Tray",
+                    icon=ft.Icons.STOP_CIRCLE,
+                    on_click=_on_stop_tray,
+                ),
+            ],
+            spacing=8,
+        )
+        return tray_status_text, row
 
     def _build_live_monitor_tab(self) -> ft.Control:
         runtime_mode = str(
@@ -59,11 +269,7 @@ class MonitorExtractWorkspace(BaseWorkspace):
                 ft.dropdown.Option("REMOTE_SERVER"),
             ],
         )
-
-        endpoint_field = ft.TextField(
-            label="Remote Server Endpoint",
-            value=endpoint,
-        )
+        endpoint_field = ft.TextField(label="Remote Server Endpoint", value=endpoint)
 
         def _on_mode_select(e: Any) -> None:  # noqa: ANN401
             selected_mode = str(getattr(e, "data", None) or mode_dropdown.value or runtime_mode)
@@ -93,24 +299,29 @@ class MonitorExtractWorkspace(BaseWorkspace):
             italic=True,
         )
 
+        recent_events = self.coordinator.event_hub.get_recent_events(limit=25)
+        event_feed_col = ft.Column(
+            controls=[ft.Text(self._format_event(ev)) for ev in recent_events],
+            spacing=2,
+        )
+        self._attach_event_hub_listener(event_feed_col, progress_text, progress_bar, status_text)
+
+        checkpoint_row, checkpoint_status = self._build_checkpoint_controls(
+            progress_text, progress_bar, status_text
+        )
+        tray_status_text, tray_row = self._build_tray_controls()
+
         execute_btn = ft.FilledButton(
             "Execute Ingestion Job",
             icon=ft.Icons.PLAY_ARROW,
             on_click=lambda _e: self._on_execute_ingestion(
-                progress_text,
-                progress_bar,
-                status_text,
+                progress_text, progress_bar, status_text
             ),
         )
         launch_dashboard_btn = ft.OutlinedButton(
             "Launch WebDashboard",
             icon=ft.Icons.DASHBOARD,
             on_click=lambda _e: self._on_launch_dashboard(dashboard_status),
-        )
-        purge_checkpoint_btn = ft.TextButton(
-            "Purge Checkpoint",
-            icon=ft.Icons.DELETE_SWEEP,
-            on_click=lambda _e: self._on_purge_checkpoint(status_text),
         )
 
         return ft.Column(
@@ -121,11 +332,19 @@ class MonitorExtractWorkspace(BaseWorkspace):
                 progress_text,
                 progress_bar,
                 status_text,
-                ft.Row(
-                    controls=[execute_btn, launch_dashboard_btn, purge_checkpoint_btn],
-                    spacing=10,
-                ),
+                ft.Row(controls=[execute_btn, launch_dashboard_btn], spacing=10),
                 dashboard_status,
+                ft.Divider(),
+                ft.Text("Session Recovery Checkpoint", weight=ft.FontWeight.BOLD),
+                checkpoint_row,
+                checkpoint_status,
+                ft.Divider(),
+                ft.Text("Background Tray Scheduler", weight=ft.FontWeight.BOLD),
+                tray_status_text,
+                tray_row,
+                ft.Divider(),
+                ft.Text("Live HardenedEventHub Feed", weight=ft.FontWeight.BOLD),
+                event_feed_col,
             ],
             scroll=ft.ScrollMode.AUTO,
             spacing=12,
@@ -248,13 +467,32 @@ class MonitorExtractWorkspace(BaseWorkspace):
         except Exception as exc:  # noqa: BLE001
             self.record_error(exc, dashboard_status)
 
-    def _on_purge_checkpoint(self, status_text: ft.Text) -> None:
+    def _on_purge_checkpoint(
+        self,
+        status_text: ft.Text,
+        checkpoint_status: ft.Text | None = None,
+    ) -> None:
         checkpoint_path = self.state.state_dir / "session_checkpoint.json"
         purged = SessionRecoveryEngine(checkpoint_path).purge_checkpoint()
-        status_text.value = (
-            "Stage Status: Checkpoint purged" if purged else "Stage Status: No active checkpoint"
-        )
+        msg = "Checkpoint purged" if purged else "No active checkpoint"
+        status_text.value = f"Stage Status: {msg}"
+        if checkpoint_status is not None:
+            checkpoint_status.value = f"Checkpoint: {msg}"
         self.update_page()
+
+    @staticmethod
+    def _validate_positive_int_field(field: ft.TextField) -> int | None:
+        raw = (field.value or "").strip()
+        try:
+            parsed = int(raw)
+        except ValueError:
+            field.error = "Enter a positive integer (> 0)."
+            return None
+        if parsed <= 0:
+            field.error = "Enter a positive integer (> 0)."
+            return None
+        field.error = None
+        return parsed
 
     def _build_notebook_extractor_tab(self) -> ft.Control:
         notebook_field = ft.TextField(label="Notebook Name or ID", value="default")
@@ -263,29 +501,78 @@ class MonitorExtractWorkspace(BaseWorkspace):
             value=str(self.state.downloads_dir / "extracted"),
         )
         compact_chk = ft.Checkbox(label="Enable Inline Compaction (--compact)", value=False)
+        max_words_field = ft.TextField(
+            label="Compaction Max Words",
+            value=str(self.state.max_words),
+        )
         extract_status = ft.Text("Ready to export notebook sources to Markdown.", italic=True)
+        extracted_files_col = ft.Column(spacing=4)
+
+        max_words_field.on_change = lambda _e: (
+            self._validate_positive_int_field(max_words_field),
+            self.update_page(),
+        )
 
         def _on_extract(_e: Any) -> None:  # noqa: ANN401
+            compact_enabled = bool(compact_chk.value)
+            parsed_max_words: int | None = None
+            if compact_enabled:
+                parsed_max_words = self._validate_positive_int_field(max_words_field)
+                if parsed_max_words is None:
+                    extract_status.value = "Fix Compaction Max Words validation error."
+                    self.update_page()
+                    return
+
+            nb_name = (notebook_field.value or "default").strip() or "default"
             out_dir = Path(output_dir_field.value or str(self.state.downloads_dir)).expanduser()
-            out_dir.mkdir(parents=True, exist_ok=True)
-            extract_status.value = (
-                f"Prepared Markdown extraction for '{notebook_field.value}' at {out_dir} "
-                f"(compact={compact_chk.value})."
+            docs = self.state.extracted_documents
+            sources = list(docs) if docs else None
+            exporter = getattr(self.app, "_notebook_exporter", None)
+            if not isinstance(exporter, LocalNotebookExporter):
+                exporter = LocalNotebookExporter()
+
+            def _run_export() -> list[Path]:
+                return exporter.extract_notebook_sources(
+                    notebook_name_or_id=nb_name,
+                    output_dir=out_dir,
+                    compact=compact_enabled,
+                    max_words=parsed_max_words,
+                    sources=sources,
+                )
+
+            def _on_complete(written_files: list[Path]) -> None:
+                extracted_files_col.controls = [ft.Text(str(path)) for path in written_files]
+                extract_status.value = (
+                    f"Extracted {len(written_files)} Markdown file(s) for '{nb_name}' "
+                    f"to {out_dir} (compact={compact_enabled})."
+                )
+                self.update_page()
+
+            def _on_error(exc: BaseException) -> None:
+                self.record_error(exc, extract_status)
+
+            self.coordinator.run_background_task(
+                _run_export,
+                page=getattr(self.app, "_page", None),
+                on_complete=_on_complete,
+                on_error=_on_error,
             )
-            self.update_page()
 
         return ft.Column(
             controls=[
                 notebook_field,
                 output_dir_field,
                 compact_chk,
+                max_words_field,
                 ft.FilledButton(
                     "Extract Notebook to Markdown",
                     icon=ft.Icons.DOWNLOAD,
                     on_click=_on_extract,
                 ),
                 extract_status,
+                extracted_files_col,
             ],
+            scroll=ft.ScrollMode.AUTO,
             spacing=12,
             expand=True,
         )

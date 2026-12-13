@@ -1,12 +1,13 @@
 """Source Inspector & Sync History Dashboard View Model."""
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
 from notebookbridge.domain.models import ContentHash
-from notebookbridge.domain.state import IngestionState, StateEntry
+from notebookbridge.domain.state import IngestionState, StateEntry, StateRepository
 
 MAX_PREVIEW_CHARS = 200
 
@@ -44,8 +45,15 @@ class DashboardStats:
 class SourceInspectorDashboard:
     """Dashboard view model managing source inspection and sync history view."""
 
-    def __init__(self, state: IngestionState | None = None) -> None:
+    def __init__(
+        self,
+        state: IngestionState | None = None,
+        retry_handler: Callable[[str], str] | None = None,
+        state_repo: StateRepository | None = None,
+    ) -> None:
         self.state: IngestionState = state or IngestionState()
+        self._retry_handler: Callable[[str], str] | None = retry_handler
+        self._state_repo: StateRepository | None = state_repo
         self._contents: dict[str, str] = {}
         self._file_types: dict[str, str] = {}
         self._error_messages: dict[str, str | None] = {}
@@ -233,16 +241,40 @@ class SourceInspectorDashboard:
             return False
 
         self._sync_attempts[source_id] = self._sync_attempts.get(source_id, 0) + 1
-        self._error_messages[source_id] = None
 
-        nb_id = (
-            entry.notebooklm_id
-            if entry
-            and entry.notebooklm_id
-            and entry.notebooklm_id.strip()
-            and entry.notebooklm_id.lower() != "pending"
-            else f"remote_{source_id}"
-        )
+        if self._retry_handler is not None:
+            try:
+                nb_id = str(self._retry_handler(source_id)).strip()
+            except Exception as exc:  # noqa: BLE001
+                self._error_messages[source_id] = str(exc)
+                self.record_sync_event(
+                    source_id=source_id,
+                    status="FAILED",
+                    error_message=str(exc),
+                    notebooklm_id=None,
+                )
+                return False
+            if not nb_id:
+                err_msg = f"Retry handler returned empty remote ID for '{source_id}'."
+                self._error_messages[source_id] = err_msg
+                self.record_sync_event(
+                    source_id=source_id,
+                    status="FAILED",
+                    error_message=err_msg,
+                    notebooklm_id=None,
+                )
+                return False
+        else:
+            nb_id = (
+                entry.notebooklm_id
+                if entry
+                and entry.notebooklm_id
+                and entry.notebooklm_id.strip()
+                and entry.notebooklm_id.lower() != "pending"
+                else f"remote_{source_id}"
+            )
+
+        self._error_messages[source_id] = None
         if entry:
             c_hash = entry.content_hash
         else:
@@ -255,6 +287,8 @@ class SourceInspectorDashboard:
             notebooklm_id=nb_id,
             last_synced_at=datetime.now(UTC).isoformat(),
         )
+        if self._state_repo is not None:
+            self._state_repo.save(self.state)
 
         self.record_sync_event(
             source_id=source_id,
