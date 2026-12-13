@@ -35,6 +35,14 @@ NAVIGATION_STYLE_BOTTOM_NAV_BAR: Final[str] = "BOTTOM_NAV_BAR"
 FILTER_CATEGORIES: Final[list[str]] = ["All", "Web", "PDF", "Media", "Email"]
 MAX_INSPECT_FILE_SIZE: Final[int] = 1_000_000
 
+DEFAULT_CONFIG_SETTINGS: Final[dict[str, Any]] = {
+    "max_words": 500000,
+    "state_dir": "~/.notebookbridge/state",
+    "log_level": "INFO",
+    "auto_compaction": True,
+    "target_backend": "NotebookLM",
+}
+
 
 class NotebookBridgeUniversalApp:
     """Adaptive cross-platform Flet UI application for NotebookBridge."""
@@ -62,6 +70,10 @@ class NotebookBridgeUniversalApp:
         self._candidate_sources: list[dict[str, Any]] = []
         self._active_category_filter: str = "All"
         self._search_query: str = ""
+
+        # Configuration overrides state (Feature 24.3)
+        self._config_defaults: dict[str, Any] = dict(DEFAULT_CONFIG_SETTINGS)
+        self._config_overrides: dict[str, Any] = {}
 
     def get_navigation_style(self) -> str:
         """Return the navigation shell style for the configured form factor."""
@@ -277,6 +289,105 @@ class NotebookBridgeUniversalApp:
             visible.append(item)
         return visible
 
+    # --- Feature 24.3: Universal Configuration Manager & Default Overrides Editor ---
+
+    def update_config_override(self, key: str, value: Any) -> None:  # noqa: ANN401
+        """Update or set a configuration parameter override.
+
+        Args:
+            key: Setting key name.
+            value: Setting value to override.
+        """
+        self._config_overrides[key] = value
+        self._update_ui()
+
+    def get_config_value(self, key: str) -> Any:  # noqa: ANN401
+        """Return active configuration value for key (override or system default).
+
+        Args:
+            key: Setting key name.
+
+        Returns:
+            Setting value if overridden or default value.
+        """
+        if key in self._config_overrides:
+            return self._config_overrides[key]
+        return self._config_defaults.get(key)
+
+    def reset_config_to_defaults(self) -> None:
+        """Reset all user configuration overrides back to system defaults."""
+        self._config_overrides.clear()
+        self._update_ui()
+
+    def get_all_config_values(self) -> dict[str, Any]:
+        """Return full active configuration combining defaults and overrides."""
+        merged = dict(self._config_defaults)
+        merged.update(self._config_overrides)
+        return merged
+
+    def _build_settings_overrides_view(self) -> ft.Control:
+        """Build the Flet UI control tree for the Settings & Overrides view."""
+        max_words_val = str(self.get_config_value("max_words"))
+        state_dir_val = str(self.get_config_value("state_dir"))
+        log_level_val = str(self.get_config_value("log_level"))
+
+        max_words_field = ft.TextField(
+            label="Maximum Words Cap (max_words)",
+            value=max_words_val,
+            on_change=lambda e: self._on_max_words_change(e.control.value or ""),
+        )
+
+        state_dir_field = ft.TextField(
+            label="State Directory (state_dir)",
+            value=state_dir_val,
+            on_change=lambda e: self.update_config_override("state_dir", e.control.value or ""),
+        )
+
+        log_level_dropdown = ft.Dropdown(
+            label="Log Level",
+            value=log_level_val,
+            options=[
+                ft.dropdown.Option("DEBUG"),
+                ft.dropdown.Option("INFO"),
+                ft.dropdown.Option("WARNING"),
+                ft.dropdown.Option("ERROR"),
+            ],
+            on_select=lambda e: self.update_config_override(
+                "log_level", getattr(e, "data", "INFO") or "INFO"
+            ),
+        )
+
+        reset_btn = ft.ElevatedButton(
+            "Reset to Defaults",
+            icon=ft.Icons.RESTORE,
+            on_click=lambda _: self.reset_config_to_defaults(),
+        )
+
+        return ft.Column(
+            controls=[
+                ft.Text("Universal Configuration & Overrides", size=20, weight=ft.FontWeight.BOLD),
+                ft.Text(
+                    "Manage runtime overrides and default settings for NotebookBridge pipelines.",
+                    italic=True,
+                ),
+                ft.Divider(),
+                max_words_field,
+                state_dir_field,
+                log_level_dropdown,
+                ft.Divider(),
+                reset_btn,
+            ],
+            spacing=15,
+            expand=True,
+        )
+
+    def _on_max_words_change(self, val_str: str) -> None:
+        try:
+            val = int(val_str)
+            self.update_config_override("max_words", val)
+        except ValueError:
+            pass
+
     # --- UI Layout & Navigation Engine ---
 
     def _build_source_checklist_view(self) -> ft.Control:
@@ -430,10 +541,7 @@ class NotebookBridgeUniversalApp:
             )
             page.navigation_bar = nav_bar
 
-        if self._active_view == "Source Checklist":
-            content = self._build_source_checklist_view()
-        else:
-            content = ft.Text(f"View: {self._active_view}", size=24)
+        content = self._build_active_view_content()
 
         self._content_container = ft.Container(
             content=content,
@@ -460,12 +568,16 @@ class NotebookBridgeUniversalApp:
         if 0 <= index < len(self._views):
             self.navigate_to_view(self._views[index])
 
+    def _build_active_view_content(self) -> ft.Control:
+        if self._active_view == "Source Checklist":
+            return self._build_source_checklist_view()
+        if self._active_view == "Settings & Overrides":
+            return self._build_settings_overrides_view()
+        return ft.Text(f"View: {self._active_view}", size=24)
+
     def _update_ui(self) -> None:
         if self._page is not None and self._content_container is not None:
-            if self._active_view == "Source Checklist":
-                self._content_container.content = self._build_source_checklist_view()
-            else:
-                self._content_container.content = ft.Text(f"View: {self._active_view}", size=24)
+            self._content_container.content = self._build_active_view_content()
             self._page.update()
 
 
