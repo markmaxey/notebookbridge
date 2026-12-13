@@ -952,5 +952,91 @@ Where:
     - `Scenario: Navigating adaptive bottom navigation bar and toggling source checklist in rendered Flet web UI (mobile viewport)`
     - `Scenario: Verifying live WebSocket status, metrics, and event feed updates in rendered WebDashboard browser UI`
 
+
+---
+
+### Capability 26: Production GUI Parity, Full BDD/Security Hardening, Transitive SBOM & Affinity Documentation (Planned)
+*Depends on Capability 0–25 core engines, [universal_app.py](../../src/notebookbridge/gui/universal_app.py), [sbom.py](../../src/notebookbridge/packaging/sbom.py), [scripts/validate_all.sh](../../scripts/validate_all.sh), and [ADR 14](0014-unified-flet-gui-and-e2e-verification-architecture.md).*
+- **Capability AC:** *End-users on Windows, macOS, Linux, and mobile viewports can authenticate and operate 100% of NotebookBridge workflows out of the box (including production `PlaywrightNotebookLMGateway`, Audio Studio gateways, `REMOTE_SERVER` dispatch, real `$0.00` `faster-whisper` / NotebookLM native media STT fallback, and UX enhancements); 100% of automated tests strictly use executable Gherkin BDD and pass a 3-OS CI matrix + real offline/live security & package probes in [scripts/validate_all.sh](../../scripts/validate_all.sh); [sbom.py](../../src/notebookbridge/packaging/sbom.py) emits the full transitive Python dependency closure from [uv.lock](../../uv.lock); SemVer 2.0.0 is enforced; and affinity-organized documentation with validated Mermaid diagrams accurately documents every CLI command, GUI workspace, 3rd-party dependency, and consuming tool.*
+
+| Rank | Feature | Feature AC | Gherkin Feature File(s) | CoD | Job Size | WSJF | Status |
+| :---: | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
+| **26.1** | **Production GUI Gateway Wiring, `auth` Flow, `REMOTE_SERVER` Dispatch & UX Parity ([universal_app.py](../../src/notebookbridge/gui/universal_app.py), [pipeline.py](../../src/notebookbridge/gui/pipeline.py))** | Adds `notebookbridge auth` CLI/GUI login flow, auto-wires `PlaywrightNotebookLMGateway` & Audio Studio gateways in `run_universal_app()`, implements real `REMOTE_SERVER` dispatch to `WebDashboard`, exposes `decode_share_link` preset import and `get_detailed_source_inspection()` modal, adds `FilePicker` browse buttons on Local Scan/Config/Extractor paths, and surfaces a global error/toast banner across all 6 workspaces. | `tests/features/81_gui_production_parity_ux.feature` | 40 | 3 | **13.33** | Planned |
+| **26.2** | **100% Gherkin BDD Migration, Full GUI E2E Matrix & 3-OS CI Verification ([.github/workflows/ci.yml](../../.github/workflows/ci.yml))** | Converts all 14 standalone non-BDD test files and 36 plain `def test_*` functions to Gherkin `.feature` + `pytest-bdd` scenarios, expands Tier 1 & Tier 2 Playwright browser E2E across all 6 workspaces, dialogs, error branches, and GUI-launched `WebDashboard`, and adds a 3-OS CI matrix (`ubuntu`, `windows`, `macos`) with PyInstaller binary startup smoke verification. | `tests/features/82_bdd_compliance_cross_platform_gui_e2e.feature` | 38 | 3 | **12.67** | Planned |
+| **26.3** | **Real Security Gates (`pip-audit`/`bandit`) & Unmocked Live Probes ([scripts/validate_all.sh](../../scripts/validate_all.sh))** | Wires real `CVEAuditService` (`pip-audit`) + `ASTSecurityService` (`bandit`) execution into [scripts/validate_all.sh](../../scripts/validate_all.sh) Step 6 via `CISecurityGate`, removes `MagicMock` shortcuts from [test_notebooklm_live_probe.py](../../tests/e2e/smoke/test_notebooklm_live_probe.py) under `--live`, and includes `test_published_packages_probe_live` in `--live` verification. | `tests/features/83_validate_all_security_live_gates.feature` | 36 | 2 | **18.00** | Planned |
+| **26.4** | **Transitive Python Dependency SPDX 2.3 SBOM Generator ([sbom.py](../../src/notebookbridge/packaging/sbom.py))** | Rewrites `SPDXSBOMGenerator` to resolve the full transitive closure of Python runtime and `dev`/`test`/`lint`/`audit` dependencies from [uv.lock](../../uv.lock) and `importlib.metadata` (real pinned versions, SHA-256 checksums, PURLs, SPDX licenses, and `DEPENDS_ON`/`TEST_DEPENDENCY_OF` edges), strictly excluding external SaaS web interfaces. | `tests/features/84_transitive_sbom_generator.feature` | 34 | 2 | **17.00** | Planned |
+| **26.5** | **Affinity Documentation, Complete CLI/GUI Examples, SemVer 2.0.0 & Mermaid Atlas ([README.md](../../README.md), [docs/USER_GUIDE.md](../USER_GUIDE.md))** | Replaces phantom CLI commands, aligns [README.md](../../README.md), [docs/USER_GUIDE.md](../USER_GUIDE.md), [help_linker.py](../../src/notebookbridge/gui/help_linker.py), [GLOSSARY.md](../../GLOSSARY.md), and [docs/architecture/](../architecture/) to real CLI + 6-workspace GUI workflows organized by functional affinity with complete CLI+GUI examples, documents all 3rd-party deps (`Pillow` vs `OpenCV`) & consuming tools, enforces SemVer 2.0.0 + [CHANGELOG.md](../../CHANGELOG.md) backfill via [scripts/sync_version.py](../../scripts/sync_version.py), and adds `validate-mermaid`-verified Capability→Feature diagrams. | `tests/features/85_affinity_docs_semver_mermaid.feature` | 36 | 3 | **12.00** | Planned |
+| **26.6** | **Real `$0.00` Audio/Video STT Fallback & NotebookLM Native Media Passthrough ([audio_downloader.py](../../src/notebookbridge/services/audio_downloader.py), [playwright_gateway.py](../../src/notebookbridge/adapters/playwright_gateway.py))** | Replaces the `AudioSTTFallbackPipeline` placeholder stub with a real pluggable `$0.00` local `faster-whisper` transcription fallback (keeping native captions Tier 1 for multi-target portability) plus an optional `$0.00` NotebookLM native YouTube/audio upload passthrough mode without paid Google Cloud APIs. | `tests/features/86_media_stt_google_passthrough.feature` | 32 | 2 | **16.00** | Planned |
+
+#### Gherkin Traceability Matrix
+- **Feature 26.1: Production GUI Gateway Wiring, `auth` Flow, `REMOTE_SERVER` Dispatch & UX Parity ([universal_app.py](../../src/notebookbridge/gui/universal_app.py), [pipeline.py](../../src/notebookbridge/gui/pipeline.py))**
+  - **File:** `tests/features/81_gui_production_parity_ux.feature` (`Feature: 26.1 Production GUI Gateway Wiring, Auth Flow, Remote Dispatch & UX Parity`)
+    - `Scenario: Authenticating Google NotebookLM session via notebookbridge auth and GUI button`
+    - `Scenario: Executing NotebookLM sync and Audio Studio generation with default wired gateways`
+    - `Scenario: Dispatching ingestion jobs and streaming telemetry in REMOTE_SERVER mode`
+    - `Scenario: Importing preset share links, inspecting detailed source tokens, and viewing global error banner`
+    - `Scenario: Selecting paths with FilePicker browse buttons on Local Scan, Config, and Extractor tabs`
+- **Feature 26.2: 100% Gherkin BDD Migration, Full GUI E2E Matrix & 3-OS CI Verification ([.github/workflows/ci.yml](../../.github/workflows/ci.yml))**
+  - **File:** `tests/features/82_bdd_compliance_cross_platform_gui_e2e.feature` (`Feature: 26.2 100% Gherkin BDD Migration, Full GUI E2E Matrix & 3-OS CI Verification`)
+    - `Scenario: Auditing repository test suite confirms 100 percent Gherkin BDD compliance with zero unstructured tests`
+    - `Scenario: Driving Process & Targets, Audio Studio, Checkpoint, Tray, Extractor, and Diagnostics in Playwright browser E2E`
+    - `Scenario: Launching WebDashboard from Flet Monitor workspace and verifying live browser telemetry`
+    - `Scenario: Verifying unconfigured error banners, Help dialog Close button, and untested Tier 1 widget callbacks`
+    - `Scenario: Verifying packaged PyInstaller binary startup smoke probe across target OS builds`
+- **Feature 26.3: Real Security Gates (`pip-audit`/`bandit`) & Unmocked Live Probes ([scripts/validate_all.sh](../../scripts/validate_all.sh))**
+  - **File:** `tests/features/83_validate_all_security_live_gates.feature` (`Feature: 26.3 Real Security Gates & Unmocked Live Probes in validate_all.sh`)
+    - `Scenario: Running validate_all.sh executes real pip-audit and bandit scans through CISecurityGate`
+    - `Scenario: Executing validate_all.sh --live runs unmocked Google NotebookLM canary probes without MagicMock`
+    - `Scenario: Executing validate_all.sh --live includes published release package availability verification`
+- **Feature 26.4: Transitive Python Dependency SPDX 2.3 SBOM Generator ([sbom.py](../../src/notebookbridge/packaging/sbom.py))**
+  - **File:** `tests/features/84_transitive_sbom_generator.feature` (`Feature: 26.4 Transitive Python Dependency SPDX 2.3 SBOM Generator`)
+    - `Scenario: Generating SPDX 2.3 SBOM from uv.lock includes full transitive closure of runtime and test dependencies`
+    - `Scenario: SBOM packages include real pinned versions, SHA-256 checksums, PURLs, and SPDX license identifiers`
+    - `Scenario: SBOM strictly excludes external SaaS web interfaces such as NotebookLM and IMAP hosts`
+- **Feature 26.5: Affinity Documentation, Complete CLI/GUI Examples, SemVer 2.0.0 & Mermaid Atlas ([README.md](../../README.md), [docs/USER_GUIDE.md](../USER_GUIDE.md))**
+  - **File:** `tests/features/85_affinity_docs_semver_mermaid.feature` (`Feature: 26.5 Affinity Documentation, CLI/GUI Examples, SemVer 2.0.0 & Mermaid Atlas`)
+    - `Scenario: Verifying CLI and GUI documentation covers all real subcommands and 6 workspaces with examples`
+    - `Scenario: Verifying HelpLinker topic anchors resolve cleanly to USER_GUIDE.md sections`
+    - `Scenario: Validating all 3rd-party dependencies and consuming target tools are documented accurately`
+    - `Scenario: Enforcing SemVer 2.0.0 rules and CHANGELOG completeness in sync_version audit`
+    - `Scenario: Validating Capability and Feature affinity Mermaid diagrams with validate-mermaid`
+- **Feature 26.6: Real `$0.00` Audio/Video STT Fallback & NotebookLM Native Media Passthrough ([audio_downloader.py](../../src/notebookbridge/services/audio_downloader.py), [playwright_gateway.py](../../src/notebookbridge/adapters/playwright_gateway.py))**
+  - **File:** `tests/features/86_media_stt_google_passthrough.feature` (`Feature: 26.6 Real $0.00 Audio/Video STT Fallback & NotebookLM Native Media Passthrough`)
+    - `Scenario: Transcribing audio without native captions via local faster-whisper fallback at zero API cost`
+    - `Scenario: Delegating YouTube or audio source directly to NotebookLM native transcription when passthrough is enabled`
+    - `Scenario: Reporting actionable error when neither local STT model nor passthrough target is available`
+
+
+---
+
+### Capability 27: Periodic Source Monitoring, Change Diff Engine & NotebookLM Summarization (Planned)
+*Depends on Capability 1 Playwright gateway, Capability 3 `TrayScheduler`, Capability 9–13 deduplication/hash state, and Capability 26 production GUI gateway wiring.*
+- **Capability AC:** *Users can register a persistent watchlist of web pages, RSS/Atom feeds, media channels, local directories, and cloud folders for periodic background monitoring; accurately detect newly added, modified, and removed content via SHA-256 + HTTP conditional checks and structural diffing without skipping changed URLs; upload delta/diff bundles to target notebooks; and automatically generate and archive NotebookLM "What's New" summaries via Playwright with Tray and Webhook notifications.*
+
+| Rank | Feature | Feature AC | Gherkin Feature File(s) | CoD | Job Size | WSJF | Status |
+| :---: | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
+| **27.1** | **Source Watchlist Scheduler & Conditional Change-Detection Engine ([tray_scheduler.py](../../src/notebookbridge/adapters/tray_scheduler.py), [deduplication_service.py](../../src/notebookbridge/services/deduplication_service.py))** | Persists monitored source watchlists and polling intervals, updates `DeduplicationService` & `PipelineCoordinator` so unchanged hashes are skipped while modified payloads at an existing URL are detected via SHA-256 + `ETag`/`Last-Modified`, and runs continuous monitoring cycles in `TrayScheduler` + GUI/CLI. | `tests/features/87_source_watchlist_change_detection.feature` | 38 | 2 | **19.00** | Planned |
+| **27.2** | **Content Diff Analyzer & Delta Digest Packaging** | Computes structured line/section-level `difflib` deltas (`added`, `modified`, `removed`) between prior baseline snapshots and newly fetched payloads, packaging focused "What's New" delta `ConsolidatedSource` bundles for NotebookLM and local Obsidian archives. | `tests/features/88_content_diff_delta_packaging.feature` | 36 | 2 | **18.00** | Planned |
+| **27.3** | **NotebookLM Change Summarization Gateway & Multi-Channel Alerts ([playwright_gateway.py](../../src/notebookbridge/adapters/playwright_gateway.py))** | Extends `NotebookLMGateway` and `PlaywrightNotebookLMGateway` with `summarize_changes()` (resilient fallback selectors querying NotebookLM chat / Briefing Doc on new/updated diffs), archives Markdown "What's New" summaries locally, and dispatches Tray notifications & HMAC Webhook alerts via CLI and GUI. | `tests/features/89_notebooklm_change_summarization.feature` | 36 | 3 | **12.00** | Planned |
+
+#### Gherkin Traceability Matrix
+- **Feature 27.1: Source Watchlist Scheduler & Conditional Change-Detection Engine ([tray_scheduler.py](../../src/notebookbridge/adapters/tray_scheduler.py), [deduplication_service.py](../../src/notebookbridge/services/deduplication_service.py))**
+  - **File:** `tests/features/87_source_watchlist_change_detection.feature` (`Feature: 27.1 Source Watchlist Scheduler & Conditional Change-Detection Engine`)
+    - `Scenario: Registering monitored sources with polling schedule in persistent watchlist`
+    - `Scenario: Detecting modified content at an existing URL instead of skipping as duplicate`
+    - `Scenario: Skipping unchanged sources via SHA-256 hash and HTTP ETag conditional checks`
+    - `Scenario: Running continuous TrayScheduler monitoring cycle updates changed sources`
+- **Feature 27.2: Content Diff Analyzer & Delta Digest Packaging**
+  - **File:** `tests/features/88_content_diff_delta_packaging.feature` (`Feature: 27.2 Content Diff Analyzer & Delta Digest Packaging`)
+    - `Scenario: Computing structured added, modified, and removed section diffs for updated sources`
+    - `Scenario: Packaging detected changes into a focused What's New delta bundle`
+    - `Scenario: Reporting zero changes when monitored sources match prior baseline`
+- **Feature 27.3: NotebookLM Change Summarization Gateway & Multi-Channel Alerts ([playwright_gateway.py](../../src/notebookbridge/adapters/playwright_gateway.py))**
+  - **File:** `tests/features/89_notebooklm_change_summarization.feature` (`Feature: 27.3 NotebookLM Change Summarization Gateway & Multi-Channel Alerts`)
+    - `Scenario: Requesting NotebookLM summary of new and updated source diffs via Playwright gateway`
+    - `Scenario: Triggering InterfaceDriftError with diagnostic DOM snapshot when summary selectors fail`
+    - `Scenario: Archiving generated What's New Markdown summary and dispatching Tray and Webhook notifications`
+    - `Scenario: Configuring watchlist monitoring and viewing change summaries in GUI and CLI`
+
 ## Status
-Accepted (Updated for Capabilities 0 through 25 alignment with Domain Taxonomy, ADR 14, and Requirements Hierarchy).
+Accepted (Updated for Capabilities 0 through 27 alignment with Domain Taxonomy, ADR 14, and Requirements Hierarchy).

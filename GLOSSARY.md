@@ -48,7 +48,8 @@ A polymorphic parsing interface implemented for extracting clean text and `Conte
 
 #### OCR Engine (Infrastructure Adapter)
 
-An Optical Character Recognition component using PyTesseract bundled with `tessdata_best` neural language models and OpenCV image pre-processing (deskewing, binarization) to achieve maximum text extraction fidelity from standalone images (PNG, JPG, TIFF) and images embedded within documents (PDFs, Word, PowerPoint).
+An Optical Character Recognition component using PyTesseract and **Pillow (`PIL`)** image pre-processing (grayscale, contrast enhancement, binarization) to extract text from standalone images (PNG, JPG, TIFF, BMP) and scanned documents.
+_Avoid_: `OpenCV`, `cv2`
 
 #### Binary Distribution (Infrastructure / Release)
 
@@ -86,10 +87,6 @@ A session state recovery component ([session_recovery.py](src/notebookbridge/ser
 
 An ephemeral value object containing run recovery metadata (`session_id`, `config_hash`, `started_at`, `current_step`, `completed_source_ids`, `in_flight_source_id`, `ttl_timestamp`) persisted in `session_checkpoint.json` during active processing.
 
-#### Paywall & Gated Content Detector (Domain Service)
-
-A content analysis strategy that inspects extracted HTML payloads for login forms, subscription wall markers, and low text-to-code ratios masquerading as valid 200 OK responses.
-
 #### Friendly Error Translator (GUI Component / Diagnostics)
 
 A diagnostic component that translates raw system exceptions and network timeouts into plain-language actionable advice with 1-click PII-scrubbed bug reporting.
@@ -122,10 +119,6 @@ An anonymized configuration template (e.g. `bible_research.json.example`, `bookm
 
 A local filesystem backup directory containing structured, metadata-enriched Markdown files and zip packages generated during ingestion, serving as an offline knowledge base.
 
-#### Auto-Update Service (Infrastructure Adapter)
-
-A background update checker that queries `https://github.com/markmaxey` releases and notifies Desktop GUI users when a new binary update is available.
-
 #### Target Provider (Domain Service / Interface)
 
 A polymorphic backend adapter interface (`NotebookLMProvider`, `AnythingLLMProvider`, `LocalRAGProvider`) enabling document consolidation and upload to Google NotebookLM as well as alternative AI knowledge stores.
@@ -156,7 +149,8 @@ A curated collection of zero-PII pipeline templates (*Bible Study Vault*, *Gmail
 
 #### One-Click Bug Reporter (GUI Component / Diagnostic)
 
-A GUI menu action and CLI command (`notebooklm bug-report`) that scrubs PII from diagnostics logs and pre-fills GitHub issue submission forms automatically.
+A GUI menu action and CLI command (`notebookbridge bug-report`) that scrubs PII from diagnostics logs and pre-fills GitHub issue submission forms automatically.
+_Avoid_: `notebooklm bug-report`
 
 #### Source Inspector Dashboard (GUI Component)
 
@@ -212,7 +206,7 @@ A Desktop GUI component (e.g., Help menu item or clickable link button) that ope
 
 #### Permissive Open-Source License (Governance)
 
-The MIT License governing the repository (`https://github.com/markmaxey/notebooklm-ingest`), allowing public use, modification, and distribution without liability.
+The MIT License governing the repository ([LICENSE](LICENSE), `https://github.com/markmaxey/notebookbridge`), allowing public use, modification, and distribution without liability.
 
 #### Automated CI/CD Release Pipeline (Infrastructure / Release)
 
@@ -268,7 +262,7 @@ A batch queue manager that automatically resolves and expands YouTube playlists/
 
 #### Audio STT Fallback Engine (Domain Service / Transcriber)
 
-An automated audio download and speech-to-text fallback service (`notebookbridge.services.audio_downloader`) that downloads media audio files when native transcripts are missing and transcribes speech into text using a local STT engine.
+An automated audio download and speech-to-text fallback service ([audio_downloader.py](src/notebookbridge/services/audio_downloader.py)) that downloads media audio files when native transcripts are missing and transcribes speech into text using a local `$0.00` STT engine (`faster-whisper`) or optional NotebookLM native media passthrough.
 
 #### Enriched Resource Metadata (Value Object / Format)
 
@@ -292,7 +286,8 @@ A non-destructive diagnostic execution mode that calculates projected compaction
 
 #### Visual Setup Wizard & Live Monitor (GUI Component / UX)
 
-A headless setup and inspection model (`src/notebookbridge/gui/wizard.py` and `src/notebookbridge/gui/dashboard.py`, respectively [wizard.py](src/notebookbridge/gui/wizard.py) and [dashboard.py](src/notebookbridge/gui/dashboard.py)) providing step-by-step pipeline initialization, real-time stage progress tracking, 1-click zero-PII configuration generation, and sync history view-models rendered inside the **Universal Cross-Device GUI Application**.
+The step-by-step setup controllers (`SetupWizardController` in [wizard.py](src/notebookbridge/gui/wizard.py), `VisualSetupWizard` in [bookmark_wizard.py](src/notebookbridge/gui/bookmark_wizard.py)) and state inspection view-model (`SourceInspectorDashboard` in [dashboard.py](src/notebookbridge/gui/dashboard.py)) rendered inside the **Universal Cross-Device GUI Application** ([universal_app.py](src/notebookbridge/gui/universal_app.py)).
+_Avoid_: `FirstRunSetupWizard`
 
 #### Cross-Platform Non-Technical Desktop GUI Application (Superseded)
 
@@ -364,6 +359,22 @@ A static security checker (`bandit` + `ruff` security rules) integrated into loc
 #### CI Security Vulnerability Gate (Infrastructure / CI/CD)
 
 A GitHub Actions workflow step ([.github/workflows/ci.yml](.github/workflows/ci.yml)) and local build gate ([scripts/build_packages.sh](scripts/build_packages.sh)) that halts build execution and generates diagnostic remediation logs whenever un-remediated high-severity security flaws or CVEs are introduced.
+
+#### Transitive Dependency SBOM (Infrastructure / Release)
+
+An SPDX 2.3 JSON inventory generated from [uv.lock](uv.lock) and installed package metadata containing the full transitive closure of Python runtime and test/audit dependencies, strictly excluding external SaaS web interfaces (`Google NotebookLM`, `AnythingLLM`, IMAP servers).
+
+#### Source Watchlist (Aggregate / Monitoring)
+
+A persisted collection of monitored external or local sources (web URLs, RSS/Atom feeds, media channels, local directories, cloud folders) paired with polling schedules and baseline content digests (`ETag`, `Last-Modified`, `ContentHash`).
+
+#### Source Change Diff (Value Object / Monitoring)
+
+A structured delta report (`added`, `modified`, `removed` sections) computed between a **Source Document**'s prior baseline snapshot and its newly extracted payload.
+
+#### Change Digest Summary (Entity / Synthesis)
+
+A Markdown "What's New" summary generated by NotebookLM from a **Source Change Diff** delta bundle and archived locally or dispatched via Tray and Webhook notifications.
 
 ---
 
