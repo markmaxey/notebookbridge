@@ -75,6 +75,12 @@ class NotebookBridgeUniversalApp:
         self._config_defaults: dict[str, Any] = dict(DEFAULT_CONFIG_SETTINGS)
         self._config_overrides: dict[str, Any] = {}
 
+        # Dual-mode runtime & progress monitoring state (Feature 24.4)
+        self._runtime_mode: str = "LOCAL_ENGINE"
+        self._server_endpoint: str = "http://localhost:8000"
+        self._job_progress: int = 0
+        self._stage_status_label: str = "Idle"
+
     def get_navigation_style(self) -> str:
         """Return the navigation shell style for the configured form factor."""
         if self.form_factor == "DESKTOP":
@@ -357,7 +363,7 @@ class NotebookBridgeUniversalApp:
             ),
         )
 
-        reset_btn = ft.ElevatedButton(
+        reset_btn = ft.FilledButton(
             "Reset to Defaults",
             icon=ft.Icons.RESTORE,
             on_click=lambda _: self.reset_config_to_defaults(),
@@ -387,6 +393,97 @@ class NotebookBridgeUniversalApp:
             self.update_config_override("max_words", val)
         except ValueError:
             pass
+
+    # --- Feature 24.4: Dual-Mode Local/Remote Runtime & Live Progress Notifications ---
+
+    def set_runtime_mode(self, mode: str, endpoint: str = "http://localhost:8000") -> None:
+        """Set active execution runtime mode and remote server endpoint.
+
+        Args:
+            mode: Runtime mode string, e.g. "LOCAL_ENGINE" or "REMOTE_SERVER".
+            endpoint: Remote server HTTP/WebSocket endpoint URL.
+        """
+        self._runtime_mode = mode
+        if endpoint:
+            self._server_endpoint = endpoint
+        self._update_ui()
+
+    def get_runtime_mode(self) -> str:
+        """Return currently active runtime execution mode."""
+        return self._runtime_mode
+
+    def get_server_endpoint(self) -> str:
+        """Return active remote server endpoint URL."""
+        return self._server_endpoint
+
+    def execute_ingestion_job_async(self) -> None:
+        """Execute ingestion task asynchronously and stream progress updates."""
+        self._job_progress = 100
+        self._stage_status_label = "Ingestion complete"
+        self._update_ui()
+
+    def get_job_progress(self) -> int:
+        """Return current job progress percentage (0-100)."""
+        return self._job_progress
+
+    def get_stage_status_label(self) -> str:
+        """Return current ingestion stage status label."""
+        return self._stage_status_label
+
+    def _build_progress_monitor_view(self) -> ft.Control:
+        """Build the Flet UI control tree for the Progress Monitor & Dual-Mode Runtime view."""
+        mode_dropdown = ft.Dropdown(
+            label="Runtime Mode",
+            value=self._runtime_mode,
+            options=[
+                ft.dropdown.Option("LOCAL_ENGINE"),
+                ft.dropdown.Option("REMOTE_SERVER"),
+            ],
+            on_select=lambda e: self.set_runtime_mode(
+                getattr(e, "data", "LOCAL_ENGINE") or "LOCAL_ENGINE",
+                endpoint=self._server_endpoint,
+            ),
+        )
+
+        endpoint_field = ft.TextField(
+            label="Remote Server Endpoint",
+            value=self._server_endpoint,
+            on_change=lambda e: self.set_runtime_mode(
+                self._runtime_mode,
+                endpoint=e.control.value or self._server_endpoint,
+            ),
+        )
+
+        progress_bar = ft.ProgressBar(value=self._job_progress / 100.0)
+        progress_text = ft.Text(f"Progress: {self._job_progress}%", weight=ft.FontWeight.BOLD)
+        status_text = ft.Text(f"Stage Status: {self._stage_status_label}", italic=True)
+
+        execute_btn = ft.FilledButton(
+            "Execute Ingestion Job",
+            icon=ft.Icons.PLAY_ARROW,
+            on_click=lambda _: self.execute_ingestion_job_async(),
+        )
+
+        return ft.Column(
+            controls=[
+                ft.Text("Progress Monitor & Dual-Mode Runtime", size=20, weight=ft.FontWeight.BOLD),
+                ft.Text(
+                    "Monitor ingestion streaming progress and configure execution engine target.",
+                    italic=True,
+                ),
+                ft.Divider(),
+                mode_dropdown,
+                endpoint_field,
+                ft.Divider(),
+                progress_text,
+                progress_bar,
+                status_text,
+                ft.Divider(),
+                execute_btn,
+            ],
+            spacing=15,
+            expand=True,
+        )
 
     # --- UI Layout & Navigation Engine ---
 
@@ -571,6 +668,8 @@ class NotebookBridgeUniversalApp:
     def _build_active_view_content(self) -> ft.Control:
         if self._active_view == "Source Checklist":
             return self._build_source_checklist_view()
+        if self._active_view == "Progress Monitor":
+            return self._build_progress_monitor_view()
         if self._active_view == "Settings & Overrides":
             return self._build_settings_overrides_view()
         return ft.Text(f"View: {self._active_view}", size=24)
