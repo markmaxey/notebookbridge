@@ -121,6 +121,7 @@ def managed_server_subprocess(
     *,
     ready_url: str,
     timeout: float = _DEFAULT_READY_TIMEOUT_SECONDS,
+    env: dict[str, str] | None = None,
 ) -> Generator[subprocess.Popen[str], None, None]:
     """Launch a server subprocess in its own session, wait for readiness, and terminate on exit."""
     with tempfile.TemporaryFile(mode="w+", encoding="utf-8") as log_file:
@@ -130,6 +131,7 @@ def managed_server_subprocess(
             stderr=subprocess.STDOUT,
             text=True,
             start_new_session=True,
+            env=env,
         )
         try:
             _wait_for_http_ready(ready_url, process=process, log_file=log_file, timeout=timeout)
@@ -216,22 +218,26 @@ def flet_desktop_server_url(
     """Launch Flet Universal App in desktop web mode on an ephemeral port."""
     port = _allocate_free_port()
     base_url = f"http://127.0.0.1:{port}"
-    with managed_server_subprocess(
-        [
-            "uv",
-            "run",
-            "notebookbridge",
-            "gui",
-            "--web",
-            "--no-browser",
-            "--host",
-            "127.0.0.1",
-            "--port",
-            str(port),
-        ],
-        ready_url=f"{base_url}/",
-    ):
-        yield base_url
+    with tempfile.TemporaryDirectory(prefix="nb_e2e_pw_desktop_") as pw_dir:
+        sub_env = os.environ.copy()
+        sub_env["NOTEBOOKLM_USER_DATA_DIR"] = pw_dir
+        with managed_server_subprocess(
+            [
+                "uv",
+                "run",
+                "notebookbridge",
+                "gui",
+                "--web",
+                "--no-browser",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(port),
+            ],
+            ready_url=f"{base_url}/",
+            env=sub_env,
+        ):
+            yield base_url
 
 
 @pytest.fixture(scope="module")
@@ -241,23 +247,27 @@ def flet_mobile_server_url(
     """Launch Flet Universal App in mobile web mode on an ephemeral port."""
     port = _allocate_free_port()
     base_url = f"http://127.0.0.1:{port}"
-    with managed_server_subprocess(
-        [
-            "uv",
-            "run",
-            "notebookbridge",
-            "gui",
-            "--mobile",
-            "--web",
-            "--no-browser",
-            "--host",
-            "127.0.0.1",
-            "--port",
-            str(port),
-        ],
-        ready_url=f"{base_url}/",
-    ):
-        yield base_url
+    with tempfile.TemporaryDirectory(prefix="nb_e2e_pw_mobile_") as pw_dir:
+        sub_env = os.environ.copy()
+        sub_env["NOTEBOOKLM_USER_DATA_DIR"] = pw_dir
+        with managed_server_subprocess(
+            [
+                "uv",
+                "run",
+                "notebookbridge",
+                "gui",
+                "--mobile",
+                "--web",
+                "--no-browser",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(port),
+            ],
+            ready_url=f"{base_url}/",
+            env=sub_env,
+        ):
+            yield base_url
 
 
 @pytest.fixture(scope="module")

@@ -1,0 +1,213 @@
+"""Target provider implementations and factory decoupled from PipelineCoordinator."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from notebookbridge.adapters.target_provider import (
+    AnythingLLMProvider,
+    LocalRAGProvider,
+    NotebookLMTargetProvider,
+)
+from notebookbridge.domain.exceptions import ValidationError
+from notebookbridge.domain.models import ContextMetadata, SourceDocument
+from notebookbridge.domain.target import TargetProvider
+from notebookbridge.extractors.obsidian import ObsidianExporter
+from notebookbridge.services.consolidation import ConsolidationMode, ConsolidationService
+from notebookbridge.services.target_engine import TargetProviderRegistry
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping, Sequence
+
+    from notebookbridge.domain.protocols import NotebookLMGateway
+
+
+class ObsidianTargetProvider(TargetProvider):
+    """TargetProvider adapter wrapping ObsidianExporter for local Obsidian vaults."""
+
+    def __init__(
+        self,
+        vault_dir: Path | str,
+        exporter: ObsidianExporter | None = None,
+    ) -> None:
+        self.vault_dir: Path = Path(vault_dir).expanduser()
+        self.exporter: ObsidianExporter = exporter or ObsidianExporter()
+
+    def target_name(self) -> str:
+        """Return the unique backend identifier."""
+        return "obsidian"
+
+    def ensure_notebook_exists(self, title: str) -> str:
+        """Ensure an Obsidian vault subdirectory exists for title and return its ID."""
+        cleaned = re.sub(r"[^\w\s-]", "", title).strip()
+        folder_name = re.sub(r"[-\s]+", "_", cleaned).strip("_").lower() or "notebook_vault"
+        target_dir = self.vault_dir / folder_name
+        target_dir.mkdir(parents=True, exist_ok=True)
+        return folder_name
+
+    def upload_document(self, notebook_id: str, document: SourceDocument) -> str:
+        """Export a SourceDocument into the Obsidian vault notebook folder."""
+        target_dir = self.vault_dir / notebook_id if notebook_id else self.vault_dir
+        target_dir.mkdir(parents=True, exist_ok=True)
+        hash_prefix = document.content_hash.hash_value[:8] if document.content_hash else ""
+        exported_path = self.exporter.export_document(
+            document,
+            target_dir,
+            hash_prefix=hash_prefix,
+        )
+        return str(exported_path)
+
+    def list_notebooks(self) -> list[dict[str, str]]:
+        """List available notebook folders in the Obsidian vault directory."""
+        if not self.vault_dir.exists():
+            return []
+        return [
+            {"id": entry.name, "title": entry.name}
+            for entry in sorted(self.vault_dir.iterdir())
+            if entry.is_dir()
+        ]
+
+
+def build_target_provider(
+    backend: str,
+    *,
+    base_url: str = "",
+    api_key: str = "",
+    vault_dir: Path | None = None,
+    gateway: NotebookLMGateway | None = None,
+) -> TargetProvider:
+    """Factory building a TargetProvider instance for the selected backend."""
+    normalized = backend.strip().lower().replace("_", "").replace("-", "").replace(" ", "")
+    if normalized == "notebooklm":
+        if gateway is None:
+            msg = (
+                "NotebookLM target requires an authenticated NotebookLMGateway. "
+                "Select LocalRAG, AnythingLLM, or Obsidian for local/REST targets."
+            )
+            raise ValidationError(msg)
+        return NotebookLMTargetProvider(gateway=gateway)
+    if normalized == "anythingllm":
+        resolved_url = base_url.strip() or "http://localhost:3001"
+        return AnythingLLMProvider(base_url=resolved_url, api_key=api_key or None)
+    if normalized == "localrag":
+        resolved_url = base_url.strip() or "http://localhost:8000"
+        return LocalRAGProvider(base_url=resolved_url)
+    if normalized == "obsidian":
+        resolved_vault = (
+            Path(vault_dir).expanduser()
+            if vault_dir is not None
+            else Path.home() / ".notebookbridge" / "obsidian_vault"
+        )
+        return ObsidianTargetProvider(vault_dir=resolved_vault)
+
+    msg = f"Unsupported target backend '{backend}'."
+    raise ValidationError(msg)
+
+
+def execute_target_ingestion(  # noqa: PLR0913
+    *,
+    target_backend: str,
+    documents: Sequence[Mapping[str, str]],
+    target_endpoint: str = "",
+    target_api_key: str = "",
+    vault_dir: str | Path | None = None,
+    max_words: int = 500_000,
+    consolidation_mode: str = "full_sync",
+    gateway: NotebookLMGateway | None = None,
+    progress_callback: Callable[[int, str], None] | None = None,
+) -> dict[str, Any]:
+    """Consolidate serialized documents and upload bundles to the selected target backend."""
+    try:
+        mode = ConsolidationMode(consolidation_mode.strip().lower())
+    except ValueError as exc:
+        msg = f"Unsupported consolidation mode '{consolidation_mode}'."
+        raise ValidationError(msg) from exc
+
+    consolidation = ConsolidationService(default_max_words=max_words)
+    vault_path = Path(vault_dir).expanduser() if vault_dir else None
+    provider = build_target_provider(
+        target_backend,
+        base_url=target_endpoint,
+        api_key=target_api_key,
+        vault_dir=vault_path,
+        gateway=gateway,
+    )
+
+    docs: list[SourceDocument] = []
+    for idx, item in enumerate(documents, start=1):
+        doc_id = str(item.get("id", "")).strip() or f"remote_doc_{idx}"
+        title = str(item.get("title", "")).strip() or doc_id
+        content = str(item.get("content", "")).strip() or title
+        source_url = str(item.get("source_url", "")).strip()
+        is_local = not source_url.startswith(("http://", "https://"))
+        docs.append(
+            SourceDocument(
+                id=doc_id,
+                title=title,
+                content=content,
+                metadata=ContextMetadata(
+                    source_url=source_url,
+                    title=title,
+                    is_local=is_local,
+                ),
+            )
+        )
+
+    if not docs:
+        return {
+            "status": "skipped",
+            "documents_count": 0,
+            "bundles_count": 0,
+            "uploaded": [],
+        }
+
+    if progress_callback is not None:
+        progress_callback(50, "Consolidating source bundles")
+
+    notebook_title = f"NotebookBridge {target_backend}"
+    bundles = consolidation.consolidate(
+        docs,
+        notebook_name=notebook_title,
+        max_words=max_words,
+        mode=mode,
+    )
+
+    if progress_callback is not None:
+        progress_callback(75, f"Uploading bundles to {target_backend}")
+
+    registry = TargetProviderRegistry()
+    registry.register(provider)
+
+    uploaded: list[dict[str, str]] = []
+    for bundle in bundles:
+        bundle_doc = SourceDocument(
+            id=bundle.id,
+            title=bundle.title,
+            content=bundle.content,
+            metadata=ContextMetadata(title=bundle.title, is_local=True),
+            content_hash=bundle.composite_hash,
+        )
+        remote_nb_id, remote_doc_id = registry.auto_create_and_upload(
+            provider.target_name(),
+            notebook_title,
+            bundle_doc,
+        )
+        uploaded.append(
+            {
+                "bundle_id": bundle.id,
+                "notebook_id": remote_nb_id,
+                "remote_doc_id": remote_doc_id,
+            }
+        )
+
+    return {
+        "status": "completed",
+        "documents_count": len(docs),
+        "bundles_count": len(bundles),
+        "uploaded": uploaded,
+    }
+
+
+__all__ = ["ObsidianTargetProvider", "build_target_provider", "execute_target_ingestion"]

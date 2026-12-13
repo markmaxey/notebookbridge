@@ -5,10 +5,9 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import flet as ft
-from flet.controls.context import _context_page
 
 from notebookbridge.adapters.cloud_sync import AccountProfile, CloudSyncGateway
 from notebookbridge.gui.bookmark_wizard import (
@@ -21,9 +20,6 @@ from notebookbridge.gui.workspaces._base import BaseWorkspace
 from notebookbridge.presets.encrypted_vault import EncryptedVault
 from notebookbridge.presets.library import PresetLibrary
 from notebookbridge.presets.virality import ViralityShareEngine
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
 
 _BACKEND_CANONICAL_NAMES: dict[str, str] = {
     "notebooklm": "NotebookLM",
@@ -55,6 +51,7 @@ class SetupPresetsWorkspace(BaseWorkspace):
         self._preset_status_message: str = f"Active Preset: {self._selected_preset}"
         self._share_url: str = ""
         self._share_badge: str = ""
+        self._import_share_url_value: str = ""
         self._preset_dropdown_ref: ft.Dropdown | None = None
 
         self._vault = EncryptedVault()
@@ -74,8 +71,6 @@ class SetupPresetsWorkspace(BaseWorkspace):
         self._cloud_sync_enabled: bool = False
         self._vault_status_message: str = "No encrypted vault bundle loaded."
 
-        self._file_picker: ft.FilePicker | None = None
-
     @property
     def wizard(self) -> VisualSetupWizard:
         """Return the VisualSetupWizard (SetupWizardController) instance."""
@@ -85,87 +80,6 @@ class SetupPresetsWorkspace(BaseWorkspace):
     def cloud_sync(self) -> CloudSyncGateway:
         """Return the CloudSyncGateway multi-account profile manager."""
         return self._cloud_sync
-
-    def _ensure_file_picker(self) -> ft.FilePicker | None:
-        page = getattr(self.app, "_page", None)
-        if page is None:
-            return None
-        if self._file_picker is None:
-            token = _context_page.set(page)
-            try:
-                self._file_picker = ft.FilePicker()
-            finally:
-                _context_page.reset(token)
-        services = getattr(page, "services", None)
-        if isinstance(services, list) and self._file_picker not in services:
-            services.append(self._file_picker)
-        return self._file_picker
-
-    def _open_directory_picker(
-        self,
-        target_field: ft.TextField,
-        dialog_title: str,
-        *,
-        status_text: ft.Text | None = None,
-        on_picked: Callable[[str], None] | None = None,
-    ) -> None:
-        page = getattr(self.app, "_page", None)
-        picker = self._ensure_file_picker()
-        if page is None or picker is None:
-            return
-
-        async def _pick() -> None:
-            try:
-                selected = await picker.get_directory_path(dialog_title=dialog_title)
-            except Exception as exc:  # noqa: BLE001
-                self.record_error(exc, status_text)
-                return
-            if selected:
-                target_field.value = selected
-                target_field.error = None
-                if on_picked is not None:
-                    on_picked(selected)
-                self.update_page()
-
-        page.run_task(_pick)
-
-    def _open_file_picker(
-        self,
-        target_field: ft.TextField,
-        dialog_title: str,
-        allowed_extensions: list[str] | None = None,
-        *,
-        status_text: ft.Text | None = None,
-        on_picked: Callable[[str], None] | None = None,
-    ) -> None:
-        page = getattr(self.app, "_page", None)
-        picker = self._ensure_file_picker()
-        if page is None or picker is None:
-            return
-
-        async def _pick() -> None:
-            file_type = (
-                ft.FilePickerFileType.CUSTOM if allowed_extensions else ft.FilePickerFileType.ANY
-            )
-            try:
-                files = await picker.pick_files(
-                    dialog_title=dialog_title,
-                    file_type=file_type,
-                    allowed_extensions=allowed_extensions,
-                    allow_multiple=False,
-                )
-            except Exception as exc:  # noqa: BLE001
-                self.record_error(exc, status_text)
-                return
-            if files and files[0].path:
-                picked_path = files[0].path
-                target_field.value = picked_path
-                target_field.error = None
-                if on_picked is not None:
-                    on_picked(picked_path)
-                self.update_page()
-
-        page.run_task(_pick)
 
     def _sync_app_override(self, key: str, value: Any) -> None:  # noqa: ANN401
         updater = getattr(self.app, "update_config_override", None)
@@ -533,6 +447,26 @@ class SetupPresetsWorkspace(BaseWorkspace):
             ),
         )
 
+        def _on_import_url_change(e: Any) -> None:  # noqa: ANN401
+            self._import_share_url_value = str(getattr(e.control, "value", "") or "")
+            e.control.error = None
+
+        import_share_url_field = ft.TextField(
+            label="Import Shared Preset URL",
+            value=self._import_share_url_value,
+            on_change=_on_import_url_change,
+            expand=True,
+        )
+        import_share_btn = ft.OutlinedButton(
+            "Import Share Link",
+            icon=ft.Icons.LINK,
+            on_click=lambda _e: self._on_import_share_link(
+                import_share_url_field,
+                preset_dropdown,
+                preset_status,
+            ),
+        )
+
         return ft.Column(
             controls=[
                 ft.Row(
@@ -560,12 +494,60 @@ class SetupPresetsWorkspace(BaseWorkspace):
                 share_btn,
                 share_url_field,
                 badge_snippet_field,
+                ft.Row(
+                    controls=[import_share_url_field, import_share_btn],
+                    spacing=8,
+                ),
                 preset_status,
             ],
             scroll=ft.ScrollMode.AUTO,
             spacing=12,
             expand=True,
         )
+
+    def _on_import_share_link(
+        self,
+        url_field: ft.TextField,
+        preset_dropdown: ft.Dropdown,
+        status_text: ft.Text,
+    ) -> None:
+        raw_url = str(url_field.value or "").strip()
+        self._import_share_url_value = raw_url
+        if not raw_url:
+            err_exc = ValueError("Enter a shared preset URL to import.")
+            url_field.error = str(err_exc)
+            self.record_error(err_exc, status_text)
+            return
+        try:
+            url_field.error = None
+            decoded = self._virality.decode_share_link(raw_url)
+            preset_name = str(decoded.get("name") or "").strip()
+        except Exception as exc:  # noqa: BLE001
+            url_field.error = str(exc)
+            self.record_error(exc, status_text)
+            return
+
+        if not preset_name:
+            err_exc = ValueError("Decoded share link preset is missing a 'name' field.")
+            url_field.error = str(err_exc)
+            self.record_error(err_exc, status_text)
+            return
+
+        self._presets.register_preset(preset_name, decoded)
+        self._selected_preset = preset_name
+        preset_dropdown.options = [
+            ft.dropdown.Option(name) for name in self._presets.list_presets()
+        ]
+        preset_dropdown.value = preset_name
+
+        raw_backend = str(
+            decoded.get("target_provider") or decoded.get("target_backend") or "NotebookLM"
+        )
+        backend = _BACKEND_CANONICAL_NAMES.get(raw_backend.strip().lower(), raw_backend)
+        self.state.target_backend = backend
+        self._preset_status_message = f"Imported shared preset '{preset_name}' (target={backend})."
+        status_text.value = self._preset_status_message
+        self._sync_app_override("target_backend", backend)
 
     def _on_preset_selected(self, name: str, status_text: ft.Text) -> None:
         if not name:

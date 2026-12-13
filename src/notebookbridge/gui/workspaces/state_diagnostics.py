@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -156,6 +157,7 @@ class StateDiagnosticsWorkspace(BaseWorkspace):
         inspector: SourceInspectorDashboard,
         controls: _InspectorControls,
         on_retry_single: Callable[[str], None],
+        on_inspect_single: Callable[[str], None] | None = None,
     ) -> None:
         stats = inspector.get_stats()
         controls.summary_text.value = (
@@ -178,15 +180,27 @@ class StateDiagnosticsWorkspace(BaseWorkspace):
             )
             if vm.error_message:
                 row_text = f"{row_text} | error={vm.error_message}"
+            row_actions: list[ft.Control] = []
+            if on_inspect_single is not None:
+                row_actions.append(
+                    ft.TextButton(
+                        "Inspect",
+                        tooltip=f"Inspect {vm.source_id}",
+                        on_click=lambda _e, sid=vm.source_id: on_inspect_single(sid),
+                    )
+                )
+            row_actions.append(
+                ft.TextButton(
+                    "Retry",
+                    tooltip=f"Retry {vm.source_id}",
+                    on_click=lambda _e, sid=vm.source_id: on_retry_single(sid),
+                )
+            )
             rows.append(
                 ft.Row(
                     controls=[
                         ft.Text(row_text, expand=True),
-                        ft.TextButton(
-                            "Retry",
-                            tooltip=f"Retry {vm.source_id}",
-                            on_click=lambda _e, sid=vm.source_id: on_retry_single(sid),
-                        ),
+                        ft.Row(controls=row_actions, spacing=4),
                     ],
                     alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                 )
@@ -316,6 +330,55 @@ class StateDiagnosticsWorkspace(BaseWorkspace):
 
         return _on_retry_single, _on_retry_failed
 
+    def _show_source_inspection_dialog(
+        self,
+        inspector: SourceInspectorDashboard,
+        source_id: str,
+        status_text: ft.Text,
+    ) -> None:
+        details = inspector.get_detailed_source_inspection(source_id)
+        if not details:
+            self._inspector_status_message = f"No inspection details found for '{source_id}'."
+            status_text.value = self._inspector_status_message
+            self.update_page()
+            return
+        preview = str(details.get("content_preview") or "No content preview available.")
+        summary_body = "\n".join(
+            [
+                f"Source ID: {details.get('source_id', source_id)}",
+                f"file_type: {details.get('file_type', 'txt')}",
+                f"char_count: {details.get('char_count', 0)}",
+                f"word_count: {details.get('word_count', 0)}",
+                f"estimated_tokens: {details.get('estimated_tokens', 0)}",
+                f"content_hash: {details.get('content_hash', '')}",
+                f"sync_attempts: {details.get('sync_attempts', 0)}",
+                f"content_preview:\n{preview}",
+            ]
+        )
+        active_page = getattr(self.app, "_page", None)
+        if active_page is not None:
+
+            def _close_inspect(_ev: Any) -> None:  # noqa: ANN401
+                popped = active_page.pop_dialog()
+                if popped is None:
+                    dlg.open = False
+                    active_page.update()
+
+            dlg = ft.AlertDialog(
+                title=ft.Text(f"Source Inspection: {source_id}"),
+                content=ft.Column(
+                    controls=[ft.Text(summary_body, selectable=True)],
+                    tight=True,
+                    scroll=ft.ScrollMode.AUTO,
+                ),
+                actions=[ft.TextButton("Close", on_click=_close_inspect)],
+            )
+            active_page.show_dialog(dlg)
+        else:
+            self._inspector_status_message = summary_body
+            status_text.value = summary_body
+            self.update_page()
+
     def _build_state_inspector_tab(self) -> ft.Control:
         state_file = self.state.state_dir / "state.json"
         state_repo = AtomicJsonStateRepository(state_file)
@@ -329,7 +392,12 @@ class StateDiagnosticsWorkspace(BaseWorkspace):
             state_repo=state_repo,
         )
         for doc in self.state.extracted_documents:
-            inspector.set_source_content(doc.id, doc.content)
+            file_fmt = (
+                doc.metadata.file_format.lstrip(".")
+                if doc.metadata and doc.metadata.file_format
+                else "txt"
+            )
+            inspector.set_source_content(doc.id, doc.content, file_type=file_fmt or "txt")
         for bundle in self.state.consolidated_bundles:
             inspector.set_source_content(bundle.id, bundle.content)
 
@@ -349,6 +417,7 @@ class StateDiagnosticsWorkspace(BaseWorkspace):
             history_path_field=ft.TextField(
                 label="Sync History Export Path",
                 value=str(self.state.downloads_dir / "sync_history.json"),
+                expand=True,
             ),
             entries_column=ft.Column(spacing=6),
             inspector_status=ft.Text(self._inspector_status_message, italic=True),
@@ -357,7 +426,14 @@ class StateDiagnosticsWorkspace(BaseWorkspace):
         retry_single_holder: list[Callable[[str], None]] = []
 
         def _refresh_view() -> None:
-            self._render_inspector_rows(inspector, controls, retry_single_holder[0])
+            self._render_inspector_rows(
+                inspector,
+                controls,
+                retry_single_holder[0],
+                lambda sid: self._show_source_inspection_dialog(
+                    inspector, sid, controls.inspector_status
+                ),
+            )
 
         on_retry_single, on_retry_failed = self._make_retry_callbacks(
             inspector, snapshot_ref, controls, _refresh_view
@@ -394,7 +470,23 @@ class StateDiagnosticsWorkspace(BaseWorkspace):
             controls=[
                 controls.summary_text,
                 ft.Row(controls=[controls.filter_dropdown, controls.search_field], spacing=10),
-                controls.history_path_field,
+                ft.Row(
+                    controls=[
+                        controls.history_path_field,
+                        ft.OutlinedButton(
+                            "Browse History Export",
+                            icon=ft.Icons.SAVE_ALT,
+                            on_click=lambda _e: self._open_save_file_picker(
+                                controls.history_path_field,
+                                "Select Sync History Export File",
+                                file_name="sync_history.json",
+                                allowed_extensions=["json"],
+                                status_text=controls.inspector_status,
+                            ),
+                        ),
+                    ],
+                    spacing=8,
+                ),
                 actions_row,
                 controls.inspector_status,
                 ft.Divider(),
@@ -559,6 +651,7 @@ class StateDiagnosticsWorkspace(BaseWorkspace):
             config_path_field=ft.TextField(
                 label="Config Export/Import Path",
                 value=str(self.state.downloads_dir / "config_overrides.json"),
+                expand=True,
             ),
             settings_status=ft.Text(self._settings_status_message, italic=True),
         )
@@ -618,7 +711,33 @@ class StateDiagnosticsWorkspace(BaseWorkspace):
                 controls.log_level_dropdown,
                 controls.auto_compaction_switch,
                 controls.target_backend_dropdown,
-                controls.config_path_field,
+                ft.Row(
+                    controls=[
+                        controls.config_path_field,
+                        ft.OutlinedButton(
+                            "Browse Import Config",
+                            icon=ft.Icons.UPLOAD_FILE,
+                            on_click=lambda _e: self._open_file_picker(
+                                controls.config_path_field,
+                                "Select Config JSON to Import",
+                                allowed_extensions=["json"],
+                                status_text=controls.settings_status,
+                            ),
+                        ),
+                        ft.OutlinedButton(
+                            "Browse Export Config",
+                            icon=ft.Icons.SAVE_ALT,
+                            on_click=lambda _e: self._open_save_file_picker(
+                                controls.config_path_field,
+                                "Select Config Export Path",
+                                file_name="config_overrides.json",
+                                allowed_extensions=["json"],
+                                status_text=controls.settings_status,
+                            ),
+                        ),
+                    ],
+                    spacing=8,
+                ),
                 ft.Row(
                     controls=[
                         ft.FilledButton(
@@ -758,6 +877,48 @@ class StateDiagnosticsWorkspace(BaseWorkspace):
             page=getattr(self.app, "_page", None),
             on_complete=_on_complete,
             on_error=_on_error,
+        )
+
+    def _run_authenticate_action(
+        self,
+        user_dir_field: ft.TextField,
+        session_health_text: ft.Text,
+        diag_status: ft.Text,
+    ) -> None:
+        raw_dir = (user_dir_field.value or "").strip() or "~/.config/notebooklm/playwright"
+        page = getattr(self.app, "_page", None)
+        if self.coordinator.is_page_loop_running(page):
+            diag_status.value = "Launching NotebookLM authentication browser..."
+            self.update_page()
+
+        def _run_auth() -> bool:
+            gateway_mod = importlib.import_module("notebookbridge.adapters.playwright_gateway")
+            gateway = gateway_mod.PlaywrightNotebookLMGateway(
+                user_data_dir=raw_dir,
+                headless=False,
+            )
+            try:
+                return bool(gateway.authenticate())
+            finally:
+                close_fn = getattr(gateway, "close", None)
+                if callable(close_fn):
+                    close_fn()
+
+        def _on_auth_complete(ok: bool) -> None:  # noqa: FBT001
+            resolved = Path(raw_dir).expanduser()
+            session_health_text.value = f"Session authenticated={ok} | user_data_dir={resolved}"
+            diag_status.value = (
+                f"NotebookLM authentication completed for {resolved}."
+                if ok
+                else f"NotebookLM authentication did not complete for {resolved}."
+            )
+            self.update_page()
+
+        self.coordinator.run_background_task(
+            _run_auth,
+            page=page,
+            on_complete=_on_auth_complete,
+            on_error=lambda exc: self.record_error(exc, diag_status),
         )
 
     def _build_help_controls(
@@ -914,6 +1075,15 @@ class StateDiagnosticsWorkspace(BaseWorkspace):
                             icon=ft.Icons.HEALTH_AND_SAFETY,
                             on_click=_on_preflight,
                         ),
+                        ft.FilledButton(
+                            "Authenticate NotebookLM",
+                            icon=ft.Icons.LOGIN,
+                            on_click=lambda _e: self._run_authenticate_action(
+                                session_dir_field,
+                                session_health_text,
+                                diag_status,
+                            ),
+                        ),
                         ft.OutlinedButton(
                             "Check Session Health",
                             icon=ft.Icons.VERIFIED_USER,
@@ -936,6 +1106,7 @@ class StateDiagnosticsWorkspace(BaseWorkspace):
                         ),
                     ],
                     spacing=10,
+                    wrap=True,
                 ),
                 session_health_text,
                 bug_report_preview,

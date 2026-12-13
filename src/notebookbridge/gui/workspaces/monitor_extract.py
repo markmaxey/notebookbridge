@@ -39,6 +39,7 @@ class MonitorExtractWorkspace(BaseWorkspace):
         self._checkpoint_status_message: str = "Checkpoint: Not inspected"
         self._tray_snapshot_lock = threading.Lock()
         self._tray_snapshot: tuple[GuiWorkspaceState, Any] | None = None
+        self._export_dir_value: str | None = None
 
     def build(self) -> ft.Control:
         """Build the Flet 1.1.4 control tree for Monitor & Extract."""
@@ -555,7 +556,11 @@ class MonitorExtractWorkspace(BaseWorkspace):
 
     def _on_launch_dashboard(self, dashboard_status: ft.Text) -> None:
         try:
-            url = self.coordinator.start_dashboard_server(host="127.0.0.1", port=0)
+            url = self.coordinator.start_dashboard_server(
+                host="127.0.0.1",
+                port=0,
+                target_gateway=getattr(self.app, "_target_gateway", None),
+            )
             dashboard_status.value = f"WebDashboard URL: {url}"
             self.update_page()
         except Exception as exc:  # noqa: BLE001
@@ -591,9 +596,16 @@ class MonitorExtractWorkspace(BaseWorkspace):
 
     def _build_notebook_extractor_tab(self) -> ft.Control:
         notebook_field = ft.TextField(label="Notebook Name or ID", value="default")
+        output_dir_val = (
+            self._export_dir_value
+            if self._export_dir_value is not None
+            else str(self.state.downloads_dir / "extracted")
+        )
         output_dir_field = ft.TextField(
             label="Export Output Directory",
-            value=str(self.state.downloads_dir / "extracted"),
+            value=output_dir_val,
+            on_change=lambda e: setattr(self, "_export_dir_value", e.control.value or ""),
+            expand=True,
         )
         compact_chk = ft.Checkbox(label="Enable Inline Compaction (--compact)", value=False)
         max_words_field = ft.TextField(
@@ -656,7 +668,22 @@ class MonitorExtractWorkspace(BaseWorkspace):
         return ft.Column(
             controls=[
                 notebook_field,
-                output_dir_field,
+                ft.Row(
+                    controls=[
+                        output_dir_field,
+                        ft.OutlinedButton(
+                            "Browse Export Dir",
+                            icon=ft.Icons.FOLDER_OPEN,
+                            on_click=lambda _e: self._open_directory_picker(
+                                output_dir_field,
+                                "Select Export Output Directory",
+                                status_text=extract_status,
+                                on_picked=lambda picked: setattr(self, "_export_dir_value", picked),
+                            ),
+                        ),
+                    ],
+                    spacing=8,
+                ),
                 compact_chk,
                 max_words_field,
                 ft.FilledButton(

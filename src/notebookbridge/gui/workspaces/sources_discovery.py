@@ -526,6 +526,7 @@ class SourcesDiscoveryWorkspace(BaseWorkspace):
             label="Local Directory Path",
             value=dir_val,
             on_change=lambda e: setattr(self, "_local_dir_value", e.control.value or ""),
+            expand=True,
         )
         cloud_url_field = ft.TextField(
             label="Cloud Storage / Web Clipper URL",
@@ -540,7 +541,22 @@ class SourcesDiscoveryWorkspace(BaseWorkspace):
 
         return ft.Column(
             controls=[
-                dir_field,
+                ft.Row(
+                    controls=[
+                        dir_field,
+                        ft.OutlinedButton(
+                            "Browse Scan Dir",
+                            icon=ft.Icons.FOLDER_OPEN,
+                            on_click=lambda _e: self._open_directory_picker(
+                                dir_field,
+                                "Select Local Directory to Scan",
+                                status_text=scan_status,
+                                on_picked=lambda picked: setattr(self, "_local_dir_value", picked),
+                            ),
+                        ),
+                    ],
+                    spacing=8,
+                ),
                 ft.FilledButton(
                     "Scan Local Path",
                     icon=ft.Icons.FOLDER_OPEN,

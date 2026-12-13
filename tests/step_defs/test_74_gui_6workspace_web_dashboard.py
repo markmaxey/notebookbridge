@@ -112,6 +112,17 @@ def _walk_controls(root: Any) -> list[ft.Control]:
     return visited
 
 
+@pytest.fixture(autouse=True)
+def _isolate_playwright_user_data_dir(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Isolate NOTEBOOKLM_USER_DATA_DIR to an empty temp directory in offline Tier 1 tests."""
+    isolated_dir = tmp_path / "empty_playwright_profile"
+    isolated_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("NOTEBOOKLM_USER_DATA_DIR", str(isolated_dir))
+
+
 @pytest.fixture
 def context() -> dict[str, Any]:
     return {}

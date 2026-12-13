@@ -1,22 +1,41 @@
 """Playwright infrastructure adapter implementing NotebookLMGateway protocol."""
 
+import contextlib
 import hashlib
+import json
+import os
 from collections.abc import Callable
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
+import httpx
 from playwright.sync_api import sync_playwright
 
 from notebookbridge.domain.audio_studio import (
     AudioGenerationState,
     AudioOverviewArtifactHandle,
     PodcastHostProfile,
+    TranscriptSegment,
 )
-from notebookbridge.domain.exceptions import InterfaceDriftError
+from notebookbridge.domain.exceptions import DomainError, InterfaceDriftError, ValidationError
 from notebookbridge.domain.models import SourceDocument
 from notebookbridge.domain.protocols import NotebookLMGateway
 
 NOTEBOOKLM_BASE_URL = "https://notebooklm.google.com"
+
+_SESSION_ARTIFACT_NAMES: tuple[str, ...] = (
+    "storage_state.json",
+    "cookies.json",
+    "Default/Cookies",
+    "Default/Network/Cookies",
+)
+
+_UNAUTHENTICATED_SESSION_MSG = (
+    "NotebookLM session is not authenticated. "
+    "Run 'notebookbridge auth' or click 'Authenticate NotebookLM'."
+)
 
 SELECTOR_FALLBACKS: dict[str, tuple[str, ...]] = {
     "select_notebook": (
@@ -43,7 +62,48 @@ SELECTOR_FALLBACKS: dict[str, tuple[str, ...]] = {
         "button:has-text('Generate')",
         "div[role='textbox'][aria-label*='Prompt']",
     ),
+    "download_audio": (
+        "audio source",
+        "audio[src]",
+        "a[download][href]",
+        "button[aria-label*='Download']",
+        "button:has-text('Download')",
+    ),
 }
+
+
+def _atomic_write_bytes(dest: Path, data: bytes) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    temp_path = dest.parent / f"{dest.name}.tmp.{uuid4().hex}"
+    try:
+        with temp_path.open("wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        temp_path.replace(dest)
+    finally:
+        if temp_path.exists():
+            with contextlib.suppress(OSError):
+                temp_path.unlink()
+
+
+def _parse_transcript_segments(raw_segments: Any) -> list[TranscriptSegment]:  # noqa: ANN401
+    if not isinstance(raw_segments, list):
+        return []
+    parsed: list[TranscriptSegment] = []
+    for item in raw_segments:
+        if isinstance(item, TranscriptSegment):
+            parsed.append(item)
+        elif isinstance(item, dict):
+            parsed.append(
+                TranscriptSegment(
+                    speaker=str(item.get("speaker", "Host")),
+                    start_time_seconds=float(item.get("start_time_seconds", 0.0)),
+                    end_time_seconds=float(item.get("end_time_seconds", 0.0)),
+                    text=str(item.get("text", "")),
+                )
+            )
+    return parsed
 
 
 class PlaywrightNotebookLMGateway(NotebookLMGateway):
@@ -51,17 +111,36 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway):
 
     def __init__(
         self,
-        user_data_dir: str | Path = "~/.config/notebooklm/playwright",
+        user_data_dir: str | Path | None = None,
         *,
         headless: bool = True,
         page_factory: Callable[[], Any] | None = None,
     ) -> None:
-        self.user_data_dir = Path(user_data_dir).expanduser()
+        resolved_dir = (
+            user_data_dir
+            or os.getenv("NOTEBOOKLM_USER_DATA_DIR")
+            or "~/.config/notebooklm/playwright"
+        )
+        self.user_data_dir = Path(resolved_dir).expanduser()
         self.headless = headless
         self.page_factory = page_factory
+        self._playwright: Any = None
+        self._context: Any = None
         self._page: Any = None
 
-    def _get_page(self) -> Any:  # noqa: ANN401
+    def has_saved_session(self) -> bool:
+        """Return True when non-empty persisted Chromium session cookies exist on disk."""
+        for rel_path in _SESSION_ARTIFACT_NAMES:
+            candidate = self.user_data_dir / rel_path
+            if candidate.is_file() and candidate.stat().st_size > 0:
+                return True
+        return False
+
+    def _ensure_authenticated_or_page_factory(self) -> None:
+        if self.page_factory is None and not self.has_saved_session():
+            raise ValidationError(_UNAUTHENTICATED_SESSION_MSG)
+
+    def _get_page(self, *, require_session: bool = True) -> Any:  # noqa: ANN401
         if self._page is not None:
             return self._page
 
@@ -69,13 +148,33 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway):
             self._page = self.page_factory()
             return self._page
 
-        playwright = sync_playwright().start()
-        context = playwright.chromium.launch_persistent_context(
+        if require_session:
+            self._ensure_authenticated_or_page_factory()
+
+        self.user_data_dir.mkdir(parents=True, exist_ok=True)
+        self._playwright = sync_playwright().start()
+        self._context = self._playwright.chromium.launch_persistent_context(
             user_data_dir=str(self.user_data_dir),
             headless=self.headless,
         )
-        self._page = context.new_page()
+        pages = getattr(self._context, "pages", None)
+        if isinstance(pages, list) and pages:
+            self._page = pages[0]
+        else:
+            self._page = self._context.new_page()
         return self._page
+
+    def close(self) -> None:
+        """Close any active Playwright browser context and stop the Playwright runtime."""
+        if self._context is not None:
+            with contextlib.suppress(Exception):
+                self._context.close()
+        if self._playwright is not None:
+            with contextlib.suppress(Exception):
+                self._playwright.stop()
+        self._page = None
+        self._context = None
+        self._playwright = None
 
     def _resolve_selector(self, page: Any, action_key: str) -> tuple[str, Any]:  # noqa: ANN401
         """Iterate over fallback selector chains for action_key and return (selector, locator).
@@ -88,7 +187,8 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway):
                 loc = page.locator(selector)
                 count_val = loc.count() if hasattr(loc, "count") and callable(loc.count) else 0
                 if isinstance(count_val, int | float) and count_val > 0:
-                    return selector, loc
+                    resolved_loc = loc.first if hasattr(loc, "first") else loc
+                    return selector, resolved_loc
 
         # All selector fallbacks failed -> capture scrubbed DOM snapshot and raise exception
         raw_dom = ""
@@ -108,11 +208,27 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway):
             dom_snapshot=raw_dom,
         )
 
-    def authenticate(self) -> None:
-        """Verify that the browser context holds active Google NotebookLM session credentials."""
-        page: Any = self._get_page()
-        if hasattr(page, "goto"):
-            page.goto(NOTEBOOKLM_BASE_URL)
+    def authenticate(self, *, timeout_ms: int = 120_000) -> bool:
+        """Open NotebookLM, wait for authenticated selectors if headed, and persist session."""
+        try:
+            page: Any = self._get_page(require_session=False)
+            if hasattr(page, "goto"):
+                page.goto(NOTEBOOKLM_BASE_URL)
+            if not self.headless and hasattr(page, "wait_for_selector"):
+                selector = ",".join(SELECTOR_FALLBACKS["select_notebook"])
+                page.wait_for_selector(selector, timeout=timeout_ms)
+            context = self._context if self._context is not None else getattr(page, "context", None)
+            if context is not None and hasattr(context, "storage_state"):
+                self.user_data_dir.mkdir(parents=True, exist_ok=True)
+                context.storage_state(path=str(self.user_data_dir / "storage_state.json"))
+        except DomainError:
+            raise
+        except Exception as exc:
+            msg = f"NotebookLM browser authentication failed: {exc}"
+            raise ValidationError(msg) from exc
+        finally:
+            self.close()
+        return True
 
     def select_notebook(self, name: str) -> str:
         """Select an existing notebook by name or generate deterministic remote notebook ID."""
@@ -162,6 +278,150 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway):
             host_profile=host_profile,
             state=AudioGenerationState.IN_PROGRESS,
         )
+
+    def _download_audio_bytes(self, url: str) -> bytes:
+        try:
+            response = httpx.get(url, timeout=30.0, follow_redirects=True)
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            msg = f"Failed to download audio asset from {url}: {exc}"
+            raise ValidationError(msg) from exc
+        return response.content
+
+    @staticmethod
+    def _read_playwright_download(download: Any, resolved_dir: Path) -> bytes | None:  # noqa: ANN401
+        try:
+            dl_path = (
+                download.path() if hasattr(download, "path") and callable(download.path) else None
+            )
+            if isinstance(dl_path, str | os.PathLike) and Path(dl_path).is_file():
+                return Path(dl_path).read_bytes()
+        except DomainError:
+            raise
+        except Exception as exc:
+            msg = f"Failed to read downloaded audio file path: {exc}"
+            raise ValidationError(msg) from exc
+
+        if hasattr(download, "save_as") and callable(download.save_as):
+            temp_dl = resolved_dir / f".dl_{uuid4().hex}.tmp"
+            try:
+                download.save_as(str(temp_dl))
+                if temp_dl.is_file():
+                    return temp_dl.read_bytes()
+            except DomainError:
+                raise
+            except Exception as exc:
+                msg = f"Failed to save or read downloaded audio file: {exc}"
+                raise ValidationError(msg) from exc
+            finally:
+                with contextlib.suppress(OSError):
+                    temp_dl.unlink(missing_ok=True)
+        return None
+
+    def _capture_click_download(
+        self,
+        page: Any,  # noqa: ANN401
+        loc: Any,  # noqa: ANN401
+        resolved_dir: Path,
+        artifact_id: str,
+    ) -> bytes | None:
+        if hasattr(page, "expect_download") and callable(page.expect_download):
+            try:
+                with page.expect_download() as download_info:
+                    if hasattr(loc, "click"):
+                        loc.click()
+            except Exception as exc:
+                msg = f"Audio download click failed for artifact '{artifact_id}': {exc}"
+                raise ValidationError(msg) from exc
+
+            download = getattr(download_info, "value", None)
+            if download is not None:
+                downloaded = self._read_playwright_download(download, resolved_dir)
+                if downloaded is not None:
+                    return downloaded
+        elif hasattr(loc, "click"):
+            loc.click()
+
+        post_click_audio = getattr(page, "audio_bytes", None)
+        if isinstance(post_click_audio, bytes):
+            return post_click_audio
+        return None
+
+    def _resolve_audio_bytes_from_page(
+        self,
+        page: Any,  # noqa: ANN401
+        resolved_dir: Path,
+        artifact_id: str,
+    ) -> bytes:
+        if hasattr(page, "locator"):
+            _, loc = self._resolve_selector(page, "download_audio")
+            download_url: str | None = None
+            if hasattr(loc, "get_attribute"):
+                for attr_name in ("src", "href"):
+                    attr_val = loc.get_attribute(attr_name)
+                    if isinstance(attr_val, str) and attr_val.startswith(("http://", "https://")):
+                        download_url = attr_val
+                        break
+            if download_url is not None:
+                return self._download_audio_bytes(download_url)
+
+            page_audio = getattr(page, "audio_bytes", None)
+            if isinstance(page_audio, bytes):
+                return page_audio
+
+            captured = self._capture_click_download(page, loc, resolved_dir, artifact_id)
+            if captured:
+                return captured
+
+            msg = (
+                f"Audio download control yielded no audio URL or download bytes "
+                f"for artifact '{artifact_id}'."
+            )
+            raise ValidationError(msg)
+
+        page_audio = getattr(page, "audio_bytes", None)
+        if isinstance(page_audio, bytes):
+            return page_audio
+        msg = f"Unable to locate or download audio for artifact '{artifact_id}'."
+        raise ValidationError(msg)
+
+    def download_audio_and_transcript(
+        self,
+        handle: AudioOverviewArtifactHandle,
+        target_dir: Path,
+    ) -> tuple[Path, Path, list[TranscriptSegment]]:
+        """Download audio MP3 and structured JSON transcript into target_dir atomically."""
+        self._ensure_authenticated_or_page_factory()
+
+        resolved_dir = Path(target_dir)
+        resolved_dir.mkdir(parents=True, exist_ok=True)
+
+        segments: list[TranscriptSegment] = []
+
+        if handle.audio_url and handle.audio_url.startswith(("http://", "https://")):
+            audio_bytes = self._download_audio_bytes(handle.audio_url)
+        else:
+            page: Any = self._get_page()
+            segments = _parse_transcript_segments(getattr(page, "transcript_segments", None))
+            audio_bytes = self._resolve_audio_bytes_from_page(
+                page, resolved_dir, handle.artifact_id
+            )
+
+        audio_path = resolved_dir / f"{handle.artifact_id}.mp3"
+        transcript_path = resolved_dir / f"{handle.artifact_id}_transcript.json"
+
+        _atomic_write_bytes(audio_path, audio_bytes)
+        transcript_payload = {
+            "artifact_id": handle.artifact_id,
+            "notebook_id": handle.notebook_id,
+            "audio_url": handle.audio_url,
+            "segments": [asdict(seg) for seg in segments],
+        }
+        _atomic_write_bytes(
+            transcript_path,
+            json.dumps(transcript_payload, indent=2).encode("utf-8"),
+        )
+        return audio_path, transcript_path, segments
 
 
 PlaywrightGateway = PlaywrightNotebookLMGateway

@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import html
 from typing import TYPE_CHECKING, Any
 
 import uvicorn
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
@@ -15,11 +16,13 @@ from pydantic import BaseModel, Field
 from notebookbridge import __version__
 from notebookbridge.adapters.web.routers.metrics import router as metrics_router
 from notebookbridge.adapters.web.routers.ws import router as ws_router
+from notebookbridge.domain.exceptions import DomainError
+from notebookbridge.gui.targets import execute_target_ingestion
 from notebookbridge.services.event_hub import EventHub
 from notebookbridge.services.metrics_service import SystemMetricsCollector
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    from collections.abc import Callable, Generator
 
 _LOCALHOST_ORIGIN_REGEX = r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$"
 
@@ -251,6 +254,32 @@ class EventEmitRequest(BaseModel):
     payload: dict[str, Any] = Field(default_factory=dict)
 
 
+class RemoteIngestRequest(BaseModel):
+    """Payload schema for POST /api/v1/jobs/ingest."""
+
+    target_backend: str
+    target_endpoint: str = ""
+    target_api_key: str = ""
+    vault_dir: str | None = None
+    max_words: int = 500_000
+    consolidation_mode: str = "full_sync"
+    documents: list[dict[str, str]] = Field(default_factory=list)
+
+
+def _execute_standalone_ingest(request: RemoteIngestRequest) -> dict[str, Any]:
+    """Execute remote ingestion request via shared execute_target_ingestion helper."""
+    return execute_target_ingestion(
+        target_backend=request.target_backend,
+        documents=request.documents,
+        target_endpoint=request.target_endpoint,
+        target_api_key=request.target_api_key,
+        vault_dir=request.vault_dir,
+        max_words=request.max_words,
+        consolidation_mode=request.consolidation_mode,
+        gateway=None,
+    )
+
+
 class WebDashboard:
     """Manager class for FastAPI Web Dashboard."""
 
@@ -260,14 +289,17 @@ class WebDashboard:
         metrics_collector: SystemMetricsCollector | None = None,
         *,
         allow_origins: list[str] | None = None,
+        job_executor: Callable[[RemoteIngestRequest], dict[str, Any]] | None = None,
     ) -> None:
         """Initialize WebDashboard with dependencies and FastAPI app instance."""
         self.event_hub: EventHub = event_hub or EventHub()
         self.metrics_collector: SystemMetricsCollector | None = metrics_collector
+        self.job_executor: Callable[[RemoteIngestRequest], dict[str, Any]] | None = job_executor
         self.app: FastAPI = create_app(
             event_hub=self.event_hub,
             metrics_collector=self.metrics_collector,
             allow_origins=allow_origins,
+            job_executor=job_executor,
         )
 
 
@@ -276,6 +308,7 @@ def create_app(
     metrics_collector: SystemMetricsCollector | None = None,
     *,
     allow_origins: list[str] | None = None,
+    job_executor: Callable[[RemoteIngestRequest], dict[str, Any]] | None = None,
 ) -> FastAPI:
     """Create and configure FastAPI application for NotebookBridge Web Dashboard."""
     hub = event_hub if event_hub is not None else EventHub()
@@ -341,6 +374,37 @@ def create_app(
             "payload": event.payload,
             "timestamp": event.timestamp,
         }
+
+    @app.post("/api/v1/jobs/ingest")
+    async def ingest_job(request: RemoteIngestRequest) -> dict[str, Any]:
+        """Execute a remote ingestion job via injected executor or standalone fallback."""
+        await hub.publish_event(
+            "pipeline_progress",
+            {
+                "progress": 10,
+                "stage": f"Starting remote ingestion ({request.target_backend})",
+            },
+        )
+        executor = job_executor if job_executor is not None else _execute_standalone_ingest
+        try:
+            result = await asyncio.to_thread(executor, request)
+        except DomainError as exc:
+            await hub.publish_event(
+                "pipeline_error",
+                {"stage": "Remote ingestion failed", "error": str(exc)},
+            )
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        await hub.publish_event(
+            "pipeline_completed",
+            {
+                "progress": 100,
+                "stage": "Ingestion complete",
+                "bundles_count": result.get("bundles_count", 0),
+                "status": result.get("status", "completed"),
+            },
+        )
+        return result
 
     @app.get("/", response_class=HTMLResponse)
     async def get_dashboard_html() -> str:

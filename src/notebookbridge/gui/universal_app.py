@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 from pathlib import Path
@@ -14,6 +15,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 from notebookbridge.adapters.ocr_engine import OCREngineAdapter, OCRError
+from notebookbridge.adapters.playwright_gateway import PlaywrightNotebookLMGateway
 from notebookbridge.domain.exceptions import ValidationError
 from notebookbridge.domain.models import ContextMetadata, SourceDocument
 from notebookbridge.extractors.parsers import CompositeDocumentParser, ParserError
@@ -82,6 +84,8 @@ DEFAULT_CONFIG_SETTINGS: Final[dict[str, Any]] = {
     "target_backend": "NotebookLM",
 }
 
+_UNSET: Final[Any] = object()
+
 
 class NotebookBridgeUniversalApp:
     """Adaptive cross-platform Flet UI application for NotebookBridge."""
@@ -91,9 +95,9 @@ class NotebookBridgeUniversalApp:
         form_factor: str = "DESKTOP",
         headless: bool = False,  # noqa: FBT001, FBT002
         *,
-        audio_gateway: Any = None,  # noqa: ANN401
-        audio_download_gateway: Any = None,  # noqa: ANN401
-        target_gateway: Any = None,  # noqa: ANN401
+        audio_gateway: Any = _UNSET,  # noqa: ANN401
+        audio_download_gateway: Any = _UNSET,  # noqa: ANN401
+        target_gateway: Any = _UNSET,  # noqa: ANN401
         imap_factory: Any = None,  # noqa: ANN401
     ) -> None:
         """Initialize the universal app with a specified form factor and optional gateways.
@@ -102,8 +106,14 @@ class NotebookBridgeUniversalApp:
             form_factor: Screen form factor, either "DESKTOP" or "MOBILE".
             headless: Whether the application is running in headless mode.
             audio_gateway: Optional AudioGatewayProtocol implementation for Audio Studio.
+                Defaults to a shared PlaywrightNotebookLMGateway when omitted; pass None
+                explicitly to leave unwired.
             audio_download_gateway: Optional AudioDownloadGatewayProtocol implementation.
+                Defaults to a shared PlaywrightNotebookLMGateway when omitted; pass None
+                explicitly to leave unwired.
             target_gateway: Optional NotebookLMGateway implementation for TargetProvider.
+                Defaults to a shared PlaywrightNotebookLMGateway when omitted; pass None
+                explicitly to leave unwired.
             imap_factory: Optional IMAP adapter factory for email ingestion.
         """
         normalized_form_factor = form_factor.strip().upper()
@@ -117,14 +127,21 @@ class NotebookBridgeUniversalApp:
         self.workspace_state: GuiWorkspaceState = GuiWorkspaceState()
         self.coordinator: PipelineCoordinator = PipelineCoordinator()
 
-        self._audio_gateway: Any = audio_gateway
-        self._audio_download_gateway: Any = audio_download_gateway
-        self._target_gateway: Any = target_gateway
+        default_gateway: PlaywrightNotebookLMGateway | None = None
+        if any(gw is _UNSET for gw in (target_gateway, audio_gateway, audio_download_gateway)):
+            default_gateway = PlaywrightNotebookLMGateway()
+
+        self._audio_gateway: Any = default_gateway if audio_gateway is _UNSET else audio_gateway
+        self._audio_download_gateway: Any = (
+            default_gateway if audio_download_gateway is _UNSET else audio_download_gateway
+        )
+        self._target_gateway: Any = default_gateway if target_gateway is _UNSET else target_gateway
         self._imap_factory: Any = imap_factory
 
         self._views: list[str] = list(VIEW_NAMES)
         self._active_view: str = self._views[0]
         self._page: ft.Page | None = None
+        self._error_banner_container: ft.Container | None = None
         self._content_container: ft.Container | None = None
 
         # Source discovery & checklist filter state (Feature 24.2)
@@ -678,6 +695,12 @@ class NotebookBridgeUniversalApp:
             self._notify_ingestion_progress(on_update, pct, stage)
 
         def _run_real() -> dict[str, Any]:
+            if self._runtime_mode == "REMOTE_SERVER":
+                return self.coordinator.run_remote_ingestion(
+                    self.workspace_state,
+                    self._server_endpoint,
+                    progress_callback=_on_progress,
+                )
             return self.coordinator.run_ingestion(
                 self.workspace_state,
                 target_gateway=self._target_gateway,
@@ -822,6 +845,23 @@ class NotebookBridgeUniversalApp:
         elif dialog is not None:
             dialog.open = False
 
+    def _shutdown_session(self, _e: Any = None) -> None:  # noqa: ANN401
+        """Shut down coordinator resources and close any active gateway instances."""
+        self.coordinator.shutdown()
+        seen_ids: set[int] = set()
+        for gateway in (
+            self._target_gateway,
+            self._audio_gateway,
+            self._audio_download_gateway,
+        ):
+            if gateway is None or id(gateway) in seen_ids:
+                continue
+            seen_ids.add(id(gateway))
+            close_fn = getattr(gateway, "close", None)
+            if callable(close_fn):
+                with contextlib.suppress(Exception):
+                    close_fn()
+
     def main(self, page: ft.Page) -> None:
         """Flet entrypoint method for building the 6-workspace application layout.
 
@@ -830,7 +870,7 @@ class NotebookBridgeUniversalApp:
         """
         self._page = page
         page.title = "NotebookBridge Universal"
-        page.on_disconnect = lambda _e: self.coordinator.shutdown()
+        page.on_disconnect = self._shutdown_session
 
         active_index = self._views.index(self._active_view)
 
@@ -873,12 +913,14 @@ class NotebookBridgeUniversalApp:
 
         content = self._build_active_view_content()
 
+        self._error_banner_container = ft.Container(visible=False)
         self._content_container = ft.Container(
             content=content,
             padding=20,
             expand=True,
         )
-        page.add(self._content_container)
+        page.add(ft.Column([self._error_banner_container, self._content_container], expand=True))
+        self._sync_error_banner()
 
     def _on_drawer_change(self, e: Any = None) -> None:  # noqa: ANN401
         index_str = getattr(e, "data", "0")
@@ -904,11 +946,57 @@ class NotebookBridgeUniversalApp:
         workspace = self._workspaces[self._active_view]
         return workspace.build()
 
+    def _clear_error_banner(self, _e: Any = None) -> None:  # noqa: ANN401
+        self.workspace_state.last_error = None
+        self._sync_error_banner()
+
+    def _sync_error_banner(self) -> None:
+        """Update the persistent global error banner without rebuilding _content_container."""
+        if self._error_banner_container is not None:
+            err = self.workspace_state.last_error
+            if err is None:
+                self._error_banner_container.visible = False
+                self._error_banner_container.content = None
+            else:
+                self._error_banner_container.visible = True
+                self._error_banner_container.bgcolor = ft.Colors.ERROR_CONTAINER
+                self._error_banner_container.padding = ft.Padding.symmetric(
+                    horizontal=16, vertical=10
+                )
+                self._error_banner_container.content = ft.Row(
+                    controls=[
+                        ft.Icon(ft.Icons.ERROR_OUTLINE, color=ft.Colors.ERROR),
+                        ft.Column(
+                            controls=[
+                                ft.Text(
+                                    err.title,
+                                    weight=ft.FontWeight.BOLD,
+                                    color=ft.Colors.ON_ERROR_CONTAINER,
+                                ),
+                                ft.Text(
+                                    f"{err.user_guidance} ({err.technical_summary})",
+                                    color=ft.Colors.ON_ERROR_CONTAINER,
+                                ),
+                            ],
+                            spacing=2,
+                            expand=True,
+                        ),
+                        ft.TextButton(
+                            "Clear Error",
+                            icon=ft.Icons.CLEAR,
+                            on_click=self._clear_error_banner,
+                        ),
+                    ],
+                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                )
+        if self._page is not None:
+            self._page.update()
+
     def _update_ui(self) -> None:
         if self._page is not None:
             if self._content_container is not None:
                 self._content_container.content = self._build_active_view_content()
-            self._page.update()
+            self._sync_error_banner()
 
     def run(self) -> None:
         """Launch the Flet application UI."""
@@ -934,29 +1022,33 @@ def run_universal_app(
     """
     form_factor = "DESKTOP" if desktop else "MOBILE"
     app = NotebookBridgeUniversalApp(form_factor=form_factor)
-    if web:
-        view = ft.AppView.WEB_BROWSER if open_browser else ft.AppView.FLET_APP_WEB
-        logger.info(
-            "Launching NotebookBridge Universal App (form_factor=%s, view=%s, host=%s, port=%s)...",
-            form_factor,
-            view.value,
-            host,
-            port,
-        )
-        if not open_browser:
-            prev_force_web = os.environ.get("FLET_FORCE_WEB_SERVER")
-            os.environ["FLET_FORCE_WEB_SERVER"] = "1"
-            try:
-                ft_app.run(app.main, host=host, port=port, view=view, no_cdn=True)
-            finally:
-                if prev_force_web is None:
-                    os.environ.pop("FLET_FORCE_WEB_SERVER", None)
-                else:
-                    os.environ["FLET_FORCE_WEB_SERVER"] = prev_force_web
+    try:
+        if web:
+            view = ft.AppView.WEB_BROWSER if open_browser else ft.AppView.FLET_APP_WEB
+            logger.info(
+                "Launching NotebookBridge Universal App "
+                "(form_factor=%s, view=%s, host=%s, port=%s)...",
+                form_factor,
+                view.value,
+                host,
+                port,
+            )
+            if not open_browser:
+                prev_force_web = os.environ.get("FLET_FORCE_WEB_SERVER")
+                os.environ["FLET_FORCE_WEB_SERVER"] = "1"
+                try:
+                    ft_app.run(app.main, host=host, port=port, view=view, no_cdn=True)
+                finally:
+                    if prev_force_web is None:
+                        os.environ.pop("FLET_FORCE_WEB_SERVER", None)
+                    else:
+                        os.environ["FLET_FORCE_WEB_SERVER"] = prev_force_web
+                return
+
+            ft_app.run(app.main, host=host, port=port, view=view, no_cdn=True)
             return
 
-        ft_app.run(app.main, host=host, port=port, view=view, no_cdn=True)
-        return
-
-    logger.info("Launching NotebookBridge Universal App (form_factor=%s)...", form_factor)
-    ft_app.run(app.main, view=ft.AppView.FLET_APP)
+        logger.info("Launching NotebookBridge Universal App (form_factor=%s)...", form_factor)
+        ft_app.run(app.main, view=ft.AppView.FLET_APP)
+    finally:
+        app._shutdown_session()  # noqa: SLF001
