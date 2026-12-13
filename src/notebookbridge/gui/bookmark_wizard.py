@@ -248,7 +248,8 @@ class VisualSetupWizard(SetupWizardController):
         VisualStep.COMPLETE,
     )
 
-    def _sync_base_step_from_visual(self) -> None:
+    def sync_base_step(self) -> None:
+        """Align SetupWizardController.current_step with current_visual_step."""
         mapping = {
             VisualStep.WELCOME: WizardStep.WELCOME,
             VisualStep.ACCOUNT_CREDENTIALS: WizardStep.ACCOUNT_CREDENTIALS,
@@ -265,7 +266,7 @@ class VisualSetupWizard(SetupWizardController):
         Returns:
             True if step advanced successfully, False otherwise.
         """
-        if self.current_step in (
+        if self.current_visual_step != VisualStep.BOOKMARK_IMPORT and self.current_step in (
             WizardStep.ACCOUNT_CREDENTIALS,
             WizardStep.STATE_STORAGE,
             WizardStep.HEALTH_PREFLIGHT,
@@ -280,7 +281,7 @@ class VisualSetupWizard(SetupWizardController):
         if curr_idx < len(self._VISUAL_STEP_ORDER) - 1:
             next_idx = curr_idx + 1
             self.current_visual_step = self._VISUAL_STEP_ORDER[next_idx]
-            self._sync_base_step_from_visual()
+            self.sync_base_step()
             self.set_progress((next_idx / (len(self._VISUAL_STEP_ORDER) - 1)) * 100.0)
         return True
 
@@ -296,7 +297,7 @@ class VisualSetupWizard(SetupWizardController):
         prev_idx = curr_idx - 1
         self.current_visual_step = self._VISUAL_STEP_ORDER[prev_idx]
         self.last_validation_error = ""
-        self._sync_base_step_from_visual()
+        self.sync_base_step()
         self.set_progress((prev_idx / (len(self._VISUAL_STEP_ORDER) - 1)) * 100.0)
         return True
 

@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import threading
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
 import flet as ft
 import pytest
+from flet.controls.context import _context_page
 from flet.messaging.connection import Connection
 from flet.messaging.session import Session
 from flet.pubsub import PubSubHub
@@ -17,6 +21,7 @@ from notebookbridge.gui.bookmark_wizard import VisualSetupWizard, VisualStep
 from notebookbridge.gui.state import WorkspaceName
 from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
 from notebookbridge.gui.wizard import SetupWizardController, WizardConfiguration, WizardStep
+from notebookbridge.presets.encrypted_vault import EncryptedVault
 from notebookbridge.presets.virality import ViralityShareEngine
 from notebookbridge.services.validation import PreflightValidator, ValidationResult
 
@@ -151,6 +156,7 @@ def given_mounted_setup_workspace(context: dict[str, Any], tmp_path: Path) -> No
     context["app"] = app
     context["sess"] = sess
     context["page"] = page
+    context["conn"] = _conn
     context["tmp_path"] = tmp_path
 
 
@@ -211,6 +217,19 @@ def when_advance_all_wizard_steps(context: dict[str, Any]) -> None:
     # ACCOUNT_CREDENTIALS -> BOOKMARK_IMPORT -> STATE_STORAGE -> HEALTH_PREFLIGHT -> COMPLETE
     while wizard.current_visual_step != VisualStep.COMPLETE:
         prev_step = wizard.current_visual_step
+        if prev_step == VisualStep.STATE_STORAGE:
+            # Verify STATE_STORAGE validation blocks advance when path is not writable (PM-8)
+            tmp_path: Path = context["tmp_path"]
+            blocking_file = tmp_path / "not_a_dir_blocker"
+            blocking_file.write_text("blocker", encoding="utf-8")
+            _set_textfield(page, "State Directory", str(blocking_file / "nested_state"))
+            _click_button(page, "Next")
+            assert wizard.current_visual_step == VisualStep.STATE_STORAGE
+            assert wizard.current_step == WizardStep.STATE_STORAGE
+            state_field = _find_textfield(page, "State Directory")
+            assert state_field.error is not None
+            _set_textfield(page, "State Directory", str(context["custom_state_dir"]))
+
         if prev_step == VisualStep.HEALTH_PREFLIGHT:
             # Verify HEALTH_PREFLIGHT validation blocks advance when preflight fails (PM-8)
             orig_validator = wizard.validator
@@ -357,8 +376,14 @@ def when_import_html_and_json_bookmarks(context: dict[str, Any]) -> None:
     "BookmarkImporter should queue all extracted HTTP/HTTPS bookmark URLs into "
     "candidate sources without duplicates"
 )
-def then_verify_bookmarks_queued_without_duplicates(context: dict[str, Any]) -> None:
+def then_verify_bookmarks_queued_without_duplicates(
+    context: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
+    page: ft.Page = context["page"]
+    conn: InMemoryConnection = context["conn"]
+    ws = _get_setup_workspace(app)
     urls = [item.get("path_or_url") for item in app.workspace_state.candidate_sources]
     assert urls == [
         "https://arxiv.org/abs/2106.00001",
@@ -366,6 +391,71 @@ def then_verify_bookmarks_queued_without_duplicates(context: dict[str, Any]) -> 
         "https://docs.python.org/3/",
     ]
     assert len(urls) == len(set(urls))
+
+    # Verify FilePicker uses FilePickerFileType.CUSTOM, syncs backing attribute, and guards errors
+    picker = next(svc for svc in page.services if isinstance(svc, ft.FilePicker))
+    picked_file = context["tmp_path"] / "picked_bookmarks.html"
+    picked_file.write_text("", encoding="utf-8")
+    recorded_pick_calls: list[dict[str, Any]] = []
+    done_pick = threading.Event()
+    done_err = threading.Event()
+
+    orig_update_page = ws.update_page
+    orig_record_error = ws.record_error
+
+    def _wrapped_update_page() -> None:
+        orig_update_page()
+        done_pick.set()
+
+    def _wrapped_record_error(exc: BaseException, feedback_control: ft.Text | None = None) -> None:
+        orig_record_error(exc, feedback_control)
+        done_err.set()
+
+    async def _fake_pick_files(**kwargs: Any) -> list[Any]:
+        recorded_pick_calls.append(kwargs)
+        return [SimpleNamespace(path=str(picked_file))]
+
+    async def _failing_dir_picker(**_kwargs: Any) -> str | None:
+        msg = "Directory picker unsupported in web browser"
+        raise ft.FletUnsupportedPlatformException(msg)
+
+    loop_holder: list[asyncio.AbstractEventLoop] = []
+    ready = threading.Event()
+
+    def _run_loop() -> None:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        loop_holder.append(loop)
+        conn.loop = loop
+        ready.set()
+        loop.run_forever()
+
+    thread = threading.Thread(target=_run_loop, daemon=True)
+    thread.start()
+    assert ready.wait(timeout=2.0)
+    try:
+        monkeypatch.setattr(ws, "update_page", _wrapped_update_page)
+        monkeypatch.setattr(ws, "record_error", _wrapped_record_error)
+        monkeypatch.setattr(picker, "pick_files", _fake_pick_files)
+        _click_button(page, "Browse Bookmark File")
+        assert done_pick.wait(timeout=2.0)
+        assert recorded_pick_calls[0]["file_type"] == ft.FilePickerFileType.CUSTOM
+        assert recorded_pick_calls[0]["allowed_extensions"] == ["html", "htm", "json"]
+        assert _find_textfield(page, "Bookmark File Path (HTML or JSON)").value == str(picked_file)
+        assert ws._bookmark_path_value == str(picked_file)  # noqa: SLF001
+
+        monkeypatch.setattr(picker, "get_directory_path", _failing_dir_picker)
+        _click_button(page, "Browse State Dir")
+        assert done_err.wait(timeout=2.0)
+        assert app.workspace_state.last_error is not None
+        assert (
+            "FletUnsupportedPlatformException" in app.workspace_state.last_error.technical_summary
+        )
+    finally:
+        _context_page.set(None)
+        loop_holder[0].call_soon_threadsafe(loop_holder[0].stop)
+        thread.join(timeout=2.0)
+        conn.loop = None  # type: ignore[assignment]
 
 
 # --- Scenario 4 ---
@@ -463,8 +553,54 @@ def then_verify_vault_decrypted_and_rbac(context: dict[str, Any]) -> None:
     assert ws.last_decrypted_vault_payload["name"] == "academic_research"
     assert ws.last_vault_rbac == envelope["rbac"]
 
+    # Verify custom preset + target_backend sync on vault import
+    page: ft.Page = context["page"]
+    tmp_path: Path = context["tmp_path"]
+    custom_vault = tmp_path / "custom_obsidian_vault.json"
+    custom_payload = {
+        "name": "vault_custom_obsidian",
+        "description": "Imported from team vault",
+        "target_backend": "Obsidian",
+    }
+    EncryptedVault().export_vault_file(
+        file_path=custom_vault,
+        payload=custom_payload,
+        passphrase=context["vault_passphrase"],
+        owner="lead@example.com",
+        roles=[context["vault_role"]],
+    )
+    _set_textfield(page, "Vault File Path", str(custom_vault))
+    _set_textfield(page, "Team Vault Passphrase", context["vault_passphrase"])
+    _set_textfield(page, "Vault Owner", "lead@example.com")
+    _select_dropdown(page, "RBAC Role", context["vault_role"])
+    _click_button(page, "Import Encrypted Vault")
+
+    assert app.workspace_state.target_backend == "Obsidian"
+    assert app.get_config_value("target_backend") == "Obsidian"
+    preset_dropdown = _find_dropdown(page, "Pipeline Preset Template")
+    option_keys = [opt.key for opt in (preset_dropdown.options or [])]
+    assert "vault_custom_obsidian" in option_keys
+    assert preset_dropdown.value == "vault_custom_obsidian"
+
 
 # --- Scenario 6 ---
+
+
+def _find_switch(page: ft.Page, label: str) -> ft.Switch:
+    for ctrl in _walk_controls(page):
+        if isinstance(ctrl, ft.Switch) and ctrl.label == label:
+            return ctrl
+    msg = f"Switch with label {label!r} not found in control tree"
+    raise AssertionError(msg)
+
+
+def _set_switch(page: ft.Page, label: str, *, value: bool) -> ft.Switch:
+    switch = _find_switch(page, label)
+    switch.value = value
+    if callable(switch.on_change):
+        handler = cast("Callable[[ft.Event[ft.Switch]], Any]", switch.on_change)
+        handler(ft.Event(name="change", control=switch, data=str(value).lower()))
+    return switch
 
 
 @when(
@@ -484,22 +620,38 @@ def when_register_and_switch_profiles(
 
     _set_textfield(page, "Account Profile Alias", first)
     _set_textfield(page, "Account Display Name", "Personal Workspace")
+    _set_textfield(page, "Cloud Sync Target Directory (Optional)", "")
+    _set_switch(page, "Enable Opt-In Cloud Archive Sync", value=False)
     _click_button(page, "Register Account Profile")
 
+    cloud_mirror = tmp_path / "cloud_mirror"
+    context["cloud_mirror"] = cloud_mirror
     _set_textfield(page, "Account Profile Alias", second)
     _set_textfield(page, "Account Display Name", "Work Workspace")
-    _set_textfield(page, "Cloud Sync Target Directory (Optional)", str(tmp_path / "cloud_mirror"))
+    _set_textfield(page, "Cloud Sync Target Directory (Optional)", str(cloud_mirror))
+    _set_switch(page, "Enable Opt-In Cloud Archive Sync", value=True)
     _click_button(page, "Register Account Profile")
 
-    # Switch back to personal then explicitly switch to work
+    # Switch to personal via dropdown and verify form fields refresh
     _select_dropdown(page, "Registered Profiles", first)
+    assert _find_textfield(page, "Account Display Name").value == "Personal Workspace"
+    assert _find_textfield(page, "Cloud Sync Target Directory (Optional)").value == ""
+    assert _find_switch(page, "Enable Opt-In Cloud Archive Sync").value is False
+
+    # Explicitly switch to target ("work") and verify fields + cloud archive sync
     _set_textfield(page, "Account Profile Alias", target)
     _click_button(page, "Activate Account Profile")
+    assert _find_textfield(page, "Account Display Name").value == "Work Workspace"
+    assert _find_textfield(page, "Cloud Sync Target Directory (Optional)").value == str(
+        cloud_mirror
+    )
+    assert _find_switch(page, "Enable Opt-In Cloud Archive Sync").value is True
 
 
 @then(parsers.parse('CloudSyncGateway should report "{target}" as the active profile'))
 def then_verify_active_cloud_sync_profile(context: dict[str, Any], target: str) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
+    page: ft.Page = context["page"]
     ws = _get_setup_workspace(app)
     gateway = ws.cloud_sync
 
@@ -508,3 +660,13 @@ def then_verify_active_cloud_sync_profile(context: dict[str, Any], target: str) 
     assert "work" in ids
     assert gateway.active_profile is not None
     assert gateway.active_profile.account_id == target
+
+    # Exercise Sync Archive to Cloud button
+    gateway.active_profile.archive_dir.mkdir(parents=True, exist_ok=True)
+    (gateway.active_profile.archive_dir / "synced_note.md").write_text(
+        "# Synced Archive Note",
+        encoding="utf-8",
+    )
+    _click_button(page, "Sync Archive to Cloud")
+    cloud_mirror: Path = context["cloud_mirror"]
+    assert (cloud_mirror / "synced_note.md").is_file()

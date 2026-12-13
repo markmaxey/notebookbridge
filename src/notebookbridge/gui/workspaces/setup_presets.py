@@ -5,13 +5,13 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import flet as ft
+from flet.controls.context import _context_page
 
 from notebookbridge.adapters.cloud_sync import AccountProfile, CloudSyncGateway
 from notebookbridge.gui.bookmark_wizard import (
-    BookmarkImporter,
     VisualSetupWizard,
     VisualStep,
 )
@@ -21,6 +21,9 @@ from notebookbridge.gui.workspaces._base import BaseWorkspace
 from notebookbridge.presets.encrypted_vault import EncryptedVault
 from notebookbridge.presets.library import PresetLibrary
 from notebookbridge.presets.virality import ViralityShareEngine
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 _BACKEND_CANONICAL_NAMES: dict[str, str] = {
     "notebooklm": "NotebookLM",
@@ -40,8 +43,9 @@ class SetupPresetsWorkspace(BaseWorkspace):
         self._wizard = VisualSetupWizard()
         self.last_wizard_config: WizardConfiguration | None = None
         self._wizard_status_message: str = ""
+        self._pending_state_dir: str | None = None
+        self._pending_downloads_dir: str | None = None
 
-        self._bookmark_importer = BookmarkImporter()
         self._bookmark_path_value: str = ""
 
         self._presets = PresetLibrary()
@@ -51,6 +55,7 @@ class SetupPresetsWorkspace(BaseWorkspace):
         self._preset_status_message: str = f"Active Preset: {self._selected_preset}"
         self._share_url: str = ""
         self._share_badge: str = ""
+        self._preset_dropdown_ref: ft.Dropdown | None = None
 
         self._vault = EncryptedVault()
         self.last_vault_envelope: dict[str, Any] | None = None
@@ -86,7 +91,11 @@ class SetupPresetsWorkspace(BaseWorkspace):
         if page is None:
             return None
         if self._file_picker is None:
-            self._file_picker = ft.FilePicker()
+            token = _context_page.set(page)
+            try:
+                self._file_picker = ft.FilePicker()
+            finally:
+                _context_page.reset(token)
         services = getattr(page, "services", None)
         if isinstance(services, list) and self._file_picker not in services:
             services.append(self._file_picker)
@@ -96,6 +105,9 @@ class SetupPresetsWorkspace(BaseWorkspace):
         self,
         target_field: ft.TextField,
         dialog_title: str,
+        *,
+        status_text: ft.Text | None = None,
+        on_picked: Callable[[str], None] | None = None,
     ) -> None:
         page = getattr(self.app, "_page", None)
         picker = self._ensure_file_picker()
@@ -103,10 +115,16 @@ class SetupPresetsWorkspace(BaseWorkspace):
             return
 
         async def _pick() -> None:
-            selected = await picker.get_directory_path(dialog_title=dialog_title)
+            try:
+                selected = await picker.get_directory_path(dialog_title=dialog_title)
+            except Exception as exc:  # noqa: BLE001
+                self.record_error(exc, status_text)
+                return
             if selected:
                 target_field.value = selected
                 target_field.error = None
+                if on_picked is not None:
+                    on_picked(selected)
                 self.update_page()
 
         page.run_task(_pick)
@@ -116,6 +134,9 @@ class SetupPresetsWorkspace(BaseWorkspace):
         target_field: ft.TextField,
         dialog_title: str,
         allowed_extensions: list[str] | None = None,
+        *,
+        status_text: ft.Text | None = None,
+        on_picked: Callable[[str], None] | None = None,
     ) -> None:
         page = getattr(self.app, "_page", None)
         picker = self._ensure_file_picker()
@@ -123,14 +144,25 @@ class SetupPresetsWorkspace(BaseWorkspace):
             return
 
         async def _pick() -> None:
-            files = await picker.pick_files(
-                dialog_title=dialog_title,
-                allowed_extensions=allowed_extensions,
-                allow_multiple=False,
+            file_type = (
+                ft.FilePickerFileType.CUSTOM if allowed_extensions else ft.FilePickerFileType.ANY
             )
+            try:
+                files = await picker.pick_files(
+                    dialog_title=dialog_title,
+                    file_type=file_type,
+                    allowed_extensions=allowed_extensions,
+                    allow_multiple=False,
+                )
+            except Exception as exc:  # noqa: BLE001
+                self.record_error(exc, status_text)
+                return
             if files and files[0].path:
-                target_field.value = files[0].path
+                picked_path = files[0].path
+                target_field.value = picked_path
                 target_field.error = None
+                if on_picked is not None:
+                    on_picked(picked_path)
                 self.update_page()
 
         page.run_task(_pick)
@@ -179,6 +211,14 @@ class SetupPresetsWorkspace(BaseWorkspace):
             self._wizard.primary_email = str(getattr(e.control, "value", "") or "")
             e.control.error = None
 
+        def _on_state_dir_change(e: Any) -> None:  # noqa: ANN401
+            self._pending_state_dir = str(getattr(e.control, "value", "") or "")
+            e.control.error = None
+
+        def _on_downloads_dir_change(e: Any) -> None:  # noqa: ANN401
+            self._pending_downloads_dir = str(getattr(e.control, "value", "") or "")
+            e.control.error = None
+
         name_field = ft.TextField(
             label="Profile Name",
             value=self._wizard.name,
@@ -191,14 +231,14 @@ class SetupPresetsWorkspace(BaseWorkspace):
         )
         state_dir_field = ft.TextField(
             label="State Directory",
-            value=str(self.state.state_dir),
-            on_change=lambda e: setattr(e.control, "error", None),
+            value=self._pending_state_dir or str(self.state.state_dir),
+            on_change=_on_state_dir_change,
             expand=True,
         )
         downloads_dir_field = ft.TextField(
             label="Downloads Directory",
-            value=str(self.state.downloads_dir),
-            on_change=lambda e: setattr(e.control, "error", None),
+            value=self._pending_downloads_dir or str(self.state.downloads_dir),
+            on_change=_on_downloads_dir_change,
             expand=True,
         )
 
@@ -262,6 +302,8 @@ class SetupPresetsWorkspace(BaseWorkspace):
             )
             status_text.value = self._wizard_status_message
             if self._wizard.current_visual_step == VisualStep.COMPLETE:
+                self._pending_state_dir = None
+                self._pending_downloads_dir = None
                 self.state.sync_state_dir(new_state)
                 self.state.downloads_dir = new_dl
                 self._sync_app_override("state_dir", str(new_state))
@@ -281,6 +323,7 @@ class SetupPresetsWorkspace(BaseWorkspace):
                     valid, err_msg = self._wizard.validate_current_step()
                     if not valid:
                         _apply_step_validation_error(err_msg)
+                        self._wizard.sync_base_step()
                         return
 
                 cfg = self._wizard.complete_visual_setup()
@@ -288,6 +331,8 @@ class SetupPresetsWorkspace(BaseWorkspace):
                 self.state.active_profile = cfg.profile
                 resolved_state = cfg.state_dir or new_state
                 resolved_dl = cfg.downloads_dir or new_dl
+                self._pending_state_dir = None
+                self._pending_downloads_dir = None
                 self.state.sync_state_dir(resolved_state)
                 self.state.downloads_dir = resolved_dl
                 _refresh_step_labels()
@@ -298,6 +343,7 @@ class SetupPresetsWorkspace(BaseWorkspace):
                 status_text.value = self._wizard_status_message
                 self._sync_app_override("state_dir", str(resolved_state))
             except Exception as exc:  # noqa: BLE001
+                self._wizard.sync_base_step()
                 self.record_error(exc, status_text)
 
         def _on_apply_paths(_e: Any) -> None:  # noqa: ANN401
@@ -308,13 +354,18 @@ class SetupPresetsWorkspace(BaseWorkspace):
                 valid, err_msg = self._wizard.validate_current_step()
                 if not valid:
                     _apply_step_validation_error(err_msg)
+                    self._wizard.sync_base_step()
                     return
+                self._wizard.sync_base_step()
+                self._pending_state_dir = None
+                self._pending_downloads_dir = None
                 self.state.sync_state_dir(new_state)
                 self.state.downloads_dir = new_dl
                 self._wizard_status_message = f"Synced workspace paths to {new_state}"
                 status_text.value = self._wizard_status_message
                 self._sync_app_override("state_dir", str(new_state))
             except Exception as exc:  # noqa: BLE001
+                self._wizard.sync_base_step()
                 self.record_error(exc, status_text)
 
         def _on_zero_pii(_e: Any) -> None:  # noqa: ANN401
@@ -328,8 +379,11 @@ class SetupPresetsWorkspace(BaseWorkspace):
                 self._wizard.update_config(downloads_dir=dl_dir)
                 cfg.downloads_dir = dl_dir
                 self._wizard.current_visual_step = VisualStep.COMPLETE
+                self._wizard.sync_base_step()
                 self.last_wizard_config = cfg
                 self.state.active_profile = cfg.profile
+                self._pending_state_dir = None
+                self._pending_downloads_dir = None
                 self.state.sync_state_dir(cfg.state_dir or target_dir)
                 self.state.downloads_dir = dl_dir
                 name_field.value = cfg.profile.name
@@ -358,6 +412,10 @@ class SetupPresetsWorkspace(BaseWorkspace):
                             on_click=lambda _e: self._open_directory_picker(
                                 state_dir_field,
                                 "Select State Directory",
+                                status_text=status_text,
+                                on_picked=lambda picked: setattr(
+                                    self, "_pending_state_dir", picked
+                                ),
                             ),
                         ),
                     ],
@@ -372,6 +430,10 @@ class SetupPresetsWorkspace(BaseWorkspace):
                             on_click=lambda _e: self._open_directory_picker(
                                 downloads_dir_field,
                                 "Select Downloads Directory",
+                                status_text=status_text,
+                                on_picked=lambda picked: setattr(
+                                    self, "_pending_downloads_dir", picked
+                                ),
                             ),
                         ),
                     ],
@@ -450,6 +512,7 @@ class SetupPresetsWorkspace(BaseWorkspace):
                 preset_status,
             ),
         )
+        self._preset_dropdown_ref = preset_dropdown
 
         import_btn = ft.FilledButton(
             "Queue Bookmark File",
@@ -482,6 +545,10 @@ class SetupPresetsWorkspace(BaseWorkspace):
                                 bookmark_path_field,
                                 "Select Bookmark Export (HTML or JSON)",
                                 allowed_extensions=["html", "htm", "json"],
+                                status_text=preset_status,
+                                on_picked=lambda picked: setattr(
+                                    self, "_bookmark_path_value", picked
+                                ),
                             ),
                         ),
                     ],
@@ -568,15 +635,14 @@ class SetupPresetsWorkspace(BaseWorkspace):
             content = path.read_text(encoding="utf-8")
             stripped = content.lstrip()
             is_json = path.suffix.lower() == ".json" or stripped.startswith(("{", "["))
-            if is_json:
-                parsed = self._bookmark_importer.parse_json_bookmarks(content)
+            parsed = (
                 self._wizard.import_json_bookmarks(content)
-            else:
-                parsed = self._bookmark_importer.parse_html_bookmarks(content)
-                self._wizard.import_html_bookmarks(content)
+                if is_json
+                else self._wizard.import_html_bookmarks(content)
+            )
 
             http_bookmarks = [
-                bm
+                {**bm, "url": str(bm.get("url", "")).strip()}
                 for bm in parsed
                 if str(bm.get("url", "")).strip().startswith(("http://", "https://"))
             ]
@@ -741,16 +807,23 @@ class SetupPresetsWorkspace(BaseWorkspace):
                 self.last_decrypted_vault_payload = decrypted
                 self.last_vault_rbac = rbac
                 if "name" in decrypted:
-                    self._presets.register_preset(str(decrypted["name"]), decrypted)
-                    self._selected_preset = str(decrypted["name"])
-                if "target_backend" in decrypted:
-                    self.state.target_backend = str(decrypted["target_backend"])
+                    preset_name = str(decrypted["name"])
+                    self._presets.register_preset(preset_name, decrypted)
+                    self._selected_preset = preset_name
+                    if self._preset_dropdown_ref is not None:
+                        self._preset_dropdown_ref.options = [
+                            ft.dropdown.Option(name) for name in self._presets.list_presets()
+                        ]
+                        self._preset_dropdown_ref.value = preset_name
                 self._vault_status_message = (
                     f"Decrypted vault '{path.name}' "
                     f"(preset={decrypted.get('name', 'custom')}, roles={rbac.get('roles', [])})."
                 )
                 vault_status.value = self._vault_status_message
-                self.update_page()
+                if "target_backend" in decrypted:
+                    self._sync_app_override("target_backend", str(decrypted["target_backend"]))
+                else:
+                    self.update_page()
             except (ValueError, PermissionError) as exc:
                 passphrase_field.error = str(exc)
                 self.record_error(exc, vault_status)
@@ -811,6 +884,18 @@ class SetupPresetsWorkspace(BaseWorkspace):
             elif self._cloud_sync.active_profile is not None:
                 profile_dropdown.value = self._cloud_sync.active_profile.account_id
 
+        def _apply_active_profile_fields(active: AccountProfile) -> None:
+            self._account_alias_value = active.account_id
+            self._account_display_value = active.display_name
+            self._cloud_target_value = (
+                str(active.cloud_target_dir) if active.cloud_target_dir is not None else ""
+            )
+            self._cloud_sync_enabled = bool(active.sync_enabled)
+            account_field.value = self._account_alias_value
+            account_display_field.value = self._account_display_value
+            cloud_target_field.value = self._cloud_target_value
+            cloud_sync_switch.value = self._cloud_sync_enabled
+
         def _ensure_profile_registered(alias: str) -> AccountProfile:
             existing_ids = {p.account_id for p in self._cloud_sync.list_profiles()}
             if alias not in existing_ids:
@@ -858,7 +943,7 @@ class SetupPresetsWorkspace(BaseWorkspace):
                 alias = "default"
             _ensure_profile_registered(alias)
             active = self._cloud_sync.switch_active_profile(alias)
-            self._account_alias_value = active.account_id
+            _apply_active_profile_fields(active)
             _sync_profile_dropdown(active.account_id)
             self._vault_status_message = (
                 f"Active profile set to '{active.account_id}' (role={role_dropdown.value})."
@@ -873,8 +958,7 @@ class SetupPresetsWorkspace(BaseWorkspace):
             if not selected:
                 return
             active = self._cloud_sync.switch_active_profile(selected)
-            account_field.value = active.account_id
-            self._account_alias_value = active.account_id
+            _apply_active_profile_fields(active)
             self._vault_status_message = f"Switched active profile to '{active.account_id}'."
             vault_status.value = self._vault_status_message
             self.update_page()
@@ -887,13 +971,16 @@ class SetupPresetsWorkspace(BaseWorkspace):
                 vault_status.value = "Register or activate an account profile first."
                 self.update_page()
                 return
-            result = self._cloud_sync.sync_archive_to_cloud(active.account_id)
-            self._vault_status_message = (
-                f"Cloud sync ({active.account_id}): status={result.status}, "
-                f"files={len(result.synced_files)}."
-            )
-            vault_status.value = self._vault_status_message
-            self.update_page()
+            try:
+                result = self._cloud_sync.sync_archive_to_cloud(active.account_id)
+                self._vault_status_message = (
+                    f"Cloud sync ({active.account_id}): status={result.status}, "
+                    f"files={len(result.synced_files)}."
+                )
+                vault_status.value = self._vault_status_message
+                self.update_page()
+            except Exception as exc:  # noqa: BLE001
+                self.record_error(exc, vault_status)
 
         return ft.Column(
             controls=[
@@ -908,6 +995,8 @@ class SetupPresetsWorkspace(BaseWorkspace):
                                 vault_path_field,
                                 "Select Encrypted Vault File",
                                 allowed_extensions=["json", "vault"],
+                                status_text=vault_status,
+                                on_picked=lambda picked: setattr(self, "_vault_path_value", picked),
                             ),
                         ),
                     ],
