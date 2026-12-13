@@ -223,6 +223,7 @@ class _FakeIMAPClient:
         self._messages = raw_messages
         self.logged_in = False
         self.selected_folder = ""
+        self.search_queries: list[tuple[str, ...]] = []
 
     def login(self, _user: str, _password: str) -> tuple[str, list[bytes]]:
         self.logged_in = True
@@ -232,7 +233,8 @@ class _FakeIMAPClient:
         self.selected_folder = folder
         return "OK", [str(len(self._messages)).encode()]
 
-    def search(self, _charset: Any, *_criteria: str) -> tuple[str, list[bytes]]:
+    def search(self, _charset: Any, *criteria: str) -> tuple[str, list[bytes]]:
+        self.search_queries.append(criteria)
         ids = b" ".join(str(idx).encode() for idx in range(1, len(self._messages) + 1))
         return "OK", [ids]
 
@@ -249,8 +251,11 @@ class _FakeIMAPClient:
 
 @pytest.fixture
 def context() -> Iterator[dict[str, Any]]:
-    ctx: dict[str, Any] = {"servers": []}
+    ctx: dict[str, Any] = {"servers": [], "cloud_scrapers": []}
     yield ctx
+    for scraper_cls in ctx.get("cloud_scrapers", []):
+        if scraper_cls in CloudStorageFactory._scrapers:  # noqa: SLF001
+            CloudStorageFactory._scrapers.remove(scraper_cls)  # noqa: SLF001
     for srv in ctx.get("servers", []):
         srv.shutdown()
         srv.server_close()
@@ -387,6 +392,17 @@ def then_verify_multiformat_candidates(context: dict[str, Any]) -> None:
     ]
     assert any("gamma" in lbl and "[PDF]" in lbl for lbl in checkbox_labels)
     assert any("eta_scan.png" in lbl for lbl in checkbox_labels)
+
+    # Editing an existing local file and re-scanning updates extracted_documents in place
+    alpha_path: Path = context["scan_dir"] / "alpha.txt"
+    alpha_path.write_text("Updated distributed consensus protocol findings.", encoding="utf-8")
+    app.load_candidate_sources_from_path(str(alpha_path), update_ui=False)
+    assert len(app.workspace_state.extracted_documents) == 7
+    assert len(app.get_candidate_sources()) == 7
+    assert any(
+        "Updated distributed consensus protocol findings." in d.content
+        for d in app.workspace_state.extracted_documents
+    )
 
 
 # --- Scenario 2 ---
@@ -545,10 +561,15 @@ def given_imap_and_cloud_fixtures(context: dict[str, Any], tmp_path: Path) -> No
             ]
 
     CloudStorageFactory.register_scraper(_LocalHttpCloudScraper)
-    context["cloud_scraper_cls"] = _LocalHttpCloudScraper
+    context["cloud_scrapers"].append(_LocalHttpCloudScraper)
+
+    imap_clients: list[_FakeIMAPClient] = []
+    context["imap_clients"] = imap_clients
 
     def _imap_factory(**_kwargs: Any) -> _FakeIMAPClient:
-        return _FakeIMAPClient([raw_bytes])
+        client = _FakeIMAPClient([raw_bytes])
+        imap_clients.append(client)
+        return client
 
     _mount_app(context, tmp_path, imap_factory=_imap_factory)
 
@@ -560,41 +581,41 @@ def given_imap_and_cloud_fixtures(context: dict[str, Any], tmp_path: Path) -> No
 def when_ingest_imap_and_cloud(context: dict[str, Any]) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
     page: ft.Page = context["page"]
+    _set_textfield(page, "Cloud Storage / Web Clipper URL", context["cloud_url"])
+    _click_button(page, "Queue Cloud URL")
+
+    _select_dropdown(page, "IMAP Provider", "GMAIL")
+    _set_textfield(page, "IMAP Username / Email", "researcher@example.com")
+    _set_textfield(page, "IMAP Password / App Token", "app-secret-token")
+    _set_textfield(page, "IMAP Folder", "INBOX")
+    _set_textfield(page, "Subject Query (optional)", "Architecture")
+    _set_checkbox(page, "Extract Email Attachments", value=True)
+    _click_button(page, "Fetch IMAP Emails")
+
+    _set_textfield(page, "Web Clipper Port", "0")
+    _click_button(page, "Start Web Clipper")
+    ws_discovery = app._workspaces[WorkspaceName.SOURCES_DISCOVERY.value]  # noqa: SLF001
+    assert hasattr(ws_discovery, "_clipper_lock")
+    clipper = getattr(ws_discovery, "_clipper_endpoint", None)
+    assert clipper is not None
+    assert clipper.is_running()
     try:
-        _set_textfield(page, "Cloud Storage / Web Clipper URL", context["cloud_url"])
-        _click_button(page, "Queue Cloud URL")
-
-        _select_dropdown(page, "IMAP Provider", "GMAIL")
-        _set_textfield(page, "IMAP Username / Email", "researcher@example.com")
-        _set_textfield(page, "IMAP Password / App Token", "app-secret-token")
-        _set_textfield(page, "IMAP Folder", "INBOX")
-        _set_checkbox(page, "Extract Email Attachments", value=True)
-        _click_button(page, "Fetch IMAP Emails")
-
-        _set_textfield(page, "Web Clipper Port", "0")
-        _click_button(page, "Start Web Clipper")
-        ws_discovery = app._workspaces[WorkspaceName.SOURCES_DISCOVERY.value]  # noqa: SLF001
-        clipper = getattr(ws_discovery, "_clipper_endpoint", None)
-        assert clipper is not None
-        assert clipper.is_running()
-        try:
-            clip_resp = httpx.post(
-                f"http://127.0.0.1:{clipper.port}/api/clip",
-                json={
-                    "url": "https://clipped.example.org/note",
-                    "title": "Clipped Architecture Note",
-                    "content": "<p>Clipped HTML body from browser extension.</p>",
-                },
-                timeout=3.0,
-            )
-            assert clip_resp.status_code == 200
-            _click_button(page, "Drain Web Clipper")
-        finally:
-            _click_button(page, "Stop Web Clipper")
+        clip_resp = httpx.post(
+            f"http://127.0.0.1:{clipper.port}/api/clip",
+            json={
+                "url": "https://clipped.example.org/note",
+                "title": "Clipped Architecture Note",
+                "content": "<p>Clipped HTML body from browser extension.</p>",
+            },
+            timeout=3.0,
+        )
+        assert clip_resp.status_code == 200
+        _click_button(page, "Drain Web Clipper")
     finally:
-        scraper_cls = context.get("cloud_scraper_cls")
-        if scraper_cls is not None and scraper_cls in CloudStorageFactory._scrapers:  # noqa: SLF001
-            CloudStorageFactory._scrapers.remove(scraper_cls)  # noqa: SLF001
+        assert callable(page.on_disconnect)
+        on_disconnect = cast("Callable[[ft.Event[ft.Page]], Any]", page.on_disconnect)
+        on_disconnect(ft.Event(name="disconnect", control=page))
+        assert not clipper.is_running()
 
 
 @then(
@@ -603,6 +624,10 @@ def when_ingest_imap_and_cloud(context: dict[str, Any]) -> None:
 )
 def then_verify_imap_and_cloud_candidates(context: dict[str, Any]) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
+    imap_clients: list[_FakeIMAPClient] = context["imap_clients"]
+    assert len(imap_clients) == 1
+    assert imap_clients[0].search_queries == [('SUBJECT "Architecture"',)]
+
     titles = {item.get("title") for item in app.get_candidate_sources()}
     contents = "\n".join(doc.content for doc in app.workspace_state.extracted_documents)
 

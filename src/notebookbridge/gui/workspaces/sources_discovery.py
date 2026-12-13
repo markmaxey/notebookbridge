@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import inspect
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -100,6 +101,7 @@ class _MediaParams:
     max_items: int | None
     title_pattern: str | None
     stt_enabled: bool
+    downloads_dir: Path
 
 
 @dataclass(frozen=True)
@@ -176,7 +178,9 @@ class SourcesDiscoveryWorkspace(BaseWorkspace):
         self._min_relevance: str = "0.6"
 
         self._clipper_endpoint: WebClipperEndpoint | None = None
+        self._clipper_lock: threading.Lock = threading.Lock()
         self._clipped_items: list[dict[str, Any]] = []
+        self._disconnect_hooked_pages: set[int] = set()
 
     def build(self) -> ft.Control:
         """Build the Flet 1.1.4 control tree for Sources & Discovery."""
@@ -315,6 +319,18 @@ class SourcesDiscoveryWorkspace(BaseWorkspace):
             p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
         )
 
+    def _count_scanned_for_target(self, target_path: Path) -> int:
+        resolved_target = target_path.resolve()
+        matched = 0
+        for item in self.state.candidate_sources:
+            raw_loc = str(item.get("path_or_url", "")).strip()
+            if not raw_loc or raw_loc.startswith(("http://", "https://")):
+                continue
+            loc_path = Path(raw_loc).expanduser().resolve()
+            if resolved_target in {loc_path, loc_path.parent}:
+                matched += 1
+        return matched
+
     def _run_local_scan(self, dir_field: ft.TextField, scan_status: ft.Text) -> None:
         target = (dir_field.value or "").strip()
         self._local_dir_value = target
@@ -334,10 +350,15 @@ class SourcesDiscoveryWorkspace(BaseWorkspace):
             target_path = Path(target).expanduser()
             if not target_path.exists():
                 msg = f"Directory not found: {target}"
-            elif not self.state.candidate_sources:
-                msg = f"No supported sources found in {target}."
             else:
-                msg = f"Scanned sources from {target} ({len(self.state.candidate_sources)} total)"
+                scanned_count = self._count_scanned_for_target(target_path)
+                if scanned_count == 0:
+                    msg = f"No parseable sources found in {target}."
+                else:
+                    msg = (
+                        f"Scanned sources from {target} "
+                        f"({scanned_count} source(s), {len(self.state.candidate_sources)} total)"
+                    )
             self._local_scan_status = msg
             scan_status.value = msg
             self._refresh_after_task()
@@ -398,6 +419,20 @@ class SourcesDiscoveryWorkspace(BaseWorkspace):
             on_error=_on_error,
         )
 
+    def _ensure_page_disconnect_cleanup(self) -> None:
+        page = getattr(self.app, "_page", None)
+        if page is None or id(page) in self._disconnect_hooked_pages:
+            return
+        self._disconnect_hooked_pages.add(id(page))
+        prev_disconnect = getattr(page, "on_disconnect", None)
+
+        def _on_disconnect(event: Any = None) -> None:  # noqa: ANN401
+            self._stop_web_clipper()
+            if callable(prev_disconnect):
+                prev_disconnect(event)
+
+        page.on_disconnect = _on_disconnect
+
     def _start_web_clipper(self, port_field: ft.TextField, clipper_status: ft.Text) -> None:
         port = self._parse_int_field(
             port_field,
@@ -422,32 +457,40 @@ class SourcesDiscoveryWorkspace(BaseWorkspace):
         )
         orig_handler = endpoint.handle_clip_request
         clipped_queue = self._clipped_items
+        clipper_lock = self._clipper_lock
 
         def _recording_handler(
             payload_dict: Any,  # noqa: ANN401
             token_header: str | None = None,
         ) -> dict[str, Any]:
             result = orig_handler(payload_dict, token_header=token_header)
-            clipped_queue.append(result)
+            with clipper_lock:
+                clipped_queue.append(result)
             return result
 
         endpoint.handle_clip_request = _recording_handler  # type: ignore[method-assign]
         endpoint.start()
         self._clipper_endpoint = endpoint
+        self._ensure_page_disconnect_cleanup()
         msg = f"Web Clipper listening on http://127.0.0.1:{endpoint.port}"
         self._clipper_status = msg
         self._set_status(clipper_status, msg)
 
-    def _stop_web_clipper(self, clipper_status: ft.Text) -> None:
+    def _stop_web_clipper(self, clipper_status: ft.Text | None = None) -> None:
         if self._clipper_endpoint is not None:
             self._clipper_endpoint.stop()
             self._clipper_endpoint = None
         msg = "Web Clipper server stopped."
         self._clipper_status = msg
-        self._set_status(clipper_status, msg)
+        if clipper_status is not None:
+            self._set_status(clipper_status, msg)
 
     def _drain_web_clipper(self, clipper_status: ft.Text) -> None:
-        if not self._clipped_items:
+        with self._clipper_lock:
+            drained = list(self._clipped_items)
+            self._clipped_items.clear()
+
+        if not drained:
             msg = "No clipped web items queued."
             self._clipper_status = msg
             self._set_status(clipper_status, msg)
@@ -463,10 +506,9 @@ class SourcesDiscoveryWorkspace(BaseWorkspace):
                     title=str(item.get("title") or item.get("url", "")),
                 ),
             )
-            for item in self._clipped_items
+            for item in drained
         ]
         added = self._upsert_documents(docs, file_type="web")
-        self._clipped_items.clear()
         msg = f"Drained {added} clipped web source(s) to checklist."
         self._clipper_status = msg
         clipper_status.value = msg
@@ -642,8 +684,14 @@ class SourcesDiscoveryWorkspace(BaseWorkspace):
             except TypeError:
                 injected = imap_factory()
 
+        subject_text = params.subject_query.strip()
+        gmail_query = f'SUBJECT "{subject_text}"' if subject_text else "ALL"
+
         if injected is not None and hasattr(injected, "fetch_attachments"):
-            docs = list(injected.fetch_attachments(folder_name=params.folder, include_body=True))
+            fetch_kwargs: dict[str, Any] = {"folder_name": params.folder, "include_body": True}
+            if self._supports_kwarg(injected.fetch_attachments, "query"):
+                fetch_kwargs["query"] = gmail_query
+            docs = list(injected.fetch_attachments(**fetch_kwargs))
             return docs if params.extract_attachments else [d for d in docs if not d.is_attachment]
 
         if injected is not None and hasattr(injected, "search_inbox"):
@@ -669,7 +717,11 @@ class SourcesDiscoveryWorkspace(BaseWorkspace):
             )
             try:
                 scraper.connect()
-                docs = scraper.fetch_attachments(folder_name=params.folder, include_body=True)
+                docs = scraper.fetch_attachments(
+                    folder_name=params.folder,
+                    query=gmail_query,
+                    include_body=True,
+                )
             finally:
                 scraper.disconnect()
             return docs if params.extract_attachments else [d for d in docs if not d.is_attachment]
@@ -891,17 +943,17 @@ class SourcesDiscoveryWorkspace(BaseWorkspace):
         title: str,
         media_url: str,
         transcript: str,
-        stt_enabled: bool,
+        params: _MediaParams,
         stt_pipeline: AudioSTTFallbackPipeline,
     ) -> SourceDocument:
         resolved_transcript = transcript.strip()
         needs_stt = not resolved_transcript or resolved_transcript.startswith(
             ("[Transcript unavailable", "[Vimeo captions unavailable")
         )
-        if needs_stt and stt_enabled and media_url:
+        if needs_stt and params.stt_enabled and media_url:
             fallback_res = stt_pipeline.process_audio_fallback(
                 media_url,
-                self.state.downloads_dir,
+                params.downloads_dir,
             )
             resolved_transcript = fallback_res.transcript
 
@@ -945,7 +997,7 @@ class SourcesDiscoveryWorkspace(BaseWorkspace):
                     title=str(ep.get("title") or url),
                     media_url=str(ep.get("media_url") or ep.get("enclosure_url") or url),
                     transcript=str(ep.get("transcript") or ""),
-                    stt_enabled=params.stt_enabled,
+                    params=params,
                     stt_pipeline=stt_pipeline,
                 )
                 for ep in episodes
@@ -958,7 +1010,7 @@ class SourcesDiscoveryWorkspace(BaseWorkspace):
                     title=str(ep.get("title") or url),
                     media_url=str(ep.get("media_url") or url),
                     transcript=str(ep.get("transcript") or ""),
-                    stt_enabled=params.stt_enabled,
+                    params=params,
                     stt_pipeline=stt_pipeline,
                 )
                 for ep in episodes
@@ -977,7 +1029,7 @@ class SourcesDiscoveryWorkspace(BaseWorkspace):
                         title=vid_url,
                         media_url=vid_url,
                         transcript=extractor.extract_vimeo_captions(vid_url, vtt_data=vtt_map),
-                        stt_enabled=params.stt_enabled,
+                        params=params,
                         stt_pipeline=stt_pipeline,
                     )
                     for vid_url in vid_urls
@@ -987,7 +1039,7 @@ class SourcesDiscoveryWorkspace(BaseWorkspace):
                     title=url,
                     media_url=url,
                     transcript=extractor.extract_vimeo_captions(url, vtt_data=vtt_map),
-                    stt_enabled=params.stt_enabled,
+                    params=params,
                     stt_pipeline=stt_pipeline,
                 )
             ]
@@ -1006,7 +1058,7 @@ class SourcesDiscoveryWorkspace(BaseWorkspace):
                     transcript=extractor.extract_youtube_transcript(
                         vid_url, caption_data=caption_data
                     ),
-                    stt_enabled=params.stt_enabled,
+                    params=params,
                     stt_pipeline=stt_pipeline,
                 )
                 for vid_url in vid_urls
@@ -1017,7 +1069,7 @@ class SourcesDiscoveryWorkspace(BaseWorkspace):
                 title=url,
                 media_url=url,
                 transcript=extractor.extract_youtube_transcript(url, caption_data=caption_data),
-                stt_enabled=params.stt_enabled,
+                params=params,
                 stt_pipeline=stt_pipeline,
             )
         ]
@@ -1048,6 +1100,7 @@ class SourcesDiscoveryWorkspace(BaseWorkspace):
             max_items=max_items,
             title_pattern=pattern_str,
             stt_enabled=bool(form.stt_enabled.value),
+            downloads_dir=self.state.downloads_dir,
         )
 
         def _on_complete(docs: list[SourceDocument]) -> None:
@@ -1074,13 +1127,14 @@ class SourcesDiscoveryWorkspace(BaseWorkspace):
         topic: str,
         max_recs: int,
         min_rel: float,
+        docs_snapshot: Sequence[SourceDocument],
     ) -> list[ResourceRecommendation]:
         search_adapter = getattr(self.app, "_search_adapter", None)
         engine = ResourceRecommendationEngine(search_adapter=search_adapter)
         target_notebook = {
             "name": "NotebookBridge Workspace",
             "description": topic,
-            "sources": self.state.extracted_documents,
+            "sources": list(docs_snapshot),
         }
         recs = engine.recommend_resources(
             target_notebook,
@@ -1088,12 +1142,12 @@ class SourcesDiscoveryWorkspace(BaseWorkspace):
             max_results=max_recs,
             similarity_threshold=min_rel,
         )
-        if self.state.extracted_documents and callable(search_adapter):
+        if docs_snapshot and callable(search_adapter):
             seen_urls = {r.url for r in recs}
             discovered = WebResourceDiscoveryService(
                 search_adapter=search_adapter
             ).discover_candidates(
-                self.state.extracted_documents,
+                docs_snapshot,
                 min_relevance=min_rel,
             )
             for cand in discovered:
@@ -1119,9 +1173,10 @@ class SourcesDiscoveryWorkspace(BaseWorkspace):
         min_rel_field: ft.TextField,
         status_text: ft.Text,
     ) -> None:
+        docs_snapshot = list(self.state.extracted_documents)
         topic = (topic_field.value or "").strip()
         self._topic_value = topic
-        if not topic and not self.state.extracted_documents:
+        if not topic and not docs_snapshot:
             topic_field.error = "Enter a topic description or load source documents first."
             self.update_page()
             return
@@ -1185,6 +1240,7 @@ class SourcesDiscoveryWorkspace(BaseWorkspace):
             topic,
             max_recs,
             min_rel,
+            docs_snapshot,
             page=getattr(self.app, "_page", None),
             on_complete=_on_complete,
             on_error=_on_error,

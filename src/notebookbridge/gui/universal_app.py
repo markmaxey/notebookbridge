@@ -245,11 +245,25 @@ class NotebookBridgeUniversalApp:
         )
 
     def _upsert_extracted_document(self, doc: SourceDocument) -> None:
+        doc_loc = doc.metadata.resource_location if doc.metadata else ""
         for idx, existing in enumerate(self.workspace_state.extracted_documents):
-            if existing.id == doc.id:
+            existing_loc = existing.metadata.resource_location if existing.metadata else ""
+            if existing.id == doc.id or (doc_loc and existing_loc == doc_loc):
                 self.workspace_state.extracted_documents[idx] = doc
                 return
         self.workspace_state.extracted_documents.append(doc)
+
+    def _merge_local_candidates(self, found_sources: list[dict[str, Any]]) -> None:
+        by_path = {
+            str(item["path_or_url"]): item for item in found_sources if item.get("path_or_url")
+        }
+        for idx, existing in enumerate(self.workspace_state.candidate_sources):
+            existing_path = str(existing.get("path_or_url", ""))
+            if existing_path in by_path:
+                updated = dict(by_path[existing_path])
+                updated["selected"] = existing.get("selected", True)
+                self.workspace_state.candidate_sources[idx] = updated
+        self.workspace_state.merge_candidates(found_sources)
 
     def load_candidate_sources_from_path(
         self,
@@ -311,7 +325,7 @@ class NotebookBridgeUniversalApp:
             )
 
         if found_sources:
-            self.workspace_state.merge_candidates(found_sources)
+            self._merge_local_candidates(found_sources)
 
         if update_ui:
             self._update_ui()
