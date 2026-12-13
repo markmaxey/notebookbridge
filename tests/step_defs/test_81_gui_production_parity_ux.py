@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import http.server
 import inspect
+import json
+import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -14,17 +17,30 @@ from pytest_bdd import given, scenario, then, when
 
 import notebookbridge.adapters.playwright_gateway as gateway_module
 import notebookbridge.cli as cli_module
+import notebookbridge.gui.universal_app as universal_app_module
 from notebookbridge.adapters.playwright_gateway import (
     NOTEBOOKLM_BASE_URL,
     SELECTOR_FALLBACKS,
     PlaywrightNotebookLMGateway,
 )
 from notebookbridge.cli import COMMAND_HANDLERS, build_parser, main
+from notebookbridge.domain.audio_studio import (
+    AudioGenerationState,
+    AudioOverviewArtifactHandle,
+    PodcastHostProfile,
+    TranscriptSegment,
+)
 from notebookbridge.domain.exceptions import ValidationError
+from notebookbridge.domain.models import SourceDocument
 from notebookbridge.domain.protocols import NotebookLMGateway
-from notebookbridge.gui.pipeline import PipelineCoordinator
-from notebookbridge.gui.state import GuiWorkspaceState
+from notebookbridge.gui.pipeline import PipelineCoordinator, build_target_provider
+from notebookbridge.gui.state import GuiWorkspaceState, WorkspaceName
+from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp, run_universal_app
 from notebookbridge.gui.workspaces.state_diagnostics import StateDiagnosticsWorkspace
+from notebookbridge.services.audio_downloader import (
+    AudioDownloaderService,
+    AudioDownloadGatewayProtocol,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -318,3 +334,384 @@ def then_verify_auth_cli_gateway_and_gui_status(auth_context: dict[str, Any]) ->
     assert real_gw._page is None  # noqa: SLF001
     assert real_gw._context is None  # noqa: SLF001
     assert real_gw._playwright is None  # noqa: SLF001
+
+
+# --- Scenario 2: Default Gateway Auto-Wiring, Session Guard & AudioDownloadGatewayProtocol ---
+
+
+def _start_audio_http_server(audio_payload: bytes) -> tuple[http.server.ThreadingHTTPServer, int]:
+    def _handle_get(handler: http.server.BaseHTTPRequestHandler) -> None:
+        handler.send_response(200)
+        handler.send_header("Content-Type", "audio/mpeg")
+        handler.send_header("Content-Length", str(len(audio_payload)))
+        handler.end_headers()
+        handler.wfile.write(audio_payload)
+
+    def _silence_log(
+        _handler: http.server.BaseHTTPRequestHandler,
+        format: str,  # noqa: A002
+        *args: Any,
+    ) -> None:
+        _ = (format, args)
+
+    handler_cls = cast(
+        "type[http.server.BaseHTTPRequestHandler]",
+        type(
+            "_AudioHandler",
+            (http.server.BaseHTTPRequestHandler,),
+            {"do_GET": _handle_get, "log_message": _silence_log},
+        ),
+    )
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
+    port = int(server.server_address[1])
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    return server, port
+
+
+@scenario(
+    "../features/81_gui_production_parity_ux.feature",
+    "Executing NotebookLM sync and Audio Studio generation with default wired gateways",
+)
+def test_default_wired_gateways_session_guard_and_audio_download() -> None:
+    """BDD Scenario 2: Default gateway auto-wiring, session guards, and audio download."""
+
+
+@given(
+    "a NotebookBridgeUniversalApp launched via run_universal_app or default gateway wiring",
+    target_fixture="wiring_context",
+)
+def given_default_wired_universal_app(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> dict[str, Any]:
+    empty_profile = tmp_path / "empty_pw_profile"
+    empty_profile.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("NOTEBOOKLM_USER_DATA_DIR", str(empty_profile))
+
+    default_app = NotebookBridgeUniversalApp(form_factor="DESKTOP")
+    explicit_none_app = NotebookBridgeUniversalApp(
+        form_factor="DESKTOP",
+        target_gateway=None,
+        audio_gateway=None,
+        audio_download_gateway=None,
+    )
+    partial_none_app = NotebookBridgeUniversalApp(
+        form_factor="DESKTOP",
+        target_gateway=None,
+    )
+
+    launched_mains: list[Any] = []
+    monkeypatch.setattr(
+        universal_app_module.ft_app,
+        "run",
+        lambda target, **_kwargs: launched_mains.append(target),
+    )
+    run_universal_app(desktop=True)
+    run_app_instance = getattr(launched_mains[0], "__self__", None)
+
+    return {
+        "tmp_path": tmp_path,
+        "empty_profile": empty_profile,
+        "default_app": default_app,
+        "explicit_none_app": explicit_none_app,
+        "partial_none_app": partial_none_app,
+        "run_app_instance": run_app_instance,
+    }
+
+
+def _exercise_unauthenticated_guards(
+    empty_profile: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[bool, bool, dict[str, str]]:
+    chromium_launched = False
+
+    def _fail_if_chromium_called() -> Any:
+        nonlocal chromium_launched
+        chromium_launched = True
+        msg = "sync_playwright must not be called when unauthenticated"
+        raise AssertionError(msg)
+
+    monkeypatch.setattr(gateway_module, "sync_playwright", _fail_if_chromium_called)
+
+    unauth_gw = PlaywrightNotebookLMGateway(user_data_dir=empty_profile, page_factory=None)
+    handle = AudioOverviewArtifactHandle(
+        artifact_id="art_unauth",
+        notebook_id="nb_unauth",
+        host_profile=PodcastHostProfile(focus_prompt="Test unauthenticated guard"),
+        state=AudioGenerationState.COMPLETED,
+        audio_url="http://127.0.0.1:9/never.mp3",
+    )
+    sample_doc = SourceDocument(id="doc_unauth", title="Doc", content="Body")
+    guard_errors: dict[str, str] = {}
+    ops: tuple[tuple[str, Callable[[], Any]], ...] = (
+        ("select_notebook", lambda: unauth_gw.select_notebook("My Notebook")),
+        ("upload_source", lambda: unauth_gw.upload_source("nb_1", sample_doc)),
+        (
+            "trigger_audio_overview",
+            lambda: unauth_gw.trigger_audio_overview(
+                "nb_1", PodcastHostProfile(focus_prompt="Guard check")
+            ),
+        ),
+        (
+            "download_audio_and_transcript",
+            lambda: unauth_gw.download_audio_and_transcript(handle, tmp_path / "dl_unauth"),
+        ),
+    )
+    for op_name, fn in ops:
+        try:
+            fn()
+        except ValidationError as exc:
+            guard_errors[op_name] = str(exc)
+
+    return unauth_gw.has_saved_session(), chromium_launched, guard_errors
+
+
+def _exercise_audio_downloads(
+    empty_profile: Path,
+    tmp_path: Path,
+) -> tuple[Any, Path, Path, list[TranscriptSegment]]:
+    audio_bytes = b"ID3-TEST-MP3-PAYLOAD"
+    server, port = _start_audio_http_server(audio_bytes)
+    try:
+        saved_dir = tmp_path / "saved_pw"
+        saved_dir.mkdir(parents=True, exist_ok=True)
+        (saved_dir / "storage_state.json").write_text('{"cookies": [1]}', encoding="utf-8")
+
+        url_gw = PlaywrightNotebookLMGateway(user_data_dir=saved_dir, page_factory=None)
+        url_handle = AudioOverviewArtifactHandle(
+            artifact_id="art_url_261",
+            notebook_id="nb_261",
+            host_profile=PodcastHostProfile(focus_prompt="URL download test"),
+            state=AudioGenerationState.COMPLETED,
+            audio_url=f"http://127.0.0.1:{port}/overview.mp3",
+        )
+        dl_service = AudioDownloaderService(gateway=cast("AudioDownloadGatewayProtocol", url_gw))
+        url_artifact = dl_service.download(url_handle, tmp_path / "out_url")
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    server2, port2 = _start_audio_http_server(b"ID3-SELECTOR-MP3")
+    try:
+        downloaded_url = f"http://127.0.0.1:{port2}/selector_audio.mp3"
+
+        class _FakeLocator:
+            def __init__(self, match_count: int, href: str | None = None) -> None:
+                self._count = match_count
+                self._href = href
+
+            def count(self) -> int:
+                return self._count
+
+            def get_attribute(self, name: str) -> str | None:
+                return self._href if name == "href" else None
+
+        class _FakeAudioPage:
+            def __init__(self) -> None:
+                self.transcript_segments = [
+                    {
+                        "speaker": "Host A",
+                        "start_time_seconds": 0.0,
+                        "end_time_seconds": 4.5,
+                        "text": "Welcome to NotebookBridge.",
+                    }
+                ]
+
+            def locator(self, selector: str) -> _FakeLocator:
+                if selector == SELECTOR_FALLBACKS["download_audio"][1]:
+                    return _FakeLocator(1, href=downloaded_url)
+                return _FakeLocator(0)
+
+        page_gw = PlaywrightNotebookLMGateway(
+            user_data_dir=empty_profile,
+            page_factory=_FakeAudioPage,
+        )
+        page_handle = AudioOverviewArtifactHandle(
+            artifact_id="art_page_261",
+            notebook_id="nb_261",
+            host_profile=PodcastHostProfile(focus_prompt="Selector download test"),
+            state=AudioGenerationState.COMPLETED,
+            audio_url=None,
+        )
+        audio_p, transcript_p, segs = page_gw.download_audio_and_transcript(
+            page_handle, tmp_path / "out_page"
+        )
+    finally:
+        server2.shutdown()
+        server2.server_close()
+
+    return url_artifact, audio_p, transcript_p, segs
+
+
+@when("inspecting the app default target_gateway, audio_gateway, and audio_download_gateway")
+def when_inspect_default_wired_gateways(
+    wiring_context: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tmp_path: Path = wiring_context["tmp_path"]
+    empty_profile: Path = wiring_context["empty_profile"]
+    default_app: NotebookBridgeUniversalApp = wiring_context["default_app"]
+
+    # 1. Verify page.on_disconnect closes gateways alongside coordinator.shutdown()
+    class _ClosableGateway:
+        def __init__(self) -> None:
+            self.closed = False
+
+        def close(self) -> None:
+            self.closed = True
+
+    closable_gw = _ClosableGateway()
+    disconnect_app = NotebookBridgeUniversalApp(
+        form_factor="DESKTOP",
+        target_gateway=closable_gw,
+        audio_gateway=closable_gw,
+        audio_download_gateway=closable_gw,
+    )
+    _sess, disconnect_page, _conn = _create_real_flet_session()
+    disconnect_app.main(disconnect_page)
+    assert callable(disconnect_page.on_disconnect)
+    disconnect_handler = cast("Callable[[ft.Event[ft.Page]], Any]", disconnect_page.on_disconnect)
+    disconnect_handler(ft.Event(name="disconnect", control=disconnect_page))
+    wiring_context["closable_gw_closed"] = closable_gw.closed
+
+    # 2. Verify unauthenticated PlaywrightNotebookLMGateway fails fast without launching Chromium
+    unauth_has_session, chromium_launched, guard_errors = _exercise_unauthenticated_guards(
+        empty_profile, tmp_path, monkeypatch
+    )
+    wiring_context["unauth_has_session"] = unauth_has_session
+    wiring_context["chromium_launched"] = chromium_launched
+    wiring_context["guard_errors"] = guard_errors
+
+    # 3. Verify Audio Studio action on default-wired app hits session guard (NOT Unconfigured error)
+    sess, page, _conn = _create_real_flet_session()
+    default_app.workspace_state.sync_state_dir(tmp_path / "state")
+    default_app.workspace_state.downloads_dir = tmp_path / "downloads"
+    default_app.main(page)
+    default_app.navigate_to_view(WorkspaceName.AUDIO_STUDIO.value)
+    assert sess.get_page_patch() is not None
+    _click_button(_walk_controls(page), "Generate Audio Overview")
+    wiring_context["audio_studio_error"] = default_app.workspace_state.last_error
+
+    # Verify explicit None on build_target_provider remains intact
+    try:
+        build_target_provider("NotebookLM", gateway=None)
+    except ValidationError as exc:
+        wiring_context["explicit_none_target_error"] = str(exc)
+
+    # 4. Verify has_saved_session() detection across cookie artifact filenames
+    session_checks: dict[str, bool] = {}
+    for idx, rel in enumerate(
+        ("storage_state.json", "cookies.json", "Default/Cookies", "Default/Network/Cookies")
+    ):
+        prof_dir = tmp_path / f"prof_{idx}"
+        artifact_file = prof_dir / rel
+        artifact_file.parent.mkdir(parents=True, exist_ok=True)
+        artifact_file.write_text("", encoding="utf-8")
+        empty_check = PlaywrightNotebookLMGateway(user_data_dir=prof_dir).has_saved_session()
+        artifact_file.write_text('{"cookies": []}', encoding="utf-8")
+        nonempty_check = PlaywrightNotebookLMGateway(user_data_dir=prof_dir).has_saved_session()
+        session_checks[rel] = (not empty_check) and nonempty_check
+    wiring_context["session_checks"] = session_checks
+
+    # 5-6. Verify download_audio_and_transcript() via handle.audio_url and mock page fallback
+    url_artifact, audio_p, transcript_p, segs = _exercise_audio_downloads(empty_profile, tmp_path)
+    wiring_context["url_artifact"] = url_artifact
+    wiring_context["page_audio_path"] = audio_p
+    wiring_context["page_transcript_path"] = transcript_p
+    wiring_context["page_segments"] = segs
+
+
+@then(
+    "all three gateways should resolve to wired PlaywrightNotebookLMGateway instances "
+    "without Unconfigured errors"
+)
+def then_verify_default_wired_gateways_and_guards(wiring_context: dict[str, Any]) -> None:
+    default_app: NotebookBridgeUniversalApp = wiring_context["default_app"]
+    explicit_none_app: NotebookBridgeUniversalApp = wiring_context["explicit_none_app"]
+    partial_none_app: NotebookBridgeUniversalApp = wiring_context["partial_none_app"]
+    run_app_instance = wiring_context["run_app_instance"]
+
+    # Default auto-wiring creates shared PlaywrightNotebookLMGateway across all 3 attributes
+    assert isinstance(default_app._target_gateway, PlaywrightNotebookLMGateway)  # noqa: SLF001
+    assert isinstance(default_app._audio_gateway, PlaywrightNotebookLMGateway)  # noqa: SLF001
+    assert isinstance(
+        default_app._audio_download_gateway,  # noqa: SLF001
+        PlaywrightNotebookLMGateway,
+    )
+    assert default_app._target_gateway is default_app._audio_gateway  # noqa: SLF001
+    assert default_app._audio_gateway is default_app._audio_download_gateway  # noqa: SLF001
+
+    assert isinstance(run_app_instance, NotebookBridgeUniversalApp)
+    assert isinstance(run_app_instance._target_gateway, PlaywrightNotebookLMGateway)  # noqa: SLF001
+    assert isinstance(run_app_instance._audio_gateway, PlaywrightNotebookLMGateway)  # noqa: SLF001
+    assert isinstance(
+        run_app_instance._audio_download_gateway,  # noqa: SLF001
+        PlaywrightNotebookLMGateway,
+    )
+
+    # Explicit None preservation
+    assert explicit_none_app._target_gateway is None  # noqa: SLF001
+    assert explicit_none_app._audio_gateway is None  # noqa: SLF001
+    assert explicit_none_app._audio_download_gateway is None  # noqa: SLF001
+
+    assert partial_none_app._target_gateway is None  # noqa: SLF001
+    assert isinstance(partial_none_app._audio_gateway, PlaywrightNotebookLMGateway)  # noqa: SLF001
+    assert isinstance(
+        partial_none_app._audio_download_gateway,  # noqa: SLF001
+        PlaywrightNotebookLMGateway,
+    )
+
+    assert wiring_context["closable_gw_closed"] is True
+
+    # Unauthenticated guard assertions
+    assert wiring_context["unauth_has_session"] is False
+    assert wiring_context["chromium_launched"] is False
+    expected_guard = (
+        "NotebookLM session is not authenticated. "
+        "Run 'notebookbridge auth' or click 'Authenticate NotebookLM'."
+    )
+    guard_errors = wiring_context["guard_errors"]
+    assert set(guard_errors) == {
+        "select_notebook",
+        "upload_source",
+        "trigger_audio_overview",
+        "download_audio_and_transcript",
+    }
+    for msg in guard_errors.values():
+        assert msg == expected_guard
+
+    # Audio Studio surfaced session guard (NOT "Unconfigured")
+    studio_err = wiring_context["audio_studio_error"]
+    assert studio_err is not None
+    assert "not configured" not in studio_err.technical_summary.lower()
+    assert "not authenticated" in studio_err.technical_summary.lower()
+
+    assert (
+        "requires an authenticated NotebookLMGateway"
+        in wiring_context["explicit_none_target_error"]
+    )
+    assert all(wiring_context["session_checks"].values())
+
+    # AudioDownloadGatewayProtocol downloads via handle.audio_url
+    url_artifact = wiring_context["url_artifact"]
+    assert Path(url_artifact.audio_path).name == "art_url_261.mp3"
+    assert Path(url_artifact.transcript_path).name == "art_url_261_transcript.json"
+    assert Path(url_artifact.audio_path).read_bytes() == b"ID3-TEST-MP3-PAYLOAD"
+    loaded_transcript = json.loads(Path(url_artifact.transcript_path).read_text(encoding="utf-8"))
+    assert loaded_transcript["segments"] == []
+
+    # AudioDownloadGatewayProtocol downloads via selector fallback + transcript parsing
+    page_audio_path: Path = wiring_context["page_audio_path"]
+    page_transcript_path: Path = wiring_context["page_transcript_path"]
+    page_segments: list[TranscriptSegment] = wiring_context["page_segments"]
+    assert page_audio_path.name == "art_page_261.mp3"
+    assert page_transcript_path.name == "art_page_261_transcript.json"
+    assert page_audio_path.read_bytes() == b"ID3-SELECTOR-MP3"
+    assert len(page_segments) == 1
+    assert isinstance(page_segments[0], TranscriptSegment)
+    assert page_segments[0].speaker == "Host A"
+    assert page_segments[0].text == "Welcome to NotebookBridge."
+    transcript_json = json.loads(page_transcript_path.read_text(encoding="utf-8"))
+    assert transcript_json["segments"][0]["text"] == "Welcome to NotebookBridge."

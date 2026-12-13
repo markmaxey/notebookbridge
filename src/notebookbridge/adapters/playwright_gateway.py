@@ -2,23 +2,40 @@
 
 import contextlib
 import hashlib
+import json
 import os
 from collections.abc import Callable
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
+import httpx
 from playwright.sync_api import sync_playwright
 
 from notebookbridge.domain.audio_studio import (
     AudioGenerationState,
     AudioOverviewArtifactHandle,
     PodcastHostProfile,
+    TranscriptSegment,
 )
-from notebookbridge.domain.exceptions import InterfaceDriftError
+from notebookbridge.domain.exceptions import InterfaceDriftError, ValidationError
 from notebookbridge.domain.models import SourceDocument
 from notebookbridge.domain.protocols import NotebookLMGateway
 
 NOTEBOOKLM_BASE_URL = "https://notebooklm.google.com"
+
+_SESSION_ARTIFACT_NAMES: tuple[str, ...] = (
+    "storage_state.json",
+    "cookies.json",
+    "Default/Cookies",
+    "Default/Network/Cookies",
+)
+
+_UNAUTHENTICATED_SESSION_MSG = (
+    "NotebookLM session is not authenticated. "
+    "Run 'notebookbridge auth' or click 'Authenticate NotebookLM'."
+)
 
 SELECTOR_FALLBACKS: dict[str, tuple[str, ...]] = {
     "select_notebook": (
@@ -45,7 +62,47 @@ SELECTOR_FALLBACKS: dict[str, tuple[str, ...]] = {
         "button:has-text('Generate')",
         "div[role='textbox'][aria-label*='Prompt']",
     ),
+    "download_audio": (
+        "a[download][href*='audio']",
+        "button[aria-label*='Download']",
+        "button:has-text('Download')",
+        "audio source",
+    ),
 }
+
+
+def _atomic_write_bytes(dest: Path, data: bytes) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    temp_path = dest.parent / f"{dest.name}.tmp.{uuid4().hex}"
+    try:
+        with temp_path.open("wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        temp_path.replace(dest)
+    finally:
+        if temp_path.exists():
+            with contextlib.suppress(OSError):
+                temp_path.unlink()
+
+
+def _parse_transcript_segments(raw_segments: Any) -> list[TranscriptSegment]:  # noqa: ANN401
+    if not isinstance(raw_segments, list):
+        return []
+    parsed: list[TranscriptSegment] = []
+    for item in raw_segments:
+        if isinstance(item, TranscriptSegment):
+            parsed.append(item)
+        elif isinstance(item, dict):
+            parsed.append(
+                TranscriptSegment(
+                    speaker=str(item.get("speaker", "Host")),
+                    start_time_seconds=float(item.get("start_time_seconds", 0.0)),
+                    end_time_seconds=float(item.get("end_time_seconds", 0.0)),
+                    text=str(item.get("text", "")),
+                )
+            )
+    return parsed
 
 
 class PlaywrightNotebookLMGateway(NotebookLMGateway):
@@ -70,13 +127,28 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway):
         self._context: Any = None
         self._page: Any = None
 
-    def _get_page(self) -> Any:  # noqa: ANN401
+    def has_saved_session(self) -> bool:
+        """Return True when non-empty persisted Chromium session cookies exist on disk."""
+        for rel_path in _SESSION_ARTIFACT_NAMES:
+            candidate = self.user_data_dir / rel_path
+            if candidate.is_file() and candidate.stat().st_size > 0:
+                return True
+        return False
+
+    def _ensure_authenticated_or_page_factory(self) -> None:
+        if self.page_factory is None and not self.has_saved_session():
+            raise ValidationError(_UNAUTHENTICATED_SESSION_MSG)
+
+    def _get_page(self, *, require_session: bool = True) -> Any:  # noqa: ANN401
         if self._page is not None:
             return self._page
 
         if self.page_factory is not None:
             self._page = self.page_factory()
             return self._page
+
+        if require_session:
+            self._ensure_authenticated_or_page_factory()
 
         self.user_data_dir.mkdir(parents=True, exist_ok=True)
         self._playwright = sync_playwright().start()
@@ -137,7 +209,7 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway):
     def authenticate(self, *, timeout_ms: int = 120_000) -> bool:
         """Open NotebookLM, wait for authenticated selectors if headed, and persist session."""
         try:
-            page: Any = self._get_page()
+            page: Any = self._get_page(require_session=False)
             if hasattr(page, "goto"):
                 page.goto(NOTEBOOKLM_BASE_URL)
             if not self.headless and hasattr(page, "wait_for_selector"):
@@ -200,6 +272,70 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway):
             host_profile=host_profile,
             state=AudioGenerationState.IN_PROGRESS,
         )
+
+    def _download_audio_bytes(self, url: str) -> bytes:
+        try:
+            response = httpx.get(url, timeout=30.0, follow_redirects=True)
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            msg = f"Failed to download audio asset from {url}: {exc}"
+            raise ValidationError(msg) from exc
+        return response.content
+
+    def download_audio_and_transcript(
+        self,
+        handle: AudioOverviewArtifactHandle,
+        target_dir: Path,
+    ) -> tuple[Path, Path, list[TranscriptSegment]]:
+        """Download audio MP3 and structured JSON transcript into target_dir atomically."""
+        self._ensure_authenticated_or_page_factory()
+
+        resolved_dir = Path(target_dir)
+        resolved_dir.mkdir(parents=True, exist_ok=True)
+
+        audio_bytes: bytes | None = None
+        segments: list[TranscriptSegment] = []
+
+        if handle.audio_url and handle.audio_url.startswith(("http://", "https://")):
+            audio_bytes = self._download_audio_bytes(handle.audio_url)
+        else:
+            page: Any = self._get_page()
+            segments = _parse_transcript_segments(getattr(page, "transcript_segments", None))
+            if hasattr(page, "locator"):
+                _, loc = self._resolve_selector(page, "download_audio")
+                download_url: str | None = None
+                if hasattr(loc, "get_attribute"):
+                    for attr_name in ("href", "src"):
+                        attr_val = loc.get_attribute(attr_name)
+                        if isinstance(attr_val, str) and attr_val.startswith(
+                            ("http://", "https://")
+                        ):
+                            download_url = attr_val
+                            break
+                if download_url is not None:
+                    audio_bytes = self._download_audio_bytes(download_url)
+                else:
+                    page_audio = getattr(page, "audio_bytes", None)
+                    if isinstance(page_audio, bytes):
+                        audio_bytes = page_audio
+                    elif hasattr(loc, "click"):
+                        loc.click()
+
+        audio_path = resolved_dir / f"{handle.artifact_id}.mp3"
+        transcript_path = resolved_dir / f"{handle.artifact_id}_transcript.json"
+
+        _atomic_write_bytes(audio_path, audio_bytes if audio_bytes is not None else b"")
+        transcript_payload = {
+            "artifact_id": handle.artifact_id,
+            "notebook_id": handle.notebook_id,
+            "audio_url": handle.audio_url,
+            "segments": [asdict(seg) for seg in segments],
+        }
+        _atomic_write_bytes(
+            transcript_path,
+            json.dumps(transcript_payload, indent=2).encode("utf-8"),
+        )
+        return audio_path, transcript_path, segments
 
 
 PlaywrightGateway = PlaywrightNotebookLMGateway
