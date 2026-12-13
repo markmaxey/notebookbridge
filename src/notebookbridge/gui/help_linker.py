@@ -147,7 +147,7 @@ class HelpLinker:
         if explicit_match is not None:
             return explicit_match
 
-        anchor_slug = anchor.lower()
+        anchor_slug = _slugify_heading(anchor)
         anchor_tokens = _tokenize_text(anchor)
 
         matchers: list[Callable[[_HeadingInfo], bool]] = [

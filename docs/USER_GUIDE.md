@@ -4,18 +4,18 @@ Welcome to the **NotebookBridge: Universal Knowledge Ingestion Software Factory*
 
 ---
 
-## 📋 Table of Contents
+## Table of Contents
 1. [Overview & Core v3.3.0 Capabilities](#overview--core-v330-capabilities)
 2. [Installation Guide](#installation-guide)
 3. [Architecture Overview & Package Boundaries](#architecture-overview--package-boundaries)
-4. [Affinity 1: Setup & Presets](#affinity-1-setup--presets)
+4. [1. Setup & Presets](#1-setup--presets)
    - [Gated Authentication & Browser Session Setup (`gated-auth`)](#gated-authentication--browser-session-setup)
-5. [Affinity 2: Sources & Discovery](#affinity-2-sources--discovery)
-6. [Affinity 3: Process & Targets](#affinity-3-process--targets)
-7. [Affinity 4: Audio Studio](#affinity-4-audio-studio)
-8. [Affinity 5: Monitor & Extract](#affinity-5-monitor--extract)
+5. [2. Sources & Discovery](#2-sources--discovery)
+6. [3. Process & Targets](#3-process--targets)
+7. [4. Audio Studio](#4-audio-studio)
+8. [5. Monitor & Extract](#5-monitor--extract)
    - [Obsidian & Logseq Vault Export (`obsidian-vault-export`)](#obsidian--logseq-vault-export)
-9. [Affinity 6: State, Settings & Diagnostics](#affinity-6-state-settings--diagnostics)
+9. [6. State, Settings & Diagnostics](#6-state-settings--diagnostics)
    - [State Storage & State Inspector (`state-storage`)](#state-storage--state-inspector)
    - [Troubleshooting Sync Errors & Support Bundles (`troubleshooting-sync`)](#troubleshooting-sync-errors--support-bundles)
    - [Preflight Health Checks & Auth Diagnostics (`preflight-health-checks`)](#preflight-health-checks--auth-diagnostics)
@@ -24,7 +24,7 @@ Welcome to the **NotebookBridge: Universal Knowledge Ingestion Software Factory*
 
 ---
 
-## 🚀 Overview & Core v3.3.0 Capabilities
+## Overview & Core v3.3.0 Capabilities
 
 NotebookBridge is an automated, fault-tolerant, idempotent pipeline that aligns every CLI command and Universal Flet GUI workspace around **6 functional affinities** defined in [`WorkspaceName`](../src/notebookbridge/gui/state.py):
 
@@ -39,7 +39,7 @@ NotebookBridge is an automated, fault-tolerant, idempotent pipeline that aligns 
 
 ---
 
-## 📦 Installation Guide
+## Installation Guide
 
 ### Windows, macOS & Linux Packages / Standalone Executables
 Download the latest release assets from [GitHub Releases](https://github.com/markmaxey/notebookbridge/releases):
@@ -72,7 +72,7 @@ uv run playwright install chromium
 
 ---
 
-## 🏗️ Architecture Overview & Package Boundaries
+## Architecture Overview & Package Boundaries
 
 All package modules live under [../src/notebookbridge/](../src/notebookbridge/):
 
@@ -117,6 +117,7 @@ uv run notebookbridge gui --mobile
 - **Team Vault & Accounts tab**: Store encrypted IMAP/target credentials in the local `EncryptedVault` and manage multiple NotebookLM profiles.
 
 <a id="gated-auth"></a>
+
 ### Gated Authentication & Browser Session Setup
 
 NotebookBridge handles two forms of authentication without storing plaintext passwords in source code:
@@ -208,6 +209,7 @@ uv run notebookbridge web-dashboard --host 127.0.0.1 --port 8000 --no-browser
 ```
 
 <a id="obsidian-vault-export"></a>
+
 ### Obsidian & Logseq Vault Export
 
 All extracted and compacted documents can be exported to a local Markdown archive folder (default `~/NotebookLM_Archives/` or `./extracted_sources`) formatted with YAML front matter, sanitized filenames, and `[[Source Title]]` wikilinks.
@@ -233,6 +235,7 @@ uv run notebookbridge extract-notebook \
 **Tabs:** `State Inspector` · `Settings & Overrides` · `Preflight & Diagnostics`
 
 <a id="state-storage"></a>
+
 ### State Storage & State Inspector
 
 NotebookBridge tracks every ingested document idempotently using SHA-256 `ContentHash` digests inside an atomic JSON repository (`state.json`, managed by [`AtomicJsonStateRepository`](../src/notebookbridge/adapters/atomic_json_state.py)).
@@ -255,6 +258,7 @@ uv run notebookbridge sync-state \
 ```
 
 <a id="troubleshooting-sync"></a>
+
 ### Troubleshooting Sync Errors & Support Bundles
 
 Every GUI workspace renders a persistent global error banner powered by [`FriendlyErrorTranslator`](../src/notebookbridge/gui/state.py) (with **Clear Error** dismissal) that scrubs PII before displaying guidance.
@@ -273,6 +277,7 @@ uv run notebookbridge bug-report \
 Attach the generated `bug_report.md` or `diagnostics.zip` when opening an issue at [GitHub Issues](https://github.com/markmaxey/notebookbridge/issues).
 
 <a id="preflight-health-checks"></a>
+
 ### Preflight Health Checks & Auth Diagnostics
 
 Before executing large ingestion batches, verify environment health, free disk space, and browser authentication status.
@@ -294,7 +299,7 @@ uv run notebookbridge auth --user-data-dir ~/.config/notebooklm/playwright --tim
 
 ---
 
-## 🧩 3rd-Party Dependencies & Consuming Target Tools
+## 3rd-Party Dependencies & Consuming Target Tools
 
 ### Runtime & Optional Dependencies ([../pyproject.toml](../pyproject.toml))
 
@@ -319,7 +324,7 @@ uv run notebookbridge auth --user-data-dir ~/.config/notebooklm/playwright --tim
 
 ---
 
-## ⚖️ Security, Privacy & Legal Compliance
+## Security, Privacy & Legal Compliance
 
 - **Local-First Privacy**: Credentials, raw document text, and session cookies remain strictly on your machine.
 - **PII Scrubbing**: `sanitize_pii()` scrubs email addresses, authorization tokens, passwords, and home paths before saving diagnostic bundles or GitHub bug reports.

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -70,6 +72,41 @@ def when_auditing_cli_and_workspaces(docs_context: dict[str, Any]) -> None:
     docs_context["expected_workspaces"] = [ws.value for ws in WorkspaceName]
 
 
+def _github_heading_slug(heading_text: str) -> str:
+    cleaned = re.sub(r"<[^>]+>", "", heading_text).strip().lower()
+    cleaned = re.sub(r"[^\w\s-]", "", cleaned)
+    return cleaned.replace(" ", "-")
+
+
+def _collect_markdown_anchors(markdown_text: str) -> set[str]:
+    anchors: set[str] = set()
+    slug_counts: Counter[str] = Counter()
+    in_code_block = False
+
+    for line in markdown_text.splitlines():
+        if line.strip().startswith("```"):
+            in_code_block = not in_code_block
+            continue
+        if in_code_block:
+            continue
+
+        for explicit_id in re.findall(
+            r"""<a\s+[^>]*id\s*=\s*["']([^"']+)["']""",
+            line,
+            re.IGNORECASE,
+        ):
+            anchors.add(explicit_id.lower())
+
+        heading_match = re.match(r"^#{1,6}\s+(.+?)\s*$", line)
+        if heading_match:
+            base_slug = _github_heading_slug(heading_match.group(1))
+            count = slug_counts[base_slug]
+            slug_counts[base_slug] += 1
+            anchors.add(base_slug if count == 0 else f"{base_slug}-{count}")
+
+    return anchors
+
+
 @then(
     "all 8 real CLI subcommands and all 6 GUI workspaces should be documented "
     "by functional affinity with zero phantom commands"
@@ -106,6 +143,12 @@ def then_verify_subcommands_workspaces_and_no_phantoms(
         for phantom in PHANTOM_CLI_COMMANDS:
             assert phantom not in lowered, (
                 f"{doc_name} still contains phantom CLI command '{phantom}'"
+            )
+
+        valid_anchors = _collect_markdown_anchors(content)
+        for target_anchor in re.findall(r"\]\(#([^)]+)\)", content):
+            assert target_anchor.lower() in valid_anchors, (
+                f"{doc_name} has broken internal anchor '#{target_anchor}'"
             )
 
 
