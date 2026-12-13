@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import http.server
 import inspect
 import json
@@ -468,10 +469,103 @@ def _exercise_unauthenticated_guards(
     return unauth_gw.has_saved_session(), chromium_launched, guard_errors
 
 
+class _DualSelectorFakeLocator:
+    def __init__(
+        self,
+        match_count: int,
+        *,
+        src: str | None = None,
+        href: str | None = None,
+        on_click: Callable[[], None] | None = None,
+    ) -> None:
+        self._count = match_count
+        self._src = src
+        self._href = href
+        self._on_click = on_click
+
+    def count(self) -> int:
+        return self._count
+
+    def get_attribute(self, name: str) -> str | None:
+        if name == "src":
+            return self._src
+        if name == "href":
+            return self._href
+        return None
+
+    def click(self) -> None:
+        if self._on_click is not None:
+            self._on_click()
+
+
+def _exercise_button_expect_download(empty_profile: Path, tmp_path: Path) -> dict[str, Any]:
+    dl_temp_file = tmp_path / "browser_download.mp3"
+    dl_temp_file.write_bytes(b"ID3-EXPECT-DOWNLOAD-MP3")
+
+    class _FakeDownload:
+        def __init__(self, path_obj: Path) -> None:
+            self._path = path_obj
+
+        def path(self) -> Path:
+            return self._path
+
+    class _FakeDownloadInfo:
+        def __init__(self, path_obj: Path) -> None:
+            self.value = _FakeDownload(path_obj)
+
+    class _FakeButtonExpectDownloadPage:
+        def __init__(self, dl_file: Path) -> None:
+            self._dl_file = dl_file
+            self.clicked = False
+
+        def locator(self, selector: str) -> _DualSelectorFakeLocator:
+            if selector == "button[aria-label*='Download']":
+                return _DualSelectorFakeLocator(1, on_click=self._handle_click)
+            return _DualSelectorFakeLocator(0)
+
+        def _handle_click(self) -> None:
+            self.clicked = True
+
+        @contextlib.contextmanager
+        def expect_download(self) -> Any:
+            yield _FakeDownloadInfo(self._dl_file)
+
+    btn_gw = PlaywrightNotebookLMGateway(
+        user_data_dir=empty_profile,
+        page_factory=lambda: _FakeButtonExpectDownloadPage(dl_temp_file),
+    )
+    btn_handle = AudioOverviewArtifactHandle(
+        artifact_id="art_btn_261",
+        notebook_id="nb_261",
+        host_profile=PodcastHostProfile(focus_prompt="Button download test"),
+        state=AudioGenerationState.COMPLETED,
+        audio_url=None,
+    )
+    btn_audio_p, _, _ = btn_gw.download_audio_and_transcript(btn_handle, tmp_path / "out_btn")
+
+    empty_dl_file = tmp_path / "empty_download.mp3"
+    empty_dl_file.write_bytes(b"")
+    empty_btn_gw = PlaywrightNotebookLMGateway(
+        user_data_dir=empty_profile,
+        page_factory=lambda: _FakeButtonExpectDownloadPage(empty_dl_file),
+    )
+    empty_btn_error = ""
+    try:
+        empty_btn_gw.download_audio_and_transcript(btn_handle, tmp_path / "out_empty_btn")
+    except ValidationError as exc:
+        empty_btn_error = str(exc)
+
+    return {
+        "btn_audio_path": btn_audio_p,
+        "empty_btn_error": empty_btn_error,
+        "empty_btn_out_exists": (tmp_path / "out_empty_btn" / "art_btn_261.mp3").exists(),
+    }
+
+
 def _exercise_audio_downloads(
     empty_profile: Path,
     tmp_path: Path,
-) -> tuple[Any, Path, Path, list[TranscriptSegment]]:
+) -> dict[str, Any]:
     audio_bytes = b"ID3-TEST-MP3-PAYLOAD"
     server, port = _start_audio_http_server(audio_bytes)
     try:
@@ -496,19 +590,13 @@ def _exercise_audio_downloads(
     server2, port2 = _start_audio_http_server(b"ID3-SELECTOR-MP3")
     try:
         downloaded_url = f"http://127.0.0.1:{port2}/selector_audio.mp3"
+        button_clicked = False
 
-        class _FakeLocator:
-            def __init__(self, match_count: int, href: str | None = None) -> None:
-                self._count = match_count
-                self._href = href
+        def _mark_button_clicked() -> None:
+            nonlocal button_clicked
+            button_clicked = True
 
-            def count(self) -> int:
-                return self._count
-
-            def get_attribute(self, name: str) -> str | None:
-                return self._href if name == "href" else None
-
-        class _FakeAudioPage:
+        class _FakeAudioAndButtonPage:
             def __init__(self) -> None:
                 self.transcript_segments = [
                     {
@@ -519,14 +607,17 @@ def _exercise_audio_downloads(
                     }
                 ]
 
-            def locator(self, selector: str) -> _FakeLocator:
-                if selector == SELECTOR_FALLBACKS["download_audio"][1]:
-                    return _FakeLocator(1, href=downloaded_url)
-                return _FakeLocator(0)
+            def locator(self, selector: str) -> _DualSelectorFakeLocator:
+                # DOM contains BOTH a Download <button> (no href/src) AND <audio><source src="...">
+                if selector == "audio source":
+                    return _DualSelectorFakeLocator(1, src=downloaded_url)
+                if selector == "button[aria-label*='Download']":
+                    return _DualSelectorFakeLocator(1, on_click=_mark_button_clicked)
+                return _DualSelectorFakeLocator(0)
 
         page_gw = PlaywrightNotebookLMGateway(
             user_data_dir=empty_profile,
-            page_factory=_FakeAudioPage,
+            page_factory=_FakeAudioAndButtonPage,
         )
         page_handle = AudioOverviewArtifactHandle(
             artifact_id="art_page_261",
@@ -542,7 +633,15 @@ def _exercise_audio_downloads(
         server2.shutdown()
         server2.server_close()
 
-    return url_artifact, audio_p, transcript_p, segs
+    result: dict[str, Any] = {
+        "url_artifact": url_artifact,
+        "page_audio_path": audio_p,
+        "page_transcript_path": transcript_p,
+        "page_segments": segs,
+        "button_clicked_when_audio_present": button_clicked,
+    }
+    result.update(_exercise_button_expect_download(empty_profile, tmp_path))
+    return result
 
 
 @when("inspecting the app default target_gateway, audio_gateway, and audio_download_gateway")
@@ -615,12 +714,9 @@ def when_inspect_default_wired_gateways(
         session_checks[rel] = (not empty_check) and nonempty_check
     wiring_context["session_checks"] = session_checks
 
-    # 5-6. Verify download_audio_and_transcript() via handle.audio_url and mock page fallback
-    url_artifact, audio_p, transcript_p, segs = _exercise_audio_downloads(empty_profile, tmp_path)
-    wiring_context["url_artifact"] = url_artifact
-    wiring_context["page_audio_path"] = audio_p
-    wiring_context["page_transcript_path"] = transcript_p
-    wiring_context["page_segments"] = segs
+    # 5-7. Verify download_audio_and_transcript() via handle.audio_url, audio/button DOM,
+    # and expect_download()
+    wiring_context.update(_exercise_audio_downloads(empty_profile, tmp_path))
 
 
 @then(
@@ -702,7 +798,15 @@ def then_verify_default_wired_gateways_and_guards(wiring_context: dict[str, Any]
     loaded_transcript = json.loads(Path(url_artifact.transcript_path).read_text(encoding="utf-8"))
     assert loaded_transcript["segments"] == []
 
-    # AudioDownloadGatewayProtocol downloads via selector fallback + transcript parsing
+    # AudioDownloadGatewayProtocol selector order & dual audio/button DOM behavior
+    dl_selectors = SELECTOR_FALLBACKS["download_audio"]
+    assert dl_selectors.index("audio source") < dl_selectors.index("button[aria-label*='Download']")
+    assert dl_selectors.index("audio[src]") < dl_selectors.index("button[aria-label*='Download']")
+    assert dl_selectors.index("a[download][href]") < dl_selectors.index(
+        "button[aria-label*='Download']"
+    )
+    assert wiring_context["button_clicked_when_audio_present"] is False
+
     page_audio_path: Path = wiring_context["page_audio_path"]
     page_transcript_path: Path = wiring_context["page_transcript_path"]
     page_segments: list[TranscriptSegment] = wiring_context["page_segments"]
@@ -715,3 +819,9 @@ def then_verify_default_wired_gateways_and_guards(wiring_context: dict[str, Any]
     assert page_segments[0].text == "Welcome to NotebookBridge."
     transcript_json = json.loads(page_transcript_path.read_text(encoding="utf-8"))
     assert transcript_json["segments"][0]["text"] == "Welcome to NotebookBridge."
+
+    # Button-only expect_download() capture & empty-download rejection
+    btn_audio_path: Path = wiring_context["btn_audio_path"]
+    assert btn_audio_path.read_bytes() == b"ID3-EXPECT-DOWNLOAD-MP3"
+    assert "yielded no audio URL or download bytes" in wiring_context["empty_btn_error"]
+    assert wiring_context["empty_btn_out_exists"] is False

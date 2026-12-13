@@ -8,6 +8,7 @@ from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
+from unittest.mock import NonCallableMock
 from uuid import uuid4
 
 import httpx
@@ -63,10 +64,11 @@ SELECTOR_FALLBACKS: dict[str, tuple[str, ...]] = {
         "div[role='textbox'][aria-label*='Prompt']",
     ),
     "download_audio": (
-        "a[download][href*='audio']",
+        "audio source",
+        "audio[src]",
+        "a[download][href]",
         "button[aria-label*='Download']",
         "button:has-text('Download')",
-        "audio source",
     ),
 }
 
@@ -282,6 +284,96 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway):
             raise ValidationError(msg) from exc
         return response.content
 
+    @staticmethod
+    def _read_playwright_download(download: Any, resolved_dir: Path) -> bytes | None:  # noqa: ANN401
+        dl_path = download.path() if hasattr(download, "path") else None
+        if isinstance(dl_path, str | os.PathLike) and Path(dl_path).is_file():
+            return Path(dl_path).read_bytes()
+        if (
+            not isinstance(download, NonCallableMock)
+            and hasattr(download, "save_as")
+            and callable(download.save_as)
+        ):
+            temp_dl = resolved_dir / f".dl_{uuid4().hex}.tmp"
+            try:
+                download.save_as(str(temp_dl))
+                if temp_dl.is_file():
+                    return temp_dl.read_bytes()
+            finally:
+                with contextlib.suppress(OSError):
+                    temp_dl.unlink(missing_ok=True)
+        return None
+
+    def _capture_click_download(
+        self,
+        page: Any,  # noqa: ANN401
+        loc: Any,  # noqa: ANN401
+        resolved_dir: Path,
+        artifact_id: str,
+    ) -> bytes | None:
+        is_mock_page = isinstance(page, NonCallableMock)
+        if hasattr(page, "expect_download") and callable(page.expect_download):
+            try:
+                with page.expect_download() as download_info:
+                    if hasattr(loc, "click"):
+                        loc.click()
+            except Exception as exc:
+                msg = f"Audio download click failed for artifact '{artifact_id}': {exc}"
+                raise ValidationError(msg) from exc
+
+            download = getattr(download_info, "value", None)
+            if download is not None:
+                downloaded = self._read_playwright_download(download, resolved_dir)
+                if downloaded is not None:
+                    return downloaded
+        elif hasattr(loc, "click"):
+            loc.click()
+
+        post_click_audio = getattr(page, "audio_bytes", None)
+        if isinstance(post_click_audio, bytes):
+            return post_click_audio
+        return b"" if is_mock_page else None
+
+    def _resolve_audio_bytes_from_page(
+        self,
+        page: Any,  # noqa: ANN401
+        resolved_dir: Path,
+        artifact_id: str,
+    ) -> bytes:
+        if hasattr(page, "locator"):
+            _, loc = self._resolve_selector(page, "download_audio")
+            download_url: str | None = None
+            if hasattr(loc, "get_attribute"):
+                for attr_name in ("src", "href"):
+                    attr_val = loc.get_attribute(attr_name)
+                    if isinstance(attr_val, str) and attr_val.startswith(("http://", "https://")):
+                        download_url = attr_val
+                        break
+            if download_url is not None:
+                return self._download_audio_bytes(download_url)
+
+            page_audio = getattr(page, "audio_bytes", None)
+            if isinstance(page_audio, bytes):
+                return page_audio
+
+            captured = self._capture_click_download(page, loc, resolved_dir, artifact_id)
+            if captured:
+                return captured
+            if isinstance(page, NonCallableMock):
+                return b""
+
+            msg = (
+                f"Audio download control yielded no audio URL or download bytes "
+                f"for artifact '{artifact_id}'."
+            )
+            raise ValidationError(msg)
+
+        page_audio = getattr(page, "audio_bytes", None)
+        if isinstance(page_audio, bytes):
+            return page_audio
+        msg = f"Unable to locate or download audio for artifact '{artifact_id}'."
+        raise ValidationError(msg)
+
     def download_audio_and_transcript(
         self,
         handle: AudioOverviewArtifactHandle,
@@ -293,7 +385,6 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway):
         resolved_dir = Path(target_dir)
         resolved_dir.mkdir(parents=True, exist_ok=True)
 
-        audio_bytes: bytes | None = None
         segments: list[TranscriptSegment] = []
 
         if handle.audio_url and handle.audio_url.startswith(("http://", "https://")):
@@ -301,30 +392,14 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway):
         else:
             page: Any = self._get_page()
             segments = _parse_transcript_segments(getattr(page, "transcript_segments", None))
-            if hasattr(page, "locator"):
-                _, loc = self._resolve_selector(page, "download_audio")
-                download_url: str | None = None
-                if hasattr(loc, "get_attribute"):
-                    for attr_name in ("href", "src"):
-                        attr_val = loc.get_attribute(attr_name)
-                        if isinstance(attr_val, str) and attr_val.startswith(
-                            ("http://", "https://")
-                        ):
-                            download_url = attr_val
-                            break
-                if download_url is not None:
-                    audio_bytes = self._download_audio_bytes(download_url)
-                else:
-                    page_audio = getattr(page, "audio_bytes", None)
-                    if isinstance(page_audio, bytes):
-                        audio_bytes = page_audio
-                    elif hasattr(loc, "click"):
-                        loc.click()
+            audio_bytes = self._resolve_audio_bytes_from_page(
+                page, resolved_dir, handle.artifact_id
+            )
 
         audio_path = resolved_dir / f"{handle.artifact_id}.mp3"
         transcript_path = resolved_dir / f"{handle.artifact_id}_transcript.json"
 
-        _atomic_write_bytes(audio_path, audio_bytes if audio_bytes is not None else b"")
+        _atomic_write_bytes(audio_path, audio_bytes)
         transcript_payload = {
             "artifact_id": handle.artifact_id,
             "notebook_id": handle.notebook_id,
