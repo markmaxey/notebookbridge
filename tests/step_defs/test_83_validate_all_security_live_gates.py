@@ -2,18 +2,19 @@
 
 from __future__ import annotations
 
+import ast
+import importlib
 import subprocess
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
+import pytest
 from pytest_bdd import given, scenario, then, when
 
+import notebookbridge
 from notebookbridge.services.ast_security_service import ASTSecurityService
 from notebookbridge.services.ci_security_gate import CISecurityGate
 from notebookbridge.services.cve_audit_service import CVEAuditService
-
-if TYPE_CHECKING:
-    import pytest
 
 FEATURE_FILE = "../features/83_validate_all_security_live_gates.feature"
 
@@ -24,6 +25,23 @@ FEATURE_FILE = "../features/83_validate_all_security_live_gates.feature"
 )
 def test_validate_all_executes_real_pip_audit_and_bandit_scans() -> None:
     """Scenario 1: Real pip-audit + ASTSecurityService + bandit gates via CISecurityGate."""
+
+
+@scenario(
+    FEATURE_FILE,
+    "Executing validate_all.sh --live runs unmocked Google NotebookLM canary probes "
+    "without MagicMock",
+)
+def test_validate_all_live_runs_unmocked_canary_probes() -> None:
+    """Scenario 2: Unmocked PlaywrightNotebookLMGateway live probes fail closed when unauth."""
+
+
+@scenario(
+    FEATURE_FILE,
+    "Executing validate_all.sh --live includes published release package availability verification",
+)
+def test_validate_all_live_includes_published_package_probe() -> None:
+    """Scenario 3: validate_all.sh --live executes dynamic-version published package probe."""
 
 
 @given(
@@ -213,3 +231,207 @@ def then_real_security_evaluations_enforce_gates(context: dict[str, Any]) -> Non
     assert "run_project_security_scan" in ci_yml_text
     assert "gate.evaluate_vulnerabilities()" not in ci_yml_text
     assert "offline_cve_warn_only=False" in ci_yml_text
+
+
+def _scan_live_probe_ast(probe_source: str) -> tuple[list[str], list[ast.Call]]:
+    tree = ast.parse(probe_source)
+    magic_mock_refs: list[str] = []
+    gateway_calls: list[ast.Call] = []
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import | ast.ImportFrom):
+            magic_mock_refs.extend(alias.name for alias in node.names if "MagicMock" in alias.name)
+        elif isinstance(node, ast.Name) and node.id == "MagicMock":
+            magic_mock_refs.append("Name:MagicMock")
+        elif isinstance(node, ast.Attribute) and node.attr == "MagicMock":
+            magic_mock_refs.append("Attr:MagicMock")
+        elif (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "PlaywrightNotebookLMGateway"
+        ):
+            gateway_calls.append(node)
+
+    return magic_mock_refs, gateway_calls
+
+
+@given(
+    "the live probe module tests/e2e/smoke/test_notebooklm_live_probe.py "
+    "and scripts/validate_all.sh",
+    target_fixture="live_probe_context",
+)
+def given_live_probe_module_and_validate_script(tmp_path: Path) -> dict[str, Any]:
+    return {
+        "probe_path": Path("tests/e2e/smoke/test_notebooklm_live_probe.py"),
+        "validate_sh": Path("scripts/validate_all.sh"),
+        "smoke_fixtures_dir": Path("tests/e2e/smoke/fixtures"),
+        "empty_user_data_dir": tmp_path / "empty_playwright_profile",
+        "tmp_path": tmp_path,
+    }
+
+
+@when("inspecting live probe execution under NOTEBOOKLM_LIVE_SMOKE=true")
+def when_inspecting_live_probe_execution(
+    live_probe_context: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    probe_source = live_probe_context["probe_path"].read_text(encoding="utf-8")
+    magic_mock_refs, gateway_calls = _scan_live_probe_ast(probe_source)
+
+    live_probe_context["probe_source"] = probe_source
+    live_probe_context["magic_mock_refs"] = magic_mock_refs
+    live_probe_context["gateway_calls"] = gateway_calls
+    live_probe_context["gateway_page_factory_kwargs"] = [
+        kw.arg for call in gateway_calls for kw in call.keywords if kw.arg == "page_factory"
+    ]
+
+    empty_dir: Path = live_probe_context["empty_user_data_dir"]
+    empty_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("NOTEBOOKLM_LIVE_SMOKE", "true")
+    monkeypatch.setenv("NOTEBOOKLM_LIVE_MULTI_SOURCE", "true")
+    monkeypatch.setenv("NOTEBOOKLM_USER_DATA_DIR", str(empty_dir))
+
+    live_probe_mod = importlib.import_module("tests.e2e.smoke.test_notebooklm_live_probe")
+    live_probe_mod = importlib.reload(live_probe_mod)
+
+    single_ctx: dict[str, Any] = {"tmp_dir": live_probe_context["tmp_path"]}
+    live_probe_mod.given_live_env(single_ctx)
+    live_probe_context["single_env_enabled"] = single_ctx.get("enabled")
+
+    multi_ctx: dict[str, Any] = {"tmp_dir": live_probe_context["tmp_path"]}
+    live_probe_mod.given_live_multi_source_env(multi_ctx)
+    live_probe_context["multi_env_enabled"] = multi_ctx.get("enabled")
+
+    fixtures_dir: Path = live_probe_context["smoke_fixtures_dir"]
+    live_probe_context["single_failure_msg"] = _capture_fail_closed(
+        live_probe_mod.when_executing_live_probe,
+        single_ctx,
+        fixtures_dir,
+        enabled=not magic_mock_refs,
+    )
+    live_probe_context["multi_failure_msg"] = _capture_fail_closed(
+        live_probe_mod.when_uploading_multi_source_payload,
+        multi_ctx,
+        fixtures_dir,
+        enabled=not magic_mock_refs,
+    )
+
+
+def _capture_fail_closed(
+    fn: Any,
+    ctx: dict[str, Any],
+    fixtures_dir: Path,
+    *,
+    enabled: bool,
+) -> str:
+    if not enabled:
+        return ""
+    try:
+        fn(ctx, fixtures_dir)
+    except pytest.fail.Exception as exc:
+        return str(exc)
+    return ""
+
+
+@then(
+    "test_notebooklm_live_probe.py should instantiate real PlaywrightNotebookLMGateway "
+    "without MagicMock page factories"
+)
+def then_live_probe_uses_real_gateway_without_magic_mock(
+    live_probe_context: dict[str, Any],
+) -> None:
+    assert live_probe_context["magic_mock_refs"] == []
+    assert "MagicMock" not in live_probe_context["probe_source"]
+    assert len(live_probe_context["gateway_calls"]) >= 2
+    assert live_probe_context["gateway_page_factory_kwargs"] == []
+    assert live_probe_context["single_env_enabled"] is True
+    assert live_probe_context["multi_env_enabled"] is True
+    assert "notebookbridge auth" in live_probe_context["single_failure_msg"]
+    assert "notebookbridge auth" in live_probe_context["multi_failure_msg"]
+
+
+@given(
+    "scripts/validate_all.sh and tests/e2e/smoke/test_published_packages_probe.py",
+    target_fixture="published_probe_context",
+)
+def given_validate_script_and_published_probe() -> dict[str, Any]:
+    return {
+        "validate_sh": Path("scripts/validate_all.sh"),
+        "published_probe": Path("tests/e2e/smoke/test_published_packages_probe.py"),
+    }
+
+
+@when("inspecting --live execution and version resolution in test_published_packages_probe.py")
+def when_inspecting_live_published_probe_and_version(
+    published_probe_context: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    validate_sh_text = published_probe_context["validate_sh"].read_text(encoding="utf-8")
+    probe_source = published_probe_context["published_probe"].read_text(encoding="utf-8")
+
+    published_probe_mod = importlib.import_module("tests.e2e.smoke.test_published_packages_probe")
+    published_probe_mod = importlib.reload(published_probe_mod)
+
+    recorded_calls: list[dict[str, Any]] = []
+
+    def _fake_verify_published_assets(
+        repo: str = "markmaxey/notebookbridge",
+        tag: str = "",
+        mock_mode: bool = False,  # noqa: FBT001, FBT002
+    ) -> dict[str, Any]:
+        recorded_calls.append({"repo": repo, "tag": tag, "mock_mode": mock_mode})
+        return {
+            "status": "ok",
+            "repo": repo,
+            "tag": tag,
+            "assets": [
+                {"name": "pkg-a.whl", "available": True, "status": 200},
+                {"name": "pkg-b.deb", "available": True, "status": 200},
+                {"name": "pkg-c.rpm", "available": True, "status": 200},
+                {"name": "sbom.spdx.json", "available": True, "status": 200},
+            ],
+        }
+
+    monkeypatch.setattr(
+        published_probe_mod,
+        "verify_published_assets",
+        _fake_verify_published_assets,
+    )
+    monkeypatch.delenv("NOTEBOOKLM_RELEASE_TAG", raising=False)
+    monkeypatch.setenv("NOTEBOOKLM_CHECK_PUBLISHED", "true")
+
+    published_probe_mod.test_published_packages_probe_mock_mode()
+    published_probe_mod.test_published_packages_probe_live()
+
+    monkeypatch.setenv("NOTEBOOKLM_RELEASE_TAG", "v9.9.9")
+    published_probe_mod.test_published_packages_probe_live()
+
+    live_section = validate_sh_text.split('if [ "$RUN_LIVE" = true ]; then', maxsplit=1)[-1]
+    published_probe_context["validate_sh_live_section"] = live_section
+    published_probe_context["probe_source"] = probe_source
+    published_probe_context["recorded_calls"] = recorded_calls
+
+
+@then(
+    "validate_all.sh --live should execute test_published_packages_probe.py "
+    "using the live package version instead of hardcoded v3.0.0"
+)
+def then_validate_all_live_executes_dynamic_published_probe(
+    published_probe_context: dict[str, Any],
+) -> None:
+    expected_tag = f"v{notebookbridge.__version__}"
+    probe_source: str = published_probe_context["probe_source"]
+    assert "v3.0.0" not in probe_source
+
+    recorded_calls: list[dict[str, Any]] = published_probe_context["recorded_calls"]
+    assert len(recorded_calls) == 3
+    assert recorded_calls[0]["tag"] == expected_tag
+    assert recorded_calls[0]["mock_mode"] is True
+    assert recorded_calls[1]["tag"] == expected_tag
+    assert recorded_calls[1]["mock_mode"] is False
+    assert recorded_calls[2]["tag"] == "v9.9.9"
+    assert recorded_calls[2]["mock_mode"] is False
+
+    live_section: str = published_probe_context["validate_sh_live_section"]
+    assert "NOTEBOOKLM_CHECK_PUBLISHED=true" in live_section
+    assert "tests/e2e/smoke/test_published_packages_probe.py" in live_section
