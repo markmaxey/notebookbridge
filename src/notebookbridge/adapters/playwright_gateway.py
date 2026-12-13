@@ -1,6 +1,8 @@
 """Playwright infrastructure adapter implementing NotebookLMGateway protocol."""
 
+import contextlib
 import hashlib
+import os
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -51,14 +53,21 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway):
 
     def __init__(
         self,
-        user_data_dir: str | Path = "~/.config/notebooklm/playwright",
+        user_data_dir: str | Path | None = None,
         *,
         headless: bool = True,
         page_factory: Callable[[], Any] | None = None,
     ) -> None:
-        self.user_data_dir = Path(user_data_dir).expanduser()
+        resolved_dir = (
+            user_data_dir
+            or os.getenv("NOTEBOOKLM_USER_DATA_DIR")
+            or "~/.config/notebooklm/playwright"
+        )
+        self.user_data_dir = Path(resolved_dir).expanduser()
         self.headless = headless
         self.page_factory = page_factory
+        self._playwright: Any = None
+        self._context: Any = None
         self._page: Any = None
 
     def _get_page(self) -> Any:  # noqa: ANN401
@@ -69,13 +78,30 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway):
             self._page = self.page_factory()
             return self._page
 
-        playwright = sync_playwright().start()
-        context = playwright.chromium.launch_persistent_context(
+        self.user_data_dir.mkdir(parents=True, exist_ok=True)
+        self._playwright = sync_playwright().start()
+        self._context = self._playwright.chromium.launch_persistent_context(
             user_data_dir=str(self.user_data_dir),
             headless=self.headless,
         )
-        self._page = context.new_page()
+        pages = getattr(self._context, "pages", None)
+        if isinstance(pages, list) and pages:
+            self._page = pages[0]
+        else:
+            self._page = self._context.new_page()
         return self._page
+
+    def close(self) -> None:
+        """Close any active Playwright browser context and stop the Playwright runtime."""
+        if self._context is not None:
+            with contextlib.suppress(Exception):
+                self._context.close()
+        if self._playwright is not None:
+            with contextlib.suppress(Exception):
+                self._playwright.stop()
+        self._page = None
+        self._context = None
+        self._playwright = None
 
     def _resolve_selector(self, page: Any, action_key: str) -> tuple[str, Any]:  # noqa: ANN401
         """Iterate over fallback selector chains for action_key and return (selector, locator).
@@ -108,11 +134,23 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway):
             dom_snapshot=raw_dom,
         )
 
-    def authenticate(self) -> None:
-        """Verify that the browser context holds active Google NotebookLM session credentials."""
-        page: Any = self._get_page()
-        if hasattr(page, "goto"):
-            page.goto(NOTEBOOKLM_BASE_URL)
+    def authenticate(self, *, timeout_ms: int = 120_000) -> bool:
+        """Open NotebookLM, wait for authenticated selectors if headed, and persist session."""
+        try:
+            page: Any = self._get_page()
+            if hasattr(page, "goto"):
+                page.goto(NOTEBOOKLM_BASE_URL)
+            if not self.headless and hasattr(page, "wait_for_selector"):
+                selector = ",".join(SELECTOR_FALLBACKS["select_notebook"])
+                page.wait_for_selector(selector, timeout=timeout_ms)
+            context = self._context if self._context is not None else getattr(page, "context", None)
+            if context is not None and hasattr(context, "storage_state"):
+                self.user_data_dir.mkdir(parents=True, exist_ok=True)
+                with contextlib.suppress(Exception):
+                    context.storage_state(path=str(self.user_data_dir / "storage_state.json"))
+        finally:
+            self.close()
+        return True
 
     def select_notebook(self, name: str) -> str:
         """Select an existing notebook by name or generate deterministic remote notebook ID."""

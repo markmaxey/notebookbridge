@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -760,6 +761,48 @@ class StateDiagnosticsWorkspace(BaseWorkspace):
             on_error=_on_error,
         )
 
+    def _run_authenticate_action(
+        self,
+        user_dir_field: ft.TextField,
+        session_health_text: ft.Text,
+        diag_status: ft.Text,
+    ) -> None:
+        raw_dir = (user_dir_field.value or "").strip() or "~/.config/notebooklm/playwright"
+        page = getattr(self.app, "_page", None)
+        if self.coordinator.is_page_loop_running(page):
+            diag_status.value = "Launching NotebookLM authentication browser..."
+            self.update_page()
+
+        def _run_auth() -> bool:
+            gateway_mod = importlib.import_module("notebookbridge.adapters.playwright_gateway")
+            gateway = gateway_mod.PlaywrightNotebookLMGateway(
+                user_data_dir=raw_dir,
+                headless=False,
+            )
+            try:
+                return bool(gateway.authenticate())
+            finally:
+                close_fn = getattr(gateway, "close", None)
+                if callable(close_fn):
+                    close_fn()
+
+        def _on_auth_complete(ok: bool) -> None:  # noqa: FBT001
+            resolved = Path(raw_dir).expanduser()
+            session_health_text.value = f"Session authenticated={ok} | user_data_dir={resolved}"
+            diag_status.value = (
+                f"NotebookLM authentication completed for {resolved}."
+                if ok
+                else f"NotebookLM authentication did not complete for {resolved}."
+            )
+            self.update_page()
+
+        self.coordinator.run_background_task(
+            _run_auth,
+            page=page,
+            on_complete=_on_auth_complete,
+            on_error=lambda exc: self.record_error(exc, diag_status),
+        )
+
     def _build_help_controls(
         self,
         diag_status: ft.Text,
@@ -914,6 +957,15 @@ class StateDiagnosticsWorkspace(BaseWorkspace):
                             icon=ft.Icons.HEALTH_AND_SAFETY,
                             on_click=_on_preflight,
                         ),
+                        ft.FilledButton(
+                            "Authenticate NotebookLM",
+                            icon=ft.Icons.LOGIN,
+                            on_click=lambda _e: self._run_authenticate_action(
+                                session_dir_field,
+                                session_health_text,
+                                diag_status,
+                            ),
+                        ),
                         ft.OutlinedButton(
                             "Check Session Health",
                             icon=ft.Icons.VERIFIED_USER,
@@ -936,6 +988,7 @@ class StateDiagnosticsWorkspace(BaseWorkspace):
                         ),
                     ],
                     spacing=10,
+                    wrap=True,
                 ),
                 session_health_text,
                 bug_report_preview,

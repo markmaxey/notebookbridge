@@ -12,7 +12,7 @@ from pathlib import Path
 
 from notebookbridge.adapters.json_state import JsonStateRepository
 from notebookbridge.cli.bug_reporter import GitHubBugReporter, create_bug_report
-from notebookbridge.domain.exceptions import ValidationError
+from notebookbridge.domain.exceptions import DomainError, ValidationError
 from notebookbridge.domain.models import SourceDocument
 from notebookbridge.services.consolidation import ConsolidationService
 from notebookbridge.services.notebook_compaction import LocalNotebookExporter
@@ -145,6 +145,27 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-browser",
         action="store_true",
         help="Do not automatically open the WebDashboard URL in a browser",
+    )
+
+    # auth subcommand
+    auth_parser = subparsers.add_parser(
+        "auth", help="Authenticate Google NotebookLM browser session"
+    )
+    auth_parser.add_argument(
+        "--user-data-dir",
+        default="~/.config/notebooklm/playwright",
+        help="Persistent Playwright user data directory for session cookies",
+    )
+    auth_parser.add_argument(
+        "--headless",
+        action="store_true",
+        help="Run browser authentication in headless mode",
+    )
+    auth_parser.add_argument(
+        "--timeout",
+        type=float,
+        default=120.0,
+        help="Authentication wait timeout in seconds",
     )
 
     return parser
@@ -282,6 +303,25 @@ def handle_web_dashboard(args: argparse.Namespace) -> int:
     return 0
 
 
+def handle_auth(args: argparse.Namespace) -> int:
+    """Handle auth subcommand execution for NotebookLM browser authentication."""
+    gateway_module = importlib.import_module("notebookbridge.adapters.playwright_gateway")
+    gateway = gateway_module.PlaywrightNotebookLMGateway(
+        user_data_dir=args.user_data_dir,
+        headless=bool(args.headless),
+    )
+    try:
+        gateway.authenticate(timeout_ms=int(args.timeout * 1000))
+    except DomainError as exc:
+        print(f"Authentication failed: {exc}", file=sys.stderr)
+        return 1
+    finally:
+        gateway.close()
+    resolved_dir = getattr(gateway, "user_data_dir", args.user_data_dir)
+    print(f"Authenticated NotebookLM session in {resolved_dir}")
+    return 0
+
+
 COMMAND_HANDLERS: dict[str, Callable[[argparse.Namespace], int]] = {
     "test-health": handle_test_health,
     "consolidate": handle_consolidate,
@@ -290,6 +330,7 @@ COMMAND_HANDLERS: dict[str, Callable[[argparse.Namespace], int]] = {
     "extract-notebook": handle_extract_notebook,
     "gui": handle_gui,
     "web-dashboard": handle_web_dashboard,
+    "auth": handle_auth,
 }
 
 

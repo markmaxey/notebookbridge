@@ -9,7 +9,7 @@ from notebookbridge.domain.models import SourceDocument
 class NotebookLMGateway(Protocol):
     """Abstract protocol defining Playwright or external API gateway operations for NotebookLM."""
 
-    def authenticate(self) -> None:
+    def authenticate(self) -> bool | None:
         """Authenticate or verify existing active session credentials with Google NotebookLM."""
         ...
 
