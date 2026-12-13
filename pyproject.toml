@@ -12,6 +12,7 @@ dependencies = [
     "cryptography>=51.0.1",
     "fastapi>=0.166.0",
     "flet>=1.1.4",
+    "flet-web>=1.1.4",
     "httpx>=0.29.0",
     "openpyxl>=3.1.5",
     "pdfplumber>=0.11.11",
@@ -25,6 +26,7 @@ dependencies = [
     "pyyaml>=6.0.4",
     "tenacity>=9.2.1",
     "trafilatura>=2.4.0",
+    "uvicorn>=0.34.0",
     "websockets>=17.4",
 ]
 
@@ -160,6 +162,7 @@ markers = [
     "smoke: offline CLI process smoke tests across nominal, edge, and exceptional inputs",
     "live_smoke: opt-in live Google NotebookLM canary probe",
     "batch_scale: synthetic multi-format offline batch scale test suite",
+    "gui_e2e: Playwright rendered-UI end-to-end verification tests",
 ]
 
 [tool.coverage.run]
