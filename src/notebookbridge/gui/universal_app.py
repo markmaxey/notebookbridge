@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
-from typing import Any, Final, Protocol
+from typing import TYPE_CHECKING, Any, Final, Protocol
 
 import flet as ft
 import flet.app as ft_app
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 from notebookbridge.gui.pipeline import PipelineCoordinator
 from notebookbridge.gui.state import (
@@ -176,11 +180,17 @@ class NotebookBridgeUniversalApp:
 
     # --- Feature 24.2: Candidate Source Discovery & Checklist Matrix ---
 
-    def load_candidate_sources_from_path(self, source_path: str) -> None:
+    def load_candidate_sources_from_path(
+        self,
+        source_path: str,
+        *,
+        update_ui: bool = True,
+    ) -> None:
         """Scan candidate sources from a local directory or path.
 
         Args:
             source_path: Target directory or file path string.
+            update_ui: Whether to refresh the mounted Flet UI upon completion.
         """
         path = Path(source_path)
         found_sources: list[dict[str, Any]] = []
@@ -220,16 +230,18 @@ class NotebookBridgeUniversalApp:
 
         if not found_sources:
             # Fallback mock candidate loading when directory is empty or missing
-            self.populate_mock_candidate_sources(3)
+            self.populate_mock_candidate_sources(3, update_ui=update_ui)
         else:
             self._candidate_sources = found_sources
-            self._update_ui()
+            if update_ui:
+                self._update_ui()
 
-    def populate_mock_candidate_sources(self, count: int) -> None:
+    def populate_mock_candidate_sources(self, count: int, *, update_ui: bool = True) -> None:
         """Populate candidate sources with generic mock items tagged is_mock=True.
 
         Args:
             count: Number of mock items to generate.
+            update_ui: Whether to refresh the mounted Flet UI upon completion.
         """
         types = ["pdf", "web", "email", "media"]
         self._candidate_sources = [
@@ -245,7 +257,8 @@ class NotebookBridgeUniversalApp:
             }
             for i in range(count)
         ]
-        self._update_ui()
+        if update_ui:
+            self._update_ui()
 
     def populate_typed_candidate_sources(self) -> None:
         """Populate candidate sources with explicit mixed PDF, Web, Email, and Media items."""
@@ -256,6 +269,7 @@ class NotebookBridgeUniversalApp:
                 "file_type": "pdf",
                 "word_count": 3400,
                 "selected": True,
+                "is_mock": True,
                 "path_or_url": "/docs/Annual_Report.pdf",
                 "content_preview": "PDF report content preview.",
             },
@@ -265,6 +279,7 @@ class NotebookBridgeUniversalApp:
                 "file_type": "web",
                 "word_count": 1200,
                 "selected": True,
+                "is_mock": True,
                 "path_or_url": "https://techcrunch.com/article",
                 "content_preview": "Web article content preview.",
             },
@@ -274,6 +289,7 @@ class NotebookBridgeUniversalApp:
                 "file_type": "email",
                 "word_count": 450,
                 "selected": True,
+                "is_mock": True,
                 "path_or_url": "mailto:update@example.com",
                 "content_preview": "Email thread content preview.",
             },
@@ -283,6 +299,7 @@ class NotebookBridgeUniversalApp:
                 "file_type": "media",
                 "word_count": 5600,
                 "selected": True,
+                "is_mock": True,
                 "path_or_url": "/media/podcast_ep42.mp3",
                 "content_preview": "Audio transcript preview.",
             },
@@ -511,7 +528,40 @@ class NotebookBridgeUniversalApp:
         """Return active remote server endpoint URL."""
         return self._server_endpoint
 
-    def execute_ingestion_job_async(self) -> None:
+    def _emit_ingestion_update(
+        self,
+        on_update: Callable[[int, str], None] | None,
+        pct: int,
+        stage: str,
+    ) -> None:
+        self._job_progress = pct
+        self._stage_status_label = stage
+        if on_update is not None:
+            on_update(pct, stage)
+        self._update_ui()
+
+    def _notify_ingestion_progress(
+        self,
+        on_update: Callable[[int, str], None] | None,
+        pct: int,
+        stage: str,
+    ) -> None:
+        if on_update is None:
+            return
+        if self._page is not None and self.coordinator.is_page_loop_running(self._page):
+
+            async def _notify_on_ui() -> None:
+                on_update(self._job_progress, self._stage_status_label)
+
+            self._page.run_task(_notify_on_ui)
+            return
+        on_update(pct, stage)
+
+    def execute_ingestion_job_async(
+        self,
+        *,
+        on_update: Callable[[int, str], None] | None = None,
+    ) -> None:
         """Execute ingestion via PipelineCoordinator for real sources, or complete mocks."""
         has_real_sources = bool(self.workspace_state.extracted_documents) or any(
             item.get("selected", True) and not item.get("is_mock", False)
@@ -519,14 +569,19 @@ class NotebookBridgeUniversalApp:
         )
 
         if not has_real_sources:
-            self._job_progress = 100
-            self._stage_status_label = "Ingestion complete"
-            self._update_ui()
+            self._emit_ingestion_update(on_update, 100, "Ingestion complete")
             return
+
+        if self.coordinator.is_page_loop_running(self._page):
+            self._job_progress = 0
+            self._stage_status_label = "Starting ingestion..."
+            if on_update is not None:
+                on_update(0, "Starting ingestion...")
 
         def _on_progress(pct: int, stage: str) -> None:
             self._job_progress = pct
             self._stage_status_label = stage
+            self._notify_ingestion_progress(on_update, pct, stage)
 
         def _run_real() -> dict[str, Any]:
             return self.coordinator.run_ingestion(
@@ -536,15 +591,12 @@ class NotebookBridgeUniversalApp:
             )
 
         def _on_complete(_summary: dict[str, Any]) -> None:
-            self._job_progress = 100
-            self._stage_status_label = "Ingestion complete"
-            self._update_ui()
+            self._emit_ingestion_update(on_update, 100, "Ingestion complete")
 
         def _on_error(exc: BaseException) -> None:
             report = FriendlyErrorTranslator.translate(exc)
             self.workspace_state.last_error = report
-            self._stage_status_label = f"Error: {report.title}"
-            self._update_ui()
+            self._emit_ingestion_update(on_update, self._job_progress, f"Error: {report.title}")
 
         self.coordinator.run_background_task(
             _run_real,
@@ -702,6 +754,14 @@ class NotebookBridgeUniversalApp:
                 on_change=self._on_drawer_change,
             )
             page.drawer = drawer
+            page.appbar = ft.AppBar(
+                title=ft.Text("NotebookBridge"),
+                leading=ft.IconButton(
+                    icon=ft.Icons.MENU,
+                    tooltip="Open Navigation",
+                    on_click=lambda _: page.run_task(page.show_drawer),
+                ),
+            )
         else:
             bar_destinations: list[ft.NavigationBarDestination] = [
                 ft.NavigationBarDestination(
@@ -749,8 +809,9 @@ class NotebookBridgeUniversalApp:
         return workspace.build()
 
     def _update_ui(self) -> None:
-        if self._page is not None and self._content_container is not None:
-            self._content_container.content = self._build_active_view_content()
+        if self._page is not None:
+            if self._content_container is not None:
+                self._content_container.content = self._build_active_view_content()
             self._page.update()
 
     def run(self) -> None:
@@ -786,6 +847,18 @@ def run_universal_app(
             host,
             port,
         )
+        if not open_browser:
+            prev_force_web = os.environ.get("FLET_FORCE_WEB_SERVER")
+            os.environ["FLET_FORCE_WEB_SERVER"] = "1"
+            try:
+                ft_app.run(app.main, host=host, port=port, view=view)
+            finally:
+                if prev_force_web is None:
+                    os.environ.pop("FLET_FORCE_WEB_SERVER", None)
+                else:
+                    os.environ["FLET_FORCE_WEB_SERVER"] = prev_force_web
+            return
+
         ft_app.run(app.main, host=host, port=port, view=view)
         return
 

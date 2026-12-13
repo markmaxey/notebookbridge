@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import importlib
+import inspect
+import ipaddress
+import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -14,6 +18,7 @@ from flet.messaging.session import Session
 from flet.pubsub import PubSubHub
 from pytest_bdd import given, parsers, scenarios, then, when
 
+import notebookbridge.cli as cli_module
 from notebookbridge import __version__
 from notebookbridge.cli import COMMAND_HANDLERS, build_parser
 from notebookbridge.gui.state import WorkspaceName
@@ -151,6 +156,11 @@ def then_verify_navigation_shell(context: dict[str, Any], shell_style: str) -> N
             if isinstance(dest, ft.NavigationDrawerDestination)
         ]
         assert labels == EXPECTED_CANONICAL_WORKSPACES
+        assert isinstance(page.appbar, ft.AppBar)
+        assert isinstance(page.appbar.leading, ft.IconButton)
+        assert page.appbar.leading.icon == ft.Icons.MENU
+        assert page.appbar.leading.tooltip == "Open Navigation"
+        assert callable(page.appbar.leading.on_click)
     else:
         assert isinstance(page.navigation_bar, ft.NavigationBar)
         labels = [dest.label for dest in page.navigation_bar.destinations]
@@ -359,16 +369,36 @@ def then_verify_cli_parser_flags(context: dict[str, Any], monkeypatch: pytest.Mo
     assert "web-dashboard" in COMMAND_HANDLERS
     assert "gui" in COMMAND_HANDLERS
 
-    # Verify handler dispatch wiring without launching blocking servers
+    cli_source = inspect.getsource(cli_module)
+    assert "from notebookbridge.gui" not in cli_source
+
+    # Verify handler dispatch wiring and lazy imports without launching blocking servers
     opened_urls: list[str] = []
     served_calls: list[tuple[str, int]] = []
     universal_calls: list[dict[str, Any]] = []
+    lazy_imports: list[str] = []
+    opened_event = threading.Event()
+    wait_for_browser = {"enabled": False}
 
-    monkeypatch.setattr("webbrowser.open", lambda url: opened_urls.append(url) or True)
-    monkeypatch.setattr(
-        "notebookbridge.gui.web_dashboard.serve_web_dashboard",
-        lambda host="127.0.0.1", port=8000: served_calls.append((host, port)),
-    )
+    real_import_module = importlib.import_module
+
+    def _spy_import_module(name: str, package: str | None = None) -> Any:
+        lazy_imports.append(name)
+        return real_import_module(name, package)
+
+    def _fake_open(url: str) -> bool:
+        opened_urls.append(url)
+        opened_event.set()
+        return True
+
+    def _fake_serve(host: str = "127.0.0.1", port: int = 8000) -> None:
+        served_calls.append((host, port))
+        if wait_for_browser["enabled"]:
+            assert opened_event.wait(timeout=2.0)
+
+    monkeypatch.setattr(importlib, "import_module", _spy_import_module)
+    monkeypatch.setattr("webbrowser.open", _fake_open)
+    monkeypatch.setattr("notebookbridge.gui.web_dashboard.serve_web_dashboard", _fake_serve)
     monkeypatch.setattr(
         "notebookbridge.gui.universal_app.run_universal_app",
         lambda desktop=True, *, web=False, host="127.0.0.1", port=8550, open_browser=True: (
@@ -388,9 +418,27 @@ def then_verify_cli_parser_flags(context: dict[str, Any], monkeypatch: pytest.Mo
     assert opened_urls == []
     assert served_calls == [("127.0.0.2", 9001)]
 
+    # Fast server exit cancels the 0.3s browser timer before firing
+    assert COMMAND_HANDLERS["web-dashboard"](wd_default) == 0
+    threading.Event().wait(0.35)
+    assert opened_urls == []
+
+    # Blocking server allows the daemon Timer to open the browser URL
+    wait_for_browser["enabled"] = True
+    opened_event.clear()
     assert COMMAND_HANDLERS["web-dashboard"](wd_default) == 0
     assert opened_urls == ["http://127.0.0.1:8000"]
     assert served_calls[-1] == ("127.0.0.1", 8000)
+
+    # Wildcard 0.0.0.0 bind host maps to 127.0.0.1 in browser URL
+    wildcard_host = str(ipaddress.IPv4Address(0))
+    wd_wildcard = context["parser"].parse_args(
+        ["web-dashboard", "--host", wildcard_host, "--port", "8123"]
+    )
+    opened_event.clear()
+    assert COMMAND_HANDLERS["web-dashboard"](wd_wildcard) == 0
+    assert opened_urls[-1] == "http://127.0.0.1:8123"
+    assert served_calls[-1] == (wildcard_host, 8123)
 
     assert COMMAND_HANDLERS["gui"](gui_web) == 0
     assert universal_calls == [
@@ -402,6 +450,8 @@ def then_verify_cli_parser_flags(context: dict[str, Any], monkeypatch: pytest.Mo
             "open_browser": False,
         }
     ]
+    assert "notebookbridge.gui.web_dashboard" in lazy_imports
+    assert "notebookbridge.gui.universal_app" in lazy_imports
 
 
 @then(

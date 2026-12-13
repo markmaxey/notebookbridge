@@ -5,6 +5,7 @@ import threading
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
+from unittest.mock import patch
 
 import flet as ft
 import httpx
@@ -46,6 +47,7 @@ from notebookbridge.gui.state import (
     GuiWorkspaceState,
     WorkspaceName,
 )
+from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
 from notebookbridge.gui.workspaces import (
     AudioStudioWorkspace,
     MonitorExtractWorkspace,
@@ -812,3 +814,227 @@ def then_verify_mode_and_endpoint_second_order(context: dict[str, Any]) -> None:
     app: _HostAppStub = context["app"]
     assert app.get_runtime_mode() == "REMOTE_SERVER"
     assert app.get_server_endpoint() == "http://second-host:9200"
+
+
+def test_sources_discovery_async_scan_and_missing_loader_fallback(tmp_path: Path) -> None:
+    # 1. Missing loader fallback on a minimal custom host
+    class _MinimalHost:
+        def __init__(self, state: GuiWorkspaceState, coord: PipelineCoordinator) -> None:
+            self.workspace_state = state
+            self.coordinator = coord
+            self._page: ft.Page | None = None
+
+        def attach_page(self, page: ft.Page) -> None:
+            self._page = page
+
+    ws_state = GuiWorkspaceState(state_dir=tmp_path / "s1", downloads_dir=tmp_path / "d1")
+    ws_state.downloads_dir.mkdir(parents=True, exist_ok=True)
+    host = _MinimalHost(ws_state, PipelineCoordinator())
+    sess_min, page_min, _conn_min = _create_real_flet_session()
+    host.attach_page(page_min)
+    ws_min = SourcesDiscoveryWorkspace(host)
+    tree_min = ws_min.build()
+    page_min.add(tree_min)
+    assert sess_min.get_page_patch() is not None
+    scan_btn_min = next(
+        c
+        for c in _walk_controls(tree_min)
+        if isinstance(c, ft.FilledButton) and c.content == "Scan Local Path"
+    )
+    assert callable(scan_btn_min.on_click)
+    cast("Callable[[ft.Event[ft.FilledButton]], Any]", scan_btn_min.on_click)(
+        ft.Event(name="click", control=scan_btn_min)
+    )
+    assert any(
+        isinstance(c, ft.Text) and isinstance(c.value, str) and "not available" in c.value
+        for c in _walk_controls(tree_min)
+    )
+
+    # 2. Live loop scan uses update_ui=False off-thread and refreshes UI on UI thread
+    scan_dir = tmp_path / "scan_docs"
+    scan_dir.mkdir()
+    (scan_dir / "guide.txt").write_text("Guide body for scan.", encoding="utf-8")
+
+    app = NotebookBridgeUniversalApp(form_factor="DESKTOP")
+    app.workspace_state.downloads_dir = scan_dir
+    conn = InMemoryConnection()
+    sess = Session(conn)
+    page = sess.page
+    loop_holder: list[asyncio.AbstractEventLoop] = []
+    ready = threading.Event()
+
+    def _run_loop() -> None:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        loop_holder.append(loop)
+        conn.loop = loop
+        ready.set()
+        loop.run_forever()
+
+    thread = threading.Thread(target=_run_loop, daemon=True)
+    thread.start()
+    assert ready.wait(timeout=2.0)
+    try:
+        app.main(page)
+        app.navigate_to_view(WorkspaceName.SOURCES_DISCOVERY.value)
+        ui_thread_ids: list[int] = []
+        done = threading.Event()
+        update_ui_attr = "_update_ui"
+        orig_update_ui = getattr(app, update_ui_attr)
+
+        def _track_update_ui() -> None:
+            ui_thread_ids.append(threading.get_ident())
+            orig_update_ui()
+            if any(
+                "Scanned sources from" in str(getattr(c, "value", "")) for c in _walk_controls(page)
+            ):
+                done.set()
+
+        with patch.object(app, "_update_ui", side_effect=_track_update_ui):
+            scan_btn = next(
+                c
+                for c in _walk_controls(page)
+                if isinstance(c, ft.FilledButton) and c.content == "Scan Local Path"
+            )
+            assert callable(scan_btn.on_click)
+            cast("Callable[[ft.Event[ft.FilledButton]], Any]", scan_btn.on_click)(
+                ft.Event(name="click", control=scan_btn)
+            )
+            assert done.wait(timeout=3.0)
+        assert ui_thread_ids == [thread.ident]
+        assert any(
+            isinstance(c, ft.Text)
+            and isinstance(c.value, str)
+            and f"Scanned sources from {scan_dir}" in c.value
+            for c in _walk_controls(page)
+        )
+    finally:
+        loop_holder[0].call_soon_threadsafe(loop_holder[0].stop)
+        thread.join(timeout=2.0)
+
+
+def test_monitor_extract_async_and_fallback_ingestion(tmp_path: Path) -> None:
+    # 1. Fallback host without execute_ingestion_job_async runs coordinator.run_ingestion
+    class _FallbackHost:
+        def __init__(self, state: GuiWorkspaceState, coord: PipelineCoordinator) -> None:
+            self.workspace_state = state
+            self.coordinator = coord
+            self._page: ft.Page | None = None
+
+        def attach_page(self, page: ft.Page) -> None:
+            self._page = page
+
+    src_file = tmp_path / "doc.txt"
+    src_file.write_text("Fallback ingestion document.", encoding="utf-8")
+    ws_state = GuiWorkspaceState(
+        state_dir=tmp_path / "fb_state",
+        downloads_dir=tmp_path / "fb_downloads",
+        target_backend="Obsidian",
+        candidate_sources=[
+            {
+                "id": "fb_1",
+                "title": "Fallback Doc",
+                "file_type": "txt",
+                "word_count": 3,
+                "selected": True,
+                "path_or_url": str(src_file),
+            }
+        ],
+    )
+    fb_host = _FallbackHost(ws_state, PipelineCoordinator())
+    sess_fb, page_fb, _conn_fb = _create_real_flet_session()
+    fb_host.attach_page(page_fb)
+    ws_fb = MonitorExtractWorkspace(fb_host)
+    tree_fb = ws_fb.build()
+    page_fb.add(tree_fb)
+    assert sess_fb.get_page_patch() is not None
+    exec_btn_fb = next(
+        c
+        for c in _walk_controls(tree_fb)
+        if isinstance(c, ft.FilledButton) and c.content == "Execute Ingestion Job"
+    )
+    assert callable(exec_btn_fb.on_click)
+    cast("Callable[[ft.Event[ft.FilledButton]], Any]", exec_btn_fb.on_click)(
+        ft.Event(name="click", control=exec_btn_fb)
+    )
+    fb_texts = [
+        c.value
+        for c in _walk_controls(tree_fb)
+        if isinstance(c, ft.Text) and isinstance(c.value, str)
+    ]
+    assert "Progress: 100%" in fb_texts
+    assert "Stage Status: Ingestion complete" in fb_texts
+    assert (ws_state.state_dir / "state.json").exists()
+
+    # 2. NotebookBridgeUniversalApp on a real running loop transitions Starting -> 100% complete
+    app = NotebookBridgeUniversalApp(form_factor="DESKTOP")
+    app.workspace_state.sync_state_dir(tmp_path / "async_state")
+    app.workspace_state.downloads_dir = tmp_path / "async_downloads"
+    app.workspace_state.target_backend = "Obsidian"
+    app.workspace_state.merge_candidates(
+        [
+            {
+                "id": "async_1",
+                "title": "Async Doc",
+                "file_type": "txt",
+                "word_count": 3,
+                "selected": True,
+                "path_or_url": str(src_file),
+            }
+        ]
+    )
+
+    conn = InMemoryConnection()
+    sess = Session(conn)
+    page = sess.page
+    loop_holder: list[asyncio.AbstractEventLoop] = []
+    ready = threading.Event()
+
+    def _run_loop() -> None:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        loop_holder.append(loop)
+        conn.loop = loop
+        ready.set()
+        loop.run_forever()
+
+    thread = threading.Thread(target=_run_loop, daemon=True)
+    thread.start()
+    assert ready.wait(timeout=2.0)
+    try:
+        app.main(page)
+        app.navigate_to_view(WorkspaceName.MONITOR_EXTRACT.value)
+        done = threading.Event()
+        update_ui_attr = "_update_ui"
+        orig_update_ui = getattr(app, update_ui_attr)
+
+        def _watch_complete() -> None:
+            orig_update_ui()
+            if (
+                app.get_job_progress() == 100
+                and app.get_stage_status_label() == "Ingestion complete"
+            ):
+                done.set()
+
+        with patch.object(app, "_update_ui", side_effect=_watch_complete):
+            exec_btn = next(
+                c
+                for c in _walk_controls(page)
+                if isinstance(c, ft.FilledButton) and c.content == "Execute Ingestion Job"
+            )
+            assert callable(exec_btn.on_click)
+            cast("Callable[[ft.Event[ft.FilledButton]], Any]", exec_btn.on_click)(
+                ft.Event(name="click", control=exec_btn)
+            )
+            assert app.get_stage_status_label() != "Idle"
+            assert done.wait(timeout=3.0)
+        final_texts = [
+            c.value
+            for c in _walk_controls(page)
+            if isinstance(c, ft.Text) and isinstance(c.value, str)
+        ]
+        assert "Progress: 100%" in final_texts
+        assert "Stage Status: Ingestion complete" in final_texts
+    finally:
+        loop_holder[0].call_soon_threadsafe(loop_holder[0].stop)
+        thread.join(timeout=2.0)

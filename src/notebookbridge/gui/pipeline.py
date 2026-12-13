@@ -202,6 +202,10 @@ class PipelineCoordinator:
         else:
             return bool(loop.is_running())
 
+    def is_page_loop_running(self, page: ft.Page | None) -> bool:
+        """Return True when page is attached to a running Flet asyncio event loop."""
+        return self._page_has_running_loop(page)
+
     @staticmethod
     def _invoke_callable(
         fn: Callable[..., T],

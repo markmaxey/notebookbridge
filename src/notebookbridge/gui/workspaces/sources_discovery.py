@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 from typing import Any
 
 import flet as ft
@@ -14,6 +15,10 @@ class SourcesDiscoveryWorkspace(BaseWorkspace):
     """Workspace 2: Source Checklist, Local & Cloud, Web Crawl & IMAP, Media & Recommender."""
 
     workspace_name = WorkspaceName.SOURCES_DISCOVERY
+
+    def __init__(self, app: Any) -> None:  # noqa: ANN401
+        super().__init__(app)
+        self._local_scan_status: str = "Ready to scan local directory or queue cloud URL."
 
     def build(self) -> ft.Control:
         """Build the Flet 1.1.4 control tree for Sources & Discovery."""
@@ -74,8 +79,59 @@ class SourcesDiscoveryWorkspace(BaseWorkspace):
                 item["selected"] = selected
             self.update_page()
 
+    @staticmethod
+    def _supports_kwarg(fn: Any, param_name: str) -> bool:  # noqa: ANN401
+        try:
+            sig = inspect.signature(fn)
+        except (TypeError, ValueError):
+            return False
+        return param_name in sig.parameters or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+        )
+
+    def _run_local_scan(self, dir_field: ft.TextField, scan_status: ft.Text) -> None:
+        target = (dir_field.value or "").strip()
+        if not target:
+            dir_field.error = "Enter a directory path to scan."
+            self.update_page()
+            return
+        dir_field.error = None
+        loader = getattr(self.app, "load_candidate_sources_from_path", None)
+        if not callable(loader):
+            msg = "Local source scanner is not available on this host."
+            self._local_scan_status = msg
+            self._set_status(scan_status, msg)
+            return
+
+        def _on_scan_complete(_res: Any) -> None:  # noqa: ANN401
+            msg = f"Scanned sources from {target}"
+            self._local_scan_status = msg
+            scan_status.value = msg
+            update_ui_fn = getattr(self.app, "_update_ui", None)
+            if callable(update_ui_fn):
+                update_ui_fn()
+            else:
+                self.update_page()
+
+        def _on_scan_error(exc: BaseException) -> None:
+            self.record_error(exc, scan_status)
+            self._local_scan_status = str(scan_status.value or "")
+
+        loader_kwargs = {"update_ui": False} if self._supports_kwarg(loader, "update_ui") else {}
+        try:
+            self.coordinator.run_background_task(
+                loader,
+                target,
+                page=getattr(self.app, "_page", None),
+                on_complete=_on_scan_complete,
+                on_error=_on_scan_error,
+                **loader_kwargs,
+            )
+        except Exception as exc:  # noqa: BLE001
+            _on_scan_error(exc)
+
     def _build_local_cloud_tab(self) -> ft.Control:
-        scan_status = ft.Text("Ready to scan local directory or queue cloud URL.", italic=True)
+        scan_status = ft.Text(self._local_scan_status, italic=True)
         dir_field = ft.TextField(
             label="Local Directory Path",
             value=str(self.state.downloads_dir),
@@ -84,29 +140,6 @@ class SourcesDiscoveryWorkspace(BaseWorkspace):
             label="Cloud Storage / Web Clipper URL",
             value="",
         )
-
-        def _on_scan(_e: Any) -> None:  # noqa: ANN401
-            target = (dir_field.value or "").strip()
-            if not target:
-                dir_field.error = "Enter a directory path to scan."
-                self.update_page()
-                return
-            dir_field.error = None
-            try:
-                loader = getattr(self.app, "load_candidate_sources_from_path", None)
-                if callable(loader):
-                    self.coordinator.run_background_task(
-                        loader,
-                        target,
-                        page=getattr(self.app, "_page", None),
-                        on_complete=lambda _res: self._set_status(
-                            scan_status,
-                            f"Scanned sources from {target}",
-                        ),
-                        on_error=lambda exc: self.record_error(exc, scan_status),
-                    )
-            except Exception as exc:  # noqa: BLE001
-                self.record_error(exc, scan_status)
 
         def _on_queue_cloud(_e: Any) -> None:  # noqa: ANN401
             url = (cloud_url_field.value or "").strip()
@@ -127,12 +160,18 @@ class SourcesDiscoveryWorkspace(BaseWorkspace):
                     }
                 ]
             )
-            self._set_status(scan_status, f"Queued {added} cloud URL(s).")
+            msg = f"Queued {added} cloud URL(s)."
+            self._local_scan_status = msg
+            self._set_status(scan_status, msg)
 
         return ft.Column(
             controls=[
                 dir_field,
-                ft.FilledButton("Scan Local Path", icon=ft.Icons.FOLDER_OPEN, on_click=_on_scan),
+                ft.FilledButton(
+                    "Scan Local Path",
+                    icon=ft.Icons.FOLDER_OPEN,
+                    on_click=lambda _e: self._run_local_scan(dir_field, scan_status),
+                ),
                 ft.Divider(),
                 cloud_url_field,
                 ft.OutlinedButton(

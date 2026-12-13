@@ -1,8 +1,11 @@
 """CLI entrypoint dispatcher for NotebookLM ingestion pipeline."""
 
 import argparse
+import importlib
+import ipaddress
 import json
 import sys
+import threading
 import webbrowser
 from collections.abc import Callable
 from pathlib import Path
@@ -11,12 +14,11 @@ from notebookbridge.adapters.json_state import JsonStateRepository
 from notebookbridge.cli.bug_reporter import GitHubBugReporter, create_bug_report
 from notebookbridge.domain.exceptions import ValidationError
 from notebookbridge.domain.models import SourceDocument
-from notebookbridge.gui import universal_app, web_dashboard
-
-__all__ = ["GitHubBugReporter", "create_bug_report", "main"]
 from notebookbridge.services.consolidation import ConsolidationService
 from notebookbridge.services.notebook_compaction import LocalNotebookExporter
 from notebookbridge.services.validation import PreflightValidator
+
+__all__ = ["GitHubBugReporter", "create_bug_report", "main"]
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -244,6 +246,7 @@ def handle_extract_notebook(args: argparse.Namespace) -> int:
 
 def handle_gui(args: argparse.Namespace) -> int:
     """Handle gui subcommand execution by launching the universal GUI."""
+    universal_app = importlib.import_module("notebookbridge.gui.universal_app")
     is_desktop = not getattr(args, "mobile", False)
     is_web = bool(getattr(args, "web", False))
     host = str(getattr(args, "host", "127.0.0.1"))
@@ -261,11 +264,21 @@ def handle_gui(args: argparse.Namespace) -> int:
 
 def handle_web_dashboard(args: argparse.Namespace) -> int:
     """Handle web-dashboard subcommand execution by serving the FastAPI WebDashboard."""
+    web_dashboard = importlib.import_module("notebookbridge.gui.web_dashboard")
     host = str(getattr(args, "host", "127.0.0.1"))
     port = int(getattr(args, "port", 8000))
+    timer: threading.Timer | None = None
     if not getattr(args, "no_browser", False):
-        webbrowser.open(f"http://{host}:{port}")
-    web_dashboard.serve_web_dashboard(host=host, port=port)
+        browser_host = "127.0.0.1" if host == str(ipaddress.IPv4Address(0)) else host
+        url = f"http://{browser_host}:{port}"
+        timer = threading.Timer(0.3, webbrowser.open, args=[url])
+        timer.daemon = True
+        timer.start()
+    try:
+        web_dashboard.serve_web_dashboard(host=host, port=port)
+    finally:
+        if timer is not None:
+            timer.cancel()
     return 0
 
 
@@ -287,6 +300,7 @@ def main(args: list[str] | None = None) -> int:
 
     # Auto-launch GUI if double-clicked or executed with no arguments
     if not args:
+        universal_app = importlib.import_module("notebookbridge.gui.universal_app")
         app = universal_app.NotebookBridgeUniversalApp(form_factor="DESKTOP", headless=False)
         app.run()
         return 0

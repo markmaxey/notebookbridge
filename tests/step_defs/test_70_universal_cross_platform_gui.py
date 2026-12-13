@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import asyncio
+import os
+import threading
 from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import patch
 
@@ -146,6 +149,11 @@ def test_flet_ui_layout_desktop_and_callbacks() -> None:
     assert sess.get_page_patch() is not None
     assert page.drawer is not None
     assert len(page.drawer.controls) == 6
+    assert isinstance(page.appbar, ft.AppBar)
+    assert isinstance(page.appbar.leading, ft.IconButton)
+    assert page.appbar.leading.icon == ft.Icons.MENU
+    assert page.appbar.leading.tooltip == "Open Navigation"
+    assert callable(page.appbar.leading.on_click)
     assert callable(page.on_disconnect)
 
     # Simulate drawer change event via public control callback with real ft.Event
@@ -229,8 +237,51 @@ def test_preview_dialog_uses_show_and_pop_dialog() -> None:
     assert page.pop_dialog() is None
 
 
-def test_run_universal_app_dispatcher() -> None:
-    with patch("flet.app.run") as mock_flet_run:
+def test_desktop_appbar_opens_drawer_on_real_session_loop() -> None:
+    app = NotebookBridgeUniversalApp(form_factor="DESKTOP")
+    conn = InMemoryConnection()
+    sess = Session(conn)
+    page = sess.page
+    loop_ready = threading.Event()
+    loop_holder: list[asyncio.AbstractEventLoop] = []
+
+    def _run_loop() -> None:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        loop_holder.append(loop)
+        conn.loop = loop
+        loop_ready.set()
+        loop.run_forever()
+
+    thread = threading.Thread(target=_run_loop, daemon=True)
+    thread.start()
+    assert loop_ready.wait(timeout=2.0)
+    try:
+        app.main(page)
+        assert isinstance(page.appbar, ft.AppBar)
+        assert isinstance(page.appbar.leading, ft.IconButton)
+        assert callable(page.appbar.leading.on_click)
+        on_menu_click = cast(
+            "Callable[[ft.Event[ft.IconButton]], Any]", page.appbar.leading.on_click
+        )
+        task_future = on_menu_click(ft.Event(name="click", control=page.appbar.leading))
+        deadline = threading.Event()
+        deadline.wait(0.05)
+        assert task_future is not None
+        assert len(conn.sent) >= 1
+    finally:
+        loop_holder[0].call_soon_threadsafe(loop_holder[0].stop)
+        thread.join(timeout=2.0)
+
+
+def test_run_universal_app_dispatcher(monkeypatch: pytest.MonkeyPatch) -> None:
+    observed_env: list[str | None] = []
+    monkeypatch.setenv("FLET_FORCE_WEB_SERVER", "0")
+
+    def _fake_flet_run(*_args: Any, **_kwargs: Any) -> None:
+        observed_env.append(os.environ.get("FLET_FORCE_WEB_SERVER"))
+
+    with patch("flet.app.run", side_effect=_fake_flet_run) as mock_flet_run:
         run_universal_app(desktop=True)
         assert mock_flet_run.call_count == 1
         assert mock_flet_run.call_args.kwargs.get("view") == ft.AppView.FLET_APP
@@ -244,12 +295,49 @@ def test_run_universal_app_dispatcher() -> None:
         assert mock_flet_run.call_args.kwargs["view"] == ft.AppView.WEB_BROWSER
         assert mock_flet_run.call_args.kwargs["host"] == "127.0.0.2"
         assert mock_flet_run.call_args.kwargs["port"] == 8550
+        assert observed_env[-1] == "0"
 
         run_universal_app(web=True, host="127.0.0.1", port=9000, open_browser=False)
         assert mock_flet_run.call_count == 4
         assert mock_flet_run.call_args.kwargs["view"] == ft.AppView.FLET_APP_WEB
         assert mock_flet_run.call_args.kwargs["host"] == "127.0.0.1"
         assert mock_flet_run.call_args.kwargs["port"] == 9000
+        assert observed_env[-1] == "1"
+        assert os.environ.get("FLET_FORCE_WEB_SERVER") == "0"
+
+        monkeypatch.delenv("FLET_FORCE_WEB_SERVER", raising=False)
+        run_universal_app(web=True, host="127.0.0.1", port=9001, open_browser=False)
+        assert observed_env[-1] == "1"
+        assert "FLET_FORCE_WEB_SERVER" not in os.environ
+
+
+def test_load_candidate_sources_update_ui_false_and_typed_is_mock(tmp_path: Path) -> None:
+    app = NotebookBridgeUniversalApp(form_factor="DESKTOP")
+    sess, page, _conn = _create_real_flet_session()
+    app.main(page)
+    assert sess.get_page_patch() is not None
+
+    sample_file = tmp_path / "notes.pdf"
+    sample_file.write_text("PDF text content", encoding="utf-8")
+
+    ui_updates: list[str] = []
+    with patch.object(app, "_update_ui", side_effect=lambda: ui_updates.append("updated")):
+        app.load_candidate_sources_from_path(str(tmp_path), update_ui=False)
+        assert ui_updates == []
+        assert len(app.get_candidate_sources()) == 1
+
+        app.load_candidate_sources_from_path(str(tmp_path / "missing_dir"), update_ui=False)
+        assert ui_updates == []
+        assert len(app.get_candidate_sources()) == 3
+        assert all(item.get("is_mock") is True for item in app.get_candidate_sources())
+
+        app.load_candidate_sources_from_path(str(tmp_path), update_ui=True)
+        assert ui_updates == ["updated"]
+
+    app.populate_typed_candidate_sources()
+    typed_sources = app.get_candidate_sources()
+    assert len(typed_sources) == 4
+    assert all(item.get("is_mock") is True for item in typed_sources)
 
 
 def test_real_non_mock_ingestion_delegates_to_coordinator(tmp_path: Path) -> None:

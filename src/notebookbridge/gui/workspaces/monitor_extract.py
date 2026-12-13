@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 from pathlib import Path
 from typing import Any
 
@@ -136,6 +137,82 @@ class MonitorExtractWorkspace(BaseWorkspace):
         if callable(setter):
             setter(mode, endpoint=endpoint)
 
+    @staticmethod
+    def _supports_kwarg(fn: Any, param_name: str) -> bool:  # noqa: ANN401
+        try:
+            sig = inspect.signature(fn)
+        except (TypeError, ValueError):
+            return False
+        return param_name in sig.parameters or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+        )
+
+    def _sync_progress_controls(
+        self,
+        progress_text: ft.Text,
+        progress_bar: ft.ProgressBar,
+        status_text: ft.Text,
+        pct: int,
+        stage: str,
+    ) -> None:
+        progress_text.value = f"Progress: {pct}%"
+        progress_bar.value = pct / 100.0
+        status_text.value = f"Stage Status: {stage}"
+        self.update_page()
+
+    def _run_fallback_ingestion(
+        self,
+        progress_text: ft.Text,
+        progress_bar: ft.ProgressBar,
+        status_text: ft.Text,
+    ) -> None:
+        page = getattr(self.app, "_page", None)
+        if self.coordinator.is_page_loop_running(page):
+            self._sync_progress_controls(
+                progress_text, progress_bar, status_text, 0, "Starting ingestion..."
+            )
+
+        def _on_progress(pct: int, stage: str) -> None:
+            if page is not None and self.coordinator.is_page_loop_running(page):
+
+                async def _apply_progress() -> None:
+                    self._sync_progress_controls(
+                        progress_text, progress_bar, status_text, pct, stage
+                    )
+
+                page.run_task(_apply_progress)
+            else:
+                self._sync_progress_controls(progress_text, progress_bar, status_text, pct, stage)
+
+        def _on_complete(_summary: dict[str, Any]) -> None:
+            self._sync_progress_controls(
+                progress_text, progress_bar, status_text, 100, "Ingestion complete"
+            )
+            update_ui_fn = getattr(self.app, "_update_ui", None)
+            if callable(update_ui_fn):
+                update_ui_fn()
+
+        def _on_error(exc: BaseException) -> None:
+            self.record_error(exc, status_text)
+            status_text.value = f"Stage Status: {status_text.value}"
+            self.update_page()
+            update_ui_fn = getattr(self.app, "_update_ui", None)
+            if callable(update_ui_fn):
+                update_ui_fn()
+
+        try:
+            self.coordinator.run_background_task(
+                self.coordinator.run_ingestion,
+                self.state,
+                target_gateway=getattr(self.app, "_target_gateway", None),
+                progress_callback=_on_progress,
+                page=page,
+                on_complete=_on_complete,
+                on_error=_on_error,
+            )
+        except Exception as exc:  # noqa: BLE001
+            _on_error(exc)
+
     def _on_execute_ingestion(
         self,
         progress_text: ft.Text,
@@ -143,18 +220,25 @@ class MonitorExtractWorkspace(BaseWorkspace):
         status_text: ft.Text,
     ) -> None:
         execute_fn = getattr(self.app, "execute_ingestion_job_async", None)
-        if callable(execute_fn):
+        if not callable(execute_fn):
+            self._run_fallback_ingestion(progress_text, progress_bar, status_text)
+            return
+
+        def _sync(pct: int, stage: str) -> None:
+            self._sync_progress_controls(progress_text, progress_bar, status_text, pct, stage)
+
+        if self._supports_kwarg(execute_fn, "on_update"):
+            execute_fn(on_update=_sync)
+        else:
             execute_fn()
+
         pct = int(self.app.get_job_progress() if hasattr(self.app, "get_job_progress") else 100)
         stage = str(
             self.app.get_stage_status_label()
             if hasattr(self.app, "get_stage_status_label")
             else "Ingestion complete"
         )
-        progress_text.value = f"Progress: {pct}%"
-        progress_bar.value = pct / 100.0
-        status_text.value = f"Stage Status: {stage}"
-        self.update_page()
+        _sync(pct, stage)
 
     def _on_launch_dashboard(self, dashboard_status: ft.Text) -> None:
         try:
