@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlparse
 
 import flet as ft
 
@@ -16,6 +17,7 @@ from notebookbridge.adapters.webhook_relay import (
 )
 from notebookbridge.domain.exceptions import ContentLossBlockedError, ValidationError
 from notebookbridge.domain.models import ContentHash, ContextMetadata, SourceDocument, TopicCluster
+from notebookbridge.domain.state import IngestionState
 from notebookbridge.extractors.boilerplate_filter import BoilerplateFilter
 from notebookbridge.gui.pipeline import build_target_provider
 from notebookbridge.gui.state import WorkspaceName
@@ -44,6 +46,49 @@ if TYPE_CHECKING:
     from notebookbridge.domain.target import TargetProvider
 
 _MIN_MERGE_NOTEBOOKS = 2
+
+
+@dataclass(frozen=True)
+class _CleanPruneControls:
+    boilerplate_chk: ft.Checkbox
+    dedup_chk: ft.Checkbox
+    domain_blacklist_field: ft.TextField
+    min_words_field: ft.TextField
+    max_boilerplate_field: ft.TextField
+    noise_patterns_field: ft.TextField
+    min_relevance_field: ft.TextField
+    prune_query_field: ft.TextField
+    force_prune_chk: ft.Checkbox
+    similarity_field: ft.TextField
+    mode_dropdown: ft.Dropdown
+    max_words_field: ft.TextField
+    target_capacity_field: ft.TextField
+    streaming_chk: ft.Checkbox
+    optimizer_chk: ft.Checkbox
+
+
+@dataclass(frozen=True)
+class _SyncControls:
+    backend_dropdown: ft.Dropdown
+    endpoint_field: ft.TextField
+    api_key_field: ft.TextField
+    obsidian_vault_field: ft.TextField
+
+
+@dataclass(frozen=True)
+class _SyncJob:
+    bundles: list[ConsolidatedSource]
+    docs: list[SourceDocument]
+    consolidate_first: bool
+    backend: str
+    endpoint: str
+    api_key: str
+    vault_dir: Path
+    gateway: Any
+    state_dir: Path
+    max_words: int
+    mode: ConsolidationMode
+    state_snapshot: IngestionState
 
 
 class ProcessTargetsWorkspace(BaseWorkspace):
@@ -299,37 +344,43 @@ class ProcessTargetsWorkspace(BaseWorkspace):
             on_change=lambda e: setattr(self, "_use_bundle_optimizer", bool(e.control.value)),
         )
 
+        ctrls = _CleanPruneControls(
+            boilerplate_chk=boilerplate_chk,
+            dedup_chk=dedup_chk,
+            domain_blacklist_field=domain_blacklist_field,
+            min_words_field=min_words_field,
+            max_boilerplate_field=max_boilerplate_field,
+            noise_patterns_field=noise_patterns_field,
+            min_relevance_field=min_relevance_field,
+            prune_query_field=prune_query_field,
+            force_prune_chk=force_prune_chk,
+            similarity_field=similarity_field,
+            mode_dropdown=mode_dropdown,
+            max_words_field=max_words_field,
+            target_capacity_field=target_capacity_field,
+            streaming_chk=streaming_chk,
+            optimizer_chk=optimizer_chk,
+        )
+
         scrub_btn = ft.OutlinedButton(
             "Scrub & Deduplicate",
             icon=ft.Icons.CLEANING_SERVICES,
-            on_click=lambda _e: self._on_scrub_and_deduplicate(clean_prune_status),
+            on_click=lambda _e: self._on_scrub_and_deduplicate(ctrls, clean_prune_status),
         )
         prune_btn = ft.FilledButton(
             "Apply Pruning & Guardrail",
             icon=ft.Icons.CONTENT_CUT,
-            on_click=lambda _e: self._on_apply_pruning(
-                min_words_field=min_words_field,
-                max_boilerplate_field=max_boilerplate_field,
-                min_relevance_field=min_relevance_field,
-                status_text=clean_prune_status,
-            ),
+            on_click=lambda _e: self._on_apply_pruning(ctrls, clean_prune_status),
         )
         cluster_btn = ft.OutlinedButton(
             "Cluster Sources",
             icon=ft.Icons.HUB,
-            on_click=lambda _e: self._on_cluster_sources(
-                similarity_field,
-                cluster_summary_text,
-            ),
+            on_click=lambda _e: self._on_cluster_sources(similarity_field, cluster_summary_text),
         )
         consolidate_btn = ft.FilledButton(
             "Consolidate Bundles",
             icon=ft.Icons.MERGE_TYPE,
-            on_click=lambda _e: self._on_consolidate_bundles(
-                max_words_field=max_words_field,
-                target_capacity_field=target_capacity_field,
-                summary_text=consolidation_summary_text,
-            ),
+            on_click=lambda _e: self._on_consolidate_bundles(ctrls, consolidation_summary_text),
         )
 
         return ft.Column(
@@ -393,29 +444,39 @@ class ProcessTargetsWorkspace(BaseWorkspace):
             overrides["max_words"] = parsed
         self.update_page()
 
-    def _on_scrub_and_deduplicate(self, status_text: ft.Text) -> None:
+    def _on_scrub_and_deduplicate(
+        self,
+        ctrls: _CleanPruneControls,
+        status_text: ft.Text,
+    ) -> None:
+        enable_bp = bool(ctrls.boilerplate_chk.value)
+        enable_dedup = bool(ctrls.dedup_chk.value)
+        self._enable_boilerplate_filter = enable_bp
+        self._enable_deduplication = enable_dedup
+
         docs = self._resolve_working_documents()
+        state_snapshot = IngestionState(entries=dict(self.state.ingestion_state.entries))
 
         def _task() -> tuple[list[SourceDocument], int, int]:
             working = list(docs)
             initial_count = len(working)
-            if self._enable_boilerplate_filter:
+            if enable_bp:
                 bf = BoilerplateFilter()
                 cleaned_docs: list[SourceDocument] = []
                 for doc in working:
                     if "<" in doc.content and ">" in doc.content:
                         cleaned_text = bf.clean_html(doc.content, doc.url or None)
-                        cleaned_docs.append(replace(doc, content=cleaned_text))
+                        cleaned_docs.append(replace(doc, content=cleaned_text, content_hash=None))
                     else:
                         cleaned_docs.append(doc)
                 working = cleaned_docs
 
             state_dups = 0
-            if self._enable_deduplication:
+            if enable_dedup:
                 dedup_svc = DeduplicationService()
                 non_state_docs: list[SourceDocument] = []
                 for doc in working:
-                    if dedup_svc.is_duplicate(doc, self.state.ingestion_state):
+                    if dedup_svc.is_duplicate(doc, state_snapshot):
                         state_dups += 1
                     else:
                         non_state_docs.append(doc)
@@ -489,28 +550,38 @@ class ProcessTargetsWorkspace(BaseWorkspace):
 
     def _on_apply_pruning(
         self,
-        *,
-        min_words_field: ft.TextField,
-        max_boilerplate_field: ft.TextField,
-        min_relevance_field: ft.TextField,
+        ctrls: _CleanPruneControls,
         status_text: ft.Text,
     ) -> None:
+        min_words_raw = ctrls.min_words_field.value or ""
+        max_bp_raw = ctrls.max_boilerplate_field.value or ""
+        min_rel_raw = ctrls.min_relevance_field.value or ""
+        blacklist_raw = ctrls.domain_blacklist_field.value or ""
+        patterns_raw = ctrls.noise_patterns_field.value or ""
+        query_raw = ctrls.prune_query_field.value or ""
+        force_prune = bool(ctrls.force_prune_chk.value)
+
+        self._min_word_count_str = min_words_raw
+        self._max_boilerplate_ratio_str = max_bp_raw
+        self._min_relevance_str = min_rel_raw
+        self._domain_blacklist = blacklist_raw
+        self._noise_patterns_str = patterns_raw
+        self._prune_query = query_raw
+        self._force_prune = force_prune
+
         try:
-            min_words = self._parse_optional_int(min_words_field, self._min_word_count_str)
-            max_bp = self._parse_optional_float(
-                max_boilerplate_field, self._max_boilerplate_ratio_str
-            )
-            min_rel = self._parse_optional_float(min_relevance_field, self._min_relevance_str)
+            min_words = self._parse_optional_int(ctrls.min_words_field, min_words_raw)
+            max_bp = self._parse_optional_float(ctrls.max_boilerplate_field, max_bp_raw)
+            min_rel = self._parse_optional_float(ctrls.min_relevance_field, min_rel_raw)
         except ValidationError as exc:
             self.record_error(exc, status_text)
             self._clean_prune_status = status_text.value or ""
             return
 
-        blacklist = [d.strip() for d in self._domain_blacklist.split(",") if d.strip()]
-        patterns = [p.strip() for p in self._noise_patterns_str.split(",") if p.strip()]
+        blacklist = [d.strip() for d in blacklist_raw.split(",") if d.strip()]
+        patterns = [p.strip() for p in patterns_raw.split(",") if p.strip()]
         docs = self._resolve_working_documents()
-        force_prune = self._force_prune
-        query = self._prune_query.strip()
+        query = query_raw.strip()
 
         def _task() -> tuple[list[SourceDocument], int, float, int]:
             engine = SourcePruningEngine(
@@ -566,8 +637,10 @@ class ProcessTargetsWorkspace(BaseWorkspace):
         similarity_field: ft.TextField,
         cluster_summary_text: ft.Text,
     ) -> None:
+        raw_threshold = similarity_field.value or ""
+        self._similarity_threshold_str = raw_threshold
         try:
-            threshold = self._parse_optional_float(similarity_field, self._similarity_threshold_str)
+            threshold = self._parse_optional_float(similarity_field, raw_threshold)
         except ValidationError as exc:
             self.record_error(exc, cluster_summary_text)
             self._cluster_summary = cluster_summary_text.value or ""
@@ -606,19 +679,27 @@ class ProcessTargetsWorkspace(BaseWorkspace):
 
     def _on_consolidate_bundles(
         self,
-        *,
-        max_words_field: ft.TextField,
-        target_capacity_field: ft.TextField,
+        ctrls: _CleanPruneControls,
         summary_text: ft.Text,
     ) -> None:
+        max_words_raw = str(ctrls.max_words_field.value or "")
+        target_cap_raw = str(ctrls.target_capacity_field.value or "")
+        self._target_capacity_str = target_cap_raw
+        use_stream = bool(ctrls.streaming_chk.value)
+        use_optimizer = bool(ctrls.optimizer_chk.value)
+        self._use_streaming_compactor = use_stream
+        self._use_bundle_optimizer = use_optimizer
+
+        mode_str = str(ctrls.mode_dropdown.value or self.state.consolidation_mode.value)
         try:
+            mode = ConsolidationMode(mode_str)
             max_words = self._parse_optional_int(
-                max_words_field, str(max_words_field.value or self.state.max_words), minimum=1
+                ctrls.max_words_field, max_words_raw or str(self.state.max_words), minimum=1
             )
             target_capacity = self._parse_optional_int(
-                target_capacity_field, self._target_capacity_str, minimum=1
+                ctrls.target_capacity_field, target_cap_raw, minimum=1
             )
-        except ValidationError as exc:
+        except (ValidationError, ValueError) as exc:
             self.record_error(exc, summary_text)
             self._consolidation_summary = summary_text.value or ""
             return
@@ -626,10 +707,8 @@ class ProcessTargetsWorkspace(BaseWorkspace):
         resolved_max_words = max_words or self.state.max_words
         resolved_capacity = target_capacity or 50
         self.state.max_words = resolved_max_words
-        mode = self.state.consolidation_mode
+        self.state.consolidation_mode = mode
         docs = self._resolve_working_documents()
-        use_stream = self._use_streaming_compactor
-        use_optimizer = self._use_bundle_optimizer
         nb_name = self._compaction_notebook_title or "default"
 
         def _task() -> tuple[list[ConsolidatedSource], str]:
@@ -800,17 +879,23 @@ class ProcessTargetsWorkspace(BaseWorkspace):
         status_text: ft.Text,
     ) -> None:
         resolved_title = notebook_title.strip() or "NotebookBridge Default"
+        self._compaction_notebook_title = resolved_title
         sources = self._resolve_notebook_sources(resolved_title)
         backups_dir = self.state.downloads_dir / "backups"
         max_words = self.state.max_words
         state_file = self.state.state_dir / "state.json"
 
-        def _task() -> CompactionResult:
+        try:
             provider = self._resolve_provider_for_compaction(dry_run=dry_run)
-            self.compaction_engine.state_repository = (
-                None if dry_run else AtomicJsonStateRepository(state_file)
-            )
-            return self.compaction_engine.compact_notebook(
+        except Exception as exc:  # noqa: BLE001
+            self.record_error(exc, status_text)
+            self._compaction_status = status_text.value or ""
+            return
+
+        def _task() -> tuple[CompactionResult, IngestionState | None]:
+            repo = None if dry_run else AtomicJsonStateRepository(state_file)
+            engine = SingleNotebookCompactionEngine(state_repository=repo)
+            result = engine.compact_notebook(
                 notebook_name=resolved_title,
                 target_provider=provider,
                 dry_run=dry_run,
@@ -818,9 +903,14 @@ class ProcessTargetsWorkspace(BaseWorkspace):
                 sources=sources,
                 max_words=max_words,
             )
+            synced_state = repo.load() if repo is not None and result.state_updated else None
+            return result, synced_state
 
-        def _on_complete(result: CompactionResult) -> None:
+        def _on_complete(payload: tuple[CompactionResult, IngestionState | None]) -> None:
+            result, synced_state = payload
             self.last_compaction_result = result
+            if synced_state is not None:
+                self.state.ingestion_state = synced_state
             backup_note = f", backup={result.backup_path}" if result.backup_path else ""
             msg = (
                 f"Compaction '{result.notebook_name}' (dry_run={dry_run}): "
@@ -853,20 +943,35 @@ class ProcessTargetsWorkspace(BaseWorkspace):
         dry_run: bool,
         status_text: ft.Text,
     ) -> None:
+        self._merge_source_notebooks = source_notebooks_csv
         names = [n.strip() for n in source_notebooks_csv.split(",") if n.strip()]
         if not names and len(self._notebook_groups) >= _MIN_MERGE_NOTEBOOKS:
             names = list(self._notebook_groups.keys())
         dest_title = dest_notebook.strip() or "Merged Notebook"
+        self._merge_dest_notebook = dest_title
+
+        if len(names) < _MIN_MERGE_NOTEBOOKS:
+            self.record_error(
+                ValidationError(
+                    "Provide at least 2 comma-separated source notebooks for consolidation."
+                ),
+                status_text,
+            )
+            self._merge_status = status_text.value or ""
+            return
+
+        source_groups = [
+            {"name": nb_name, "documents": self._resolve_notebook_sources(nb_name)}
+            for nb_name in names
+        ]
+        try:
+            provider = self._resolve_provider_for_compaction(dry_run=dry_run)
+        except Exception as exc:  # noqa: BLE001
+            self.record_error(exc, status_text)
+            self._merge_status = status_text.value or ""
+            return
 
         def _task() -> MultiNotebookConsolidationResult:
-            if len(names) < _MIN_MERGE_NOTEBOOKS:
-                msg = "Provide at least 2 comma-separated source notebooks for consolidation."
-                raise ValidationError(msg)
-            source_groups = [
-                {"name": nb_name, "documents": self._resolve_notebook_sources(nb_name)}
-                for nb_name in names
-            ]
-            provider = self._resolve_provider_for_compaction(dry_run=dry_run)
             engine = MultiNotebookConsolidationEngine()
             return engine.consolidate_multi_notebooks(
                 source_notebooks=source_groups,
@@ -940,6 +1045,13 @@ class ProcessTargetsWorkspace(BaseWorkspace):
             on_change=lambda e: self._on_obsidian_vault_change(e.control.value or ""),
         )
 
+        sync_ctrls = _SyncControls(
+            backend_dropdown=backend_dropdown,
+            endpoint_field=endpoint_field,
+            api_key_field=api_key_field,
+            obsidian_vault_field=obsidian_vault_field,
+        )
+
         webhook_url_field = ft.TextField(
             label="Webhook Relay Endpoint URL",
             value=self._webhook_url,
@@ -963,7 +1075,7 @@ class ProcessTargetsWorkspace(BaseWorkspace):
                 ft.FilledButton(
                     "Execute Sync Pipeline",
                     icon=ft.Icons.SYNC,
-                    on_click=lambda _e: self._on_execute_sync(target_status),
+                    on_click=lambda _e: self._on_execute_sync(sync_ctrls, target_status),
                 ),
                 target_status,
                 ft.Divider(),
@@ -1011,26 +1123,37 @@ class ProcessTargetsWorkspace(BaseWorkspace):
         status_text.value = msg
         self.update_page()
 
-    def _upload_preconsolidated_bundles(self) -> dict[str, Any]:
-        bundles = list(self.state.consolidated_bundles)
-        gateway = getattr(self.app, "_target_gateway", None)
+    @staticmethod
+    def _upload_bundles_worker(
+        job: _SyncJob,
+    ) -> tuple[dict[str, Any], list[ConsolidatedSource], list[tuple[str, ContentHash, str]]]:
+        working_bundles = job.bundles
+        if job.consolidate_first:
+            working_bundles = ConsolidationService(default_max_words=job.max_words).consolidate(
+                job.docs,
+                notebook_name=f"NotebookBridge {job.backend}",
+                max_words=job.max_words,
+                mode=job.mode,
+            )
+
         provider = build_target_provider(
-            self.state.target_backend,
-            base_url=self.state.target_endpoint,
-            api_key=self.state.target_api_key,
-            vault_dir=self._effective_obsidian_vault_dir(),
-            gateway=gateway,
+            job.backend,
+            base_url=job.endpoint,
+            api_key=job.api_key,
+            vault_dir=job.vault_dir,
+            gateway=job.gateway,
         )
         registry = TargetProviderRegistry()
         registry.register(provider)
 
-        notebook_title = f"NotebookBridge {self.state.target_backend}"
-        self.state.state_dir.mkdir(parents=True, exist_ok=True)
-        state_file = self.state.state_dir / "state.json"
+        notebook_title = f"NotebookBridge {job.backend}"
+        job.state_dir.mkdir(parents=True, exist_ok=True)
+        state_file = job.state_dir / "state.json"
         state_repo = AtomicJsonStateRepository(state_file)
         uploaded: list[dict[str, str]] = []
+        registrations: list[tuple[str, ContentHash, str]] = []
 
-        for bundle in bundles:
+        for bundle in working_bundles:
             bundle_doc = SourceDocument(
                 id=bundle.id,
                 title=bundle.title,
@@ -1044,11 +1167,12 @@ class ProcessTargetsWorkspace(BaseWorkspace):
                 bundle_doc,
             )
             content_hash = bundle.composite_hash or ContentHash.from_payload(bundle.content)
-            self.state.ingestion_state.register_source(
+            job.state_snapshot.register_source(
                 source_id=bundle.id,
                 content_hash=content_hash,
                 notebooklm_id=remote_doc_id,
             )
+            registrations.append((bundle.id, content_hash, remote_doc_id))
             uploaded.append(
                 {
                     "bundle_id": bundle.id,
@@ -1057,24 +1181,32 @@ class ProcessTargetsWorkspace(BaseWorkspace):
                 }
             )
 
-        state_repo.save(self.state.ingestion_state)
-        return {
+        state_repo.save(job.state_snapshot)
+        summary: dict[str, Any] = {
             "status": "completed",
-            "bundles_count": len(bundles),
+            "bundles_count": len(working_bundles),
             "uploaded": uploaded,
             "state_file": str(state_file),
         }
+        return summary, working_bundles, registrations
 
-    def _on_execute_sync(self, target_status: ft.Text) -> None:
+    def _on_execute_sync(self, sync_ctrls: _SyncControls, target_status: ft.Text) -> None:
+        backend = str(sync_ctrls.backend_dropdown.value or self.state.target_backend)
+        endpoint = str(sync_ctrls.endpoint_field.value or "")
+        api_key = str(sync_ctrls.api_key_field.value or "")
+        self.state.target_backend = backend
+        self.state.target_endpoint = endpoint
+        self.state.target_api_key = api_key
+        self._on_obsidian_vault_change(sync_ctrls.obsidian_vault_field.value or "")
+
         has_raw = self._has_raw_sources()
-        use_custom_vault = (
-            self.state.target_backend == "Obsidian"
-            and self._obsidian_vault_dir_override is not None
-        )
+        use_custom_vault = backend == "Obsidian" and self._obsidian_vault_dir_override is not None
+        gateway = getattr(self.app, "_target_gateway", None)
+        existing_bundles = list(self.state.consolidated_bundles)
 
-        def _on_complete(summary: dict[str, Any]) -> None:
+        def _finish_status(summary: dict[str, Any]) -> None:
             msg = (
-                f"Sync {summary['status']} ({self.state.target_backend}): "
+                f"Sync {summary['status']} ({backend}): "
                 f"{summary['bundles_count']} bundle(s) processed."
             )
             self._target_status = msg
@@ -1085,39 +1217,61 @@ class ProcessTargetsWorkspace(BaseWorkspace):
             self.record_error(exc, target_status)
             self._target_status = target_status.value or ""
 
+        if (not has_raw and existing_bundles) or (has_raw and use_custom_vault):
+            consolidate_first = has_raw and use_custom_vault
+            sync_job = _SyncJob(
+                bundles=existing_bundles,
+                docs=self._resolve_working_documents() if consolidate_first else [],
+                consolidate_first=consolidate_first,
+                backend=backend,
+                endpoint=endpoint,
+                api_key=api_key,
+                vault_dir=self._effective_obsidian_vault_dir(),
+                gateway=gateway,
+                state_dir=self.state.state_dir,
+                max_words=self.state.max_words,
+                mode=self.state.consolidation_mode,
+                state_snapshot=IngestionState(entries=dict(self.state.ingestion_state.entries)),
+            )
+
+            def _on_upload_complete(
+                res: tuple[
+                    dict[str, Any],
+                    list[ConsolidatedSource],
+                    list[tuple[str, ContentHash, str]],
+                ],
+            ) -> None:
+                summary, updated_bundles, registrations = res
+                self.state.consolidated_bundles = updated_bundles
+                for source_id, content_hash, remote_doc_id in registrations:
+                    self.state.ingestion_state.register_source(
+                        source_id=source_id,
+                        content_hash=content_hash,
+                        notebooklm_id=remote_doc_id,
+                    )
+                _finish_status(summary)
+
+            try:
+                self.coordinator.run_background_task(
+                    self._upload_bundles_worker,
+                    sync_job,
+                    page=self._page(),
+                    on_complete=_on_upload_complete,
+                    on_error=_on_error,
+                )
+            except Exception as exc:  # noqa: BLE001
+                _on_error(exc)
+            return
+
         try:
-            if not has_raw and self.state.consolidated_bundles:
-                self.coordinator.run_background_task(
-                    self._upload_preconsolidated_bundles,
-                    page=self._page(),
-                    on_complete=_on_complete,
-                    on_error=_on_error,
-                )
-            elif has_raw and use_custom_vault:
-                docs = self._resolve_working_documents()
-                self.state.consolidated_bundles = ConsolidationService(
-                    default_max_words=self.state.max_words
-                ).consolidate(
-                    docs,
-                    notebook_name=f"NotebookBridge {self.state.target_backend}",
-                    max_words=self.state.max_words,
-                    mode=self.state.consolidation_mode,
-                )
-                self.coordinator.run_background_task(
-                    self._upload_preconsolidated_bundles,
-                    page=self._page(),
-                    on_complete=_on_complete,
-                    on_error=_on_error,
-                )
-            else:
-                self.coordinator.run_background_task(
-                    self.coordinator.run_ingestion,
-                    self.state,
-                    target_gateway=getattr(self.app, "_target_gateway", None),
-                    page=self._page(),
-                    on_complete=_on_complete,
-                    on_error=_on_error,
-                )
+            self.coordinator.run_background_task(
+                self.coordinator.run_ingestion,
+                self.state,
+                target_gateway=gateway,
+                page=self._page(),
+                on_complete=_finish_status,
+                on_error=_on_error,
+            )
         except Exception as exc:  # noqa: BLE001
             _on_error(exc)
 
@@ -1128,7 +1282,8 @@ class ProcessTargetsWorkspace(BaseWorkspace):
         status_text: ft.Text,
     ) -> None:
         cleaned_url = (url_field.value or "").strip()
-        if not cleaned_url.startswith(("http://", "https://")):
+        parsed = urlparse(cleaned_url)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
             url_field.error = "Enter a valid http:// or https:// webhook URL."
             self.record_error(ValidationError(url_field.error), status_text)
             self._webhook_status = status_text.value or ""
@@ -1162,9 +1317,10 @@ class ProcessTargetsWorkspace(BaseWorkspace):
                 "message": "NotebookBridge webhook test",
             },
         )
+        hub = self.webhook_hub
 
         def _task() -> list[WebhookDispatchResult]:
-            results = self.webhook_hub.dispatch_event(event)
+            results = hub.dispatch_event(event)
             failures = [r for r in results if not r.success]
             if failures:
                 detail = "; ".join(f"{f.endpoint_url}: {f.error}" for f in failures)

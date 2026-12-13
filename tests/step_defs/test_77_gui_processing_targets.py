@@ -16,7 +16,12 @@ from pytest_bdd import given, scenarios, then, when
 
 from notebookbridge.adapters.atomic_json_state import AtomicJsonStateRepository
 from notebookbridge.adapters.webhook_relay import verify_signature
-from notebookbridge.domain.models import ConsolidatedSource, ContextMetadata, SourceDocument
+from notebookbridge.domain.models import (
+    ConsolidatedSource,
+    ContentHash,
+    ContextMetadata,
+    SourceDocument,
+)
 from notebookbridge.domain.target import TargetProvider
 from notebookbridge.gui.state import WorkspaceName
 from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
@@ -291,7 +296,16 @@ def when_scrub_and_prune_without_force(context: dict[str, Any]) -> None:
 
     _set_checkbox(controls, "Enable Boilerplate Filter", value=True)
     _click_button(controls, "Scrub & Deduplicate")
-    context["scrubbed_content"] = app.workspace_state.extracted_documents[0].content
+    scrubbed_doc = app.workspace_state.extracted_documents[0]
+    context["scrubbed_content"] = scrubbed_doc.content
+    assert scrubbed_doc.content_hash == ContentHash.from_payload(scrubbed_doc.content)
+
+    # Invalid numeric input surfaces field.error on Min Word Count
+    min_words_field = _set_text_field(controls, "Min Word Count", "not-a-number")
+    _click_button(controls, "Apply Pruning & Guardrail")
+    assert min_words_field.error is not None
+    _set_text_field(controls, "Min Word Count", "")
+    assert _find_text_field(controls, "Min Word Count").value == ""
 
     _set_text_field(controls, "Domain Blacklist (comma-separated)", "spam.example.net")
     _set_checkbox(controls, "Force Prune (override ContentLossGuardrail)", value=False)
@@ -502,6 +516,15 @@ def then_verify_dry_run_stats_and_no_mutation(context: dict[str, Any]) -> None:
     assert "bundle_reduction=" in texts
     assert "dry_run=True" in texts
 
+    # Live compaction (dry_run=False) creates backup and syncs to TargetProvider
+    _click_button(_walk_controls(context["page"]), "Execute Compaction")
+    assert ws.last_compaction_result is not None
+    assert ws.last_compaction_result.remote_synced is True
+    assert ws.last_compaction_result.backup_path is not None
+    assert ws.last_compaction_result.backup_path.exists()
+    assert ws.last_compaction_result.backup_path.parent == backups_dir
+    assert len(provider.upload_calls) >= 1
+
 
 # --- Scenario 4 ---
 
@@ -690,12 +713,20 @@ def given_local_webhook_receiver(
 
 @when('the user registers the webhook URL with an HMAC secret and clicks "Test Webhook Relay"')
 def when_register_and_test_webhook(context: dict[str, Any]) -> None:
+    ws: ProcessTargetsWorkspace = context["ws"]
     page: ft.Page = context["page"]
     controls = _walk_controls(page)
+
+    # Reject malformed URL lacking netloc via field.error before registering valid endpoint
+    bad_field = _set_text_field(controls, "Webhook Relay Endpoint URL", "http://")
+    _click_button(controls, "Register Webhook")
+    assert bad_field.error is not None
+    assert ws.webhook_hub.get_endpoints() == []
 
     _set_text_field(controls, "Webhook Relay Endpoint URL", context["webhook_url"])
     _set_text_field(controls, "Webhook HMAC Secret", context["webhook_secret"])
     _click_button(controls, "Register Webhook")
+    assert _find_text_field(controls, "Webhook Relay Endpoint URL").error is None
     _click_button(controls, "Test Webhook Relay")
 
     context["controls_after"] = _walk_controls(page)
