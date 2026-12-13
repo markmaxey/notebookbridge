@@ -54,6 +54,66 @@ _VALID_SHORT_SPDX_IDS: frozenset[str] = frozenset(
 
 _DEV_DEPENDENCY_GROUPS: tuple[str, ...] = ("dev", "test", "lint", "audit")
 
+_EXCLUDED_SAAS_IDENTIFIERS: tuple[str, ...] = (
+    "notebooklm.google.com",
+    "google-notebooklm",
+    "anythingllm",
+    "localrag",
+    "imap.gmail.com",
+)
+
+
+def _compile_saas_pattern(identifier: str) -> re.Pattern[str]:
+    """Compile a case-insensitive regex matching raw or normalized SaaS identifiers."""
+    parts = _PKG_NAME_SEP_RE.split(identifier)
+    return re.compile(r"[._-]+".join(re.escape(part) for part in parts), re.IGNORECASE)
+
+
+_SAAS_EXCLUSION_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
+    _compile_saas_pattern(identifier) for identifier in _EXCLUDED_SAAS_IDENTIFIERS
+)
+
+
+def _matches_saas_exclusion(value: str) -> bool:
+    """Return True when a package name, URL, or locator matches an excluded SaaS target."""
+    return any(pattern.search(value) for pattern in _SAAS_EXCLUSION_PATTERNS)
+
+
+def _is_excluded_saas_package(pkg_record: dict[str, Any]) -> bool:
+    """Return True if a lockfile [[package]] record references an excluded SaaS endpoint."""
+    candidates: list[str] = [str(pkg_record.get("name", ""))]
+    source = pkg_record.get("source")
+    if isinstance(source, dict):
+        candidates.extend(str(val) for val in source.values())
+    elif source is not None:
+        candidates.append(str(source))
+
+    wheels = pkg_record.get("wheels")
+    if isinstance(wheels, list):
+        candidates.extend(
+            str(wheel["url"]) for wheel in wheels if isinstance(wheel, dict) and "url" in wheel
+        )
+
+    sdist = pkg_record.get("sdist")
+    if isinstance(sdist, dict) and "url" in sdist:
+        candidates.append(str(sdist["url"]))
+
+    return any(_matches_saas_exclusion(candidate) for candidate in candidates if candidate)
+
+
+def _is_excluded_saas_spdx_package(pkg_entry: dict[str, Any]) -> bool:
+    """Guard SPDX package emission against excluded SaaS names, URLs, or PURLs."""
+    candidates: list[str] = [
+        str(pkg_entry.get("name", "")),
+        str(pkg_entry.get("downloadLocation", "")),
+    ]
+    candidates.extend(
+        str(ref.get("referenceLocator", ""))
+        for ref in pkg_entry.get("externalRefs", [])
+        if isinstance(ref, dict)
+    )
+    return any(_matches_saas_exclusion(candidate) for candidate in candidates if candidate)
+
 
 @dataclass(slots=True)
 class _LockIndex:
@@ -103,7 +163,7 @@ class _ClosureState:
         extras: tuple[str, ...],
     ) -> tuple[str, str] | None:
         norm_name = _normalize_pkg_name(str(pkg_record["name"]))
-        if norm_name == self.manifest_name:
+        if norm_name == self.manifest_name or _is_excluded_saas_package(pkg_record):
             return None
         pkg_key = (norm_name, str(pkg_record["version"]))
         if pkg_key not in self.visited_pkgs:
@@ -456,8 +516,11 @@ class SPDXSBOMGenerator:
                         state.add_edge(parent_spdx_id, "DEPENDS_ON", state.spdx_ids[target_key])
 
         dep_packages = [
-            self._build_dependency_package(state.visited_pkgs[key], state.spdx_ids[key])
+            pkg
             for key in sorted(state.visited_pkgs)
+            if not _is_excluded_saas_spdx_package(
+                pkg := self._build_dependency_package(state.visited_pkgs[key], state.spdx_ids[key])
+            )
         ]
         return (dep_packages, state.relationships)
 
@@ -525,7 +588,7 @@ class SPDXSBOMGenerator:
             "creationInfo": {
                 "created": created_time,
                 "creators": [
-                    f"Tool: NotebookLM SPDXSBOMGenerator-{p_version}",
+                    f"Tool: NotebookBridge SPDXSBOMGenerator-{p_version}",
                     f"Organization: {p_name}",
                 ],
             },
@@ -537,12 +600,14 @@ class SPDXSBOMGenerator:
         self,
         output_path: Path,
         project_name: str = "notebookbridge",
+        version: str = __version__,
     ) -> Path:
         """Export SPDX 2.3 JSON SBOM formatted with indent 2 to output_path.
 
         Args:
             output_path: Output file path.
             project_name: Name of project. Defaults to "notebookbridge".
+            version: Project version string. Defaults to __version__.
 
         Returns:
             Path object pointing to created JSON file.
@@ -551,6 +616,6 @@ class SPDXSBOMGenerator:
         if path.parent:
             path.parent.mkdir(parents=True, exist_ok=True)
 
-        data = self.generate_spdx_sbom(project_name=project_name)
+        data = self.generate_spdx_sbom(project_name=project_name, version=version)
         path.write_text(json.dumps(data, indent=2), encoding="utf-8")
         return path
