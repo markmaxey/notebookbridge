@@ -856,3 +856,35 @@ Where:
 
 ## Status
 Accepted (Updated for Capabilities 0 through 23 alignment with Domain Taxonomy & Requirements Hierarchy).
+
+---
+
+### Capability 24: Universal Multi-Platform Cross-Device GUI Matrix (v3.2.0)
+*Depends on Capability 2, 3, 5, 11, 18, and 23 GUI, Web, and CLI adapters.*
+- **Capability AC:** *Users on iOS (iPhone), Android, Windows, and macOS can launch a Flet-powered universal GUI that adapts to mobile/desktop screens, provides an interactive source discovery checklist with individual and select-all controls, enables full user configuration and default parameter overrides, displays real-time progress bars (0-100%) and stage notifications without exposing CLI terminals or test commands, and supports both local execution and remote server connection modes.*
+
+| Rank | Feature | Feature AC | Gherkin Feature File(s) | CoD | Job Size | WSJF | Status |
+| :---: | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
+| **24.1** | **Flet Universal Cross-Platform App & Adaptive Navigation Shell ([universal_app.py](../../src/notebookbridge/gui/universal_app.py))** | Renders Flet application adapting between desktop side drawers and mobile bottom navigation bars across Windows, macOS, iOS, and Android. | [tests/features/70_universal_cross_platform_gui.feature](../../tests/features/70_universal_cross_platform_gui.feature) | 40 | 2 | **20.00** | Planned |
+| **24.2** | **Interactive Source Discovery, Filter Chips & Checklist Selection Matrix ([universal_app.py](../../src/notebookbridge/gui/universal_app.py))** | Scans candidate sources and renders a visual checklist with category filter chips (`[All]`, `[Web]`, `[PDF]`, `[Media]`, `[Email]`), search bar, select/deselect toggles, and source content preview modals. | [tests/features/71_source_discovery_checklist.feature](../../tests/features/71_source_discovery_checklist.feature) | 38 | 2 | **19.00** | Planned |
+| **24.3** | **Universal Configuration Manager & Default Overrides Editor ([universal_app.py](../../src/notebookbridge/gui/universal_app.py))** | Exposes form controls for all user settings and pipeline parameters, enabling visual overrides and 1-click reset to defaults. | [tests/features/72_config_overrides_manager.feature](../../tests/features/72_config_overrides_manager.feature) | 36 | 2 | **18.00** | Planned |
+| **24.4** | **Dual-Mode Local/Remote Runtime & Live Progress Notifications ([universal_app.py](../../src/notebookbridge/gui/universal_app.py))** | Streams real-time 0–100% progress updates and stage status labels, supporting standalone local engine execution and remote FastAPI/WebSocket server connection modes. | [tests/features/73_dual_mode_runtime_progress.feature](../../tests/features/73_dual_mode_runtime_progress.feature) | 34 | 2 | **17.00** | Planned |
+
+#### Gherkin Traceability Matrix
+- **Feature 24.1: Flet Universal Cross-Platform App & Adaptive Navigation Shell ([universal_app.py](../../src/notebookbridge/gui/universal_app.py))**
+  - **File:** [tests/features/70_universal_cross_platform_gui.feature](../../tests/features/70_universal_cross_platform_gui.feature) (`Feature: 24.1 Flet Universal Cross-Platform App & Adaptive Navigation Shell`)
+    - `Scenario: Launching universal GUI renders adaptive navigation layout based on screen form factor`
+    - `Scenario: Navigating between Source Checklist, Progress Monitor, Extractor, State Inspector, and Settings views`
+- **Feature 24.2: Interactive Source Discovery, Filter Chips & Checklist Selection Matrix ([universal_app.py](../../src/notebookbridge/gui/universal_app.py))**
+  - **File:** [tests/features/71_source_discovery_checklist.feature](../../tests/features/71_source_discovery_checklist.feature) (`Feature: 24.2 Interactive Source Discovery, Filter Chips & Checklist Selection Matrix`)
+    - `Scenario: Scanning candidate sources displays item checklist with word estimates`
+    - `Scenario: Toggling individual source selections and Select All / Deselect All controls`
+    - `Scenario: Filtering candidate sources with search query and category filter chips`
+- **Feature 24.3: Universal Configuration Manager & Default Overrides Editor ([universal_app.py](../../src/notebookbridge/gui/universal_app.py))**
+  - **File:** [tests/features/72_config_overrides_manager.feature](../../tests/features/72_config_overrides_manager.feature) (`Feature: 24.3 Universal Configuration Manager & Default Overrides Editor`)
+    - `Scenario: Updating user settings overrides pipeline default parameters`
+    - `Scenario: Resetting configuration settings restores default parameters`
+- **Feature 24.4: Dual-Mode Local/Remote Runtime & Live Progress Notifications ([universal_app.py](../../src/notebookbridge/gui/universal_app.py))**
+  - **File:** [tests/features/73_dual_mode_runtime_progress.feature](../../tests/features/73_dual_mode_runtime_progress.feature) (`Feature: 24.4 Dual-Mode Local/Remote Runtime & Live Progress Notifications`)
+    - `Scenario: Executing ingestion job streams real-time progress updates and completion notifications`
+    - `Scenario: Switching runtime execution mode between local embedded engine and remote server`
