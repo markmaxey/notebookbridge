@@ -13,6 +13,10 @@ import flet.app as ft_app
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+from notebookbridge.adapters.ocr_engine import OCREngineAdapter, OCRError
+from notebookbridge.domain.exceptions import ValidationError
+from notebookbridge.domain.models import ContextMetadata, SourceDocument
+from notebookbridge.extractors.parsers import CompositeDocumentParser, ParserError
 from notebookbridge.gui.pipeline import PipelineCoordinator
 from notebookbridge.gui.state import (
     VIEW_ALIASES,
@@ -28,6 +32,7 @@ from notebookbridge.gui.workspaces import (
     SourcesDiscoveryWorkspace,
     StateDiagnosticsWorkspace,
 )
+from notebookbridge.utils.metadata import extract_file_metadata
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +57,22 @@ NAVIGATION_STYLE_BOTTOM_NAV_BAR: Final[str] = "BOTTOM_NAV_BAR"
 
 FILTER_CATEGORIES: Final[list[str]] = ["All", "Web", "PDF", "Media", "Email"]
 MAX_INSPECT_FILE_SIZE: Final[int] = 1_000_000
+_IMAGE_EXTENSIONS: Final[frozenset[str]] = frozenset(
+    {".png", ".jpg", ".jpeg", ".tiff", ".tif", ".bmp"}
+)
+_EXTENSION_TYPE_MAP: Final[dict[str, str]] = {
+    ".pdf": "pdf",
+    ".html": "web",
+    ".htm": "web",
+    ".xhtml": "web",
+    ".url": "web",
+    ".eml": "email",
+    ".msg": "email",
+    ".mp3": "media",
+    ".mp4": "media",
+    ".m4a": "media",
+    ".wav": "media",
+}
 
 DEFAULT_CONFIG_SETTINGS: Final[dict[str, Any]] = {
     "max_words": 500000,
@@ -180,61 +201,134 @@ class NotebookBridgeUniversalApp:
 
     # --- Feature 24.2: Candidate Source Discovery & Checklist Matrix ---
 
+    @staticmethod
+    def _classify_file_type(ext: str) -> str:
+        if ext in _IMAGE_EXTENSIONS:
+            return "ocr"
+        return _EXTENSION_TYPE_MAP.get(ext, "doc")
+
+    @staticmethod
+    def _parse_local_source_file(
+        file_path: Path,
+        parser: CompositeDocumentParser,
+        ocr_adapter: OCREngineAdapter,
+    ) -> SourceDocument:
+        ext = file_path.suffix.lower()
+        file_meta = extract_file_metadata(file_path)
+        if ext in _IMAGE_EXTENSIONS:
+            parsed_doc = ocr_adapter.extract_to_source_document(file_path, metadata=file_meta)
+        else:
+            parsed_doc = parser.parse(file_path)
+
+        doc_title = parsed_doc.title or file_path.name
+        merged_meta = ContextMetadata(
+            source_url=parsed_doc.metadata.source_url or file_path.resolve().as_uri(),
+            title=doc_title,
+            author=parsed_doc.metadata.author,
+            created_at=file_meta.creation_date or parsed_doc.metadata.created_at,
+            breadcrumbs=parsed_doc.metadata.breadcrumbs,
+            filename=file_meta.filename or file_path.name,
+            file_size=file_meta.file_size,
+            creation_date=file_meta.creation_date,
+            modification_date=file_meta.modification_date,
+            resource_location=file_meta.resource_location or file_path.as_posix(),
+            file_format=file_meta.file_format or ext,
+            is_local=True,
+        )
+        return SourceDocument(
+            id=parsed_doc.id or f"local_{file_path.stem}",
+            title=doc_title,
+            content=parsed_doc.content,
+            metadata=merged_meta,
+            content_hash=parsed_doc.content_hash,
+            url=parsed_doc.url or file_path.as_posix(),
+        )
+
+    def _upsert_extracted_document(self, doc: SourceDocument) -> None:
+        doc_loc = doc.metadata.resource_location if doc.metadata else ""
+        for idx, existing in enumerate(self.workspace_state.extracted_documents):
+            existing_loc = existing.metadata.resource_location if existing.metadata else ""
+            if existing.id == doc.id or (doc_loc and existing_loc == doc_loc):
+                self.workspace_state.extracted_documents[idx] = doc
+                return
+        self.workspace_state.extracted_documents.append(doc)
+
+    def _merge_local_candidates(self, found_sources: list[dict[str, Any]]) -> None:
+        by_path = {
+            str(item["path_or_url"]): item for item in found_sources if item.get("path_or_url")
+        }
+        for idx, existing in enumerate(self.workspace_state.candidate_sources):
+            existing_path = str(existing.get("path_or_url", ""))
+            if existing_path in by_path:
+                updated = dict(by_path[existing_path])
+                updated["selected"] = existing.get("selected", True)
+                self.workspace_state.candidate_sources[idx] = updated
+        self.workspace_state.merge_candidates(found_sources)
+
     def load_candidate_sources_from_path(
         self,
         source_path: str,
         *,
         update_ui: bool = True,
     ) -> None:
-        """Scan candidate sources from a local directory or path.
+        """Scan candidate sources from a local directory or file using real parsers and OCR.
 
         Args:
             source_path: Target directory or file path string.
             update_ui: Whether to refresh the mounted Flet UI upon completion.
         """
-        path = Path(source_path)
-        found_sources: list[dict[str, Any]] = []
-
-        if path.exists() and path.is_dir():
-            files = [p for p in path.iterdir() if p.is_file()]
-            for idx, p in enumerate(files, start=1):
-                ext = p.suffix.lower()
-                file_type = (
-                    "pdf"
-                    if ext == ".pdf"
-                    else "web"
-                    if ext in (".html", ".url")
-                    else "email"
-                    if ext in (".eml", ".msg")
-                    else "media"
-                    if ext in (".mp3", ".mp4", ".m4a")
-                    else "doc"
-                )
-                word_count = (
-                    len(p.read_text(encoding="utf-8", errors="ignore").split())
-                    if p.stat().st_size < MAX_INSPECT_FILE_SIZE
-                    else 1000
-                )
-                found_sources.append(
-                    {
-                        "id": f"doc_{idx}",
-                        "title": p.name,
-                        "file_type": file_type,
-                        "word_count": max(word_count, 100),
-                        "selected": True,
-                        "is_mock": False,
-                        "path_or_url": str(p),
-                        "content_preview": f"Content preview for {p.name}",
-                    }
-                )
-
-        if not found_sources:
-            # Fallback mock candidate loading when directory is empty or missing
-            self.populate_mock_candidate_sources(3, update_ui=update_ui)
-        else:
-            self._candidate_sources = found_sources
+        path = Path(source_path).expanduser()
+        if not path.exists():
+            self.workspace_state.last_error = FriendlyErrorTranslator.translate(
+                ValidationError(f"Source path does not exist: {source_path}")
+            )
             if update_ui:
                 self._update_ui()
+            return
+
+        files = (
+            [path]
+            if path.is_file()
+            else sorted((p for p in path.iterdir() if p.is_file()), key=lambda p: p.name)
+        )
+        if not files:
+            if update_ui:
+                self._update_ui()
+            return
+
+        parser = CompositeDocumentParser()
+        ocr_adapter = getattr(self, "_ocr_adapter", None) or OCREngineAdapter()
+
+        found_sources: list[dict[str, Any]] = []
+        for file_path in files:
+            ext = file_path.suffix.lower()
+            try:
+                enriched_doc = self._parse_local_source_file(file_path, parser, ocr_adapter)
+            except (ParserError, OCRError, OSError, ValidationError) as exc:
+                logger.warning("Skipping unreadable source %s: %s", file_path, exc)
+                self.workspace_state.last_error = FriendlyErrorTranslator.translate(exc)
+                continue
+
+            self._upsert_extracted_document(enriched_doc)
+            preview = " ".join(enriched_doc.content.split())[:280]
+            found_sources.append(
+                {
+                    "id": enriched_doc.id,
+                    "title": file_path.name if ext in _IMAGE_EXTENSIONS else enriched_doc.title,
+                    "file_type": self._classify_file_type(ext),
+                    "word_count": enriched_doc.word_count,
+                    "selected": True,
+                    "is_mock": False,
+                    "path_or_url": str(file_path),
+                    "content_preview": preview or f"Parsed content for {file_path.name}",
+                }
+            )
+
+        if found_sources:
+            self._merge_local_candidates(found_sources)
+
+        if update_ui:
+            self._update_ui()
 
     def populate_mock_candidate_sources(self, count: int, *, update_ui: bool = True) -> None:
         """Populate candidate sources with generic mock items tagged is_mock=True.
