@@ -27,3 +27,8 @@ Feature: 25.7a GUI E2E Harness Preflight Policy and Ephemeral Subprocess Lifecyc
     When launching real "gui --web --no-browser" and "web-dashboard --no-browser" subprocesses
     Then both subprocesses should serve HTTP 200 on "/" and WebDashboard should serve HTTP 200 on "/health"
     And terminating both subprocesses should stop all child processes cleanly
+
+  Scenario: Desktop NavigationDrawer selection closes the drawer on a running Session loop
+    Given a desktop NotebookBridgeUniversalApp mounted on a real running Flet Session loop
+    When the NavigationDrawer emits a change event to index 1
+    Then the active view should switch to "Sources & Discovery" and close_drawer should run

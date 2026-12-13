@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -13,6 +14,8 @@ if TYPE_CHECKING:
     from playwright.sync_api import Locator, Page
 
 scenarios("../../features/80_gui_playwright_browser_e2e.feature")
+
+_SAMPLE_SOURCES_DIR = str(Path(__file__).resolve().parents[2] / "fixtures" / "sample_sources")
 
 _WORKSPACE_SIGNATURES: dict[str, str] = {
     "Setup & Presets": "Setup Wizard",
@@ -38,8 +41,36 @@ def _enable_flet_accessibility(page: Page, url: str, *, width: int, height: int)
 
 
 def _semantic_by_text(page: Page, text: str) -> Locator:
-    """Locate a Flutter Web semantic node whose aria-label contains text."""
-    return page.locator(f'flt-semantics[aria-label*="{text}"]')
+    """Locate a Flutter Web semantic node matching aria-label or child text."""
+    return page.locator(f'flt-semantics[aria-label*="{text}"]').or_(
+        page.locator("flt-semantics", has_text=text)
+    )
+
+
+def _click_open_navigation(page: Page) -> None:
+    """Click the AppBar navigation drawer toggle button in Flutter Web."""
+    named_btn = page.get_by_role("button", name=re.compile(r"Open Navigation"))
+    if named_btn.count() > 0:
+        named_btn.first.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
+        named_btn.first.click()
+        return
+
+    buttons = page.locator('flt-semantics[role="button"]')
+    button_count = buttons.count()
+    for idx in range(button_count):
+        btn = buttons.nth(idx)
+        described_by = btn.get_attribute("aria-describedby") or ""
+        for tooltip_id in described_by.split():
+            tooltip_el = page.locator(f'[id="{tooltip_id}"]')
+            if tooltip_el.count() > 0 and "Open Navigation" in (
+                tooltip_el.first.inner_text() or ""
+            ):
+                btn.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
+                btn.click()
+                return
+
+    buttons.first.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
+    buttons.first.click()
 
 
 def _click_flet_button(page: Page, label: str) -> None:
@@ -113,7 +144,7 @@ def when_desktop_browser_navigates_and_submits(context: dict[str, Any]) -> None:
         "Setup & Presets",
     ]
     for workspace_name in navigation_order:
-        _click_flet_button(page, "Open Navigation")
+        _click_open_navigation(page)
         drawer_item = page.get_by_role("button", name=re.compile(re.escape(workspace_name))).last
         drawer_item.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
         drawer_item.click()
@@ -125,7 +156,7 @@ def when_desktop_browser_navigates_and_submits(context: dict[str, Any]) -> None:
         visited_signatures[workspace_name] = True
 
     # Navigate back to State, Settings & Diagnostics -> Settings & Overrides and submit form
-    _click_flet_button(page, "Open Navigation")
+    _click_open_navigation(page)
     settings_ws = page.get_by_role(
         "button", name=re.compile(re.escape("State, Settings & Diagnostics"))
     ).last
@@ -187,7 +218,7 @@ def when_mobile_browser_taps_nav_and_toggles_checklist(context: dict[str, Any]) 
 
     # Scan deterministic real sample fixtures via Local & Cloud tab
     _click_flet_tab(page, "Local & Cloud")
-    _fill_flet_textfield(page, "Local Directory Path", "tests/fixtures/sample_sources")
+    _fill_flet_textfield(page, "Local Directory Path", _SAMPLE_SOURCES_DIR)
     _click_flet_button(page, "Scan Local Path")
     _semantic_by_text(page, "Scanned sources from").first.wait_for(
         state="visible", timeout=_UI_ACTION_TIMEOUT_MS

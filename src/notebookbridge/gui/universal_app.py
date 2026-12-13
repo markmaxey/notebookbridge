@@ -888,6 +888,8 @@ class NotebookBridgeUniversalApp:
             index = 0
         if 0 <= index < len(self._views):
             self.navigate_to_view(self._views[index])
+            if self._page is not None and self.coordinator.is_page_loop_running(self._page):
+                self._page.run_task(self._page.close_drawer)
 
     def _on_nav_bar_change(self, e: Any = None) -> None:  # noqa: ANN401
         index_str = getattr(e, "data", "0")

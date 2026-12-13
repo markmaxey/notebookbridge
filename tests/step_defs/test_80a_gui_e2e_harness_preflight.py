@@ -2,22 +2,44 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import importlib.util
+import threading
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
+import flet as ft
 import httpx
 import pytest
 from _pytest.outcomes import Failed, Skipped
+from flet.messaging.connection import Connection
+from flet.messaging.session import Session
+from flet.pubsub import PubSubHub
 from pytest_bdd import given, parsers, scenarios, then, when
 
+from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
+
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from types import ModuleType
 
 scenarios("../features/80a_gui_e2e_harness_preflight.feature")
 
 _CONFTEST_PATH = Path(__file__).resolve().parents[1] / "e2e" / "gui" / "conftest.py"
+
+
+class _InMemoryConnection(Connection):
+    """Real in-memory Flet Connection for running-loop Session/Page mounting."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.sent: list[Any] = []
+        self.pubsubhub = PubSubHub()
+
+    def send_message(self, message: Any) -> None:
+        self.sent.append(message)
 
 
 def _load_gui_conftest() -> ModuleType:
@@ -121,7 +143,10 @@ def given_conftest_with_port_allocator(context: dict[str, Any]) -> None:
 
 
 @when('launching real "gui --web --no-browser" and "web-dashboard --no-browser" subprocesses')
-def when_launch_real_subprocesses(context: dict[str, Any]) -> None:
+def when_launch_real_subprocesses(
+    context: dict[str, Any],
+    request: pytest.FixtureRequest,
+) -> None:
     mod: ModuleType = context["conftest"]
     flet_port: int = mod._allocate_free_port()  # noqa: SLF001
     dash_port: int = mod._allocate_free_port()  # noqa: SLF001
@@ -131,6 +156,15 @@ def when_launch_real_subprocesses(context: dict[str, Any]) -> None:
 
     flet_url = f"http://127.0.0.1:{flet_port}"
     dash_url = f"http://127.0.0.1:{dash_port}"
+
+    active_contexts: list[Any] = []
+
+    def _cleanup_subprocesses() -> None:
+        while active_contexts:
+            ctx = active_contexts.pop()
+            ctx.__exit__(None, None, None)
+
+    request.addfinalizer(_cleanup_subprocesses)
 
     flet_ctx = mod.managed_server_subprocess(
         [
@@ -148,32 +182,30 @@ def when_launch_real_subprocesses(context: dict[str, Any]) -> None:
         ready_url=f"{flet_url}/",
     )
     flet_proc = flet_ctx.__enter__()
-    try:
-        dash_ctx = mod.managed_server_subprocess(
-            [
-                "uv",
-                "run",
-                "notebookbridge",
-                "web-dashboard",
-                "--no-browser",
-                "--host",
-                "127.0.0.1",
-                "--port",
-                str(dash_port),
-            ],
-            ready_url=f"{dash_url}/health",
-        )
-        dash_proc = dash_ctx.__enter__()
-    except Exception:
-        flet_ctx.__exit__(None, None, None)
-        raise
+    active_contexts.append(flet_ctx)
+
+    dash_ctx = mod.managed_server_subprocess(
+        [
+            "uv",
+            "run",
+            "notebookbridge",
+            "web-dashboard",
+            "--no-browser",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(dash_port),
+        ],
+        ready_url=f"{dash_url}/health",
+    )
+    dash_proc = dash_ctx.__enter__()
+    active_contexts.append(dash_ctx)
 
     context["flet_url"] = flet_url
     context["dash_url"] = dash_url
     context["flet_proc"] = flet_proc
-    context["flet_ctx"] = flet_ctx
     context["dash_proc"] = dash_proc
-    context["dash_ctx"] = dash_ctx
+    context["cleanup_subprocesses"] = _cleanup_subprocesses
 
 
 @then(
@@ -181,30 +213,92 @@ def when_launch_real_subprocesses(context: dict[str, Any]) -> None:
     'and WebDashboard should serve HTTP 200 on "/health"'
 )
 def then_verify_http_200(context: dict[str, Any]) -> None:
-    try:
-        flet_resp = httpx.get(f"{context['flet_url']}/", timeout=5.0)
-        assert flet_resp.status_code == 200
-        assert "Flet" in flet_resp.text
+    flet_resp = httpx.get(f"{context['flet_url']}/", timeout=5.0)
+    assert flet_resp.status_code == 200
+    assert "Flet" in flet_resp.text
 
-        dash_root = httpx.get(f"{context['dash_url']}/", timeout=5.0)
-        assert dash_root.status_code == 200
-        assert "NotebookBridge Web Dashboard" in dash_root.text
+    dash_root = httpx.get(f"{context['dash_url']}/", timeout=5.0)
+    assert dash_root.status_code == 200
+    assert "NotebookBridge Web Dashboard" in dash_root.text
 
-        dash_health = httpx.get(f"{context['dash_url']}/health", timeout=5.0)
-        assert dash_health.status_code == 200
-        assert dash_health.json()["status"] == "ok"
-    except Exception:
-        context["dash_ctx"].__exit__(None, None, None)
-        context["flet_ctx"].__exit__(None, None, None)
-        raise
+    dash_health = httpx.get(f"{context['dash_url']}/health", timeout=5.0)
+    assert dash_health.status_code == 200
+    assert dash_health.json()["status"] == "ok"
 
 
 @then("terminating both subprocesses should stop all child processes cleanly")
 def then_terminate_subprocesses_cleanly(context: dict[str, Any]) -> None:
     flet_proc = context["flet_proc"]
     dash_proc = context["dash_proc"]
-    context["dash_ctx"].__exit__(None, None, None)
-    context["flet_ctx"].__exit__(None, None, None)
+    context["cleanup_subprocesses"]()
 
     assert flet_proc.poll() is not None
     assert dash_proc.poll() is not None
+
+
+@given("a desktop NotebookBridgeUniversalApp mounted on a real running Flet Session loop")
+def given_desktop_app_on_running_session_loop(
+    context: dict[str, Any],
+    request: pytest.FixtureRequest,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = NotebookBridgeUniversalApp(form_factor="DESKTOP")
+    conn = _InMemoryConnection()
+    sess = Session(conn)
+    page = sess.page
+
+    loop_ready = threading.Event()
+    loop_holder: list[asyncio.AbstractEventLoop] = []
+
+    def _run_loop() -> None:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        loop_holder.append(loop)
+        conn.loop = loop
+        loop_ready.set()
+        loop.run_forever()
+
+    thread = threading.Thread(target=_run_loop, daemon=True)
+    thread.start()
+    assert loop_ready.wait(timeout=2.0)
+
+    def _stop_loop() -> None:
+        if loop_holder:
+            loop_holder[0].call_soon_threadsafe(loop_holder[0].stop)
+        thread.join(timeout=2.0)
+
+    request.addfinalizer(_stop_loop)
+
+    app.main(page)
+    close_called = threading.Event()
+    real_close_drawer = page.close_drawer
+
+    async def _tracked_close_drawer() -> None:
+        close_called.set()
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(real_close_drawer(), timeout=0.05)
+
+    monkeypatch.setattr(page, "close_drawer", _tracked_close_drawer)
+
+    context["app"] = app
+    context["sess"] = sess
+    context["page"] = page
+    context["conn"] = conn
+    context["close_called"] = close_called
+
+
+@when(parsers.parse("the NavigationDrawer emits a change event to index {index:d}"))
+def when_drawer_emits_change(context: dict[str, Any], index: int) -> None:
+    page: ft.Page = context["page"]
+    assert page.drawer is not None
+    assert callable(page.drawer.on_change)
+    on_drawer_change = cast("Callable[[ft.Event[ft.NavigationDrawer]], Any]", page.drawer.on_change)
+    on_drawer_change(ft.Event(name="change", control=page.drawer, data=str(index)))
+
+
+@then(parsers.parse('the active view should switch to "{view_name}" and close_drawer should run'))
+def then_verify_view_switched_and_drawer_closed(context: dict[str, Any], view_name: str) -> None:
+    app: NotebookBridgeUniversalApp = context["app"]
+    close_called: threading.Event = context["close_called"]
+    assert app.get_active_view_title() == view_name
+    assert close_called.wait(timeout=2.0)
