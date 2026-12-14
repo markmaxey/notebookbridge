@@ -115,11 +115,11 @@ def _fill_flet_textfield(page: Page, label: str, value: str) -> None:
     field.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
     # Flutter TabBarView transitions animate horizontally; let layout settle before focusing.
     page.wait_for_timeout(350)
-    field.click()
+    field.click(click_count=3)
     expect(field).to_be_focused(timeout=_UI_ACTION_TIMEOUT_MS)
+    field.press("Backspace")
     field.fill(norm_val)
     expect(field).to_have_value(norm_val, timeout=_UI_ACTION_TIMEOUT_MS)
-    page.wait_for_timeout(150)
     page.wait_for_timeout(150)
 
 
