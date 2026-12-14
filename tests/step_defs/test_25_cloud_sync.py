@@ -3,6 +3,7 @@
 import tempfile
 from pathlib import Path
 
+import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
 from notebookbridge.adapters.cloud_sync import AccountProfile, CloudSyncGateway
@@ -103,7 +104,10 @@ def create_external_symlink(context: dict, account_id: str) -> None:  # noqa: AR
     secret_file.write_text("SENSITIVE_DATA", encoding="utf-8")
 
     symlink_path = archive_dir / "symlink_secret.txt"
-    symlink_path.symlink_to(secret_file)
+    try:
+        symlink_path.symlink_to(secret_file)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlink creation not supported without elevation on Windows")
 
 
 @then("the symlinked external file should not be copied to the cloud target directory")

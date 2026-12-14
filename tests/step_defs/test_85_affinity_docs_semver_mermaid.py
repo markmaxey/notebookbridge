@@ -438,12 +438,23 @@ def when_running_semver_and_changelog_checks(
     ):
         src_path = Path(ro_entry).resolve()
         if src_path.exists():
-            (sandbox / ro_entry).symlink_to(src_path)
+            target_path = sandbox / ro_entry
+            try:
+                target_path.symlink_to(src_path)
+            except (OSError, NotImplementedError):
+                if src_path.is_dir():
+                    shutil.copytree(src_path, target_path)
+                else:
+                    shutil.copy2(src_path, target_path)
 
     for docs_ro in ("adr", "architecture", "superpowers"):
         docs_src = Path("docs", docs_ro).resolve()
         if docs_src.exists():
-            (sandbox / "docs" / docs_ro).symlink_to(docs_src)
+            target_path = sandbox / "docs" / docs_ro
+            try:
+                target_path.symlink_to(docs_src)
+            except (OSError, NotImplementedError):
+                shutil.copytree(docs_src, target_path)
 
     for mutable_rel in (
         "README.md",
