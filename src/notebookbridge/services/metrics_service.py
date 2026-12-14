@@ -10,9 +10,9 @@ from dataclasses import dataclass, field
 from typing import Any
 
 try:
-    import resource
-except ImportError:
-    resource = None  # type: ignore[assignment]
+    resource: Any = importlib.import_module("resource")
+except Exception:  # noqa: BLE001
+    resource = None
 
 
 @dataclass
@@ -74,8 +74,11 @@ class SystemMetricsCollector:
         try:
             psutil = importlib.import_module("psutil")
         except Exception:  # noqa: BLE001
+            getloadavg_fn = getattr(os, "getloadavg", None)
+            if getloadavg_fn is None:
+                return 0.0
             try:
-                load = os.getloadavg()[0]
+                load = getloadavg_fn()[0]
                 count = os.cpu_count() or 1
                 return min(100.0, max(0.0, round((load / count) * 100, 2)))
             except Exception:  # noqa: BLE001
