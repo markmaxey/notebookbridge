@@ -31,28 +31,28 @@ def given_batch_multi_format_payloads(context: dict[str, Any]) -> None:
             "title": "Quantum Physics PDF",
             "content": "Superposition principles and quantum state vectors.",
             "format": "application/pdf",
-            "delay": 0.05,
+            "delay": 0.4,
         },
         {
             "id": "doc_md_2",
             "title": "Architecture Spec Markdown",
             "content": "# System Architecture\nDistributed worker pool specifications.",
             "format": "text/markdown",
-            "delay": 0.05,
+            "delay": 0.4,
         },
         {
             "id": "doc_html_3",
             "title": "Web Research HTML",
             "content": "<html><body><h1>Ethical Crawling</h1></body></html>",
             "format": "text/html",
-            "delay": 0.05,
+            "delay": 0.4,
         },
         {
             "id": "doc_docx_4",
             "title": "Project Overview DOCX",
             "content": "Executive summary of ingestion pipeline capabilities.",
             "format": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            "delay": 0.05,
+            "delay": 0.4,
         },
     ]
     context["batch_payloads"] = payloads

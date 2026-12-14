@@ -115,7 +115,7 @@ def _fill_flet_textfield(page: Page, label: str, value: str) -> None:
     page.wait_for_timeout(350)
     field.click()
     expect(field).to_be_focused(timeout=_UI_ACTION_TIMEOUT_MS)
-    field.press("Control+a")
+    field.fill("")
     field.fill(value)
     expect(field).to_have_value(value, timeout=_UI_ACTION_TIMEOUT_MS)
     page.wait_for_timeout(150)

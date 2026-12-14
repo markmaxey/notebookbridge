@@ -66,6 +66,7 @@ class SessionRecoveryEngine:
                 started_at=now,
                 current_step=current_step,
                 completed_source_ids=[completed_id],
+                ttl_timestamp=now + 86400.0,
             )
         else:
             if completed_id not in checkpoint.completed_source_ids:
@@ -83,14 +84,19 @@ class SessionRecoveryEngine:
         except (json.JSONDecodeError, KeyError, OSError):
             self.purge_checkpoint()
             return None
+        started_at = data.get("started_at", time.time())
+        ttl_timestamp = data.get("ttl_timestamp")
+        if ttl_timestamp is None or ttl_timestamp <= 0.0:
+            ttl_timestamp = started_at + 86400.0
+
         return SessionCheckpoint(
             session_id=data["session_id"],
-            config_hash=data["config_hash"],
-            started_at=data["started_at"],
+            config_hash=data.get("config_hash", ""),
+            started_at=started_at,
             current_step=data["current_step"],
             completed_source_ids=data.get("completed_source_ids", []),
             in_flight_source_id=data.get("in_flight_source_id"),
-            ttl_timestamp=data.get("ttl_timestamp", 0.0),
+            ttl_timestamp=ttl_timestamp,
         )
 
     def is_resumable(self, config_data: dict[str, Any]) -> bool:

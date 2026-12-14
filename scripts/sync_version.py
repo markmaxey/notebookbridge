@@ -112,7 +112,7 @@ def _audit_active_docs() -> list[str]:
             path_part = target_stripped.split("#", 1)[0].strip()
             if not path_part:
                 continue
-            resolved = (doc_path.parent / path_part).resolve()
+            resolved = (doc_path.parent / Path(path_part)).resolve()
             if not resolved.exists():
                 errors.append(f"Broken relative file hyperlink in {rel_doc}: '{target_stripped}'")
 
