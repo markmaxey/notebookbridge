@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -108,9 +109,18 @@ def _click_flet_tab(page: Page, label: str) -> None:
     page.wait_for_timeout(350)
 
 
+def _path_to_regex(val: str) -> re.Pattern[str]:
+    parts = [p for p in re.split(r"[/\\]+", val) if p]
+    escaped_parts = [re.escape(p) for p in parts]
+    pattern_str = r"[/\\]+".join(escaped_parts)
+    if val.startswith(("/", "\\")):
+        pattern_str = r"[/\\]+" + pattern_str
+    flags = re.IGNORECASE if os.name == "nt" else 0
+    return re.compile(f"^{pattern_str}$", flags)
+
+
 def _fill_flet_textfield(page: Page, label: str, value: str) -> None:
     """Fill a Flet TextField input by its accessible label."""
-    norm_val = value.replace("\\", "/")
     field = page.get_by_label(re.compile(re.escape(label))).first
     field.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
     # Flutter TabBarView transitions animate horizontally; let layout settle before focusing.
@@ -118,8 +128,11 @@ def _fill_flet_textfield(page: Page, label: str, value: str) -> None:
     field.click(click_count=3)
     expect(field).to_be_focused(timeout=_UI_ACTION_TIMEOUT_MS)
     field.press("Backspace")
-    field.fill(norm_val)
-    expect(field).to_have_value(norm_val, timeout=_UI_ACTION_TIMEOUT_MS)
+    field.fill(value)
+    if "/" in value or "\\" in value:
+        expect(field).to_have_value(_path_to_regex(value), timeout=_UI_ACTION_TIMEOUT_MS)
+    else:
+        expect(field).to_have_value(value, timeout=_UI_ACTION_TIMEOUT_MS)
     page.wait_for_timeout(150)
 
 

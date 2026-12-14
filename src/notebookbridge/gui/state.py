@@ -184,7 +184,7 @@ class GuiWorkspaceState:
 
     def sync_state_dir(self, new_dir: Path | str) -> None:
         """Update state_dir and reload ingestion_state from state.json atomically."""
-        resolved = Path(new_dir).expanduser()
+        resolved = Path(new_dir).expanduser().resolve()
         self.state_dir = resolved
         repo = AtomicJsonStateRepository(resolved / "state.json")
         self.ingestion_state = repo.load()
