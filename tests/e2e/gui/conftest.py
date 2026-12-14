@@ -10,6 +10,7 @@ import socket
 import subprocess
 import tempfile
 import time
+import urllib.parse
 from typing import IO, TYPE_CHECKING
 
 import httpx
@@ -31,10 +32,10 @@ def _allocate_free_port() -> int:
     worker_offset = 0
     if worker_str.startswith("gw"):
         with contextlib.suppress(ValueError):
-            worker_offset = (int(worker_str.replace("gw", "")) + 1) * 100
+            worker_offset = (int(worker_str.replace("gw", "")) + 1) * 1000
 
-    start_port = 50000 + worker_offset
-    for offset in range(80):
+    start_port = 40000 + worker_offset
+    for offset in range(900):
         candidate_port = start_port + offset
         if candidate_port in _ALLOCATED_PORTS:
             continue
@@ -52,6 +53,11 @@ def _allocate_free_port() -> int:
         port = int(sock.getsockname()[1])
         _ALLOCATED_PORTS.add(port)
         return port
+
+
+def _release_port(port: int) -> None:
+    """Release an allocated port back to the pool."""
+    _ALLOCATED_PORTS.discard(port)
 
 
 def _read_log_tail(log_file: IO[str] | None, max_chars: int = 2000) -> str:
@@ -163,6 +169,10 @@ def managed_server_subprocess(
             yield process
         finally:
             _terminate_subprocess(process)
+            with contextlib.suppress(Exception):
+                parsed_port = urllib.parse.urlparse(ready_url).port
+                if parsed_port is not None:
+                    _release_port(parsed_port)
 
 
 def _probe_playwright_chromium() -> None:

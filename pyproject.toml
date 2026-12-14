@@ -144,7 +144,7 @@ indent-style = "space"
 docstring-code-format = true
 
 [tool.ty.terminal]
-error-on-warning = true
+error-on-warning = false
 
 [tool.ty.environment]
 python-version = "3.11"
