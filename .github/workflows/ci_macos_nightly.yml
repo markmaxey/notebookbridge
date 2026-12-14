@@ -1,0 +1,59 @@
+name: Nightly macOS CI (Apple Silicon & Intel)
+
+on:
+  schedule:
+    - cron: '0 7 * * *'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  macos-nightly:
+    name: Nightly macOS Quality Gates & Package Smoke (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Set up Python
+        run: uv python install
+      - name: Install dependencies
+        run: uv sync --all-groups
+      - name: Install Playwright Browsers (macOS)
+        run: uv run playwright install chromium
+      - name: Run Ruff Linter
+        run: uv run ruff check .
+      - name: Run Ruff Formatter Check
+        run: uv run ruff format --check .
+      - name: Run Type Checker (ty)
+        run: uv run ty check src
+      - name: Run Pytest Test Suite
+        run: |
+          set -o pipefail
+          uv run pytest -v --tb=short 2>&1 | tee pytest.log
+      - name: Upload Failure Diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-failure-diagnostics-${{ matrix.os }}
+          path: |
+            pytest.log
+            test-results/
+          if-no-files-found: ignore
+      - name: Run CI Security Vulnerability Gate
+        run: |
+          uv run python -c "from notebookbridge.services.ci_security_gate import CISecurityGate; gate = CISecurityGate(); report = gate.run_project_security_scan(offline_cve_warn_only=False); print(report.metrics); (print(report.remediation_log) if (not report.passed or '[WARNING]' in report.remediation_log) else None); exit(report.exit_code)"
+      - name: Build PyInstaller Standalone Binary
+        run: uv run pyinstaller packaging/notebookbridge.spec --noconfirm --clean
+      - name: Execute Startup Smoke Probe (macOS)
+        run: ./dist/notebookbridge --help
