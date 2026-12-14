@@ -109,7 +109,7 @@ classDiagram
 
 ## 2. Service, Adapter, Packaging & GUI Model
 
-Services ([src/notebookbridge/services/](../../src/notebookbridge/services/)) encapsulate business logic and orchestration rules. Adapters ([src/notebookbridge/adapters/](../../src/notebookbridge/adapters/)) implement infrastructure protocols. Capability 26 Wave 1 components (`auth`, [`targets.py`](../../src/notebookbridge/gui/targets.py), `REMOTE_SERVER`, `CISecurityGate`, transitive `SPDXSBOMGenerator`) are implemented; `[Planned - Cap 26.6]` annotates the local `faster-whisper` STT engine and `upload_media_source()` native media passthrough.
+Services ([src/notebookbridge/services/](../../src/notebookbridge/services/)) encapsulate business logic and orchestration rules. Adapters ([src/notebookbridge/adapters/](../../src/notebookbridge/adapters/)) implement infrastructure protocols. Capability 26 components (`auth`, [`targets.py`](../../src/notebookbridge/gui/targets.py), `REMOTE_SERVER`, `CISecurityGate`, transitive `SPDXSBOMGenerator`, `FasterWhisperSTTEngine`, and `upload_media_source()`) are all implemented.
 
 ```mermaid
 classDiagram
@@ -134,7 +134,6 @@ classDiagram
     }
 
     class FasterWhisperSTTEngine {
-        <<Planned - Cap 26.6>>
         +model_size: str
         +is_available() bool
         +transcribe(audio_path: str) str
@@ -151,7 +150,7 @@ classDiagram
         +close() None
         +select_notebook() str
         +upload_source() str
-        +upload_media_source() str [Planned - Cap 26.6]
+        +upload_media_source() str
         +trigger_audio_overview() AudioOverviewArtifactHandle
         +download_audio_and_transcript() tuple
     }
@@ -183,7 +182,7 @@ classDiagram
     }
 
     AudioSTTFallbackPipeline ..> FasterWhisperSTTEngine : local $0.00 STT
-    AudioSTTFallbackPipeline ..> PlaywrightNotebookLMGateway : passthrough [Planned - Cap 26.6]
+    AudioSTTFallbackPipeline ..> PlaywrightNotebookLMGateway : native media passthrough
     NotebookBridgeUniversalApp --> WebDashboard : REMOTE_SERVER
     NotebookBridgeUniversalApp --> PlaywrightNotebookLMGateway : default wired
 ```
@@ -271,9 +270,9 @@ classDiagram
 | `TargetProvider` | Domain (Cap 11) | `notebookbridge.domain.target` | Implemented | Multi-target backend protocol |
 | `ConsolidationService`, `PreflightValidator`, `EthicalCrawlingPolicy` | Services (Cap 0/19) | `notebookbridge.services.*` | Implemented | Consolidation, disk/session preflight, `robots.txt` policy |
 | `AtomicJsonStateRepository` | Adapters (Cap 8) | `notebookbridge.adapters.atomic_json_state` | Implemented | Atomic temp-file replacement `state.json` store |
-| `PlaywrightNotebookLMGateway` | Adapters (Cap 1/20/26) | `notebookbridge.adapters.playwright_gateway` | Implemented (`upload_media_source()` `[Planned - Cap 26.6]`) | Playwright browser automation with selector fallbacks & session guard |
+| `PlaywrightNotebookLMGateway` | Adapters (Cap 1/20/26) | `notebookbridge.adapters.playwright_gateway` | Implemented (`upload_media_source()` & audio download) | Playwright browser automation with selector fallbacks & session guard |
 | `OCREngineAdapter` | Adapters (Cap 2/26) | `notebookbridge.adapters.ocr_engine` | Implemented | Tesseract OCR with `Pillow` preprocessing |
-| `AudioSTTFallbackPipeline`, `FasterWhisperSTTEngine` | Services (Cap 14/15/26) | `notebookbridge.services.audio_downloader` | Implemented (`faster-whisper` & passthrough `[Planned - Cap 26.6]`) | `$0.00` local STT & NotebookLM native media passthrough |
+| `AudioSTTFallbackPipeline`, `FasterWhisperSTTEngine` | Services (Cap 14/15/26) | `notebookbridge.services.audio_downloader` | Implemented (`faster-whisper` & passthrough) | `$0.00` local STT & NotebookLM native media passthrough |
 | `CISecurityGate`, `CVEAuditService`, `ASTSecurityService` | Services (Cap 22/26) | `notebookbridge.services.*` | Implemented | Real `pip-audit`, AST, and `bandit` security gate |
 | `SPDXSBOMGenerator` | Packaging (Cap 11/26) | `notebookbridge.packaging.sbom` | Implemented | Full transitive `uv.lock` SPDX 2.3 JSON SBOM generator |
 | `CLI Dispatcher` | Application (Cap 0–26) | `notebookbridge.cli` | Implemented | 8 CLI subcommands (`test-health`, `consolidate`, `sync-state`, `bug-report`, `extract-notebook`, `gui`, `web-dashboard`, `auth`) |

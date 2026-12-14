@@ -323,7 +323,11 @@ def given_dependency_and_ocr_docs(docs_context: dict[str, Any]) -> None:
     docs_context["user_guide"] = Path("docs/USER_GUIDE.md").read_text(encoding="utf-8")
     docs_context["glossary"] = Path("GLOSSARY.md").read_text(encoding="utf-8")
     adr_path = Path("docs/adr/0009-wsjf-feature-prioritization-matrix.md")
-    docs_context["adr_0009"] = adr_path.read_text(encoding="utf-8")
+    archive_path = Path("docs/adr/0009-wsjf-archive.md")
+    adr_text = adr_path.read_text(encoding="utf-8")
+    if archive_path.exists():
+        adr_text = f"{adr_text}\n{archive_path.read_text(encoding='utf-8')}"
+    docs_context["adr_0009"] = adr_text
     docs_context["ocr_engine"] = Path("src/notebookbridge/adapters/ocr_engine.py").read_text(
         encoding="utf-8"
     )

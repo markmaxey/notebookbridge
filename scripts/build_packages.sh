@@ -5,7 +5,7 @@ set -euo pipefail
 # Output directory: dist/
 
 echo "=== Evaluating CI Security Vulnerability Gate ==="
-uv run python -c "from notebookbridge.services.ci_security_gate import CISecurityGate; gate = CISecurityGate(); report = gate.evaluate_vulnerabilities(); exit(report.exit_code)"
+uv run python -c "import os; from notebookbridge.services.ci_security_gate import CISecurityGate; gate = CISecurityGate(); report = gate.run_project_security_scan(offline_cve_warn_only=(not bool(os.getenv('CI')))); print(report.metrics); (print(report.remediation_log) if (not report.passed or '[WARNING]' in report.remediation_log) else None); exit(report.exit_code)"
 
 echo "=== Building Python Wheel and Source Distribution with uv ==="
 uv build

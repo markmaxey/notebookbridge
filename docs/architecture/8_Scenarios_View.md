@@ -32,7 +32,7 @@ flowchart TB
         F152["15.2-15.5 Media & Metadata"]
         F211["21.1-21.2 Parallel Extract & Cache"]
         F253["25.3 Sources Workspace"]
-        F266["26.6 faster-whisper & NLM Media [Planned - Cap 26.6]"]
+        F266["26.6 faster-whisper & NLM Media"]
     end
 
     subgraph AffinityProcess ["3. Process & Targets"]
@@ -75,7 +75,7 @@ flowchart TB
         F243["24.3 Config Overrides & 25.5 State Workspace"]
         F256["25.6-25.7 Two-Tier GUI E2E"]
         F261D["26.1 Error Banner, FilePicker & Token Modal"]
-        F262["26.2 100% BDD, E2E Matrix & 3-OS CI [Planned - Cap 26.2]"]
+        F262["26.2 100% BDD, E2E Matrix & 3-OS CI"]
         F263["26.3 Real pip-audit/bandit & Live Probes"]
         F264["26.4 Transitive uv.lock SBOM"]
         F265["26.5 Affinity Docs, SemVer & Atlas"]
@@ -115,13 +115,13 @@ flowchart LR
         UC44("Run Two-Tier Control-Tree & Chromium Browser E2E")
     end
 
-    subgraph Cap26Cases ["Capability 26 Use Cases"]
+    subgraph Cap26Cases ["Capability 26 Use Cases (Completed)"]
         UC45("Authenticate via notebookbridge auth & Wired Gateways")
         UC46("Dispatch REMOTE_SERVER Jobs & Inspect Tokens / Error Banner")
-        UC47("Enforce 100% Gherkin BDD & 3-OS CI PyInstaller Smoke [Planned - Cap 26.2]")
+        UC47("Enforce 100% Gherkin BDD & 3-OS CI PyInstaller Smoke")
         UC48("Run Real pip-audit/bandit Gates & Unmocked Live Probes")
         UC49("Generate Transitive uv.lock SPDX 2.3 SBOM")
-        UC50("Transcribe via $0.00 faster-whisper or NLM Passthrough [Planned - Cap 26.6]")
+        UC50("Transcribe via $0.00 faster-whisper or NLM Passthrough")
     end
 
     User --> UC1
@@ -254,7 +254,7 @@ sequenceDiagram
 
 | Verification Gate / Metric | Target Threshold | Scope |
 | :--- | :--- | :--- |
-| **Gherkin BDD Compliance** | 100% `@scenario` functions (`0` plain `def test_*`) `[Planned - Cap 26.2]` | All files under [tests/](../../tests/) |
+| **Gherkin BDD Compliance** | 100% `@scenario` functions (`0` plain `def test_*`) | All files under [tests/](../../tests/) |
 | **Test Coverage** | >= 80% branch/line coverage (`pytest --cov=notebookbridge`) | [src/notebookbridge/](../../src/notebookbridge/) |
 | **Static Type Safety (`ty check`)** | 0 errors | `uv run ty check` |
 | **Code Formatting & Linting (`ruff`)** | 0 lint/format violations | `uv run ruff check . && uv run ruff format --check .` |

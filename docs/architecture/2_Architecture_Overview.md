@@ -22,7 +22,7 @@ graph TB
 
 ## Container Architecture (C4 Level 2)
 
-The Container diagram depicts the high-level boundary containers and execution environments within the software factory, including the 6-workspace Flet GUI shell, live `WebDashboard` server (`REMOTE_SERVER` dispatch), `notebookbridge auth`, transitive `uv.lock` SBOM, `pip-audit`/`bandit` security scanning, and `$0.00` local STT / media passthrough (`[Planned - Cap 26.6]`).
+The Container diagram depicts the high-level boundary containers and execution environments within the software factory, including the 6-workspace Flet GUI shell, live `WebDashboard` server (`REMOTE_SERVER` dispatch), `notebookbridge auth`, transitive `uv.lock` SBOM, `pip-audit`/`bandit` security scanning, and `$0.00` local `faster-whisper` STT / NotebookLM native media passthrough.
 
 ```mermaid
 graph TB
@@ -64,7 +64,7 @@ graph TB
 
 ## Component Architecture (C4 Level 3)
 
-The Component diagram breaks down the module relationships within [src/notebookbridge/](../../src/notebookbridge/), including Capability 26 Wave 1 modules and `[Planned - Cap 26.6]` STT & media passthrough extensions.
+The Component diagram breaks down the module relationships within [src/notebookbridge/](../../src/notebookbridge/), including Capability 26 target factories, auth/session guards, transitive SBOM, security gates, and `$0.00` STT / media passthrough extensions.
 
 ```mermaid
 graph TB
@@ -79,13 +79,13 @@ graph TB
         Validation["validation.py<br/>(PreflightValidator)"]
         Policy["policy.py<br/>(EthicalCrawlingPolicy)"]
         Checkpoint["checkpoint.py & session_recovery.py"]
-        AudioSTT["audio_downloader.py<br/>(FasterWhisperSTTEngine [Planned - Cap 26.6])"]
+        AudioSTT["audio_downloader.py<br/>(FasterWhisperSTTEngine & AudioSTTFallbackPipeline)"]
         SecGate["ci_security_gate.py<br/>(CISecurityGate + pip-audit/bandit)"]
     end
 
     subgraph AdapterGuiLayer["Infrastructure Adapters, Packaging & GUI Layer"]
         JsonState["atomic_json_state.py<br/>(AtomicJsonStateRepository)"]
-        PWGateway["playwright_gateway.py<br/>(PlaywrightNotebookLMGateway + Audio; Media [Planned - Cap 26.6])"]
+        PWGateway["playwright_gateway.py<br/>(PlaywrightNotebookLMGateway + Audio & Media)"]
         DynScraper["dynamic_scraper.py & html_cleaner.py"]
         IMAPAdapter["imap_adapter.py & gmail_scraper.py"]
         CloudStorage["cloud_storage.py"]
@@ -118,6 +118,6 @@ graph TB
 ## Key Design Decisions & ADR Traceability
 
 1. **Layered DDD Architecture ([ADR 0001](../adr/0001-notebooklm-ingestion-architecture.md) & [ADR 0013](../adr/0013-notebookbridge-rebranding-multi-target-distribution-and-zero-pii-acceptance-testing.md)):** Domain logic in [src/notebookbridge/domain/](../../src/notebookbridge/domain/) has zero third-party dependencies, making state tracking and document consolidation unit-testable in isolation.
-2. **Dependency-First WSJF Roadmap ([ADR 0009](../adr/0009-wsjf-feature-prioritization-matrix.md)):** Capabilities 0–25 and Capability 26 Features 26.1, 26.3, 26.4, and 26.5 are implemented; Features 26.2 (`100% BDD & 3-OS CI`) and 26.6 (`$0.00` `faster-whisper` & passthrough wiring) complete Capability 26 (see the 6-affinity atlas in [8_Scenarios_View.md](8_Scenarios_View.md)).
+2. **Dependency-First WSJF Roadmap ([ADR 0009](../adr/0009-wsjf-feature-prioritization-matrix.md)):** Capabilities 0–26 (including all Features 26.1–26.6 in `v3.4.0`) are implemented and verified; Capability 27 (`Periodic Source Monitoring, Change Diff Engine & Summarization`) is next on the roadmap (see the 6-affinity atlas in [8_Scenarios_View.md](8_Scenarios_View.md)).
 3. **Modern Python Toolchain Standard (`modern-python`):** Enforces `uv`, Python 3.11+, strict `uv run ty check` typing, `ruff` formatting/linting, `pytest-bdd` (>=80% coverage), and `Pillow` image preprocessing (`PIL`).
 4. **Unified Flet GUI & Two-Tier E2E ([ADR 0014](../adr/0014-unified-flet-gui-and-e2e-verification-architecture.md)):** Six adaptive workspaces (`WorkspaceName`) share synchronized `GuiWorkspaceState`, event-loop-safe `PipelineCoordinator`, and decoupled [src/notebookbridge/gui/targets.py](../../src/notebookbridge/gui/targets.py) target factories.

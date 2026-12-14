@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.4.0] - 2026-12-13
+
+### Added
+- **Production GUI Parity, Full BDD/Security Hardening, Transitive SBOM & Affinity Documentation (Capability 26)**:
+  - **Out-of-the-Box Auth & Gateway Parity (Feature 26.1):** Added `notebookbridge auth` CLI subcommand and interactive **Authenticate NotebookLM** GUI login button (`PlaywrightNotebookLMGateway.authenticate()` / `close()` / `has_saved_session()`); auto-wired shared `PlaywrightNotebookLMGateway` defaults via `_UNSET` sentinel in `NotebookBridgeUniversalApp`; implemented `AudioDownloadGatewayProtocol`; decoupled `src/notebookbridge/gui/targets.py` and wired real `REMOTE_SERVER` dispatch to `POST /api/v1/jobs/ingest`; and added cross-workspace `"Clear Error"` global banner, shared `BaseWorkspace` `FilePicker` browse controls, `ViralityShareEngine.decode_share_link` preset import, and detailed source token inspection modal.
+  - **100% AST-Verified Gherkin BDD, Expanded Playwright E2E & 3-OS CI (Feature 26.2):** Migrated all 53 plain `def test_*` functions across 23 files into `@scenario`-bound `pytest-bdd` specs verified by an AST scanner (`0` unstructured tests); expanded `@pytest.mark.gui_e2e` Chromium E2E across all 6 workspaces, GUI-launched `WebDashboard`, Help modal, and global error banner (`tests/e2e/gui/test_82_gui_full_matrix_e2e.py`); and upgraded `.github/workflows/ci.yml` to a 3-OS (`ubuntu-latest`, `windows-latest`, `macos-latest`) matrix with PyInstaller `--help` startup smoke verification.
+  - **Real Security Gates & Unmocked `--live` Probes (Feature 26.3):** Wired real `CVEAuditService` (`pip-audit`), `ASTSecurityService` (`# nosec` support), and `bandit` scans via `CISecurityGate.run_project_security_scan()` into `scripts/validate_all.sh` and CI; removed `MagicMock` from `tests/e2e/smoke/test_notebooklm_live_probe.py`; and added dynamic-version `tests/e2e/smoke/test_published_packages_probe.py` to `validate_all.sh --live`.
+  - **Transitive `uv.lock` SPDX 2.3 SBOM (Feature 26.4):** Rewrote `SPDXSBOMGenerator` (`src/notebookbridge/packaging/sbom.py`) to resolve the full transitive Python dependency closure from `uv.lock`, `pyproject.toml`, and `importlib.metadata` with real versions, SHA-256 checksums, PURLs, SPDX licenses, `DEPENDS_ON` / `TEST_DEPENDENCY_OF` relationships, and strict SaaS exclusion.
+  - **Affinity Docs, `HelpLinker`, `Pillow` Fix & SemVer 2.0.0 (Feature 26.5):** Reorganized `README.md`, `docs/USER_GUIDE.md`, and `docs/ACCEPTANCE_TESTING.md` around the 6 functional affinities with complete CLI+GUI examples for all 8 CLI subcommands and 6 GUI workspaces; hardened `HelpLinker`; corrected `OpenCV` claims to `Pillow`; backfilled `CHANGELOG.md` (`1.1.0`–`2.6.0`); enforced SemVer 2.0.0 + active-doc link/phantom-CLI audits in `scripts/sync_version.py`; and synchronized C4 + 4+1 views with a validated Capability→Feature Mermaid atlas.
+  - **Real `$0.00` STT Fallback & NotebookLM Native Media Passthrough (Feature 26.6):** Added `[project.optional-dependencies] stt = ["faster-whisper>=1.1.0"]`, lazy-loaded `FasterWhisperSTTEngine`, `PlaywrightNotebookLMGateway.upload_media_source()` pre-download passthrough (`allow_local_stt` flag in `AudioSTTFallbackPipeline` + GUI checkbox), and strict `MediaExtractionError` reporting.
+
 ## [3.3.0] - 2026-12-13
 
 ### Added

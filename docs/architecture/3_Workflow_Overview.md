@@ -71,7 +71,7 @@ sequenceDiagram
 
 ---
 
-### Capability 26 `$0.00` Media STT Fallback & Native Passthrough Workflow `[Planned - Cap 26.6]`
+### Capability 26 `$0.00` Media STT Fallback & Native Passthrough Workflow
 
 ```mermaid
 sequenceDiagram
@@ -79,17 +79,17 @@ sequenceDiagram
     actor User as Sources & Discovery User
     participant Media as MediaTranscriptExtractor
     participant STT as AudioSTTFallbackPipeline
-    participant Whisper as FasterWhisperSTTEngine [Planned - Cap 26.6]
+    participant Whisper as FasterWhisperSTTEngine
     participant PW as PlaywrightNotebookLMGateway
 
     User->>Media: Extract YouTube / Vimeo / Podcast URL
     alt Tier 1 Native Captions Available
         Media-->>User: Return clean transcript text (multi-target portable)
     else Native Captions Missing
-        Media->>STT: process_audio_fallback(url, downloads_dir, passthrough_gateway)
+        Media->>STT: process_audio_fallback(url, downloads_dir, passthrough_gateway, allow_local_stt)
         alt Local Cached Transcript Exists
             STT-->>User: Reuse cached transcript
-        else Local faster-whisper Available
+        else Local faster-whisper Available & allow_local_stt=True
             STT->>STT: _download_audio(url, audio_path)
             STT->>Whisper: transcribe(audio_path) [$0.00]
             Whisper-->>STT: Transcript text
@@ -110,6 +110,6 @@ sequenceDiagram
 
 1. **Pre-Flight Environment & Session Health Check:** `PreflightValidator` checks disk space (>1GB), PII email format, and Google NotebookLM session cookies (`check_session_health` / `notebookbridge auth`).
 2. **Ethical Crawl Verification:** `EthicalCrawlingPolicy` parses `robots.txt` and enforces polite rate throttling before web crawling.
-3. **Document Consolidation & Media Transcription:** `ConsolidationService` bundles documents under ~500,000 words; uncaptioned media routes through Tier 1 captions, local `$0.00` `faster-whisper` (`[Planned - Cap 26.6]`), or `$0.00` NotebookLM native passthrough (`[Planned - Cap 26.6]`).
+3. **Document Consolidation & Media Transcription:** `ConsolidationService` bundles documents under ~500,000 words; uncaptioned media routes through Tier 1 captions, local `$0.00` `faster-whisper`, or `$0.00` NotebookLM native passthrough.
 4. **Idempotent Delta Sync Check:** `AtomicJsonStateRepository` loads `state.json`, compares SHA-256 `ContentHash` values, and skips unchanged bundles.
 5. **UI Synchronization & Atomic Persist:** Wired `TargetProvider` (`PlaywrightNotebookLMGateway`, `AnythingLLMProvider`, `LocalRAGProvider`, `ObsidianTargetProvider`) uploads bundles and updates `state.json` atomically while streaming `HardenedEventHub` telemetry.

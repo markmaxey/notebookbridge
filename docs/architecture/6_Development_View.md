@@ -17,12 +17,12 @@ flowchart TD
         VALIDATION["services.validation & policy"]
         RESILIENCE["services.resilience, checkpoint & session_recovery"]
         SECURITY["services.ci_security_gate, cve_audit & ast_security"]
-        AUDIO["services.audio_studio & audio_downloader [faster-whisper & passthrough Planned - Cap 26.6]"]
+        AUDIO["services.audio_studio & audio_downloader (faster-whisper & passthrough)"]
     end
 
     subgraph Adapters ["Infrastructure Adapters Layer (adapters/)"]
         JSON_STATE["adapters.atomic_json_state & json_state"]
-        PLAYWRIGHT_GW["adapters.playwright_gateway (Auth & Audio; upload_media_source [Planned - Cap 26.6])"]
+        PLAYWRIGHT_GW["adapters.playwright_gateway (Auth, Audio & upload_media_source)"]
         SCRAPER["adapters.dynamic_scraper, cloud_storage & imap_adapter"]
         OCR_ENG["adapters.ocr_engine (Tesseract + Pillow)"]
         TRAY_SCHED["adapters.tray_scheduler, cloud_sync & webhook_relay"]
@@ -88,7 +88,7 @@ To maintain long-term maintainability, testability, and architecture hygiene, [s
 
 ## 3. Toolchain & Quality Verification Gate (`modern-python`)
 
-The project uses modern Python tooling exclusively (`uv`, `ty`, `ruff`, `pytest-bdd`, `bandit`, `pip-audit`, `prek`) orchestrated via [scripts/validate_all.sh](../../scripts/validate_all.sh) and [.github/workflows/ci.yml](../../.github/workflows/ci.yml) (`3-OS matrix [Planned - Cap 26.2]`).
+The project uses modern Python tooling exclusively (`uv`, `ty`, `ruff`, `pytest-bdd`, `bandit`, `pip-audit`, `prek`) orchestrated via [scripts/validate_all.sh](../../scripts/validate_all.sh) and [.github/workflows/ci.yml](../../.github/workflows/ci.yml) (`3-OS matrix`).
 
 ```mermaid
 flowchart LR
@@ -107,7 +107,7 @@ flowchart LR
         RELEASE_PROBE["7. Release Assets Probe (--mock / --live)"]
     end
 
-    subgraph CIMatrix ["GitHub Actions 3-OS CI Matrix [Planned - Cap 26.2]"]
+    subgraph CIMatrix ["GitHub Actions 3-OS CI Matrix"]
         OS_MATRIX["ubuntu-latest / windows-latest / macos-latest"]
         PYINST_SMOKE["PyInstaller binary --help startup smoke"]
     end
@@ -124,11 +124,11 @@ Dependencies are managed exclusively via `uv` (`uv add`, `uv sync --all-groups`,
 
 - **`[build-system]`:** `uv_build`
 - **`[project].dependencies`:** `beautifulsoup4`, `cryptography`, `fastapi`, `flet`, `flet-web`, `httpx`, `openpyxl`, `pdfplumber`, `pillow`, `playwright`, `pyinstaller`, `pysocks`, `pytesseract`, `python-docx`, `python-pptx`, `pyyaml`, `tenacity`, `trafilatura`, `uvicorn`, `websockets`
-- **`[project.optional-dependencies]`:** `stt = ["faster-whisper>=1.1.0"]` `[Planned - Cap 26.6]` (lazy-imported via `importlib.import_module("faster_whisper")`)
+- **`[project.optional-dependencies]`:** `stt = ["faster-whisper>=1.1.0"]` (lazy-imported via `importlib.import_module("faster_whisper")`)
 - **`[dependency-groups]`:** `dev` (`lint` + `test` + `audit`), `lint` (`ruff`, `ty`), `test` (`httpx2`, `pytest`, `pytest-bdd`, `pytest-cov`), `audit` (`bandit`, `pip-audit`)
 
 ---
 
 ## 5. 100% Gherkin BDD Testing Architecture
 
-Per [AGENTS.md](../../AGENTS.md), 100% of test suites use Behavior-Driven Development (`tests/features/*.feature` + `pytest-bdd` `@scenario` step definitions in [tests/step_defs/](../../tests/step_defs/) and [tests/e2e/](../../tests/e2e/)). Capability 26 Feature 26.2 (`[Planned - Cap 26.2]`) migrates all remaining 53 plain `def test_*` functions across 23 files and enforces zero non-`@scenario` `test_*` functions via an AST compliance gate.
+Per [AGENTS.md](../../AGENTS.md), 100% of test suites use Behavior-Driven Development (`tests/features/*.feature` + `pytest-bdd` `@scenario` step definitions in [tests/step_defs/](../../tests/step_defs/) and [tests/e2e/](../../tests/e2e/)). Capability 26 Feature 26.2 migrated all remaining 53 plain `def test_*` functions across 23 files and enforces zero non-`@scenario` `test_*` functions via the AST compliance gate in [tests/step_defs/test_82_bdd_compliance_cross_platform_gui_e2e.py](../../tests/step_defs/test_82_bdd_compliance_cross_platform_gui_e2e.py).

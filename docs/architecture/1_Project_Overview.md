@@ -12,7 +12,7 @@
 - **Unmocked Zero-PII Acceptance Testing:** Live acceptance tests backed by automated config helpers ([scripts/setup_test_config.py](../../scripts/setup_test_config.py)), strictly guaranteeing zero PII or credentials committed to Git.
 - **Packaging & Matrix Distribution:** PyInstaller spec compilation, transitive [uv.lock](../../uv.lock) SPDX 2.3 SBOM generation ([packaging/sbom.py](../../src/notebookbridge/packaging/sbom.py)), Docker containers, native DEB/RPM Linux specs, NPM wrapper installers, and automated package validation.
 - **Presets & Viral Share Engine:** Pre-configured workflow presets (`academic_research`, `tech_doc_digest`, `finance_earnings`, `podcast_prep`, `legal_discovery`), JSON export/import, URL-encoded preset sharing (`ViralityShareEngine.decode_share_link` GUI import), and markdown/HTML badge generator ("Powered by NotebookBridge").
-- **Privacy, Ethical Compliance & Zero-API-Cost Media:** Enforce `robots.txt` rate delays, scrub PII from diagnostic reports, provide 1-click GitHub bug reporting ([cli/bug_reporter.py](../../src/notebookbridge/cli/bug_reporter.py)), and transcribe uncaptioned media via `$0.00` local `faster-whisper` or NotebookLM native media passthrough (`[Planned - Cap 26.6]`).
+- **Privacy, Ethical Compliance & Zero-API-Cost Media:** Enforce `robots.txt` rate delays, scrub PII from diagnostic reports, provide 1-click GitHub bug reporting ([cli/bug_reporter.py](../../src/notebookbridge/cli/bug_reporter.py)), and transcribe uncaptioned media via `$0.00` local `faster-whisper` or NotebookLM native media passthrough.
 
 ## Technology Stack
 
@@ -60,7 +60,7 @@ src/notebookbridge/
 │   ├── notebook_consolidation.py # MultiNotebookConsolidationEngine
 │   ├── resource_recommender.py   # ResourceRecommendationEngine
 │   ├── audio_studio_service.py   # AudioStudioService
-│   ├── audio_downloader.py       # AudioDownloaderService & AudioSTTFallbackPipeline (Cap 26.6 STT [Planned])
+│   ├── audio_downloader.py       # AudioDownloaderService, FasterWhisperSTTEngine & AudioSTTFallbackPipeline
 │   ├── citation_service.py       # CitationVerificationService
 │   ├── ci_security_gate.py       # CISecurityGate (pip-audit, AST, bandit)
 │   ├── cve_audit_service.py      # CVEAuditService (pip-audit)
