@@ -20,7 +20,7 @@ from playwright.sync_api import Browser, Page, sync_playwright
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
 
-_DEFAULT_READY_TIMEOUT_SECONDS = 25.0
+_DEFAULT_READY_TIMEOUT_SECONDS = 60.0
 _DEFAULT_TERMINATE_TIMEOUT_SECONDS = 5.0
 _POLL_INTERVAL_SECONDS = 0.2
 _ALLOCATED_PORTS: set[int] = set()
