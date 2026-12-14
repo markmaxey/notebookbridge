@@ -28,9 +28,10 @@ flowchart LR
     Dom --> F13["playlist_series_expansion.feature"]
     Dom --> F14["recursive_url_crawler.feature"]
     Dom --> F15["source_discovery_checklist.feature"]
-    Dom --> F16["table_extractor.feature"]
-    Dom --> F17["web_clipper.feature"]
-    Dom --> F18["web_discovery_pruning.feature"]
+    Dom --> F16["source_watchlist_change_detection.feature"]
+    Dom --> F17["table_extractor.feature"]
+    Dom --> F18["web_clipper.feature"]
+    Dom --> F19["web_discovery_pruning.feature"]
 ```
 
 ## Feature & Step Binding Matrix
@@ -53,6 +54,7 @@ flowchart LR
 | [playlist_series_expansion.feature](playlist_series_expansion.feature) | Playlist and Series Bulk Ingestion Expansion | 4 | Capability 15 (15.3), Capability 15 (15.3) | [test_playlist_series_expansion.py](../../step_defs/sources_discovery/test_playlist_series_expansion.py) |
 | [recursive_url_crawler.feature](recursive_url_crawler.feature) | 12.1 Recursive Document URL Link Scraper | 5 | Capability 12 (12.1), Capability 12 (12.1) | [test_recursive_url_crawler.py](../../step_defs/sources_discovery/test_recursive_url_crawler.py) |
 | [source_discovery_checklist.feature](source_discovery_checklist.feature) | 24.2 Interactive Source Discovery, Filter Chips & Checklist Selection Matrix | 3 | Capability 24 (24.2), Capability 24 (24.2) | [test_source_discovery_checklist.py](../../step_defs/sources_discovery/test_source_discovery_checklist.py) |
+| [source_watchlist_change_detection.feature](source_watchlist_change_detection.feature) | 27.1 Source Watchlist Scheduler & Conditional Change-Detection Engine | 4 | Capability 27 (27.1) | `Planned (Stage D)` |
 | [table_extractor.feature](table_extractor.feature) | Markdown Table Converter and HTML Table Extraction | 2 | Capability 6 (6.x) | [test_table_extractor.py](../../step_defs/sources_discovery/test_table_extractor.py) |
 | [web_clipper.feature](web_clipper.feature) | Lightweight Web Clipper Endpoint | 5 | Capability 3 (3.6) | [test_web_clipper.py](../../step_defs/sources_discovery/test_web_clipper.py) |
 | [web_discovery_pruning.feature](web_discovery_pruning.feature) | Layer 13 Web Resource Discovery & Logical Redundancy Pruning | 3 | Capability 13 (13.1), Capability 13 (13.1), Capability 13 (13.2), Capability 13 (13.2) | [test_web_discovery_pruning.py](../../step_defs/sources_discovery/test_web_discovery_pruning.py) |

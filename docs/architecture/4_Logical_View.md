@@ -97,10 +97,34 @@ classDiagram
 
     class NotebookLMGateway {
         <<Protocol>>
-        +authenticate() bool | None
+        +authenticate() bool
         +select_notebook(name: str) str
         +upload_source(notebook_id: str, document: SourceDocument) str
         +delete_source(notebook_id: str, remote_source_id: str) bool
+    }
+
+    class SummarizationGatewayProtocol {
+        <<Protocol>>
+        +summarize_changes(notebook_id: str, delta_documents: list, prompt: str) str
+    }
+
+    class WatchlistEntry {
+        <<Planned>>
+        +entry_id: str
+        +target_uri: str
+        +interval_seconds: int
+        +etag: str
+        +last_content_hash: str
+    }
+
+    class ContentDelta {
+        <<Planned>>
+        +entry_id: str
+        +change_status: str
+        +added_sections: tuple
+        +modified_sections: tuple
+        +removed_sections: tuple
+        +has_changes: bool
     }
 
     SourceDocument *-- ContextMetadata
@@ -189,10 +213,10 @@ classDiagram
         +RemoteIngestRequest() dict
     }
 
-    AudioSTTFallbackPipeline ..> FasterWhisperSTTEngine : local $0.00 STT
-    AudioSTTFallbackPipeline ..> PlaywrightNotebookLMGateway : native media passthrough
-    NotebookBridgeUniversalApp --> WebDashboard : REMOTE_SERVER
-    NotebookBridgeUniversalApp --> PlaywrightNotebookLMGateway : default wired
+    AudioSTTFallbackPipeline ..> FasterWhisperSTTEngine : local_stt
+    AudioSTTFallbackPipeline ..> PlaywrightNotebookLMGateway : media_passthrough
+    NotebookBridgeUniversalApp ..> WebDashboard : remote_server
+    NotebookBridgeUniversalApp ..> PlaywrightNotebookLMGateway : default_wired
 ```
 
 ---

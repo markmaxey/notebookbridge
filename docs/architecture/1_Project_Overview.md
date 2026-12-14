@@ -49,14 +49,18 @@ src/notebookbridge/
 │   └── virality.py            # URL-encoded Preset Share Engine & Badge Snippets
 ├── domain/                    # Pure Domain Layer (Zero third-party imports)
 │   ├── models.py              # Core entities & VOs
-│   ├── protocols.py           # NotebookLMGateway & AudioDownloadGatewayProtocol
+│   ├── protocols.py           # NotebookLMGateway, AudioDownloadGatewayProtocol & SummarizationGatewayProtocol [Planned]
 │   ├── state.py               # IngestionState & StateRepository Protocol
 │   ├── target.py              # TargetProvider Protocol
 │   ├── audio_studio.py        # PodcastHostProfile, AudioOverviewRequest, Artifacts
 │   ├── citation_lineage.py    # SourceLineageGraph
+│   ├── watchlist.py           # WatchlistEntry, ContentDelta, ChangeSummaryArtifact [Planned]
 │   └── exceptions.py          # Domain Exceptions
 ├── services/                  # Business Logic & Core Domain Services
 │   ├── consolidation.py       # ConsolidationService
+│   ├── deduplication_service.py # DeduplicationService & SourceChangeStatus [Planned]
+│   ├── diff_analyzer.py       # ContentDiffAnalyzer & Delta Digest Packaging [Planned]
+│   ├── watchlist_monitor.py   # WatchlistMonitorService (ETag polling & alerts) [Planned]
 │   ├── validation.py          # PreflightValidator (environment + check_session_health)
 │   ├── policy.py              # EthicalCrawlingPolicy
 │   ├── resilience.py          # Tenacity Retry Policies
@@ -84,6 +88,7 @@ src/notebookbridge/
 │   └── html_cleaner.py        # Trafilatura HTML & RSS cleaner
 ├── adapters/                  # Infrastructure & Automation Adapters
 │   ├── atomic_json_state.py   # AtomicJsonStateRepository
+│   ├── watchlist_store.py     # AtomicWatchlistRepository & Baseline Snapshots [Planned]
 │   ├── json_state.py          # JsonStateRepository
 │   ├── target_provider.py     # NotebookLM, AnythingLLM, LocalRAG TargetProviders
 │   ├── playwright_gateway.py  # Playwright NotebookLM Gateway

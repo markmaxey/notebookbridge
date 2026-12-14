@@ -43,6 +43,7 @@ flowchart TB
         F211["21.1-21.2 Parallel Extract & Cache"]
         F253["25.3 Sources Workspace"]
         F266["26.6 faster-whisper & NLM Media"]
+        F271["27.1 Watchlist & Change Detection [Planned]"]
     end
 
     subgraph AffinityProcess ["3. Process & Targets"]
@@ -57,6 +58,8 @@ flowchart TB
         F205["20.5 Selector Insulation"]
         F254["25.4 Process Workspace"]
         F261B["26.1 Default Gateways & REMOTE_SERVER"]
+        F272["27.2 Diff Analyzer & Delta Packaging [Planned]"]
+        F273["27.3 NLM Summarization & Alerts [Planned]"]
     end
 
     subgraph AffinityStudio ["4. Audio Studio"]

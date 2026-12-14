@@ -14,8 +14,8 @@ Master traceability hub linking every Capability (`0`–`29`) and Feature in [AD
 flowchart LR
     WSJF["ADR 0009 & Archive WSJF"] --> Core["core_domain/ (9)"]
     WSJF --> Setup["setup_presets/ (10)"]
-    WSJF --> Sources["sources_discovery/ (19)"]
-    WSJF --> Proc["processing_targets/ (24)"]
+    WSJF --> Sources["sources_discovery/ (20)"]
+    WSJF --> Proc["processing_targets/ (26)"]
     WSJF --> Audio["audio_studio/ (6)"]
     WSJF --> Mon["monitoring_diagnostics/ (16)"]
     WSJF --> Sec["security_resilience/ (8)"]
@@ -29,8 +29,8 @@ flowchart LR
 | :--- | :---: | :--- | :--- |
 | [core_domain/README.md](core_domain/README.md) | 9 | [step_defs/core_domain/](../step_defs/core_domain/README.md) | Core domain models, state aggregates, consolidation, validation, crawl policy, CLI dispatcher, and atomic state store. |
 | [setup_presets/README.md](setup_presets/README.md) | 10 | [step_defs/setup_presets/](../step_defs/setup_presets/README.md) | First-run setup wizard, HelpLinker, storage configuration, bookmarks, presets, virality sharing, and universal GUI shell. |
-| [sources_discovery/README.md](sources_discovery/README.md) | 19 | [step_defs/sources_discovery/](../step_defs/sources_discovery/README.md) | Multi-format parsers, HTML cleaning, dynamic web scraping, OCR, IMAP/Gmail, cloud scrapers, media playlists, and web discovery. |
-| [processing_targets/README.md](processing_targets/README.md) | 24 | [step_defs/processing_targets/](../step_defs/processing_targets/README.md) | Boilerplate scrubbing, deduplication, bundling, pruning, compaction, clustering, [Playwright](https://playwright.dev) gateway, and TargetProvider contracts. |
+| [sources_discovery/README.md](sources_discovery/README.md) | 20 | [step_defs/sources_discovery/](../step_defs/sources_discovery/README.md) | Multi-format parsers, HTML cleaning, dynamic web scraping, OCR, IMAP/Gmail, cloud scrapers, media playlists, and web discovery. |
+| [processing_targets/README.md](processing_targets/README.md) | 26 | [step_defs/processing_targets/](../step_defs/processing_targets/README.md) | Boilerplate scrubbing, deduplication, bundling, pruning, compaction, clustering, [Playwright](https://playwright.dev) gateway, and TargetProvider contracts. |
 | [audio_studio/README.md](audio_studio/README.md) | 6 | [step_defs/audio_studio/](../step_defs/audio_studio/README.md) | Audio overview generation, local [faster-whisper](https://github.com/SYSTRAN/faster-whisper) STT fallback, Google passthrough, audio downloading, and citation lineage. |
 | [monitoring_diagnostics/README.md](monitoring_diagnostics/README.md) | 16 | [step_defs/monitoring_diagnostics/](../step_defs/monitoring_diagnostics/README.md) | WebDashboard, WebSockets, system metrics, tray scheduler, source inspector, diagnostics, bug reporter, and webhooks. |
 | [security_resilience/README.md](security_resilience/README.md) | 8 | [step_defs/security_resilience/](../step_defs/security_resilience/README.md) | Retries, batch checkpoints, session recovery, subprocess guard, CVE audit, AST security gates, and RBAC encrypted vault. |
@@ -140,9 +140,9 @@ flowchart LR
 | Capability 26 | **26.4** Transitive Python Dependency SPDX 2.3 SBOM Generator (sbom.py) | Completed (`feat/cap26-4-transitive-sbom` @ `bf75f23`) | [transitive_sbom_generator.feature](packaging_ci/transitive_sbom_generator.feature) | [test_transitive_sbom_generator.py](../step_defs/packaging_ci/test_transitive_sbom_generator.py) |
 | Capability 26 | **26.5** Affinity Documentation, Complete CLI/GUI Examples, SemVer 2.0.0 & [Mermaid](https://mermaid.js.org) Atlas (README.md, docs/USER_GUIDE.md) | Completed (`feat/cap26-5-affinity-docs-semver-mermaid` @ `f1065e5`) | [affinity_docs_semver_mermaid.feature](packaging_ci/affinity_docs_semver_mermaid.feature) | [test_affinity_docs_semver_mermaid.py](../step_defs/packaging_ci/test_affinity_docs_semver_mermaid.py) |
 | Capability 26 | **26.6** Real `$0.00` Audio/Video STT Fallback & NotebookLM Native Media Passthrough (audio_downloader.py, playwright_gateway.py) | Completed (`feat/cap26-6-media-stt-passthrough` @ `19f334f`) | [media_stt_google_passthrough.feature](audio_studio/media_stt_google_passthrough.feature) | [test_media_stt_google_passthrough.py](../step_defs/audio_studio/test_media_stt_google_passthrough.py) |
-| Capability 27 | **27.1** Source Watchlist Scheduler & Conditional Change-Detection Engine (tray_scheduler.py, deduplication_service.py) | Planned | `source_watchlist_change_detection.feature` | `Planned` |
-| Capability 27 | **27.2** Content Diff Analyzer & Delta Digest Packaging | Planned | `content_diff_delta_packaging.feature` | `Planned` |
-| Capability 27 | **27.3** NotebookLM Change Summarization Gateway & Multi-Channel Alerts (playwright_gateway.py) | Planned | `notebooklm_change_summarization.feature` | `Planned` |
+| Capability 27 | **27.1** Source Watchlist Scheduler & Conditional Change-Detection Engine (tray_scheduler.py, deduplication_service.py) | Planned | [source_watchlist_change_detection.feature](sources_discovery/source_watchlist_change_detection.feature) | `Planned` |
+| Capability 27 | **27.2** Content Diff Analyzer & Delta Digest Packaging | Planned | [content_diff_delta_packaging.feature](processing_targets/content_diff_delta_packaging.feature) | `Planned` |
+| Capability 27 | **27.3** NotebookLM Change Summarization Gateway & Multi-Channel Alerts (playwright_gateway.py) | Planned | [notebooklm_change_summarization.feature](processing_targets/notebooklm_change_summarization.feature) | `Planned` |
 | Capability 28 | **28.1** Nightly MacBook Pro / macOS CI Workflow & Release Arch Alignment (ci_macos_nightly.yml, release.yml) | Completed (`feat/cap28-macos-nightly-ci` @ `98f2d5e`) | [macos_nightly_ci_workflow.feature](packaging_ci/macos_nightly_ci_workflow.feature) | [test_macos_nightly_ci_workflow.py](../step_defs/packaging_ci/test_macos_nightly_ci_workflow.py) |
 | Capability 28 | **28.2** Deterministic Flet Web Session Isolation & Wait Hardening (universal_app.py, tests/e2e/gui/) | Completed (`fix/cap28-e2e-determinism` @ `d596b36`) | [gui_session_determinism.feature](e2e/gui_session_determinism.feature) | [test_gui_session_determinism.py](../step_defs/e2e/test_gui_session_determinism.py) |
 | Capability 28 | **28.3** Cross-Platform Linux Parity Suite & Multi-Viewport Sweeps (parallel_extractor.py, test_gui_viewport_sweep_e2e.py) | Completed (`feat/cap28-cross-platform-parity` @ `b0c2a78`) | [cross_platform_linux_parity.feature](e2e/cross_platform_linux_parity.feature) | [test_cross_platform_linux_parity.py](../step_defs/e2e/test_cross_platform_linux_parity.py)<br>[test_gui_viewport_sweep_e2e.py](../../tests/e2e/gui/test_gui_viewport_sweep_e2e.py) |

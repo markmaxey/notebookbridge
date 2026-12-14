@@ -12,6 +12,7 @@ The Process View captures the dynamic runtime behavior of the [src/notebookbridg
 - [6. Ethical Crawling Policy & Fault Tolerance Flow](#6-ethical-crawling-policy--fault-tolerance-flow)
 - [7. Event-Loop-Safe Flet GUI Execution, Global Error Sync & `REMOTE_SERVER` Dispatch (Cap 25 & 26)](#7-event-loop-safe-flet-gui-execution-global-error-sync--remote_server-dispatch-cap-25--26)
 - [8. Per-Session Flet Web Isolation & Spawn Parity (Capability 28)](#8-per-session-flet-web-isolation--spawn-parity-capability-28)
+- [9. Watchlist Conditional Change-Detection & Summarization Flow (Capability 27) `[Planned]`](#9-watchlist-conditional-change-detection--summarization-flow-capability-27-planned)
 
 ## 1. Document Ingestion & Synchronization State Transitions
 
@@ -275,4 +276,35 @@ sequenceDiagram
     ClientB->>FletWeb: WebSocket Connect
     FletWeb->>AppB: Instantiate fresh NotebookBridgeUniversalApp & main(page_b)
     AppB-->>ClientB: Starts cleanly on Setup & Presets with active Coordinator
+```
+
+---
+
+## 9. Watchlist Conditional Change-Detection & Summarization Flow (Capability 27) `[Planned]`
+
+`WatchlistMonitorService` runs on `TrayScheduler` ticks or CLI/GUI requests, checks `ETag` / `Last-Modified` and SHA-256 hashes, computes `ContentDelta` via `ContentDiffAnalyzer`, uploads `"What's New"` bundles, invokes `PlaywrightNotebookLMGateway.summarize_changes()`, archives Markdown summaries, and dispatches Tray + HMAC Webhook alerts.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Trigger as TrayScheduler / CLI / GUI
+    participant Mon as WatchlistMonitorService
+    participant Store as AtomicWatchlistRepository
+    participant Dedup as DeduplicationService
+    participant Diff as ContentDiffAnalyzer
+    participant GW as PlaywrightNotebookLMGateway
+    participant Alert as Tray & WebhookRelayHub
+
+    Trigger->>Mon: run_cycle()
+    Mon->>Store: load_entries() & load_baseline(entry_id)
+    Mon->>Mon: Conditional HTTP GET (If-None-Match / If-Modified-Since)
+    alt HTTP 304 or Hash Unchanged
+        Mon-->>Trigger: SourceChangeStatus.UNCHANGED (skip upload)
+    else Content Added or Modified
+        Mon->>Dedup: classify_source_change(doc, state)
+        Mon->>Diff: compute_delta(baseline, current) & package_delta_bundles()
+        Mon->>GW: upload_source(nb_id, delta_doc) & summarize_changes(nb_id, delta_docs)
+        Mon->>Store: save_summary_markdown() & update_baseline()
+        Mon->>Alert: notify() & dispatch_event(summary_generated)
+    end
 ```

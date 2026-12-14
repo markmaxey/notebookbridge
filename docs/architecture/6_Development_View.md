@@ -26,10 +26,11 @@ flowchart TD
         RESILIENCE["services.resilience, checkpoint & session_recovery"]
         SECURITY["services.ci_security_gate, cve_audit & ast_security"]
         AUDIO["services.audio_studio & audio_downloader (faster-whisper & passthrough)"]
+        WATCHLIST_SVC["services.watchlist_monitor & diff_analyzer [Planned]"]
     end
 
     subgraph Adapters ["Infrastructure Adapters Layer (adapters/)"]
-        JSON_STATE["adapters.atomic_json_state & json_state"]
+        JSON_STATE["adapters.atomic_json_state, json_state & watchlist_store [Planned]"]
         PLAYWRIGHT_GW["adapters.playwright_gateway (Auth, Audio & upload_media_source)"]
         SCRAPER["adapters.dynamic_scraper, cloud_storage & imap_adapter"]
         OCR_ENG["adapters.ocr_engine (Tesseract + Pillow)"]
