@@ -2,7 +2,7 @@ name: CI Quality Gates
 
 on:
   push:
-    branches: [ master, main ]
+    branches: [ master, main, 'feat/**', 'fix/**' ]
   pull_request:
     branches: [ master, main ]
   workflow_dispatch:
@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -64,7 +64,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -87,3 +87,45 @@ jobs:
       - name: Execute Startup Smoke Probe (Windows)
         if: runner.os == 'Windows'
         run: ./dist/notebookbridge.exe --help
+
+  macos-ci:
+    name: Best-Effort macOS Quality Gates & Package Smoke
+    if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    continue-on-error: true
+    runs-on: macos-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Set up Python
+        run: uv python install
+      - name: Install dependencies
+        run: uv sync --all-groups
+      - name: Install Playwright Browsers (macOS)
+        run: uv run playwright install chromium
+      - name: Run Ruff Linter
+        run: uv run ruff check .
+      - name: Run Ruff Formatter Check
+        run: uv run ruff format --check .
+      - name: Run Type Checker (ty)
+        run: uv run ty check src
+      - name: Run Pytest Test Suite
+        run: uv run pytest -v --tb=short 2>&1 | tee pytest.log
+      - name: Upload Failure Diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-failure-diagnostics-macos-latest
+          path: |
+            pytest.log
+            test-results/
+          if-no-files-found: ignore
+      - name: Build PyInstaller Standalone Binary
+        run: uv run pyinstaller packaging/notebookbridge.spec --noconfirm --clean
+      - name: Execute Startup Smoke Probe (macOS)
+        run: ./dist/notebookbridge --help

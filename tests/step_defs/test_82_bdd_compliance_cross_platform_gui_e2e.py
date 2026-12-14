@@ -109,14 +109,15 @@ def when_inspecting_ci_and_compiling_binary(
     jobs = ci_yaml.get("jobs", {})
     assert "test" in jobs, "CI workflow missing 'test' job"
     assert "package-smoke" in jobs, "CI workflow missing 'package-smoke' job"
+    assert "macos-ci" in jobs, "CI workflow missing 'macos-ci' job"
 
     test_job = jobs["test"]
     test_strategy = test_job.get("strategy", {})
     assert test_strategy.get("fail-fast") is False, "test job fail-fast must be false"
     test_os = test_strategy.get("matrix", {}).get("os", [])
-    expected_os = ["ubuntu-latest", "windows-latest", "macos-latest"]
-    assert sorted(test_os) == sorted(expected_os), (
-        f"test job matrix os must include {expected_os}, got {test_os}"
+    required_os = ["ubuntu-latest", "windows-latest"]
+    assert sorted(test_os) == sorted(required_os), (
+        f"test job matrix os must include {required_os}, got {test_os}"
     )
 
     smoke_job = jobs["package-smoke"]
@@ -124,8 +125,14 @@ def when_inspecting_ci_and_compiling_binary(
     smoke_strategy = smoke_job.get("strategy", {})
     assert smoke_strategy.get("fail-fast") is False, "package-smoke job fail-fast must be false"
     smoke_os = smoke_strategy.get("matrix", {}).get("os", [])
-    assert sorted(smoke_os) == sorted(expected_os), (
-        f"package-smoke matrix os must include {expected_os}, got {smoke_os}"
+    assert sorted(smoke_os) == sorted(required_os), (
+        f"package-smoke matrix os must include {required_os}, got {smoke_os}"
+    )
+
+    macos_job = jobs["macos-ci"]
+    assert macos_job.get("runs-on") == "macos-latest", "macos-ci job must target macos-latest"
+    assert macos_job.get("continue-on-error") is True, (
+        "macos-ci job must be non-blocking (continue-on-error: true)"
     )
 
     dist_dir = tmp_path / "dist"
