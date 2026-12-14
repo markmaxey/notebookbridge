@@ -375,8 +375,8 @@ def when_traverse_setup_sources_process_and_targets(context: dict[str, Any]) -> 
     _set_textfield(page, "State Directory", str(custom_state))
     _set_textfield(page, "Downloads Directory", str(custom_dl))
     _click_button(page, "1-Click Zero-PII Config")
-    assert app.workspace_state.state_dir == custom_state
-    assert app.workspace_state.downloads_dir == custom_dl
+    assert app.workspace_state.state_dir.resolve() == custom_state.resolve()
+    assert app.workspace_state.downloads_dir.resolve() == custom_dl.resolve()
     assert app.workspace_state.active_profile is not None
 
     # 2. Sources & Discovery: prepare real local documents and scan via UI
@@ -860,8 +860,8 @@ def when_resume_checkpoint_retry_state_and_export_diagnostics(context: dict[str,
     state_dir: Path = context["state_dir"]
     _set_textfield(page, "State Directory (state_dir)", str(state_dir))
     _set_textfield(page, "Downloads Directory (downloads_dir)", str(downloads_dir))
-    assert app.workspace_state.state_dir == state_dir
-    assert app.workspace_state.downloads_dir == downloads_dir
+    assert app.workspace_state.state_dir.resolve() == state_dir.resolve()
+    assert app.workspace_state.downloads_dir.resolve() == downloads_dir.resolve()
 
     # 4. Preflight & Diagnostics: preflight, diagnostics.zip, HelpLinker modal
     select_tab(page, "Preflight & Diagnostics")
