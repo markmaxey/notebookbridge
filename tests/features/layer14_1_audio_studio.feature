@@ -10,3 +10,8 @@ Feature: Feature 14.1 Audio Overview Generation & Custom Host Profile Adapter
     Then the Playwright gateway applies the host profile prompt and triggers audio generation
     And the audio generation status is tracked as "in_progress" in session checkpointing
     And the generation completes successfully returning an Audio Overview artifact handle
+
+  Scenario: PlaywrightGateway exposes trigger_audio_overview method
+    Given the PlaywrightGateway class
+    When checking Audio Overview adapter capabilities
+    Then PlaywrightGateway should define trigger_audio_overview

@@ -27,3 +27,23 @@ Feature: Subprocess Execution Guard
     Given an OCREngineAdapter with a 0.1 second timeout budget
     When extract_text is called on a mock OCR operation that hangs for 1 second
     Then it should raise OCRExtractionError wrapping SubprocessTimeoutError
+
+  Scenario: Rejecting non-positive default_timeout values when constructing SubprocessGuard
+    Given invalid default_timeout values of 0 and -5.0
+    When constructing SubprocessGuard with non-positive timeouts
+    Then ValueError should be raised indicating default_timeout must be positive
+
+  Scenario: Executing a fast callable via run_func returns its result
+    Given a SubprocessGuard instance with a 5.0 second timeout
+    When invoking run_func with an addition callable
+    Then run_func should return the computed sum
+
+  Scenario: Enforcing timeout limits on a slow callable via run_func
+    Given a SubprocessGuard instance with a 0.1 second timeout for run_func
+    When invoking run_func on a callable that sleeps for 1 second
+    Then SubprocessTimeoutError should be raised with timeout 0.1
+
+  Scenario: Translating failing callable OS errors into SubprocessExecutionError
+    Given a SubprocessGuard instance with a 5.0 second timeout for failing callables
+    When invoking run_func on a callable that raises OSError
+    Then SubprocessExecutionError should be raised containing the error message

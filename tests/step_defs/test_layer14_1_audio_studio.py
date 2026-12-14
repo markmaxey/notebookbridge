@@ -1,4 +1,4 @@
-from pytest_bdd import given, parsers, scenarios, then, when
+from pytest_bdd import given, parsers, scenario, scenarios, then, when
 
 from notebookbridge.adapters.playwright_gateway import PlaywrightGateway
 from notebookbridge.domain.audio_studio import (
@@ -8,7 +8,7 @@ from notebookbridge.domain.audio_studio import (
 )
 from notebookbridge.services.audio_studio_service import AudioStudioService
 
-scenarios("../features/layer14_1_audio_studio.feature")
+FEATURE_FILE = "../features/layer14_1_audio_studio.feature"
 
 
 @given(
@@ -56,5 +56,28 @@ def step_then_completed_handle(context: dict):
     assert context["handle"].artifact_id == "art-123"
 
 
-def test_playwright_gateway_audio_overview_method_exists():
-    assert hasattr(PlaywrightGateway, "trigger_audio_overview")
+@scenario(
+    FEATURE_FILE,
+    "PlaywrightGateway exposes trigger_audio_overview method",
+)
+def test_playwright_gateway_audio_overview_method_exists() -> None:
+    """Scenario: PlaywrightGateway defines trigger_audio_overview."""
+
+
+@given("the PlaywrightGateway class", target_fixture="gateway_cls_context")
+def step_given_playwright_gateway_cls() -> dict[str, object]:
+    return {"cls": PlaywrightGateway}
+
+
+@when("checking Audio Overview adapter capabilities")
+def step_when_checking_audio_overview_caps(gateway_cls_context: dict[str, object]) -> None:
+    cls = gateway_cls_context["cls"]
+    gateway_cls_context["has_method"] = hasattr(cls, "trigger_audio_overview")
+
+
+@then("PlaywrightGateway should define trigger_audio_overview")
+def step_then_has_trigger_audio_overview(gateway_cls_context: dict[str, object]) -> None:
+    assert gateway_cls_context["has_method"] is True
+
+
+scenarios(FEATURE_FILE)

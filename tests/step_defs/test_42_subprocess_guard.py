@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import pytest
 from PIL import Image, ImageDraw
-from pytest_bdd import given, parsers, scenarios, then, when
+from pytest_bdd import given, parsers, scenario, scenarios, then, when
 
 from notebookbridge.adapters.ocr_engine import OCREngineAdapter, OCRExtractionError
 from notebookbridge.services.subprocess_guard import (
@@ -17,7 +17,7 @@ from notebookbridge.services.subprocess_guard import (
     SubprocessTimeoutError,
 )
 
-scenarios("../features/42_subprocess_guard.feature")
+FEATURE_FILE = "../features/42_subprocess_guard.feature"
 
 
 def create_sample_image_bytes() -> bytes:
@@ -152,42 +152,136 @@ def then_verify_ocr_timeout_error(context: dict[str, Any]) -> None:
     assert isinstance(exc.__cause__, SubprocessTimeoutError)
 
 
-# Edge Case Unit Tests
+# Edge Case BDD Scenarios
 
 
+@scenario(
+    FEATURE_FILE,
+    "Rejecting non-positive default_timeout values when constructing SubprocessGuard",
+)
 def test_subprocess_guard_invalid_timeout() -> None:
-    err_msg = "default_timeout must be positive"
-    with pytest.raises(ValueError, match=err_msg):
-        SubprocessGuard(default_timeout=0)
-
-    with pytest.raises(ValueError, match=err_msg):
-        SubprocessGuard(default_timeout=-5.0)
+    """Scenario: Non-positive default_timeout raises ValueError."""
 
 
+@scenario(
+    FEATURE_FILE,
+    "Executing a fast callable via run_func returns its result",
+)
 def test_subprocess_guard_run_func_success() -> None:
-    guard = SubprocessGuard(default_timeout=5.0)
-    result = guard.run_func(lambda x, y: x + y, 2, 3)
-    assert result == 5
+    """Scenario: run_func returns computed result."""
 
 
+@scenario(
+    FEATURE_FILE,
+    "Enforcing timeout limits on a slow callable via run_func",
+)
 def test_subprocess_guard_run_func_timeout() -> None:
-    guard = SubprocessGuard(default_timeout=0.1)
+    """Scenario: run_func enforces timeout."""
+
+
+@scenario(
+    FEATURE_FILE,
+    "Translating failing callable OS errors into SubprocessExecutionError",
+)
+def test_subprocess_guard_run_func_execution_error() -> None:
+    """Scenario: run_func wraps OS errors into SubprocessExecutionError."""
+
+
+@given("invalid default_timeout values of 0 and -5.0", target_fixture="context")
+def given_invalid_timeouts() -> dict[str, Any]:
+    return {"invalid_timeouts": [0, -5.0]}
+
+
+@when("constructing SubprocessGuard with non-positive timeouts")
+def when_constructing_with_invalid_timeouts(context: dict[str, Any]) -> None:
+    errors: list[Exception] = []
+    for val in context["invalid_timeouts"]:
+        try:
+            SubprocessGuard(default_timeout=val)
+        except Exception as exc:  # noqa: BLE001
+            errors.append(exc)
+    context["errors"] = errors
+
+
+@then("ValueError should be raised indicating default_timeout must be positive")
+def then_verify_invalid_timeout_errors(context: dict[str, Any]) -> None:
+    errors: list[Exception] = context["errors"]
+    assert len(errors) == 2
+    for exc in errors:
+        assert isinstance(exc, ValueError)
+        assert "default_timeout must be positive" in str(exc)
+
+
+@given("a SubprocessGuard instance with a 5.0 second timeout", target_fixture="context")
+def given_guard_5s() -> dict[str, Any]:
+    return {"guard": SubprocessGuard(default_timeout=5.0)}
+
+
+@when("invoking run_func with an addition callable")
+def when_invoking_run_func_add(context: dict[str, Any]) -> None:
+    guard: SubprocessGuard = context["guard"]
+    context["result"] = guard.run_func(lambda x, y: x + y, 2, 3)
+
+
+@then("run_func should return the computed sum")
+def then_verify_run_func_sum(context: dict[str, Any]) -> None:
+    assert context["result"] == 5
+
+
+@given(
+    "a SubprocessGuard instance with a 0.1 second timeout for run_func", target_fixture="context"
+)
+def given_guard_01s_run_func() -> dict[str, Any]:
+    return {"guard": SubprocessGuard(default_timeout=0.1)}
+
+
+@when("invoking run_func on a callable that sleeps for 1 second")
+def when_invoking_slow_run_func(context: dict[str, Any]) -> None:
+    guard: SubprocessGuard = context["guard"]
 
     def slow_fn() -> None:
         time.sleep(1)
 
-    with pytest.raises(SubprocessTimeoutError) as exc_info:
+    try:
         guard.run_func(slow_fn, timeout=0.1)
+    except Exception as exc:  # noqa: BLE001
+        context["exception"] = exc
 
-    assert exc_info.value.timeout == 0.1
+
+@then("SubprocessTimeoutError should be raised with timeout 0.1")
+def then_verify_run_func_timeout(context: dict[str, Any]) -> None:
+    exc = context.get("exception")
+    assert isinstance(exc, SubprocessTimeoutError)
+    assert exc.timeout == 0.1
 
 
-def test_subprocess_guard_run_func_execution_error() -> None:
-    guard = SubprocessGuard(default_timeout=5.0)
+@given(
+    "a SubprocessGuard instance with a 5.0 second timeout for failing callables",
+    target_fixture="context",
+)
+def given_guard_5s_failing() -> dict[str, Any]:
+    return {"guard": SubprocessGuard(default_timeout=5.0)}
+
+
+@when("invoking run_func on a callable that raises OSError")
+def when_invoking_failing_run_func(context: dict[str, Any]) -> None:
+    guard: SubprocessGuard = context["guard"]
 
     def failing_fn() -> None:
         msg = "Permission denied"
         raise OSError(msg)
 
-    with pytest.raises(SubprocessExecutionError, match="Permission denied"):
+    try:
         guard.run_func(failing_fn)
+    except Exception as exc:  # noqa: BLE001
+        context["exception"] = exc
+
+
+@then("SubprocessExecutionError should be raised containing the error message")
+def then_verify_run_func_execution_error(context: dict[str, Any]) -> None:
+    exc = context.get("exception")
+    assert isinstance(exc, SubprocessExecutionError)
+    assert "Permission denied" in str(exc)
+
+
+scenarios(FEATURE_FILE)

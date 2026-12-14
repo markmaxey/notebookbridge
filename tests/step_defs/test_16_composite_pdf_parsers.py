@@ -5,7 +5,7 @@ from typing import Any, Self
 
 import docx
 import pytest
-from pytest_bdd import given, scenarios, then, when
+from pytest_bdd import given, scenario, scenarios, then, when
 
 import notebookbridge.extractors.parsers as parsers_mod
 from notebookbridge.domain.models import ContextMetadata, SourceDocument
@@ -19,7 +19,7 @@ from notebookbridge.extractors.parsers import (
     parse_document,
 )
 
-scenarios("../features/16_composite_pdf_parsers.feature")
+FEATURE_FILE = "../features/16_composite_pdf_parsers.feature"
 
 
 class MockPage:
@@ -178,40 +178,80 @@ def then_check_sanitized_content(context: dict[str, Any]) -> None:
     assert "Footer Text" in doc.content
 
 
-# Additional unit tests for complete branch & edge case coverage
+# Additional BDD scenarios for complete branch & edge case coverage
 
 
-def test_pdf_parser_edge_cases(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    pdf_parser = PDFParser()
-    assert pdf_parser.supports("pdf") is True
-    assert pdf_parser.supports(".PDF") is True
-    assert pdf_parser.supports("application/pdf") is True
-    assert pdf_parser.supports("") is False
+@scenario(
+    FEATURE_FILE,
+    "PDFParser handles format detection, title fallbacks, and corrupt streams",
+)
+def test_pdf_parser_edge_cases() -> None:
+    """Scenario: PDFParser format checks, title fallback, and corrupt PDF handling."""
 
-    # Title fallback from metadata
+
+@scenario(
+    FEATURE_FILE,
+    "CompositeDocumentParser and parse_document helper handle custom parsers, formats, and errors",
+)
+def test_composite_parser_and_parse_document_helper() -> None:
+    """Scenario: CompositeDocumentParser and parse_document helper edge cases."""
+
+
+@given("a PDFParser instance and sample PDF inputs", target_fixture="pdf_edge_context")
+def given_pdf_parser_edge_inputs(tmp_path: Path) -> dict[str, Any]:
+    return {"pdf_parser": PDFParser(), "tmp_path": tmp_path}
+
+
+@when("checking supported PDF MIME types, title fallbacks, and corrupt PDF streams")
+def when_checking_pdf_edge_cases(
+    pdf_edge_context: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pdf_parser: PDFParser = pdf_edge_context["pdf_parser"]
+    tmp_path: Path = pdf_edge_context["tmp_path"]
+
+    pdf_edge_context["supports"] = {
+        "pdf": pdf_parser.supports("pdf"),
+        "upper_pdf": pdf_parser.supports(".PDF"),
+        "mime": pdf_parser.supports("application/pdf"),
+        "empty": pdf_parser.supports(""),
+    }
+
     mock_pdf_no_title = MockPDF([MockPage("No title content")])
     monkeypatch.setattr(parsers_mod.pdfplumber, "open", lambda _stream: mock_pdf_no_title)
 
     pdf_file = tmp_path / "custom_pdf.pdf"
     pdf_file.write_bytes(b"%PDF mock")
 
-    doc = pdf_parser.parse(pdf_file)
-    assert doc.title == "custom_pdf"
-    assert "No title content" in doc.content
-
-    # Metadata title override
+    pdf_edge_context["doc_from_file"] = pdf_parser.parse(pdf_file)
     meta = ContextMetadata(title="Override Title")
-    doc_meta = pdf_parser.parse(b"%PDF mock", metadata=meta)
-    assert doc_meta.title == "Override Title"
+    pdf_edge_context["doc_from_meta"] = pdf_parser.parse(b"%PDF mock", metadata=meta)
 
-    # PDF corrupt stream
     def corrupt_open(_stream: Any) -> Any:
         msg = "Bad PDF structure"
         raise ValueError(msg)
 
     monkeypatch.setattr(parsers_mod.pdfplumber, "open", corrupt_open)
+    pdf_edge_context["corrupt_parser"] = pdf_parser
+
+
+@then("PDFParser should resolve titles cleanly and raise DocumentCorruptedError on invalid streams")
+def then_verify_pdf_edge_cases(pdf_edge_context: dict[str, Any]) -> None:
+    supports = pdf_edge_context["supports"]
+    assert supports["pdf"] is True
+    assert supports["upper_pdf"] is True
+    assert supports["mime"] is True
+    assert supports["empty"] is False
+
+    doc = pdf_edge_context["doc_from_file"]
+    assert doc.title == "custom_pdf"
+    assert "No title content" in doc.content
+
+    doc_meta = pdf_edge_context["doc_from_meta"]
+    assert doc_meta.title == "Override Title"
+
     with pytest.raises(DocumentCorruptedError):
-        pdf_parser.parse(b"invalid pdf binary")
+        pdf_edge_context["corrupt_parser"].parse(b"invalid pdf binary")
 
 
 class CustomDummyParser(BaseParser):
@@ -228,7 +268,11 @@ class CustomDummyParser(BaseParser):
         return SourceDocument(id="custom", title="Custom", content="custom content")
 
 
-def test_composite_parser_and_parse_document_helper(tmp_path: Path) -> None:
+@given(
+    "a CompositeDocumentParser with a custom dummy parser registered",
+    target_fixture="composite_edge_context",
+)
+def given_composite_with_custom_parser(tmp_path: Path) -> dict[str, Any]:
     composite = CompositeDocumentParser()
     assert composite.supports("pdf") is True
     assert composite.supports("docx") is True
@@ -236,38 +280,49 @@ def test_composite_parser_and_parse_document_helper(tmp_path: Path) -> None:
     assert composite.supports("unknown_ext") is False
     assert composite.supports("") is False
 
-    # Custom parser registration
     composite.register(CustomDummyParser())
-    assert composite.supports("dummy") is True
-    custom_doc = composite.parse("content", format_hint="dummy")
-    assert custom_doc.title == "Custom"
+    return {"composite": composite, "tmp_path": tmp_path}
 
-    # parse_document helper with string HTML
-    html_doc = parse_document("<html><body><h1>Hello HTML</h1></body></html>")
-    assert "Hello HTML" in html_doc.content
 
-    # parse_document helper with plain text string
-    txt_doc = parse_document("Plain text content line")
-    assert "Plain text content line" in txt_doc.content
+@when("parsing HTML, plain text, binary payloads, and file paths via parse_document")
+def when_parsing_various_inputs(composite_edge_context: dict[str, Any]) -> None:
+    composite: CompositeDocumentParser = composite_edge_context["composite"]
+    tmp_path: Path = composite_edge_context["tmp_path"]
 
-    # parse_document helper with bytes UTF-8 fallback
-    bytes_txt_doc = parse_document(b"UTF-8 text bytes content")
-    assert "UTF-8 text bytes content" in bytes_txt_doc.content
+    composite_edge_context["dummy_supports"] = composite.supports("dummy")
+    composite_edge_context["custom_doc"] = composite.parse("content", format_hint="dummy")
+    composite_edge_context["html_doc"] = parse_document(
+        "<html><body><h1>Hello HTML</h1></body></html>"
+    )
+    composite_edge_context["txt_doc"] = parse_document("Plain text content line")
+    composite_edge_context["bytes_txt_doc"] = parse_document(b"UTF-8 text bytes content")
+    composite_edge_context["bytes_html_doc"] = parse_document(
+        b"<html><body><h1>Bytes HTML</h1></body></html>"
+    )
 
-    # parse_document helper with bytes HTML UTF-8 fallback
-    bytes_html_doc = parse_document(b"<html><body><h1>Bytes HTML</h1></body></html>")
-    assert "Bytes HTML" in bytes_html_doc.content
+    sample_txt = tmp_path / "test.txt"
+    sample_txt.write_text("Text file on disk")
+    composite_edge_context["path_doc"] = parse_document(sample_txt)
+    composite_edge_context["str_path_doc"] = parse_document(str(sample_txt))
 
-    # Non-decodable binary bytes without format hint -> UnsupportedFormatError
+
+@then(
+    "supported formats should parse cleanly and invalid binary payloads should raise "
+    "UnsupportedFormatError"
+)
+def then_verify_composite_and_helper(composite_edge_context: dict[str, Any]) -> None:
+    assert composite_edge_context["dummy_supports"] is True
+    assert composite_edge_context["custom_doc"].title == "Custom"
+    assert "Hello HTML" in composite_edge_context["html_doc"].content
+    assert "Plain text content line" in composite_edge_context["txt_doc"].content
+    assert "UTF-8 text bytes content" in composite_edge_context["bytes_txt_doc"].content
+    assert "Bytes HTML" in composite_edge_context["bytes_html_doc"].content
+
     with pytest.raises(UnsupportedFormatError):
         parse_document(b"\x80\x81\x82\xff\xfe")
 
-    # Path object parsing
-    sample_txt = tmp_path / "test.txt"
-    sample_txt.write_text("Text file on disk")
-    path_doc = parse_document(sample_txt)
-    assert "Text file on disk" in path_doc.content
+    assert "Text file on disk" in composite_edge_context["path_doc"].content
+    assert "Text file on disk" in composite_edge_context["str_path_doc"].content
 
-    # String path parsing
-    str_path_doc = parse_document(str(sample_txt))
-    assert "Text file on disk" in str_path_doc.content
+
+scenarios(FEATURE_FILE)

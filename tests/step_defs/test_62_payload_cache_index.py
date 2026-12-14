@@ -2,11 +2,11 @@
 
 from typing import Any
 
-from pytest_bdd import given, scenarios, then, when
+from pytest_bdd import given, scenario, scenarios, then, when
 
 from notebookbridge.services.payload_cache import CacheLookupResult, PayloadCache
 
-scenarios("../features/62_payload_cache_index.feature")
+FEATURE_FILE = "../features/62_payload_cache_index.feature"
 
 
 @given(
@@ -140,36 +140,86 @@ def step_verify_invalidation_and_reparsing(
     assert cache.invalidate_digest(initial_digest) is False
 
 
-def test_payload_cache_disk_persistence_and_binary(tmp_path: Any) -> None:
+@scenario(
+    FEATURE_FILE,
+    "PayloadCache persists and reloads binary payloads on disk",
+)
+def test_payload_cache_disk_persistence_and_binary() -> None:
     """Test disk store reload and binary content/payload caching."""
-    cache = PayloadCache(cache_dir=tmp_path)
+
+
+@scenario(
+    FEATURE_FILE,
+    "PayloadCache supports explicit invalidation by content, doc_id, and clear",
+)
+def test_payload_cache_invalidation_methods() -> None:
+    """Test explicit invalidation and clear methods."""
+
+
+@given(
+    "a PayloadCache instance backed by a temporary cache directory",
+    target_fixture="disk_cache_context",
+)
+def given_payload_cache_disk_dir(tmp_path: Any) -> dict[str, Any]:
+    return {"cache": PayloadCache(cache_dir=tmp_path)}
+
+
+@when("storing, invalidating, and reloading binary content bytes")
+def when_storing_and_reloading_binary(disk_cache_context: dict[str, Any]) -> None:
+    cache: PayloadCache = disk_cache_context["cache"]
     binary_content = b"\x00\x01\x02\x03"
     result_bytes = b"parsed binary result"
 
     digest = cache.set(binary_content, result_bytes)
-    assert digest == cache.compute_digest(binary_content)
+    disk_cache_context["digest"] = digest
+    disk_cache_context["expected_digest"] = cache.compute_digest(binary_content)
 
-    # Clear memory cache via clear() or invalidate to force disk load
-    cache.invalidate_digest(digest)  # clear memory + disk, then test save
+    cache.invalidate_digest(digest)
     cache.set(binary_content, result_bytes)
-    # Clear only memory dict
     cache.invalidate_doc("nonexistent")
-    lookup = cache.get(binary_content)
+    disk_cache_context["lookup"] = cache.get(binary_content)
+    disk_cache_context["result_bytes"] = result_bytes
+
+
+@then("the cache should compute matching digests and retrieve the binary result from disk")
+def then_verify_binary_disk_cache(disk_cache_context: dict[str, Any]) -> None:
+    assert disk_cache_context["digest"] == disk_cache_context["expected_digest"]
+    lookup: CacheLookupResult = disk_cache_context["lookup"]
     assert lookup.hit is True
-    assert lookup.cached_result == result_bytes
+    assert lookup.cached_result == disk_cache_context["result_bytes"]
 
 
-def test_payload_cache_invalidation_methods(tmp_path: Any) -> None:
-    """Test explicit invalidation and clear methods."""
-    cache = PayloadCache(cache_dir=tmp_path)
+@given(
+    "a PayloadCache instance with multiple cached documents",
+    target_fixture="inv_cache_context",
+)
+def given_payload_cache_multiple_docs(tmp_path: Any) -> dict[str, Any]:
+    return {"cache": PayloadCache(cache_dir=tmp_path)}
+
+
+@when("calling invalidate, invalidate_doc, and clear")
+def when_calling_invalidation_methods(inv_cache_context: dict[str, Any]) -> None:
+    cache: PayloadCache = inv_cache_context["cache"]
     cache.set("doc", "res", doc_id="d1")
-    assert cache.invalidate("doc") is True
-    assert cache.get("doc").hit is False
+    inv_cache_context["inv_doc1"] = cache.invalidate("doc")
+    inv_cache_context["hit_after_inv_doc1"] = cache.get("doc").hit
 
     cache.set("doc2", "res2", doc_id="d2")
-    assert cache.invalidate_doc("d2") is True
-    assert cache.invalidate_doc("non_existent") is False
+    inv_cache_context["inv_doc2"] = cache.invalidate_doc("d2")
+    inv_cache_context["inv_missing"] = cache.invalidate_doc("non_existent")
 
     cache.set("doc3", "res3")
     cache.clear()
-    assert cache.get("doc3").hit is False
+    inv_cache_context["hit_after_clear"] = cache.get("doc3").hit
+
+
+@then("stale entries should be evicted accurately and missing doc_ids should return False")
+def then_verify_invalidation_results(inv_cache_context: dict[str, Any]) -> None:
+    assert inv_cache_context["inv_doc1"] is True
+    assert inv_cache_context["hit_after_inv_doc1"] is False
+    assert inv_cache_context["inv_doc2"] is True
+    assert inv_cache_context["inv_missing"] is False
+    assert inv_cache_context["hit_after_clear"] is False
+
+
+scenarios(FEATURE_FILE)

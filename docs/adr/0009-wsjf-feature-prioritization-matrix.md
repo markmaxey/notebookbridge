@@ -142,6 +142,8 @@ Where:
     - `Scenario: Composite document parser auto-detects file format from file path extension`
     - `Scenario: Attempting to parse unknown file format via Composite parser raises UnsupportedFormatError`
     - `Scenario: Parsing text with embedded base64 data URIs and control characters sanitizes content`
+    - `Scenario: PDFParser handles format detection, title fallbacks, and corrupt streams`
+    - `Scenario: CompositeDocumentParser and parse_document helper handle custom parsers, formats, and errors`
 - **Feature 2.2: Obsidian Vault Compatible Archive Exporter**
   - **File:** [tests/features/17_obsidian_exporter.feature](../../tests/features/17_obsidian_exporter.feature) (`Feature: Obsidian Vault Compatible Exporter`)
     - `Scenario: Exporting a SourceDocument into an Obsidian Markdown note with YAML front matter`
@@ -319,6 +321,10 @@ Where:
 - **Feature 7.1: Hardened Async Subscriber Event Hub ([hardened_event_hub.py](../../src/notebookbridge/services/hardened_event_hub.py))**
   - **File:** [tests/features/40_hardened_event_hub.feature](../../tests/features/40_hardened_event_hub.feature) (`Feature: Hardened Async WebSockets Subscriber Event Hub`)
     - `Scenario: Disconnect handling and subscriber auto-pruning`
+    - `Scenario: Publishing synchronously from worker thread delivers event safely to async queue subscriber`
+    - `Scenario: Async publish prunes failing coroutine and full queue subscribers`
+    - `Scenario: Async subscribe and unsubscribe manage subscriber lifecycle cleanly`
+    - `Scenario: Hub statistics report active subscribers, event history count, and max history limit`
 - **Feature 7.2: System Metrics Collector & REST/WS Metrics Router ([routers/metrics.py](../../src/notebookbridge/adapters/web/routers/metrics.py))**
   - **File:** [tests/features/43_system_metrics.feature](../../tests/features/43_system_metrics.feature) (`Feature: System Metrics Collection and Observability Router`)
     - `Scenario: Collect system performance metrics`
@@ -341,6 +347,11 @@ Where:
 - **Feature 8.1: Atomic File State Persistence ([atomic_json_state.py](../../src/notebookbridge/adapters/atomic_json_state.py))**
   - **File:** [tests/features/41_atomic_state_store.feature](../../tests/features/41_atomic_state_store.feature) (`Feature: Atomic File Persistence State Store`)
     - `Scenario: Writing state safely using atomic file replacement`
+    - `Scenario: AtomicJsonStateRepository satisfies StateRepository protocol with default path`
+    - `Scenario: Loading from a non-existent state file returns an empty IngestionState`
+    - `Scenario: Loading from a corrupt JSON state file raises StateError`
+    - `Scenario: Save failure during fsync cleans up temporary files without creating state file`
+    - `Scenario: Save failure during atomic replace cleans up temporary files without creating state file`
 - **Feature 8.2: Subprocess Execution Guard with Timeouts ([ocr_engine.py](../../src/notebookbridge/adapters/ocr_engine.py))**
   - **File:** [tests/features/42_subprocess_guard.feature](../../tests/features/42_subprocess_guard.feature) (`Feature: Subprocess Execution Guard`)
     - `Scenario: Successfully running a command within timeout limits`
@@ -348,6 +359,10 @@ Where:
     - `Scenario: Translating non-zero exit code failures into SubprocessExecutionError`
     - `Scenario: Translating missing executable errors into SubprocessExecutionError`
     - `Scenario: OCR engine adapter timeout enforcement using SubprocessGuard`
+    - `Scenario: Rejecting non-positive default_timeout values when constructing SubprocessGuard`
+    - `Scenario: Executing a fast callable via run_func returns its result`
+    - `Scenario: Enforcing timeout limits on a slow callable via run_func`
+    - `Scenario: Translating failing callable OS errors into SubprocessExecutionError`
 
 
 ---
@@ -512,6 +527,13 @@ Where:
     - `Scenario: Retry policy execution on server error`
     - `Scenario: Non-blocking background event dispatch`
     - `Scenario: HMAC signature verification`
+    - `Scenario: Dispatching to a disabled webhook endpoint returns immediate failure`
+    - `Scenario: Non-retryable 404 response halts retry attempts immediately`
+    - `Scenario: Asynchronous webhook dispatch delivers events cleanly via dispatch_event_async`
+    - `Scenario: Signature verification returns False when signature key is missing`
+    - `Scenario: WebhookRelayHub context manager handles secret overrides, removals, and transport errors`
+    - `Scenario: Non-blocking webhook dispatch invokes completion callback on success`
+    - `Scenario: Non-blocking webhook dispatch handles callback exceptions gracefully`
 - **Feature 12.4: Encrypted Team Bundle Exporter & RBAC Workspace Vault ([encrypted_vault.py](../../src/notebookbridge/presets/encrypted_vault.py))**
   - **File:** [tests/features/encrypted_vault.feature](../../tests/features/encrypted_vault.feature) (`Feature: Encrypted Team Bundle Exporter & RBAC Vault`)
     - `Scenario: Encrypt and decrypt a preset configuration with Fernet key derivation`
@@ -574,6 +596,7 @@ Where:
 - **Feature 14.1: Audio Overview Generation & Custom Host Profile Adapter ([audio_studio.py](../../src/notebookbridge/domain/audio_studio.py))**
   - **File:** [tests/features/layer14_1_audio_studio.feature](../../tests/features/layer14_1_audio_studio.feature) (`Feature: Feature 14.1 Audio Overview Generation & Custom Host Profile Adapter`)
     - `Scenario: Trigger Audio Overview generation with custom host profile parameters`
+    - `Scenario: PlaywrightGateway exposes trigger_audio_overview method`
 - **Feature 14.2: Multimodal Studio Audio & Transcript Downloader ([audio_downloader.py](../../src/notebookbridge/services/audio_downloader.py))**
   - **File:** [tests/features/layer14_2_audio_downloader.feature](../../tests/features/layer14_2_audio_downloader.feature) (`Feature: Feature 14.2 Multimodal Studio Audio & Transcript Downloader`)
     - `Scenario: Download generated studio audio and synchronized transcript files`
@@ -624,6 +647,9 @@ Where:
     - `Scenario: Preserving scrape timestamp, dates, and origin URL/path in ContextMetadata`
     - `Scenario: Formatting ContextMetadata as YAML header in consolidated Markdown documents`
     - `Scenario: Extracting resource creation and modification dates from web and local files`
+    - `Scenario: Retaining extended duration and format fields on ContextMetadata domain model`
+    - `Scenario: Extracting file metadata populates filename, size, local flag, and POSIX location`
+    - `Scenario: Formatting consolidation Markdown ends with heading and body after YAML frontmatter`
 
 
 ---
@@ -793,6 +819,8 @@ Where:
   - **File:** [tests/features/62_payload_cache_index.feature](../../tests/features/62_payload_cache_index.feature) (`Feature: 21.2 Content-Addressed Payload Cache & Fast In-Memory Digest Index`)
     - `Scenario: Bypassing re-parsing for cached document matching content payload hash`
     - `Scenario: Cache invalidation on configuration or payload modification`
+    - `Scenario: PayloadCache persists and reloads binary payloads on disk`
+    - `Scenario: PayloadCache supports explicit invalidation by content, doc_id, and clear`
 - **Feature 21.3: Streaming Buffer & Zero-Copy Compaction Pipeline**
   - **File:** [tests/features/63_streaming_compaction_pipeline.feature](../../tests/features/63_streaming_compaction_pipeline.feature) (`Feature: 21.3 Streaming Buffer & Zero-Copy Compaction Pipeline`)
     - `Scenario: Streaming large document bundle compaction under memory budget`
@@ -871,7 +899,18 @@ Where:
 - **Feature 24.1: Flet Universal Cross-Platform App & Adaptive Navigation Shell ([universal_app.py](../../src/notebookbridge/gui/universal_app.py))**
   - **File:** [tests/features/70_universal_cross_platform_gui.feature](../../tests/features/70_universal_cross_platform_gui.feature) (`Feature: 24.1 Flet Universal Cross-Platform App & Adaptive Navigation Shell`)
     - `Scenario: Launching universal GUI renders adaptive navigation layout based on screen form factor`
-    - `Scenario: Navigating between Source Checklist, Progress Monitor, Extractor, State Inspector, and Settings views`
+    - `Scenario: Navigating between canonical 6-workspace views on mobile form factor`
+    - `Scenario: Legacy Capability 24 view names route via VIEW_ALIASES to canonical workspace and subtab`
+    - `Scenario: Invalid form factor raises ValueError`
+    - `Scenario: Invalid view name raises ValueError`
+    - `Scenario: All legacy view aliases route cleanly to canonical workspaces and subtabs`
+    - `Scenario: Desktop Flet UI layout builds drawer, appbar, tabs, and shutdown callbacks`
+    - `Scenario: Mobile Flet UI layout builds navigation bar and routing callbacks`
+    - `Scenario: Source preview dialog opens via show_dialog and dismisses via pop_dialog`
+    - `Scenario: Desktop AppBar menu button opens drawer on a real Flet session loop`
+    - `Scenario: run_universal_app dispatches desktop, browser, and web app views accurately`
+    - `Scenario: load_candidate_sources_from_path respects update_ui flag and typed candidates are marked mock`
+    - `Scenario: Real non-mock ingestion delegates to PipelineCoordinator and persists state.json`
 - **Feature 24.2: Interactive Source Discovery, Filter Chips & Checklist Selection Matrix ([universal_app.py](../../src/notebookbridge/gui/universal_app.py))**
   - **File:** [tests/features/71_source_discovery_checklist.feature](../../tests/features/71_source_discovery_checklist.feature) (`Feature: 24.2 Interactive Source Discovery, Filter Chips & Checklist Selection Matrix`)
     - `Scenario: Scanning candidate sources displays item checklist with word estimates`
@@ -911,6 +950,16 @@ Where:
     - `Scenario: Launching WebDashboard via CLI subcommand and GUI Monitor button`
     - `Scenario: WebDashboard HTML page renders live WebSocket status, metrics, and NotebookBridge version`
     - `Scenario: PyInstaller packaging hiddenimports exclude superseded desktop_app module`
+  - **File:** [tests/features/74a_gui_state_pipeline.feature](../../tests/features/74a_gui_state_pipeline.feature) (`Feature: 25.1a Shared GUI State, Error Translation, PipelineCoordinator, and 6-Workspace Builders`)
+    - `Scenario: WorkspaceName taxonomy and VIEW_ALIASES resolve all 6 canonical workspaces and legacy aliases`
+    - `Scenario: GuiWorkspaceState synchronizes state_dir from state.json and deduplicates merged candidates`
+    - `Scenario: FriendlyErrorTranslator scrubs PII and translates domain and generic exceptions`
+    - `Scenario: ObsidianTargetProvider, build_target_provider, and Unconfigured Audio Gateways enforce target contracts`
+    - `Scenario: PipelineCoordinator executes background tasks, real ingestion pipeline, and in-process WebDashboard lifecycle`
+    - `Scenario: All 6 workspace builders mount on a real Flet 1.1.4 Session without placeholder stubs`
+    - `Scenario: MonitorExtractWorkspace preserves live endpoint and runtime mode across sequential callbacks`
+    - `Scenario: SourcesDiscoveryWorkspace async scan updates UI thread and falls back cleanly on minimal host`
+    - `Scenario: MonitorExtractWorkspace executes fallback coordinator ingestion and live async loop ingestion`
 - **Feature 25.2: Setup, Bookmarks, Presets, Encrypted Vault & Multi-Account GUI Workspace ([universal_app.py](../../src/notebookbridge/gui/universal_app.py))**
   - **File:** [tests/features/75_gui_setup_presets_vault.feature](../../tests/features/75_gui_setup_presets_vault.feature) (`Feature: 25.2 Setup, Bookmarks, Presets, Encrypted Vault & Multi-Account GUI Workspace`)
     - `Scenario: Completing step-by-step setup wizard with custom state and download directories`
@@ -962,7 +1011,7 @@ Where:
 | Rank | Feature | Feature AC | Gherkin Feature File(s) | CoD | Job Size | WSJF | Status |
 | :---: | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
 | **26.1** | **Production GUI Gateway Wiring, `auth` Flow, `REMOTE_SERVER` Dispatch & UX Parity ([universal_app.py](../../src/notebookbridge/gui/universal_app.py), [pipeline.py](../../src/notebookbridge/gui/pipeline.py))** | Adds `notebookbridge auth` CLI/GUI login flow, auto-wires `PlaywrightNotebookLMGateway` & Audio Studio gateways in `run_universal_app()`, implements real `REMOTE_SERVER` dispatch to `WebDashboard`, exposes `decode_share_link` preset import and `get_detailed_source_inspection()` modal, adds `FilePicker` browse buttons on Local Scan/Config/Extractor paths, and surfaces a global error/toast banner across all 6 workspaces. | [tests/features/81_gui_production_parity_ux.feature](../../tests/features/81_gui_production_parity_ux.feature) | 40 | 3 | **13.33** | Completed (`feat/cap26-1-gui-production-parity-ux` @ `edfe701`) |
-| **26.2** | **100% Gherkin BDD Migration, Full GUI E2E Matrix & 3-OS CI Verification ([.github/workflows/ci.yml](../../.github/workflows/ci.yml))** | Converts all 14 standalone non-BDD test files and 36 plain `def test_*` functions to Gherkin `.feature` + `pytest-bdd` scenarios, expands Tier 1 & Tier 2 Playwright browser E2E across all 6 workspaces, dialogs, error branches, and GUI-launched `WebDashboard`, and adds a 3-OS CI matrix (`ubuntu`, `windows`, `macos`) with PyInstaller binary startup smoke verification. | `tests/features/82_bdd_compliance_cross_platform_gui_e2e.feature` | 38 | 3 | **12.67** | Planned |
+| **26.2** | **100% Gherkin BDD Migration, Full GUI E2E Matrix & 3-OS CI Verification ([.github/workflows/ci.yml](../../.github/workflows/ci.yml))** | Converts all 14 standalone non-BDD test files and 36 plain `def test_*` functions to Gherkin `.feature` + `pytest-bdd` scenarios, expands Tier 1 & Tier 2 Playwright browser E2E across all 6 workspaces, dialogs, error branches, and GUI-launched `WebDashboard`, and adds a 3-OS CI matrix (`ubuntu`, `windows`, `macos`) with PyInstaller binary startup smoke verification. | [tests/features/82_bdd_compliance_cross_platform_gui_e2e.feature](../../tests/features/82_bdd_compliance_cross_platform_gui_e2e.feature)<br>[tests/features/82a_packaging_ci_version_bdd.feature](../../tests/features/82a_packaging_ci_version_bdd.feature)<br>[tests/features/82b_smoke_fixtures_and_package_probes.feature](../../tests/features/82b_smoke_fixtures_and_package_probes.feature) | 38 | 3 | **12.67** | Planned |
 | **26.3** | **Real Security Gates (`pip-audit`/`bandit`) & Unmocked Live Probes ([scripts/validate_all.sh](../../scripts/validate_all.sh))** | Wires real `CVEAuditService` (`pip-audit`) + `ASTSecurityService` (`bandit`) execution into [scripts/validate_all.sh](../../scripts/validate_all.sh) Step 6 via `CISecurityGate`, removes `MagicMock` shortcuts from [test_notebooklm_live_probe.py](../../tests/e2e/smoke/test_notebooklm_live_probe.py) under `--live`, and includes `test_published_packages_probe_live` in `--live` verification. | [tests/features/83_validate_all_security_live_gates.feature](../../tests/features/83_validate_all_security_live_gates.feature) | 36 | 2 | **18.00** | Completed (`feat/cap26-3-security-live-gates` @ `6878e7e`) |
 | **26.4** | **Transitive Python Dependency SPDX 2.3 SBOM Generator ([sbom.py](../../src/notebookbridge/packaging/sbom.py))** | Rewrites `SPDXSBOMGenerator` to resolve the full transitive closure of Python runtime and `dev`/`test`/`lint`/`audit` dependencies from [uv.lock](../../uv.lock) and `importlib.metadata` (real pinned versions, SHA-256 checksums, PURLs, SPDX licenses, and `DEPENDS_ON`/`TEST_DEPENDENCY_OF` edges), strictly excluding external SaaS web interfaces. | [tests/features/84_transitive_sbom_generator.feature](../../tests/features/84_transitive_sbom_generator.feature) | 34 | 2 | **17.00** | Completed (`feat/cap26-4-transitive-sbom` @ `bf75f23`) |
 | **26.5** | **Affinity Documentation, Complete CLI/GUI Examples, SemVer 2.0.0 & Mermaid Atlas ([README.md](../../README.md), [docs/USER_GUIDE.md](../USER_GUIDE.md))** | Replaces phantom CLI commands, aligns [README.md](../../README.md), [docs/USER_GUIDE.md](../USER_GUIDE.md), [help_linker.py](../../src/notebookbridge/gui/help_linker.py), [GLOSSARY.md](../../GLOSSARY.md), and [docs/architecture/](../architecture/) to real CLI + 6-workspace GUI workflows organized by functional affinity with complete CLI+GUI examples, documents all 3rd-party deps (`Pillow` vs `OpenCV`) & consuming tools, enforces SemVer 2.0.0 + [CHANGELOG.md](../../CHANGELOG.md) backfill via [scripts/sync_version.py](../../scripts/sync_version.py), and adds `validate-mermaid`-verified Capability→Feature diagrams. | [tests/features/85_affinity_docs_semver_mermaid.feature](../../tests/features/85_affinity_docs_semver_mermaid.feature) | 36 | 3 | **12.00** | Completed (`feat/cap26-5-affinity-docs-semver-mermaid` @ `f1065e5`) |
@@ -977,12 +1026,28 @@ Where:
     - `Scenario: Importing preset share links, inspecting detailed source tokens, and viewing global error banner`
     - `Scenario: Selecting paths with FilePicker browse buttons on Local Scan, Config, and Extractor tabs`
 - **Feature 26.2: 100% Gherkin BDD Migration, Full GUI E2E Matrix & 3-OS CI Verification ([.github/workflows/ci.yml](../../.github/workflows/ci.yml))**
-  - **File:** `tests/features/82_bdd_compliance_cross_platform_gui_e2e.feature` (`Feature: 26.2 100% Gherkin BDD Migration, Full GUI E2E Matrix & 3-OS CI Verification`)
+  - **File:** [tests/features/82_bdd_compliance_cross_platform_gui_e2e.feature](../../tests/features/82_bdd_compliance_cross_platform_gui_e2e.feature) (`Feature: 26.2 100% Gherkin BDD Migration, Full GUI E2E Matrix & 3-OS CI Verification`)
     - `Scenario: Auditing repository test suite confirms 100 percent Gherkin BDD compliance with zero unstructured tests`
     - `Scenario: Driving Process & Targets, Audio Studio, Checkpoint, Tray, Extractor, and Diagnostics in Playwright browser E2E`
     - `Scenario: Launching WebDashboard from Flet Monitor workspace and verifying live browser telemetry`
     - `Scenario: Verifying unconfigured error banners, Help dialog Close button, and untested Tier 1 widget callbacks`
     - `Scenario: Verifying packaged PyInstaller binary startup smoke probe across target OS builds`
+  - **File:** [tests/features/82a_packaging_ci_version_bdd.feature](../../tests/features/82a_packaging_ci_version_bdd.feature) (`Feature: 26.2a Packaging, CI Workflow, Documentation, CLI Init, and Version Synchronization`)
+    - `Scenario: GitHub Actions CI workflow defines required test job and uv quality steps`
+    - `Scenario: Dockerfile defines uv toolchain stage and NotebookBridge entrypoint`
+    - `Scenario: RPM specfile and package build script exist with required metadata`
+    - `Scenario: Published package verifier returns structured metadata in mock mode`
+    - `Scenario: Package version is synchronized to 3.3.0`
+    - `Scenario: Package main entrypoint prints CLI usage help and exits cleanly`
+    - `Scenario: README reflects NotebookBridge rebranding, badges, and live version`
+    - `Scenario: README contains Quick Start installation matrix for APT, YUM/DNF, pip wheel, and container`
+    - `Scenario: ACCEPTANCE_TESTING documentation contains Quick Start package matrix`
+    - `Scenario: ACCEPTANCE_TESTING documentation describes published package verification probe`
+    - `Scenario: README references published package verification probe`
+  - **File:** [tests/features/82b_smoke_fixtures_and_package_probes.feature](../../tests/features/82b_smoke_fixtures_and_package_probes.feature) (`Feature: 26.2b Smoke Fixtures and Published Package Probe Verification`)
+    - `Scenario: Local HTTP fixture server exposes expected deterministic smoke test files`
+    - `Scenario: Published package probe succeeds in mock mode for the resolved release tag`
+    - `Scenario: Published package live probe verifies GitHub release assets when opted in`
 - **Feature 26.3: Real Security Gates (`pip-audit`/`bandit`) & Unmocked Live Probes ([scripts/validate_all.sh](../../scripts/validate_all.sh))**
   - **File:** [tests/features/83_validate_all_security_live_gates.feature](../../tests/features/83_validate_all_security_live_gates.feature) (`Feature: 26.3 Real Security Gates & Unmocked Live Probes in validate_all.sh`)
     - `Scenario: Running validate_all.sh executes real pip-audit and bandit scans through CISecurityGate`
