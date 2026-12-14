@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import importlib.util
+import sys
 import threading
 from pathlib import Path
 from types import SimpleNamespace
@@ -168,9 +169,9 @@ def when_launch_real_subprocesses(
 
     flet_ctx = mod.managed_server_subprocess(
         [
-            "uv",
-            "run",
-            "notebookbridge",
+            sys.executable,
+            "-m",
+            "notebookbridge.cli",
             "gui",
             "--web",
             "--no-browser",
@@ -186,9 +187,9 @@ def when_launch_real_subprocesses(
 
     dash_ctx = mod.managed_server_subprocess(
         [
-            "uv",
-            "run",
-            "notebookbridge",
+            sys.executable,
+            "-m",
+            "notebookbridge.cli",
             "web-dashboard",
             "--no-browser",
             "--host",
