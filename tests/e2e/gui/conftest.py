@@ -178,10 +178,17 @@ def managed_server_subprocess(
 def _probe_playwright_chromium() -> None:
     """Launch and close headless Chromium via Playwright to verify driver and shared libs."""
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(
-            headless=True,
-            args=["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"],
-        )
+        try:
+            browser = playwright.chromium.launch(
+                headless=True,
+                args=["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"],
+            )
+        except Exception:  # noqa: BLE001
+            time.sleep(0.5)
+            browser = playwright.chromium.launch(
+                headless=True,
+                args=["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"],
+            )
         browser.close()
 
 
@@ -231,10 +238,17 @@ def chromium_e2e_ready(request: pytest.FixtureRequest) -> None:
 def playwright_browser(chromium_e2e_ready: None) -> Generator[Browser, None, None]:  # noqa: ARG001
     """Provide a shared headless Chromium Browser instance for Tier 2 E2E tests."""
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(
-            headless=True,
-            args=["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"],
-        )
+        try:
+            browser = playwright.chromium.launch(
+                headless=True,
+                args=["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"],
+            )
+        except Exception:  # noqa: BLE001
+            time.sleep(0.5)
+            browser = playwright.chromium.launch(
+                headless=True,
+                args=["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"],
+            )
         try:
             yield browser
         finally:
