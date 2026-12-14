@@ -395,7 +395,7 @@ def when_executing_auth_cli_and_gui_button(
 def then_verify_auth_cli_gateway_and_gui_status(auth_context: dict[str, Any]) -> None:
     parsed_custom = auth_context["parsed_custom"]
     assert parsed_custom.command == "auth"
-    assert parsed_custom.user_data_dir == str(auth_context["tmp_dir"])
+    assert Path(parsed_custom.user_data_dir).resolve() == auth_context["tmp_dir"].resolve()
     assert parsed_custom.headless is True
     assert parsed_custom.timeout == 15.0
 
@@ -409,7 +409,7 @@ def then_verify_auth_cli_gateway_and_gui_status(auth_context: dict[str, Any]) ->
     # CLI execution assertions
     assert auth_context["cli_exit_code"] == 0
     cli_gw = auth_context["cli_gateway"]
-    assert cli_gw.user_data_dir == auth_context["tmp_dir"].expanduser()
+    assert cli_gw.user_data_dir.resolve() == auth_context["tmp_dir"].expanduser().resolve()
     assert cli_gw.headless is True
     assert cli_gw.timeouts == [120_000]
     assert cli_gw.closed is True
@@ -420,17 +420,20 @@ def then_verify_auth_cli_gateway_and_gui_status(auth_context: dict[str, Any]) ->
 
     # GUI button execution assertions
     gui_gw = auth_context["gui_gateway"]
-    assert gui_gw.user_data_dir == auth_context["gui_dir"].expanduser()
+    assert gui_gw.user_data_dir.resolve() == auth_context["gui_dir"].expanduser().resolve()
     assert gui_gw.headless is False
     assert gui_gw.closed is True
 
     page_texts = "\n".join(_all_texts(_walk_controls(auth_context["page"])))
-    assert str(auth_context["gui_dir"].expanduser()) in page_texts
+    assert (
+        str(auth_context["gui_dir"].expanduser()) in page_texts
+        or str(auth_context["gui_dir"].expanduser().resolve()) in page_texts
+    )
 
     # Real PlaywrightNotebookLMGateway lifecycle assertions
     real_gw: PlaywrightNotebookLMGateway = auth_context["real_gw"]
     assert isinstance(real_gw, NotebookLMGateway)
-    assert real_gw.user_data_dir == auth_context["env_dir"].expanduser()
+    assert real_gw.user_data_dir.resolve() == auth_context["env_dir"].expanduser().resolve()
     assert auth_context["auth_result"] is True
     assert auth_context["navigated"] == [NOTEBOOKLM_BASE_URL]
     assert auth_context["waited"] == [(",".join(SELECTOR_FALLBACKS["select_notebook"]), 15_000)]
@@ -1752,12 +1755,30 @@ def then_verify_file_picker_populated_paths(picker_context: dict[str, Any]) -> N
     app: NotebookBridgeUniversalApp = picker_context["app"]
 
     assert picker_context["picker_count"] == 1
-    assert picker_context["local_dir_field_value"] == picker_context["scan_dir"]
-    assert picker_context["sources_local_dir_attr"] == picker_context["scan_dir"]
-    assert picker_context["export_dir_field_value"] == picker_context["export_dir"]
-    assert picker_context["history_path_value"] == picker_context["history_file"]
-    assert picker_context["import_config_path_value"] == picker_context["import_cfg_file"]
-    assert picker_context["export_config_path_value"] == picker_context["export_cfg_file"]
+    assert (
+        Path(str(picker_context["local_dir_field_value"])).resolve()
+        == Path(str(picker_context["scan_dir"])).resolve()
+    )
+    assert (
+        Path(str(picker_context["sources_local_dir_attr"])).resolve()
+        == Path(str(picker_context["scan_dir"])).resolve()
+    )
+    assert (
+        Path(str(picker_context["export_dir_field_value"])).resolve()
+        == Path(str(picker_context["export_dir"])).resolve()
+    )
+    assert (
+        Path(str(picker_context["history_path_value"])).resolve()
+        == Path(str(picker_context["history_file"])).resolve()
+    )
+    assert (
+        Path(str(picker_context["import_config_path_value"])).resolve()
+        == Path(str(picker_context["import_cfg_file"])).resolve()
+    )
+    assert (
+        Path(str(picker_context["export_config_path_value"])).resolve()
+        == Path(str(picker_context["export_cfg_file"])).resolve()
+    )
 
     assert len(picker_context["dir_calls"]) == 2
     assert len(picker_context["pick_calls"]) == 1

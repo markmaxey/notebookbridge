@@ -19,11 +19,12 @@ flowchart LR
     Dom --> F4["docs_navigation_and_toc_gate.feature"]
     Dom --> F5["docs_pr_review_gate_workflow.feature"]
     Dom --> F6["gherkin_domain_organization_guard.feature"]
-    Dom --> F7["package_matrix_sbom.feature"]
-    Dom --> F8["packaging_ci_version_bdd.feature"]
-    Dom --> F9["requirements_gherkin_traceability.feature"]
-    Dom --> F10["transitive_sbom_generator.feature"]
-    Dom --> F11["validate_all_security_live_gates.feature"]
+    Dom --> F7["macos_nightly_ci_workflow.feature"]
+    Dom --> F8["package_matrix_sbom.feature"]
+    Dom --> F9["packaging_ci_version_bdd.feature"]
+    Dom --> F10["requirements_gherkin_traceability.feature"]
+    Dom --> F11["transitive_sbom_generator.feature"]
+    Dom --> F12["validate_all_security_live_gates.feature"]
 ```
 
 ## Feature & Step Binding Matrix
@@ -35,8 +36,9 @@ flowchart LR
 | [ci_pyinstaller.feature](ci_pyinstaller.feature) | PyInstaller Packaging and [GitHub Actions](https://github.com/features/actions) Release Workflow | 5 | Capability 3 (3.3), Capability 3 (3.3) | [test_ci_pyinstaller.py](../../step_defs/packaging_ci/test_ci_pyinstaller.py) |
 | [desktop_installer.feature](desktop_installer.feature) | Layer 11.4 OS Desktop Installer & Shortcut Generator | 3 | Capability 11 (11.4), Capability 11 (11.4) | [test_desktop_installer.py](../../step_defs/packaging_ci/test_desktop_installer.py) |
 | [docs_navigation_and_toc_gate.feature](docs_navigation_and_toc_gate.feature) | 29.1 Folder README Hierarchy, Table of Contents & Third-Party Product Hyperlinks | 4 | Capability 29 (29.1), Capability 29 (29.1) | [test_docs_navigation_and_toc_gate.py](../../step_defs/packaging_ci/test_docs_navigation_and_toc_gate.py) |
-| [docs_pr_review_gate_workflow.feature](docs_pr_review_gate_workflow.feature) | 29.4 Pre-Implementation Docs-Only GitHub PR Review Gate | 3 | Capability 29 (29.4), Capability 29 (29.4) | `Planned (Stage D)` |
+| [docs_pr_review_gate_workflow.feature](docs_pr_review_gate_workflow.feature) | 29.4 Pre-Implementation Docs-Only GitHub PR Review Gate | 3 | Capability 29 (29.4), Capability 29 (29.4) | [test_docs_pr_review_gate_workflow.py](../../step_defs/packaging_ci/test_docs_pr_review_gate_workflow.py) |
 | [gherkin_domain_organization_guard.feature](gherkin_domain_organization_guard.feature) | 29.2 Gherkin Domain Organization & Structural Drift Guardrails | 4 | Capability 29 (29.2), Capability 29 (29.2) | [test_gherkin_domain_organization_guard.py](../../step_defs/packaging_ci/test_gherkin_domain_organization_guard.py) |
+| [macos_nightly_ci_workflow.feature](macos_nightly_ci_workflow.feature) | 28.1 Nightly MacBook Pro and macOS CI Workflow and Release Architecture | 2 | Capability 28 (28.1) | [test_macos_nightly_ci_workflow.py](../../step_defs/packaging_ci/test_macos_nightly_ci_workflow.py) |
 | [package_matrix_sbom.feature](package_matrix_sbom.feature) | Layer 11.7 Package Distribution Matrix and [SPDX](https://spdx.dev) SBOM Generator | 4 | Capability 11 (11.7), Capability 11 (11.7) | [test_package_matrix_sbom.py](../../step_defs/packaging_ci/test_package_matrix_sbom.py) |
 | [packaging_ci_version_bdd.feature](packaging_ci_version_bdd.feature) | 26.2a Packaging, CI Workflow, Documentation, CLI Init, and Version Synchronization | 11 | Capability 26 (26.2), Capability 26 (26.2) | [test_packaging_ci_version_bdd.py](../../step_defs/packaging_ci/test_packaging_ci_version_bdd.py) |
 | [requirements_gherkin_traceability.feature](requirements_gherkin_traceability.feature) | 29.3 Capability, Feature & Gherkin Traceability Verification | 3 | Capability 29 (29.3), Capability 29 (29.3) | [test_requirements_gherkin_traceability.py](../../step_defs/packaging_ci/test_requirements_gherkin_traceability.py) |

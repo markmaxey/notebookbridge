@@ -1,6 +1,6 @@
 """BDD step definitions for Epic 3.2 System Tray Adapter & Background Scheduler."""
 
-import time
+import threading
 
 from pytest_bdd import given, parsers, scenarios, then, when
 
@@ -20,12 +20,19 @@ scenarios("../../features/monitoring_diagnostics/tray_scheduler.feature")
 )
 def create_scheduler(interval: float) -> dict:
     counter = {"count": 0}
+    sync_event = threading.Event()
 
     def callback() -> None:
         counter["count"] += 1
+        sync_event.set()
 
     scheduler = TrayScheduler(interval_seconds=interval, sync_callback=callback)
-    return {"scheduler": scheduler, "counter": counter, "notifications": []}
+    return {
+        "scheduler": scheduler,
+        "counter": counter,
+        "notifications": [],
+        "sync_event": sync_event,
+    }
 
 
 @when("I start the scheduler")
@@ -34,8 +41,9 @@ def start_scheduler(context: dict) -> None:
 
 
 @when("I wait for background execution")
-def wait_for_execution() -> None:
-    time.sleep(0.15)
+def wait_for_execution(context: dict) -> None:
+    event: threading.Event = context["sync_event"]
+    assert event.wait(timeout=2.0), "Timed out waiting for background scheduler execution"
 
 
 @then("the sync callback count should be at least 1")

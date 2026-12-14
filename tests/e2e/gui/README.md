@@ -11,3 +11,4 @@ Tier 2 [Playwright](https://playwright.dev) Chromium E2E runners verifying the r
 | [flet_helpers.py](flet_helpers.py) | Shared Flutter Web semantics navigation and WebSocket-synced text input helpers |
 | [test_gui_full_matrix_e2e.py](test_gui_full_matrix_e2e.py) | Full 6-workspace E2E matrix bound to [bdd_compliance_cross_platform_gui_e2e.feature](../../features/packaging_ci/bdd_compliance_cross_platform_gui_e2e.feature) |
 | [test_gui_playwright_browser_e2e.py](test_gui_playwright_browser_e2e.py) | Browser E2E suite bound to [gui_playwright_browser_e2e.feature](../../features/e2e/gui_playwright_browser_e2e.feature) |
+| [test_gui_viewport_sweep_e2e.py](test_gui_viewport_sweep_e2e.py) | Multi-viewport desktop/mobile sweep bound to [cross_platform_linux_parity.feature](../../features/e2e/cross_platform_linux_parity.feature) |

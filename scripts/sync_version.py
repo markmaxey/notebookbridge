@@ -237,8 +237,18 @@ def audit_or_sync_versions(version: str, apply_fixes: bool = False) -> list[str]
         ),
         (
             ROOT_DIR / "README.md",
+            r"#-key-features-v[0-9a-z-]+",
+            f"#-key-features-v{re.sub(r'[^0-9a-z_-]', '', version.lower())}",
+        ),
+        (
+            ROOT_DIR / "README.md",
             rf"Changelog \(v{SEMVER_INLINE_PATTERN}\)",
             f"Changelog (v{version})",
+        ),
+        (
+            ROOT_DIR / "README.md",
+            r"#-changelog-v[0-9a-z-]+",
+            f"#-changelog-v{re.sub(r'[^0-9a-z_-]', '', version.lower())}",
         ),
         (
             ROOT_DIR / "README.md",

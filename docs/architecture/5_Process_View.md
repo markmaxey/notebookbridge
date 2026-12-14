@@ -11,6 +11,7 @@ The Process View captures the dynamic runtime behavior of the [src/notebookbridg
 - [5. Resumable Session Checkpoint & Recovery Process Flow](#5-resumable-session-checkpoint--recovery-process-flow)
 - [6. Ethical Crawling Policy & Fault Tolerance Flow](#6-ethical-crawling-policy--fault-tolerance-flow)
 - [7. Event-Loop-Safe Flet GUI Execution, Global Error Sync & `REMOTE_SERVER` Dispatch (Cap 25 & 26)](#7-event-loop-safe-flet-gui-execution-global-error-sync--remote_server-dispatch-cap-25--26)
+- [8. Per-Session Flet Web Isolation & Spawn Parity (Capability 28)](#8-per-session-flet-web-isolation--spawn-parity-capability-28)
 
 ## 1. Document Ingestion & Synchronization State Transitions
 
@@ -36,7 +37,7 @@ stateDiagram-v2
         CheckingHash --> ContentChanged : Content Hash Differs
     }
 
-    ContentChanged --> SyncingRemote : Re-upload Delta Payload
+    ContentChanged --> SyncingRemote : Reupload Delta Payload
     UpToDate --> Idle : No Operation Needed
 
     Failed --> SyncingRemote : Retried via Exponential Backoff
@@ -48,8 +49,8 @@ stateDiagram-v2
         ReadFile --> CorruptedState : JSON Decode Error
         CorruptedState --> StateError : Raise StateError
         InMemoryMap --> TempFileWrite : Save Triggered
-        TempFileWrite --> AtomicReplace : Write state.json.tmp.uuid
-        AtomicReplace --> [*] : Replace state.json
+        TempFileWrite --> AtomicReplace : Write temporary file
+        AtomicReplace --> [*] : Replace target file
     }
 ```
 
@@ -66,7 +67,7 @@ sequenceDiagram
     participant CLI as notebookbridge CLI
     participant Val as PreflightValidator
     participant PW as PlaywrightNotebookLMGateway
-    participant System as System / Chromium Profile
+    participant System as System Chromium Profile
 
     CLIUser->>CLI: notebookbridge test-health --path . --min-disk-gb 1.0
     CLI->>Val: check_environment_health(path=".", min_disk_gb=1.0)
@@ -163,7 +164,7 @@ sequenceDiagram
     autonumber
     actor User as CLI / GUI Launcher
     participant Engine as SessionRecoveryEngine
-    participant FS as Local File System
+    participant FS as Local session_checkpoint.json
     participant Pipeline as Batch Ingestion Pipeline
 
     User->>Engine: load_checkpoint()
@@ -234,7 +235,7 @@ sequenceDiagram
     participant App as NotebookBridgeUniversalApp
     participant Coord as PipelineCoordinator
     participant Hub as HardenedEventHub
-    participant Web as WebDashboard
+    participant Web as WebDashboard ASGI Server
 
     User->>WS: Click Action (Crawl / Prune / Sync / Studio)
     WS->>Coord: run_background_task(fn)
@@ -248,4 +249,30 @@ sequenceDiagram
         Web-->>Coord: JSON result or HTTP 400 error
         Coord-->>App: Update ProgressBar / Global Error Banner
     end
+```
+
+---
+
+## 8. Per-Session Flet Web Isolation & Spawn Parity (Capability 28)
+
+When `run_universal_app(web=True)` serves multiple browser connections, `build_web_session_entrypoint(form_factor)` creates an isolated `NotebookBridgeUniversalApp` and `PipelineCoordinator` per WebSocket client so disconnecting one session never resets or terminates another session. Additionally, `ParallelExtractor(..., mp_start_method="spawn")` validates start methods and passes explicit `mp_context` instances for macOS/Windows process-pool parity on Linux.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor ClientA as Browser Client A
+    actor ClientB as Browser Client B
+    participant FletWeb as ft_app.run Session Entrypoint
+    participant AppA as Session A App
+    participant AppB as Session B App
+
+    ClientA->>FletWeb: WebSocket Connect
+    FletWeb->>AppA: Instantiate NotebookBridgeUniversalApp & main(page_a)
+    ClientA->>AppA: Navigate workspaces & mutate state
+    ClientA->>FletWeb: Disconnect
+    FletWeb->>AppA: page_a.on_disconnect invokes _shutdown_session()
+
+    ClientB->>FletWeb: WebSocket Connect
+    FletWeb->>AppB: Instantiate fresh NotebookBridgeUniversalApp & main(page_b)
+    AppB-->>ClientB: Starts cleanly on Setup & Presets with active Coordinator
 ```

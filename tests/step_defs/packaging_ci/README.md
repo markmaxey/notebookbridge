@@ -12,7 +12,9 @@
 | [test_ci_pyinstaller.py](test_ci_pyinstaller.py) | [ci_pyinstaller.feature](../../features/packaging_ci/ci_pyinstaller.feature) |
 | [test_desktop_installer.py](test_desktop_installer.py) | [desktop_installer.feature](../../features/packaging_ci/desktop_installer.feature) |
 | [test_docs_navigation_and_toc_gate.py](test_docs_navigation_and_toc_gate.py) | [docs_navigation_and_toc_gate.feature](../../features/packaging_ci/docs_navigation_and_toc_gate.feature) |
+| [test_docs_pr_review_gate_workflow.py](test_docs_pr_review_gate_workflow.py) | [docs_pr_review_gate_workflow.feature](../../features/packaging_ci/docs_pr_review_gate_workflow.feature) |
 | [test_gherkin_domain_organization_guard.py](test_gherkin_domain_organization_guard.py) | [gherkin_domain_organization_guard.feature](../../features/packaging_ci/gherkin_domain_organization_guard.feature) |
+| [test_macos_nightly_ci_workflow.py](test_macos_nightly_ci_workflow.py) | [macos_nightly_ci_workflow.feature](../../features/packaging_ci/macos_nightly_ci_workflow.feature) |
 | [test_package_matrix_sbom.py](test_package_matrix_sbom.py) | [package_matrix_sbom.feature](../../features/packaging_ci/package_matrix_sbom.feature) |
 | [test_packaging_ci_version_bdd.py](test_packaging_ci_version_bdd.py) | [packaging_ci_version_bdd.feature](../../features/packaging_ci/packaging_ci_version_bdd.feature) |
 | [test_requirements_gherkin_traceability.py](test_requirements_gherkin_traceability.py) | [requirements_gherkin_traceability.feature](../../features/packaging_ci/requirements_gherkin_traceability.feature) |

@@ -522,7 +522,7 @@ def then_verify_dry_run_stats_and_no_mutation(context: dict[str, Any]) -> None:
     assert ws.last_compaction_result.remote_synced is True
     assert ws.last_compaction_result.backup_path is not None
     assert ws.last_compaction_result.backup_path.exists()
-    assert ws.last_compaction_result.backup_path.parent == backups_dir
+    assert ws.last_compaction_result.backup_path.parent.resolve() == backups_dir.resolve()
     assert len(provider.upload_calls) >= 1
 
 

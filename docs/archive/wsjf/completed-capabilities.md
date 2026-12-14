@@ -1055,3 +1055,67 @@ This archive preserves the full Feature tables, Acceptance Criteria, Git tags, c
 
 
 ---
+
+### Capability 28: Nightly MacBook Pro / macOS CI, Cross-Platform Linux Parity & Deterministic E2E Hardening (v3.4.1 Completed)
+*Depends on Capability 26 (`v3.4.0`) CI/GUI/E2E baseline; prerequisite stability & MacBook Pro verification gate ahead of Capability 27.*
+- **Capability AC:** *MacBook Pro (`macos-latest` Apple Silicon `arm64`) and Intel Mac (`macos-15-intel` `x86_64`) builds and full quality gates run automatically every night at 07:00 UTC without `continue-on-error` (triggering GitHub failure emails without impacting `master`'s CI badge); [release.yml](../../../.github/workflows/release.yml) produces properly named `arm64` and `x86_64` macOS binaries; Playwright GUI E2E and BDD suites pass `-p randomly --count=5` deterministically via per-session `NotebookBridgeUniversalApp` isolation and condition-based waits; and Linux CI locally verifies `multiprocessing` `spawn`, symlinked `/private/var` `tmp_path` resolution, mocked `darwin`/`win32` branches, and multi-viewport Playwright sweeps.*
+
+| Rank | Feature | Feature AC | Gherkin Feature File(s) | CoD | Job Size | WSJF | Status |
+| :---: | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
+| **28.1** | **Nightly MacBook Pro / macOS CI Workflow & Release Arch Alignment ([ci_macos_nightly.yml](../../../.github/workflows/ci_macos_nightly.yml), [.github/workflows/release.yml](../../../.github/workflows/release.yml))** | Adds scheduled `0 7 * * *` + `workflow_dispatch` macOS CI matrix (`macos-latest` Apple Silicon + `macos-15-intel` `x86_64`, `fail-fast: false`, no `continue-on-error`, diagnostics upload) and aligns [release.yml](../../../.github/workflows/release.yml) to emit `notebookbridge-macos-arm64` and `notebookbridge-macos-x86_64`. | [tests/features/90_macos_nightly_ci_workflow.feature](../../../tests/features/90_macos_nightly_ci_workflow.feature) | 40 | 1 | **40.00** | Completed (`feat/cap28-macos-nightly-ci` @ `98f2d5e`) |
+| **28.2** | **Deterministic Flet Web Session Isolation & Wait Hardening ([universal_app.py](../../../src/notebookbridge/gui/universal_app.py), [tests/e2e/gui/](../../../tests/e2e/gui/))** | Isolates per-WebSocket-session `NotebookBridgeUniversalApp` instances in `run_universal_app(web=True)`, hardens `test_80`/`test_82` tab & session isolation, fixes [test_74a_gui_state_pipeline.py](../../../tests/step_defs/test_74a_gui_state_pipeline.py) `.resolve()`, and replaces fixed `time.sleep`/`wait_for_timeout` calls with condition-based waits so `-p randomly --count=5` passes cleanly. | [tests/features/91_gui_session_determinism.feature](../../../tests/features/91_gui_session_determinism.feature) | 42 | 2 | **21.00** | Completed (`fix/cap28-e2e-determinism` @ `d596b36`) |
+| **28.3** | **Cross-Platform Linux Parity Suite & Multi-Viewport Sweeps ([parallel_extractor.py](../../../src/notebookbridge/services/parallel_extractor.py), [test_92_gui_viewport_sweep_e2e.py](../../../tests/e2e/gui/test_92_gui_viewport_sweep_e2e.py))** | Adds `mp_start_method` (`spawn`) support to `ParallelExtractor`, normalizes `.resolve()` across 4 flagged `tmp_path` test files, adds `/private/var` symlink simulation & mocked `darwin`/`win32` BDD scenarios, and sweeps desktop (`1280x800`, `1440x900`) and mobile (`375x667`, `390x844`, `412x915`) Playwright viewports. | [tests/features/92_cross_platform_linux_parity.feature](../../../tests/features/92_cross_platform_linux_parity.feature) | 38 | 2 | **19.00** | Completed (`feat/cap28-cross-platform-parity` @ `b0c2a78`) |
+
+#### Gherkin Traceability Matrix
+- **Feature 28.1: Nightly MacBook Pro / macOS CI Workflow & Release Arch Alignment**
+  - **File:** [tests/features/90_macos_nightly_ci_workflow.feature](../../../tests/features/90_macos_nightly_ci_workflow.feature) (`Feature: 28.1 Nightly MacBook Pro and macOS CI Workflow and Release Architecture`)
+    - `Scenario: Nightly macOS CI triggers at 07:00 UTC on Apple Silicon and Intel without continue-on-error`
+    - `Scenario: Release workflow builds properly named arm64 and x86_64 macOS binaries`
+- **Feature 28.2: Deterministic Flet Web Session Isolation & Wait Hardening**
+  - **File:** [tests/features/91_gui_session_determinism.feature](../../../tests/features/91_gui_session_determinism.feature) (`Feature: 28.2 Deterministic Flet Web Session Isolation and Wait Hardening`)
+    - `Scenario: Separate Flet web client connections receive isolated NotebookBridgeUniversalApp sessions`
+    - `Scenario: Background scheduler and dashboard shutdown verification use condition-based waits`
+- **Feature 28.3: Cross-Platform Linux Parity Suite & Multi-Viewport Sweeps**
+  - **File:** [tests/features/92_cross_platform_linux_parity.feature](../../../tests/features/92_cross_platform_linux_parity.feature) (`Feature: 28.3 Cross-Platform Linux Parity Suite and Multi-Viewport Sweeps`)
+    - `Scenario: ParallelExtractor executes batch parsing cleanly under multiprocessing spawn context`
+    - `Scenario: Symlinked temporary directory paths simulate macOS /private/var resolution parity`
+    - `Scenario: Mocked darwin and win32 platform branches produce valid diagnostics, regex, and installer outputs`
+    - `Scenario: Playwright Chromium renders all desktop and mobile viewports without horizontal overflow`
+
+
+---
+
+### Capability 29: Repository Documentation Navigation, Gherkin Domain Organization & Pre-Implementation PR Review Gate (Completed)
+*Depends on Capability 26 affinity documentation (`scripts/sync_version.py`, `validate-mermaid`, `docs/architecture/8_Scenarios_View.md`) and `.github/workflows/ci.yml`.*
+- **Capability AC:** *Developers and AI agents can navigate every tracked functional directory via parent-linked `README.md` indexes and purposeful Mermaid diagrams, jump inside any non-trivial active Markdown document (`>= 80` lines or `>= 4` headings) via a Table of Contents, reach official 3rd-party product homepages from first-mention hyperlinks, trace every Capability and Feature directly to domain-organized Gherkin `.feature` files and 1:1 `pytest-bdd` step definitions protected by CI guardrails, and review/approve all architecture, spec, plan, and Gherkin test design artifacts via a dedicated Docs-Only GitHub PR before Stage D implementation begins.*
+
+| Rank | Feature | Feature AC | Gherkin Feature File(s) | CoD | Job Size | WSJF | Status |
+| :---: | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
+| **29.1** | **Folder `README.md` Hierarchy, TOCs & Third-Party Product Hyperlinks (`scripts/verify_docs_integrity.py`)** | Generates parent-linked `README.md` indexes (with purposeful Mermaid diagrams on architectural hubs) across all tracked non-archive functional folders plus `docs/archive/README.md`, adds `## Table of Contents` to all active Markdown docs (`>= 80` lines or `>= 4` headings), and enforces first-mention homepage hyperlinks for registered 3rd-party products. | [tests/features/packaging_ci/docs_navigation_and_toc_gate.feature](../../../tests/features/packaging_ci/docs_navigation_and_toc_gate.feature) | 34 | 2 | **17.00** | Completed (`feat/cap29-docs-nav-gherkin-review-gate`) |
+| **29.2** | **Gherkin Feature & Step-Definition Domain Reorganization & Drift Guardrails (`tests/features/`, `tests/step_defs/`)** | Organizes all `.feature` files and `tests/step_defs/` into 9 canonical domain subfolders using `<snake_case>.feature` and strict 1:1 `test_<snake_case>.py` parity (splitting 4 multi-feature step files, normalizing `tests/e2e/gui/` filenames, supporting `conftest.py` per domain), and enforces zero root-level test files plus `Planned`-aware binding checks in `scripts/validate_all.sh` and `.github/workflows/ci.yml`. | [tests/features/packaging_ci/gherkin_domain_organization_guard.feature](../../../tests/features/packaging_ci/gherkin_domain_organization_guard.feature) | 38 | 3 | **12.67** | Completed (`feat/cap29-docs-nav-gherkin-review-gate`) |
+| **29.3** | **Capability-to-Feature-to-Gherkin Traceability Atlas & Verification (`8_Scenarios_View.md`)** | Links every Capability (0–29) and Feature AC directly to its domain `.feature` file(s), `Scenario:` titles, and `test_*.py` / E2E runners via `8_Scenarios_View.md` and `tests/features/README.md` (+ per-domain `README.md` Mermaid diagrams), verified automatically in `scripts/validate_all.sh` and `.github/workflows/ci.yml`. | [tests/features/packaging_ci/requirements_gherkin_traceability.feature](../../../tests/features/packaging_ci/requirements_gherkin_traceability.feature) | 32 | 2 | **16.00** | Completed (`feat/cap29-docs-nav-gherkin-review-gate`) |
+| **29.4** | **Pre-Implementation Docs-Only GitHub PR Review Gate (`AGENTS.md`, `.github/workflows/ci.yml`)** | Updates repo `AGENTS.md` (and global `~/.config/opencode/AGENTS.md` + workflow skills upon merge) to mandate a dedicated Docs-Only Review PR (`docs/<slug>-review` → `master`) at the end of Stage C containing specs, ADRs, C4+4+1 diagrams, planned `.feature` files, and plans, halting Stage D coding until manual GitHub PR approval and merge (exempting small `fix/<slug>` bugfixes). | [tests/features/packaging_ci/docs_pr_review_gate_workflow.feature](../../../tests/features/packaging_ci/docs_pr_review_gate_workflow.feature) | 35 | 2 | **17.50** | Completed (`feat/cap29-docs-nav-gherkin-review-gate`) |
+
+#### Gherkin Traceability Matrix
+- **Feature 29.1: Folder `README.md` Hierarchy, TOCs & Third-Party Product Hyperlinks**
+  - **File:** [tests/features/packaging_ci/docs_navigation_and_toc_gate.feature](../../../tests/features/packaging_ci/docs_navigation_and_toc_gate.feature) (`Feature: 29.1 Folder README Hierarchy, Table of Contents & Third-Party Product Hyperlinks`)
+    - `Scenario: Every tracked functional directory has a README.md linked from its parent README`
+    - `Scenario: Every non-trivial active Markdown document includes a Table of Contents`
+    - `Scenario: First mentions of registered third-party products hyperlink to official homepages`
+    - `Scenario: Verification script fails cleanly when a folder README, TOC, or relative link is missing`
+- **Feature 29.2: Gherkin Feature & Step-Definition Domain Reorganization & Drift Guardrails**
+  - **File:** [tests/features/packaging_ci/gherkin_domain_organization_guard.feature](../../../tests/features/packaging_ci/gherkin_domain_organization_guard.feature) (`Feature: 29.2 Gherkin Domain Organization & Structural Drift Guardrails`)
+    - `Scenario: All Gherkin feature files and step definitions reside in approved domain subfolders with canonical names`
+    - `Scenario: Every non-E2E domain feature file has a strict 1-to-1 step definition module without cross-file test imports`
+    - `Scenario: Adding or deleting a test file without updating traceability or placing files at root fails CI guardrails`
+    - `Scenario: Planned WSJF feature files pass Docs-Only Review PR checks before step definitions exist`
+- **Feature 29.3: Capability-to-Feature-to-Gherkin Traceability Atlas & Verification**
+  - **File:** [tests/features/packaging_ci/requirements_gherkin_traceability.feature](../../../tests/features/packaging_ci/requirements_gherkin_traceability.feature) (`Feature: 29.3 Capability, Feature & Gherkin Traceability Verification`)
+    - `Scenario: Every Capability and Feature in active and archived WSJF ADRs maps to documented Gherkin feature files`
+    - `Scenario: Traceability diagrams in Scenarios View and tests/features/README.md validate with validate-mermaid`
+    - `Scenario: Removing or renaming a mapped feature file without updating traceability fails verification`
+- **Feature 29.4: Pre-Implementation Docs-Only GitHub PR Review Gate**
+  - **File:** [tests/features/packaging_ci/docs_pr_review_gate_workflow.feature](../../../tests/features/packaging_ci/docs_pr_review_gate_workflow.feature) (`Feature: 29.4 Pre-Implementation Docs-Only GitHub PR Review Gate`)
+    - `Scenario: Stage C workflow documentation mandates a Docs-Only Review PR before Stage D implementation`
+    - `Scenario: Docs-Only Review PR artifact bundle passes offline CI doc, TOC, Mermaid, and Planned-feature checks`
+    - `Scenario: Small fix branches without architecture or new feature additions are exempt from Docs-Only PR gating`

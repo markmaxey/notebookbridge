@@ -19,8 +19,8 @@ flowchart LR
     WSJF --> Audio["audio_studio/ (6)"]
     WSJF --> Mon["monitoring_diagnostics/ (16)"]
     WSJF --> Sec["security_resilience/ (8)"]
-    WSJF --> E2E["e2e/ (10)"]
-    WSJF --> Pkg["packaging_ci/ (12)"]
+    WSJF --> E2E["e2e/ (12)"]
+    WSJF --> Pkg["packaging_ci/ (13)"]
 ```
 
 ## 9 Canonical Test Domains
@@ -34,8 +34,8 @@ flowchart LR
 | [audio_studio/README.md](audio_studio/README.md) | 6 | [step_defs/audio_studio/](../step_defs/audio_studio/README.md) | Audio overview generation, local [faster-whisper](https://github.com/SYSTRAN/faster-whisper) STT fallback, Google passthrough, audio downloading, and citation lineage. |
 | [monitoring_diagnostics/README.md](monitoring_diagnostics/README.md) | 16 | [step_defs/monitoring_diagnostics/](../step_defs/monitoring_diagnostics/README.md) | WebDashboard, WebSockets, system metrics, tray scheduler, source inspector, diagnostics, bug reporter, and webhooks. |
 | [security_resilience/README.md](security_resilience/README.md) | 8 | [step_defs/security_resilience/](../step_defs/security_resilience/README.md) | Retries, batch checkpoints, session recovery, subprocess guard, CVE audit, AST security gates, and RBAC encrypted vault. |
-| [e2e/README.md](e2e/README.md) | 10 | [step_defs/e2e/](../step_defs/e2e/README.md) | End-to-end system integration, batch scale, benchmarks, Playwright browser E2E, control-tree matrix, hybrid smoke, and live acceptance. |
-| [packaging_ci/README.md](packaging_ci/README.md) | 12 | [step_defs/packaging_ci/](../step_defs/packaging_ci/README.md) | [PyInstaller](https://pyinstaller.org) packaging, desktop installers, SBOM generation, SemVer sync, 100% BDD compliance, doc governance, and PR review gates. |
+| [e2e/README.md](e2e/README.md) | 12 | [step_defs/e2e/](../step_defs/e2e/README.md) | End-to-end system integration, batch scale, benchmarks, Playwright browser E2E, control-tree matrix, hybrid smoke, and live acceptance. |
+| [packaging_ci/README.md](packaging_ci/README.md) | 13 | [step_defs/packaging_ci/](../step_defs/packaging_ci/README.md) | [PyInstaller](https://pyinstaller.org) packaging, desktop installers, SBOM generation, SemVer sync, 100% BDD compliance, doc governance, and PR review gates. |
 
 ## Capability-to-Feature-to-Gherkin Matrix (Cap 0–29)
 
@@ -143,6 +143,9 @@ flowchart LR
 | Capability 27 | **27.1** Source Watchlist Scheduler & Conditional Change-Detection Engine (tray_scheduler.py, deduplication_service.py) | Planned | `source_watchlist_change_detection.feature` | `Planned` |
 | Capability 27 | **27.2** Content Diff Analyzer & Delta Digest Packaging | Planned | `content_diff_delta_packaging.feature` | `Planned` |
 | Capability 27 | **27.3** NotebookLM Change Summarization Gateway & Multi-Channel Alerts (playwright_gateway.py) | Planned | `notebooklm_change_summarization.feature` | `Planned` |
+| Capability 28 | **28.1** Nightly MacBook Pro / macOS CI Workflow & Release Arch Alignment (ci_macos_nightly.yml, release.yml) | Completed (`feat/cap28-macos-nightly-ci` @ `98f2d5e`) | [macos_nightly_ci_workflow.feature](packaging_ci/macos_nightly_ci_workflow.feature) | [test_macos_nightly_ci_workflow.py](../step_defs/packaging_ci/test_macos_nightly_ci_workflow.py) |
+| Capability 28 | **28.2** Deterministic Flet Web Session Isolation & Wait Hardening (universal_app.py, tests/e2e/gui/) | Completed (`fix/cap28-e2e-determinism` @ `d596b36`) | [gui_session_determinism.feature](e2e/gui_session_determinism.feature) | [test_gui_session_determinism.py](../step_defs/e2e/test_gui_session_determinism.py) |
+| Capability 28 | **28.3** Cross-Platform Linux Parity Suite & Multi-Viewport Sweeps (parallel_extractor.py, test_gui_viewport_sweep_e2e.py) | Completed (`feat/cap28-cross-platform-parity` @ `b0c2a78`) | [cross_platform_linux_parity.feature](e2e/cross_platform_linux_parity.feature) | [test_cross_platform_linux_parity.py](../step_defs/e2e/test_cross_platform_linux_parity.py)<br>[test_gui_viewport_sweep_e2e.py](../../tests/e2e/gui/test_gui_viewport_sweep_e2e.py) |
 | Capability 29 | **29.1** Folder `README.md` Hierarchy, TOCs & Third-Party Product Hyperlinks (`scripts/verify_docs_integrity.py`) | Completed | [docs_navigation_and_toc_gate.feature](packaging_ci/docs_navigation_and_toc_gate.feature) | [test_docs_navigation_and_toc_gate.py](../step_defs/packaging_ci/test_docs_navigation_and_toc_gate.py) |
 | Capability 29 | **29.2** Gherkin Feature & Step-Definition Domain Reorganization & Drift Guardrails (tests/features/, tests/step_defs/) | Completed | [gherkin_domain_organization_guard.feature](packaging_ci/gherkin_domain_organization_guard.feature) | [test_gherkin_domain_organization_guard.py](../step_defs/packaging_ci/test_gherkin_domain_organization_guard.py) |
 | Capability 29 | **29.3** Capability-to-Feature-to-Gherkin Traceability Atlas & Verification (8_Scenarios_View.md) | Completed | [requirements_gherkin_traceability.feature](packaging_ci/requirements_gherkin_traceability.feature) | [test_requirements_gherkin_traceability.py](../step_defs/packaging_ci/test_requirements_gherkin_traceability.py) |

@@ -272,8 +272,8 @@ def then_verify_wizard_configuration(context: dict[str, Any]) -> None:
     assert isinstance(cfg, WizardConfiguration)
     assert cfg.profile.name == "Researcher"
     assert cfg.profile.primary_email == "researcher@example.com"
-    assert cfg.state_dir == context["custom_state_dir"]
-    assert cfg.downloads_dir == context["custom_downloads_dir"]
+    assert cfg.state_dir.resolve() == context["custom_state_dir"].resolve()
+    assert cfg.downloads_dir.resolve() == context["custom_downloads_dir"].resolve()
     assert wizard.progress_percent == 100.0
 
 
@@ -283,15 +283,15 @@ def then_verify_state_sync_across_workspaces(context: dict[str, Any]) -> None:
     custom_state: Path = context["custom_state_dir"]
     custom_dl: Path = context["custom_downloads_dir"]
 
-    assert app.workspace_state.state_dir == custom_state
-    assert app.workspace_state.downloads_dir == custom_dl
-    assert Path(str(app.get_config_value("state_dir"))) == custom_state
+    assert app.workspace_state.state_dir.resolve() == custom_state.resolve()
+    assert app.workspace_state.downloads_dir.resolve() == custom_dl.resolve()
+    assert Path(str(app.get_config_value("state_dir"))).resolve() == custom_state.resolve()
 
     # Navigate to State, Settings & Diagnostics and verify synced path in rendered controls
     app.navigate_to_view(WorkspaceName.STATE_SETTINGS_DIAGNOSTICS.value)
     page: ft.Page = context["page"]
     texts = _all_text_values(page)
-    assert any(str(custom_state) in t for t in texts)
+    assert any(str(custom_state) in t or str(custom_state.resolve()) in t for t in texts)
 
 
 # --- Scenario 2 ---
@@ -441,8 +441,11 @@ def then_verify_bookmarks_queued_without_duplicates(
         assert done_pick.wait(timeout=2.0)
         assert recorded_pick_calls[0]["file_type"] == ft.FilePickerFileType.CUSTOM
         assert recorded_pick_calls[0]["allowed_extensions"] == ["html", "htm", "json"]
-        assert _find_textfield(page, "Bookmark File Path (HTML or JSON)").value == str(picked_file)
-        assert ws._bookmark_path_value == str(picked_file)  # noqa: SLF001
+        assert (
+            Path(str(_find_textfield(page, "Bookmark File Path (HTML or JSON)").value)).resolve()
+            == picked_file.resolve()
+        )
+        assert Path(str(ws._bookmark_path_value)).resolve() == picked_file.resolve()  # noqa: SLF001
 
         monkeypatch.setattr(picker, "get_directory_path", _failing_dir_picker)
         _click_button(page, "Browse State Dir")
@@ -642,8 +645,9 @@ def when_register_and_switch_profiles(
     _set_textfield(page, "Account Profile Alias", target)
     _click_button(page, "Activate Account Profile")
     assert _find_textfield(page, "Account Display Name").value == "Work Workspace"
-    assert _find_textfield(page, "Cloud Sync Target Directory (Optional)").value == str(
-        cloud_mirror
+    assert (
+        Path(str(_find_textfield(page, "Cloud Sync Target Directory (Optional)").value)).resolve()
+        == cloud_mirror.resolve()
     )
     assert _find_switch(page, "Enable Opt-In Cloud Archive Sync").value is True
 

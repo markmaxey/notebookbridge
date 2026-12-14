@@ -96,7 +96,7 @@ To maintain long-term maintainability, testability, and architecture hygiene, [s
 
 ## 3. Toolchain & Quality Verification Gate (`modern-python`)
 
-The project uses modern Python tooling exclusively (`uv`, `ty`, `ruff`, `pytest-bdd`, `bandit`, `pip-audit`, `prek`) orchestrated via [scripts/validate_all.sh](../../scripts/validate_all.sh) and [.github/workflows/ci.yml](../../.github/workflows/ci.yml) (`3-OS matrix`).
+The project uses modern Python tooling exclusively (`uv`, `ty`, `ruff`, `pytest-bdd`, `bandit`, `pip-audit`, `prek`) orchestrated via [scripts/validate_all.sh](../../scripts/validate_all.sh), [.github/workflows/ci.yml](../../.github/workflows/ci.yml) (`required ubuntu-latest + windows-latest`, on-demand `macos-latest`), [.github/workflows/ci_macos_nightly.yml](../../.github/workflows/ci_macos_nightly.yml) (`07:00 UTC` Apple Silicon `macos-latest` + Intel `macos-15-intel` without `continue-on-error`), and [.github/workflows/release.yml](../../.github/workflows/release.yml) (`arm64` + `x86_64` macOS binaries).
 
 ```mermaid
 flowchart LR
@@ -116,8 +116,9 @@ flowchart LR
         RELEASE_PROBE["7. Release Assets Probe (--mock / --live)"]
     end
 
-    subgraph CIMatrix ["GitHub Actions 3-OS CI Matrix"]
-        OS_MATRIX["ubuntu-latest / windows-latest / macos-latest"]
+    subgraph CIMatrix ["GitHub Actions Multi-OS CI & Nightly MacBook Pro Matrix"]
+        OS_MATRIX["Required: ubuntu-latest / windows-latest<br/>On-Demand: macos-latest"]
+        MAC_NIGHTLY["Nightly 07:00 UTC (ci_macos_nightly.yml)<br/>macos-latest arm64 + macos-15-intel x86_64"]
         PYINST_SMOKE["PyInstaller binary --help startup smoke"]
     end
 

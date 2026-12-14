@@ -176,20 +176,29 @@ def managed_server_subprocess(
                     _release_port(parsed_port)
 
 
+def _launch_chromium_with_retry(
+    playwright: Any,
+    *,
+    max_attempts: int = 3,
+) -> Browser:
+    """Launch headless Chromium, retrying on transient failure without fixed sleep."""
+    args = ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"]
+    last_exc: Exception | None = None
+    for _ in range(max_attempts):
+        try:
+            return playwright.chromium.launch(headless=True, args=args)
+        except Exception as exc:  # noqa: BLE001
+            last_exc = exc
+    if last_exc is not None:
+        raise last_exc
+    msg = "Failed to launch Chromium browser"
+    raise RuntimeError(msg)
+
+
 def _probe_playwright_chromium() -> None:
     """Launch and close headless Chromium via Playwright to verify driver and shared libs."""
     with sync_playwright() as playwright:
-        try:
-            browser = playwright.chromium.launch(
-                headless=True,
-                args=["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"],
-            )
-        except Exception:  # noqa: BLE001
-            time.sleep(0.5)
-            browser = playwright.chromium.launch(
-                headless=True,
-                args=["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"],
-            )
+        browser = _launch_chromium_with_retry(playwright)
         browser.close()
 
 
@@ -239,17 +248,7 @@ def chromium_e2e_ready(request: pytest.FixtureRequest) -> None:
 def playwright_browser(chromium_e2e_ready: None) -> Generator[Browser, None, None]:  # noqa: ARG001
     """Provide a shared headless Chromium Browser instance for Tier 2 E2E tests."""
     with sync_playwright() as playwright:
-        try:
-            browser = playwright.chromium.launch(
-                headless=True,
-                args=["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"],
-            )
-        except Exception:  # noqa: BLE001
-            time.sleep(0.5)
-            browser = playwright.chromium.launch(
-                headless=True,
-                args=["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"],
-            )
+        browser = _launch_chromium_with_retry(playwright)
         try:
             yield browser
         finally:
@@ -307,6 +306,8 @@ def browser_page(
         elif trace_enabled:
             with contextlib.suppress(Exception):
                 context.tracing.stop()
+        with contextlib.suppress(Exception):
+            page.close()
         context.close()
 
 
