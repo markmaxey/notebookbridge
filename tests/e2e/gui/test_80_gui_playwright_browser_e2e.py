@@ -105,18 +105,20 @@ def _click_flet_tab(page: Page, label: str) -> None:
     tab = page.get_by_role("tab", name=re.compile(re.escape(label))).first
     tab.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
     tab.click()
+    page.wait_for_timeout(350)
 
 
 def _fill_flet_textfield(page: Page, label: str, value: str) -> None:
     """Fill a Flet TextField input by its accessible label."""
+    norm_val = value.replace("\\", "/")
     field = page.get_by_label(re.compile(re.escape(label))).first
     field.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
     # Flutter TabBarView transitions animate horizontally; let layout settle before focusing.
     page.wait_for_timeout(350)
     field.click()
     expect(field).to_be_focused(timeout=_UI_ACTION_TIMEOUT_MS)
-    field.fill(value)
-    expect(field).to_have_value(value, timeout=_UI_ACTION_TIMEOUT_MS)
+    field.fill(norm_val)
+    expect(field).to_have_value(norm_val, timeout=_UI_ACTION_TIMEOUT_MS)
     page.wait_for_timeout(150)
 
 

@@ -80,23 +80,26 @@ class SessionRecoveryEngine:
         self.persist(checkpoint)
 
     def load_checkpoint(self) -> SessionCheckpoint | None:
-        if not self.file_path.exists():
-            return None
-        try:
-            with self.file_path.open(encoding="utf-8") as f:
-                data = json.load(f)
-        except (json.JSONDecodeError, KeyError):
-            self.purge_checkpoint()
-            return None
-        except OSError:
-            time.sleep(0.05)
+        max_attempts = 5
+        data: dict[str, Any] | None = None
+        for attempt in range(max_attempts):
             if not self.file_path.exists():
                 return None
             try:
                 with self.file_path.open(encoding="utf-8") as f:
                     data = json.load(f)
-            except Exception:  # noqa: BLE001
+                break
+            except (json.JSONDecodeError, KeyError):
+                self.purge_checkpoint()
                 return None
+            except OSError:
+                if attempt == max_attempts - 1:
+                    return None
+                time.sleep(0.1)
+
+        if data is None:
+            return None
+
         started_at = data.get("started_at", time.time())
         ttl_timestamp = data.get("ttl_timestamp")
         if ttl_timestamp is None or ttl_timestamp <= 0.0:
