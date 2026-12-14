@@ -44,6 +44,9 @@ Always load and follow the `smart-docs` skill ([~/.config/opencode/skills/smart-
 All WSJF feature prioritization ADRs ([docs/adr/](docs/adr/)) must follow the **Two-Tier WSJF & Gherkin Verification Schema**:
 - **Compact WSJF Table**: Columns `| Rank | Feature | Feature AC | Gherkin Feature File(s) | CoD | Job Size | WSJF | Status |`
 - **Gherkin Traceability Matrix**: A dedicated subsection (`#### Gherkin Traceability Matrix`) directly following each Capability table, listing every feature's `Feature:` title, file path(s), and bulleted list of `Scenario:` titles.
+- **Lean Active WSJF ADR**: Keep `docs/adr/0009-wsjf-feature-prioritization-matrix.md` under 100 lines by archiving completed Capabilities into `docs/archive/wsjf/completed-capabilities.md` whenever a Capability finishes.
+- **Forbidden Archive Scans**: Subagents are strictly forbidden from loading files in `docs/archive/` unless explicitly instructed to perform historical audits.
+- **Post-Completion Archiving**: Upon feature completion, completed specs (`docs/superpowers/specs/`) and plans (`docs/superpowers/plans/`) are moved to `docs/archive/specs/` and `docs/archive/plans/`.
 
 ## Repository Identity, Versioning & Documentation Link Integrity Standard
 
