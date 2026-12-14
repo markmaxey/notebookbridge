@@ -184,7 +184,7 @@ def given_flet_desktop_server_for_matrix(
 def when_browser_drives_workspaces_3_to_6(context: dict[str, Any]) -> None:
     page: Page = context["page"]
     url: str = context["url"]
-    tmp_path: Path = context["tmp_path"]
+    tmp_path = context["tmp_path"].resolve()
 
     state_dir = tmp_path / "e2e_state"
     downloads_dir = tmp_path / "e2e_downloads"

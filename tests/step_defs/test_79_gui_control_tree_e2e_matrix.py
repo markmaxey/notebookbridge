@@ -737,8 +737,8 @@ def then_verify_transcripts_compaction_and_lineage(context: dict[str, Any]) -> N
     "and failed state entry"
 )
 def given_app_with_checkpoint_and_failed_state(context: dict[str, Any], tmp_path: Path) -> None:
-    state_dir = tmp_path / "state"
-    downloads_dir = tmp_path / "downloads"
+    state_dir = (tmp_path / "state").resolve()
+    downloads_dir = (tmp_path / "downloads").resolve()
     state_dir.mkdir(parents=True, exist_ok=True)
     downloads_dir.mkdir(parents=True, exist_ok=True)
 
