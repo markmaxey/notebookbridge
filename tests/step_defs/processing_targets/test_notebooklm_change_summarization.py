@@ -6,10 +6,8 @@ Multi-Channel Alerts via SystemTray and HMAC-signed Webhook Hub.
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any
-
-if TYPE_CHECKING:
-    from pathlib import Path
+from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -298,6 +296,7 @@ def then_verify_archival_and_alerts(scenario_ctx: dict[str, Any]) -> None:
     assert body["event_type"] == "summary_generated"
     assert verify_signature(body, secret_key)
     assert req.headers.get("X-Hub-Signature-256", "").startswith("sha256=")
+    assert req.headers.get("X-NotebookBridge-Signature", "").startswith("sha256=")
 
 
 # ---------------------------------------------------------------------------
@@ -309,15 +308,54 @@ def then_verify_archival_and_alerts(scenario_ctx: dict[str, Any]) -> None:
 def given_cli_and_gui_environment(scenario_ctx: dict[str, Any], tmp_path: Path) -> None:
     scenario_ctx["cli_watchlist_file"] = tmp_path / "cli_watchlist.json"
     scenario_ctx["cli_archive_dir"] = tmp_path / "cli_summaries"
-    scenario_ctx["app"] = NotebookBridgeUniversalApp(headless=True)
+    scenario_ctx["cli_nosum_archive_dir"] = tmp_path / "cli_nosum_summaries"
+    gui_state_dir = tmp_path / "gui_state"
+    gui_state_dir.mkdir(parents=True, exist_ok=True)
+    app = NotebookBridgeUniversalApp(headless=True)
+    app.workspace_state.sync_state_dir(gui_state_dir)
+    scenario_ctx["gui_state_dir"] = gui_state_dir
+    scenario_ctx["app"] = app
 
 
 @when("registering a watchlist entry via CLI or GUI and refreshing change summaries")
-def when_registering_via_cli_and_gui(scenario_ctx: dict[str, Any]) -> None:
+def when_registering_via_cli_and_gui(scenario_ctx: dict[str, Any], tmp_path: Path) -> None:
     cli_file = str(scenario_ctx["cli_watchlist_file"])
     archive_dir = str(scenario_ctx["cli_archive_dir"])
+    nosum_archive_dir = str(scenario_ctx["cli_nosum_archive_dir"])
+    local_watch_dir = tmp_path / "cli_local_watch"
+    local_watch_dir.mkdir(parents=True, exist_ok=True)
+    (local_watch_dir / "notes.md").write_text("# Release\nInitial notes.", encoding="utf-8")
 
-    # 1. Register entry via CLI
+    # 1. Register entry via CLI (and verify --run-once without --summarize skips archival)
+    cli_add_local = main(
+        [
+            "watch",
+            "--watchlist-file",
+            cli_file,
+            "--add",
+            str(local_watch_dir),
+            "--kind",
+            "LOCAL_DIR",
+            "--title",
+            "Local Notes",
+            "--interval",
+            "1800",
+        ]
+    )
+    assert cli_add_local == 0
+    nosum_exit = main(
+        [
+            "watch",
+            "--watchlist-file",
+            cli_file,
+            "--archive-dir",
+            nosum_archive_dir,
+            "--run-once",
+        ]
+    )
+    assert nosum_exit == 0
+    assert not list(Path(nosum_archive_dir).glob("whats_new_*.md"))
+
     cli_exit = main(
         [
             "watch",
@@ -378,12 +416,16 @@ def then_verify_cli_and_gui_results(scenario_ctx: dict[str, Any]) -> None:
     )
     assert list_exit == 0
 
-    # GUI assertions
+    # GUI assertions (including persistent AtomicWatchlistRepository storage)
     app: NotebookBridgeUniversalApp = scenario_ctx["app"]
     assert len(app.workspace_state.watchlist_entries) >= 1
     persisted_entry = app.workspace_state.watchlist_entries[0]
     assert persisted_entry["target_uri"] == "https://example.com/changelog"
     assert persisted_entry["title"] == "Changelog Feed"
+
+    gui_repo = AtomicWatchlistRepository(file_path=scenario_ctx["gui_state_dir"] / "watchlist.json")
+    reloaded_gui_entries = gui_repo.load_entries()
+    assert any(e.target_uri == "https://example.com/changelog" for e in reloaded_gui_entries)
 
     assert len(scenario_ctx["gui_summaries"]) >= 1
     monitor_ws = app._workspaces["Monitor & Extract"]  # noqa: SLF001

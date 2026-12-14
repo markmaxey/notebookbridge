@@ -463,6 +463,52 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway, SummarizationGatewayProtoco
         )
         return audio_path, transcript_path, segments
 
+    @staticmethod
+    def _read_summary_locator_text(page: Any, output_loc: Any) -> str:  # noqa: ANN401
+        text = ""
+        if hasattr(output_loc, "inner_text") and callable(output_loc.inner_text):
+            with contextlib.suppress(Exception):
+                text = output_loc.inner_text()
+        if not text and hasattr(output_loc, "text_content") and callable(output_loc.text_content):
+            with contextlib.suppress(Exception):
+                text = output_loc.text_content() or ""
+        if not text:
+            page_text = getattr(page, "summary_text", "")
+            if isinstance(page_text, str):
+                text = page_text
+        return (text or "").strip()
+
+    def _wait_for_summary_output(self, page: Any, output_loc: Any) -> str:  # noqa: ANN401
+        if hasattr(output_loc, "wait_for") and callable(output_loc.wait_for):
+            with contextlib.suppress(Exception):
+                output_loc.wait_for(state="visible", timeout=15_000)
+
+        summary_text = self._read_summary_locator_text(page, output_loc)
+        if (
+            not summary_text
+            and hasattr(page, "wait_for_function")
+            and callable(page.wait_for_function)
+        ):
+            selectors_json = json.dumps(list(SELECTOR_FALLBACKS["summary_output"]))
+            with contextlib.suppress(Exception):
+                page.wait_for_function(
+                    f"""() => {{
+                        const selectors = {selectors_json};
+                        for (const sel of selectors) {{
+                            const els = document.querySelectorAll(sel);
+                            for (const el of els) {{
+                                if ((el.innerText || el.textContent || "").trim().length > 0) {{
+                                    return true;
+                                }}
+                            }}
+                        }}
+                        return false;
+                    }}""",
+                    timeout=30_000,
+                )
+            summary_text = self._read_summary_locator_text(page, output_loc)
+        return summary_text
+
     def summarize_changes(
         self,
         notebook_id: str,
@@ -504,23 +550,7 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway, SummarizationGatewayProtoco
             chat_loc.click()
 
         _, output_loc = self._resolve_selector(page, "summary_output")
-        summary_text = ""
-        if hasattr(output_loc, "inner_text") and callable(output_loc.inner_text):
-            with contextlib.suppress(Exception):
-                summary_text = output_loc.inner_text()
-        if (
-            not summary_text
-            and hasattr(output_loc, "text_content")
-            and callable(output_loc.text_content)
-        ):
-            with contextlib.suppress(Exception):
-                summary_text = output_loc.text_content() or ""
-        if not summary_text:
-            page_text = getattr(page, "summary_text", "")
-            if isinstance(page_text, str):
-                summary_text = page_text
-
-        summary_text = (summary_text or "").strip()
+        summary_text = self._wait_for_summary_output(page, output_loc)
         if not summary_text:
             msg = f"NotebookLM summary output for notebook '{notebook_id}' was empty."
             raise ValidationError(msg)

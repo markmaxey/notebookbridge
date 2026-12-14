@@ -140,7 +140,11 @@ class WatchlistMonitorService:
         if isinstance(source_kind, str) and not isinstance(source_kind, WatchlistSourceKind):
             source_kind = WatchlistSourceKind(source_kind)
 
-        if source_kind in {WatchlistSourceKind.WEB_PAGE, WatchlistSourceKind.RSS_FEED}:
+        if source_kind in {
+            WatchlistSourceKind.WEB_PAGE,
+            WatchlistSourceKind.RSS_FEED,
+            WatchlistSourceKind.MEDIA_CHANNEL,
+        }:
             parsed = urllib.parse.urlparse(target_uri)
             if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc.strip():
                 msg = (
@@ -289,7 +293,33 @@ class WatchlistMonitorService:
                 else:
                     text = path.read_text(encoding="utf-8")
             elif path.is_dir():
-                files = sorted(p for p in path.rglob("*") if p.is_file())
+                ignored_exts = {
+                    ".pyc",
+                    ".pyo",
+                    ".so",
+                    ".dll",
+                    ".exe",
+                    ".whl",
+                    ".zip",
+                    ".tar",
+                    ".gz",
+                    ".png",
+                    ".jpg",
+                    ".jpeg",
+                    ".gif",
+                    ".webp",
+                    ".ico",
+                    ".pdf",
+                    ".db",
+                    ".sqlite",
+                }
+                files = sorted(
+                    p
+                    for p in path.rglob("*")
+                    if p.is_file()
+                    and not any(part.startswith(".") for part in p.relative_to(path).parts)
+                    and p.suffix.lower() not in ignored_exts
+                )
                 if not files:
                     return None, f"Directory is empty: {path}"
                 if self._local_reader:
@@ -560,7 +590,7 @@ class WatchlistMonitorService:
         """Create and wire a TrayScheduler for periodic background watchlist polling."""
 
         def _sync_step() -> None:
-            self.run_cycle(force=True)
+            self.run_cycle(force=False)
 
         return TrayScheduler(
             interval_seconds=interval_seconds,

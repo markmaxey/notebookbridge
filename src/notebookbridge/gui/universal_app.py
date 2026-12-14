@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import contextlib
-import hashlib
 import logging
 import os
 from pathlib import Path
@@ -197,17 +196,13 @@ class NotebookBridgeUniversalApp:
                 source_kind=source_kind,
             )
             return res
-        e_id = entry_id or f"wl_{hashlib.sha256(target_uri.encode('utf-8')).hexdigest()[:12]}"
-        entry_data = {
-            "entry_id": e_id,
-            "target_uri": target_uri,
-            "title": title or target_uri,
-            "interval_seconds": interval_seconds,
-            "source_kind": source_kind,
-            "enabled": True,
-        }
-        self.workspace_state.watchlist_entries.append(entry_data)
-        return entry_data
+        return self.workspace_state.register_watchlist_entry(
+            target_uri,
+            interval_seconds=interval_seconds,
+            title=title,
+            entry_id=entry_id,
+            source_kind=source_kind,
+        )
 
     def refresh_change_summaries(self) -> list[dict[str, Any]]:
         """Refresh What's New change summaries on the universal app."""

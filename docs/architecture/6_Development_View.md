@@ -17,7 +17,7 @@ The package follows the `src/` layout pattern ([src/notebookbridge/](../../src/n
 ```mermaid
 flowchart TD
     subgraph CLI ["Entrypoint Application Layer"]
-        CLI_PY["notebookbridge.cli<br/>(8 Subcommands incl. auth)"]
+        CLI_PY["notebookbridge.cli<br/>(9 Subcommands incl. auth & watch)"]
     end
 
     subgraph Services ["Core Services Layer (services/)"]
@@ -26,12 +26,12 @@ flowchart TD
         RESILIENCE["services.resilience, checkpoint & session_recovery"]
         SECURITY["services.ci_security_gate, cve_audit & ast_security"]
         AUDIO["services.audio_studio & audio_downloader (faster-whisper & passthrough)"]
-        WATCHLIST_SVC["services.watchlist_monitor & diff_analyzer [Planned]"]
+        WATCHLIST_SVC["services.watchlist_monitor & diff_analyzer"]
     end
 
     subgraph Adapters ["Infrastructure Adapters Layer (adapters/)"]
-        JSON_STATE["adapters.atomic_json_state, json_state & watchlist_store [Planned]"]
-        PLAYWRIGHT_GW["adapters.playwright_gateway (Auth, Audio & upload_media_source)"]
+        JSON_STATE["adapters.atomic_json_state, json_state & watchlist_store"]
+        PLAYWRIGHT_GW["adapters.playwright_gateway (Auth, Audio, Media & summarize_changes)"]
         SCRAPER["adapters.dynamic_scraper, cloud_storage & imap_adapter"]
         OCR_ENG["adapters.ocr_engine (Tesseract + Pillow)"]
         TRAY_SCHED["adapters.tray_scheduler, cloud_sync & webhook_relay"]
@@ -62,7 +62,7 @@ flowchart TD
     subgraph Domain ["Pure Core Domain Layer (domain/) -- ZERO Third-Party Dependencies"]
         DOM_MODELS["domain.models, audio_studio & citation_lineage"]
         DOM_STATE["domain.state & target"]
-        DOM_PROTO["domain.protocols (NotebookLMGateway, AudioDownloadGatewayProtocol)"]
+        DOM_PROTO["domain.protocols (NotebookLMGateway, AudioDownloadGatewayProtocol, SummarizationGatewayProtocol)"]
         DOM_EXC["domain.exceptions"]
     end
 

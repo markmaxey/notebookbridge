@@ -68,8 +68,14 @@ class ContentDiffAnalyzer:
                 key = current_heading if count == 1 else f"{current_heading} ({count})"
                 sections[key] = body
 
+        in_code_fence = False
         for line in text.splitlines():
-            match = HEADING_REGEX.match(line)
+            stripped = line.lstrip()
+            if stripped.startswith(("```", "~~~")):
+                in_code_fence = not in_code_fence
+                current_lines.append(line)
+                continue
+            match = None if in_code_fence else HEADING_REGEX.match(line)
             if match:
                 commit_section()
                 current_heading = match.group(2).strip()

@@ -43,7 +43,7 @@ flowchart TB
         F211["21.1-21.2 Parallel Extract & Cache"]
         F253["25.3 Sources Workspace"]
         F266["26.6 faster-whisper & NLM Media"]
-        F271["27.1 Watchlist & Change Detection [Planned]"]
+        F271["27.1 Watchlist & Change Detection"]
     end
 
     subgraph AffinityProcess ["3. Process & Targets"]
@@ -58,8 +58,8 @@ flowchart TB
         F205["20.5 Selector Insulation"]
         F254["25.4 Process Workspace"]
         F261B["26.1 Default Gateways & REMOTE_SERVER"]
-        F272["27.2 Diff Analyzer & Delta Packaging [Planned]"]
-        F273["27.3 NLM Summarization & Alerts [Planned]"]
+        F272["27.2 Diff Analyzer & Delta Packaging"]
+        F273["27.3 NLM Summarization & Alerts"]
     end
 
     subgraph AffinityStudio ["4. Audio Studio"]
@@ -144,6 +144,12 @@ flowchart LR
         UC50("Transcribe via $0.00 faster-whisper or NLM Passthrough")
     end
 
+    subgraph Cap27Cases ["Capability 27 Use Cases (Implemented)"]
+        UC54("Monitor Watchlist via ETag & SHA-256")
+        UC55("Package Section Diffs & What's New Bundles")
+        UC56("Summarize Changes in NotebookLM & Dispatch Alerts")
+    end
+
     subgraph Cap28Cases ["Capability 28 Use Cases (Implemented)"]
         UC51("Verify MacBook Pro arm64 and Intel x86_64 Nightly CI")
         UC52("Isolate Per-Session Flet Web Apps & Condition Waits")
@@ -162,6 +168,9 @@ flowchart LR
     User --> UC46
     User --> UC50
     User --> UC52
+    User --> UC54
+    User --> UC55
+    User --> UC56
 
     Admin --> UC44
     Admin --> UC47
@@ -173,6 +182,8 @@ flowchart LR
     UC7 --> TargetWeb
     UC11 --> TargetWeb
     UC50 --> TargetWeb
+    UC54 --> TargetWeb
+    UC56 --> TargetWeb
 ```
 
 ---

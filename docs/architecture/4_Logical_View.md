@@ -109,7 +109,6 @@ classDiagram
     }
 
     class WatchlistEntry {
-        <<Planned>>
         +entry_id: str
         +target_uri: str
         +interval_seconds: int
@@ -118,7 +117,6 @@ classDiagram
     }
 
     class ContentDelta {
-        <<Planned>>
         +entry_id: str
         +change_status: str
         +added_sections: tuple
@@ -185,6 +183,7 @@ classDiagram
         +upload_media_source() str
         +trigger_audio_overview() AudioOverviewArtifactHandle
         +download_audio_and_transcript() tuple
+        +summarize_changes() str
     }
 
     class SPDXSBOMGenerator {
@@ -298,15 +297,18 @@ classDiagram
 |---|---|---|---|---|
 | `ContentHash`, `ContextMetadata`, `SourceDocument`, `ConsolidatedSource`, `Notebook` | Domain (Cap 0) | `notebookbridge.domain.models` | Implemented | Pure domain entities & SHA-256 value objects |
 | `IngestionState`, `StateRepository` | Domain (Cap 0) | `notebookbridge.domain.state` | Implemented | Idempotent state aggregate & persistence protocol |
-| `NotebookLMGateway` | Domain (Cap 1/26) | `notebookbridge.domain.protocols` | Implemented | Remote NotebookLM gateway protocol |
+| `NotebookLMGateway`, `SummarizationGatewayProtocol` | Domain (Cap 1/26/27) | `notebookbridge.domain.protocols` | Implemented | Remote NotebookLM gateway & change summarization protocols |
+| `WatchlistEntry`, `ContentDelta`, `ChangeSummaryArtifact` | Domain (Cap 27) | `notebookbridge.domain.watchlist` | Implemented | Periodic watchlist entry, section diff delta & summary artifact models |
 | `TargetProvider` | Domain (Cap 11) | `notebookbridge.domain.target` | Implemented | Multi-target backend protocol |
 | `ConsolidationService`, `PreflightValidator`, `EthicalCrawlingPolicy` | Services (Cap 0/19) | `notebookbridge.services.*` | Implemented | Consolidation, disk/session preflight, `robots.txt` policy |
+| `ContentDiffAnalyzer`, `WatchlistMonitorService` | Services (Cap 27) | `notebookbridge.services.diff_analyzer`, `watchlist_monitor` | Implemented | `difflib` section deltas, ETag/SHA-256 polling, archival & Tray/Webhook alerts |
 | `AtomicJsonStateRepository` | Adapters (Cap 8) | `notebookbridge.adapters.atomic_json_state` | Implemented | Atomic temp-file replacement `state.json` store |
-| `PlaywrightNotebookLMGateway` | Adapters (Cap 1/20/26) | `notebookbridge.adapters.playwright_gateway` | Implemented (`upload_media_source()` & audio download) | [Playwright](https://playwright.dev) browser automation with selector fallbacks & session guard |
+| `AtomicWatchlistRepository` | Adapters (Cap 27) | `notebookbridge.adapters.watchlist_store` | Implemented | Atomic `watchlist.json` & baseline snapshot store |
+| `PlaywrightNotebookLMGateway` | Adapters (Cap 1/20/26/27) | `notebookbridge.adapters.playwright_gateway` | Implemented (`upload_media_source()`, audio download & `summarize_changes()`) | [Playwright](https://playwright.dev) browser automation with selector fallbacks & session guard |
 | `OCREngineAdapter` | Adapters (Cap 2/26) | `notebookbridge.adapters.ocr_engine` | Implemented | [Tesseract](https://github.com/tesseract-ocr/tesseract) OCR with `Pillow` preprocessing |
 | `AudioSTTFallbackPipeline`, `FasterWhisperSTTEngine` | Services (Cap 14/15/26) | `notebookbridge.services.audio_downloader` | Implemented (`faster-whisper` & passthrough) | `$0.00` local STT & NotebookLM native media passthrough |
 | `CISecurityGate`, `CVEAuditService`, `ASTSecurityService` | Services (Cap 22/26) | `notebookbridge.services.*` | Implemented | Real `pip-audit`, AST, and `bandit` security gate |
 | `SPDXSBOMGenerator` | Packaging (Cap 11/26) | `notebookbridge.packaging.sbom` | Implemented | Full transitive `uv.lock` [SPDX](https://spdx.dev) 2.3 JSON SBOM generator |
-| `CLI Dispatcher` | Application (Cap 0–26) | `notebookbridge.cli` | Implemented | 8 CLI subcommands (`test-health`, `consolidate`, `sync-state`, `bug-report`, `extract-notebook`, `gui`, `web-dashboard`, `auth`) |
+| `CLI Dispatcher` | Application (Cap 0–27) | `notebookbridge.cli` | Implemented | 9 CLI subcommands (`test-health`, `consolidate`, `sync-state`, `bug-report`, `extract-notebook`, `gui`, `web-dashboard`, `auth`, `watch`) |
 | `GuiWorkspaceState`, `PipelineCoordinator`, [`targets.py`](../../src/notebookbridge/gui/targets.py), `Workspace Builders (x6)` | GUI (Cap 25/26) | `notebookbridge.gui.*` | Implemented | Six [Flet](https://flet.dev) `1.1.4` workspaces, `REMOTE_SERVER`, error banner, `FilePicker`, & decoupled target providers |
 | `NotebookBridgeUniversalApp`, `WebDashboard` | GUI (Cap 5/24/25/26) | `notebookbridge.gui.universal_app`, `web_dashboard` | Implemented | Adaptive Flet shell & [FastAPI](https://fastapi.tiangolo.com) + WebSocket server (`/api/v1/jobs/ingest`) |

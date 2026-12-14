@@ -23,6 +23,7 @@ Multi-format parsers, HTML cleaning, dynamic web scraping, OCR, IMAP/Gmail, clou
 | [test_playlist_series_expansion.py](test_playlist_series_expansion.py) | [playlist_series_expansion.feature](../../features/sources_discovery/playlist_series_expansion.feature) |
 | [test_recursive_url_crawler.py](test_recursive_url_crawler.py) | [recursive_url_crawler.feature](../../features/sources_discovery/recursive_url_crawler.feature) |
 | [test_source_discovery_checklist.py](test_source_discovery_checklist.py) | [source_discovery_checklist.feature](../../features/sources_discovery/source_discovery_checklist.feature) |
+| [test_source_watchlist_change_detection.py](test_source_watchlist_change_detection.py) | [source_watchlist_change_detection.feature](../../features/sources_discovery/source_watchlist_change_detection.feature) |
 | [test_table_extractor.py](test_table_extractor.py) | [table_extractor.feature](../../features/sources_discovery/table_extractor.feature) |
 | [test_web_clipper.py](test_web_clipper.py) | [web_clipper.feature](../../features/sources_discovery/web_clipper.feature) |
 | [test_web_discovery_pruning.py](test_web_discovery_pruning.py) | [web_discovery_pruning.feature](../../features/sources_discovery/web_discovery_pruning.feature) |

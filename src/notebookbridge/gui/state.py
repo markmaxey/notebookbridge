@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import traceback
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -9,8 +10,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
 from notebookbridge.adapters.atomic_json_state import AtomicJsonStateRepository
+from notebookbridge.adapters.watchlist_store import AtomicWatchlistRepository
 from notebookbridge.domain.exceptions import DomainError
 from notebookbridge.domain.state import IngestionState
+from notebookbridge.domain.watchlist import WatchlistEntry, WatchlistSourceKind
 from notebookbridge.services.consolidation import ConsolidationMode
 from notebookbridge.utils.diagnostics import sanitize_pii
 
@@ -185,11 +188,69 @@ class GuiWorkspaceState:
         self.downloads_dir = Path(self.downloads_dir).expanduser()
 
     def sync_state_dir(self, new_dir: Path | str) -> None:
-        """Update state_dir and reload ingestion_state from state.json atomically."""
+        """Update state_dir and reload ingestion_state and watchlist_entries atomically."""
         resolved = Path(new_dir).expanduser().resolve()
         self.state_dir = resolved
         repo = AtomicJsonStateRepository(resolved / "state.json")
         self.ingestion_state = repo.load()
+        watchlist_repo = AtomicWatchlistRepository(resolved / "watchlist.json")
+        self.watchlist_entries = [
+            {
+                "entry_id": entry.entry_id,
+                "target_uri": entry.target_uri,
+                "title": entry.title,
+                "interval_seconds": entry.interval_seconds,
+                "source_kind": entry.source_kind.value,
+                "enabled": entry.enabled,
+                "last_summary_path": entry.last_summary_path,
+            }
+            for entry in watchlist_repo.load_entries()
+        ]
+
+    def register_watchlist_entry(
+        self,
+        target_uri: str,
+        *,
+        interval_seconds: int = 3600,
+        title: str = "",
+        entry_id: str | None = None,
+        source_kind: str = "WEB_PAGE",
+    ) -> dict[str, Any]:
+        """Register a watchlist entry in GUI state and persist it atomically."""
+        e_id = entry_id or f"wl_{hashlib.sha256(target_uri.encode('utf-8')).hexdigest()[:12]}"
+        kind_enum = (
+            source_kind
+            if isinstance(source_kind, WatchlistSourceKind)
+            else WatchlistSourceKind(source_kind)
+        )
+        entry = WatchlistEntry(
+            entry_id=e_id,
+            target_uri=target_uri,
+            title=title or target_uri,
+            source_kind=kind_enum,
+            interval_seconds=interval_seconds,
+            enabled=True,
+        )
+        repo = AtomicWatchlistRepository(file_path=self.state_dir / "watchlist.json")
+        saved = repo.upsert_entry(entry)
+        entry_data: dict[str, Any] = {
+            "entry_id": saved.entry_id,
+            "target_uri": saved.target_uri,
+            "title": saved.title,
+            "interval_seconds": saved.interval_seconds,
+            "source_kind": saved.source_kind.value,
+            "enabled": saved.enabled,
+            "last_summary_path": saved.last_summary_path,
+        }
+        existing = next(
+            (e for e in self.watchlist_entries if e.get("entry_id") == e_id),
+            None,
+        )
+        if existing:
+            existing.update(entry_data)
+        else:
+            self.watchlist_entries.append(entry_data)
+        return entry_data
 
     def merge_candidates(self, items: list[dict[str, Any]]) -> int:
         """Merge candidate source items into candidate_sources without URI/ID duplicates."""

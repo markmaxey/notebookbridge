@@ -1119,3 +1119,35 @@ This archive preserves the full Feature tables, Acceptance Criteria, Git tags, c
     - `Scenario: Stage C workflow documentation mandates a Docs-Only Review PR before Stage D implementation`
     - `Scenario: Docs-Only Review PR artifact bundle passes offline CI doc, TOC, Mermaid, and Planned-feature checks`
     - `Scenario: Small fix branches without architecture or new feature additions are exempt from Docs-Only PR gating`
+
+
+---
+
+### Capability 27: Periodic Source Monitoring, Change Diff Engine & NotebookLM Summarization (v3.5.0 Completed)
+*Depends on Capability 1 [Playwright](https://playwright.dev) gateway, Capability 3 `TrayScheduler`, Capability 9–13 deduplication/hash state, and Capability 26 production GUI gateway wiring.*
+- **Capability AC:** *Users can register a persistent watchlist of web pages, RSS/Atom feeds, media channels, local directories, and cloud folders for periodic background monitoring; accurately detect newly added, modified, and removed content via SHA-256 + HTTP conditional checks and structural diffing without skipping changed URLs; upload delta/diff bundles to target notebooks; and automatically generate and archive NotebookLM "What's New" summaries via Playwright with Tray and Webhook notifications.*
+
+| Rank | Feature | Feature AC | Gherkin Feature File(s) | CoD | Job Size | WSJF | Status |
+| :---: | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
+| **27.1** | **Source Watchlist Scheduler & Conditional Change-Detection Engine ([tray_scheduler.py](../../../src/notebookbridge/adapters/tray_scheduler.py), [deduplication_service.py](../../../src/notebookbridge/services/deduplication_service.py), [watchlist_monitor.py](../../../src/notebookbridge/services/watchlist_monitor.py), [watchlist_store.py](../../../src/notebookbridge/adapters/watchlist_store.py))** | Persists monitored source watchlists and polling intervals, updates `DeduplicationService` & `PipelineCoordinator` so unchanged hashes are skipped while modified payloads at an existing URL are detected via SHA-256 + `ETag`/`Last-Modified`, and runs continuous monitoring cycles in `TrayScheduler` + GUI/CLI. | [source_watchlist_change_detection.feature](../../../tests/features/sources_discovery/source_watchlist_change_detection.feature) | 38 | 2 | **19.00** | Completed (`feat/cap27-watchlist-diff-summarization`) |
+| **27.2** | **Content Diff Analyzer & Delta Digest Packaging ([diff_analyzer.py](../../../src/notebookbridge/services/diff_analyzer.py))** | Computes structured line/section-level `difflib` deltas (`added`, `modified`, `removed`) between prior baseline snapshots and newly fetched payloads, packaging focused "What's New" delta `ConsolidatedSource` bundles for NotebookLM and local [Obsidian](https://obsidian.md) archives. | [content_diff_delta_packaging.feature](../../../tests/features/processing_targets/content_diff_delta_packaging.feature) | 36 | 2 | **18.00** | Completed (`feat/cap27-watchlist-diff-summarization`) |
+| **27.3** | **NotebookLM Change Summarization Gateway & Multi-Channel Alerts ([playwright_gateway.py](../../../src/notebookbridge/adapters/playwright_gateway.py))** | Extends `NotebookLMGateway` via `SummarizationGatewayProtocol` and `PlaywrightNotebookLMGateway.summarize_changes()` (resilient fallback selectors querying NotebookLM chat / Briefing Doc on new/updated diffs), archives Markdown "What's New" summaries locally, and dispatches Tray notifications & HMAC Webhook alerts via CLI and GUI. | [notebooklm_change_summarization.feature](../../../tests/features/processing_targets/notebooklm_change_summarization.feature) | 36 | 3 | **12.00** | Completed (`feat/cap27-watchlist-diff-summarization`) |
+
+#### Gherkin Traceability Matrix
+- **Feature 27.1: Source Watchlist Scheduler & Conditional Change-Detection Engine ([tray_scheduler.py](../../../src/notebookbridge/adapters/tray_scheduler.py), [deduplication_service.py](../../../src/notebookbridge/services/deduplication_service.py), [watchlist_monitor.py](../../../src/notebookbridge/services/watchlist_monitor.py))**
+  - **File:** [tests/features/sources_discovery/source_watchlist_change_detection.feature](../../../tests/features/sources_discovery/source_watchlist_change_detection.feature) (`Feature: 27.1 Source Watchlist Scheduler & Conditional Change-Detection Engine`)
+    - `Scenario: Registering monitored sources with polling schedule in persistent watchlist`
+    - `Scenario: Detecting modified content at an existing URL instead of skipping as duplicate`
+    - `Scenario: Skipping unchanged sources via SHA-256 hash and HTTP ETag conditional checks`
+    - `Scenario: Running continuous TrayScheduler monitoring cycle updates changed sources`
+- **Feature 27.2: Content Diff Analyzer & Delta Digest Packaging ([diff_analyzer.py](../../../src/notebookbridge/services/diff_analyzer.py))**
+  - **File:** [tests/features/processing_targets/content_diff_delta_packaging.feature](../../../tests/features/processing_targets/content_diff_delta_packaging.feature) (`Feature: 27.2 Content Diff Analyzer & Delta Digest Packaging`)
+    - `Scenario: Computing structured added, modified, and removed section diffs for updated sources`
+    - `Scenario: Packaging detected changes into a focused What's New delta bundle`
+    - `Scenario: Reporting zero changes when monitored sources match prior baseline`
+- **Feature 27.3: NotebookLM Change Summarization Gateway & Multi-Channel Alerts ([playwright_gateway.py](../../../src/notebookbridge/adapters/playwright_gateway.py))**
+  - **File:** [tests/features/processing_targets/notebooklm_change_summarization.feature](../../../tests/features/processing_targets/notebooklm_change_summarization.feature) (`Feature: 27.3 NotebookLM Change Summarization Gateway & Multi-Channel Alerts`)
+    - `Scenario: Requesting NotebookLM summary of new and updated source diffs via Playwright gateway`
+    - `Scenario: Triggering InterfaceDriftError with diagnostic DOM snapshot when summary selectors fail`
+    - `Scenario: Archiving generated What's New Markdown summary and dispatching Tray and Webhook notifications`
+    - `Scenario: Configuring watchlist monitoring and viewing change summaries in GUI and CLI`

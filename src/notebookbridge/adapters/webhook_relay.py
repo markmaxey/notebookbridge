@@ -223,6 +223,7 @@ class WebhookRelayHub:
             "X-Event-Type": event.event_type,
             "X-Event-ID": event.event_id,
             "X-Hub-Signature-256": f"sha256={signature}",
+            "X-NotebookBridge-Signature": f"sha256={signature}",
             **endpoint.headers,
         }
 

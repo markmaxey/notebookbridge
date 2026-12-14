@@ -650,25 +650,15 @@ class SourcesDiscoveryWorkspace(BaseWorkspace):
         entry_id: str | None = None,
         source_kind: str = "WEB_PAGE",
     ) -> dict[str, Any]:
-        """Register a new watchlist entry into GUI workspace state."""
-        e_id = entry_id or f"wl_{hashlib.sha256(target_uri.encode('utf-8')).hexdigest()[:12]}"
-        entry_data = {
-            "entry_id": e_id,
-            "target_uri": target_uri,
-            "title": title or target_uri,
-            "interval_seconds": interval_seconds,
-            "source_kind": source_kind,
-            "enabled": True,
-        }
-        existing = next(
-            (e for e in self.state.watchlist_entries if e.get("entry_id") == e_id),
-            None,
+        """Register a new watchlist entry into GUI workspace state and persistent store."""
+        entry_data = self.state.register_watchlist_entry(
+            target_uri,
+            interval_seconds=interval_seconds,
+            title=title,
+            entry_id=entry_id,
+            source_kind=source_kind,
         )
-        if existing:
-            existing.update(entry_data)
-        else:
-            self.state.watchlist_entries.append(entry_data)
-        self._watchlist_status = f"Added watchlist entry: {e_id}"
+        self._watchlist_status = f"Added watchlist entry: {entry_data['entry_id']}"
         return entry_data
 
     def _execute_crawl_job(self, params: _CrawlParams) -> list[SourceDocument]:

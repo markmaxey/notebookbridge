@@ -145,6 +145,17 @@ def then_categorize_sections_accurately(context: dict[str, Any]) -> None:
     assert len(new_delta.modified_sections) == 0
     assert len(new_delta.removed_sections) == 0
 
+    # Fenced code block comments must not be split as Markdown headings
+    fenced_delta = ContentDiffAnalyzer().compute_delta(
+        entry_id="fence-entry",
+        target_uri="https://example.com/fence",
+        title="Code Fence Spec",
+        baseline_text="# Guide\n```python\n# not a heading\nx = 1\n```\n",
+        current_text="# Guide\n```python\n# not a heading\nx = 2\n```\n",
+    )
+    assert [s.heading for s in fenced_delta.modified_sections] == ["Guide"]
+    assert not fenced_delta.added_sections
+
 
 # ---------------------------------------------------------------------------
 # Scenario 2: Packaging detected changes into a focused What's New delta bundle

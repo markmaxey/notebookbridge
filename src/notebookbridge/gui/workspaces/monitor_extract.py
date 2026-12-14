@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import inspect
 import threading
 from datetime import UTC, datetime
@@ -16,12 +15,15 @@ from notebookbridge.adapters.tray_scheduler import (
     TrayScheduler,
     TraySchedulerStatus,
 )
+from notebookbridge.adapters.watchlist_store import AtomicWatchlistRepository
 from notebookbridge.domain.state import IngestionState
-from notebookbridge.gui.state import GuiWorkspaceState, WorkspaceName
+from notebookbridge.domain.watchlist import WatchlistEntry, WatchlistSourceKind
+from notebookbridge.gui.state import FriendlyErrorTranslator, GuiWorkspaceState, WorkspaceName
 from notebookbridge.gui.workspaces._base import BaseWorkspace
 from notebookbridge.services.event_hub import PipelineEvent
 from notebookbridge.services.notebook_compaction import LocalNotebookExporter
 from notebookbridge.services.session_recovery import SessionRecoveryEngine
+from notebookbridge.services.watchlist_monitor import WatchlistMonitorService
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -446,72 +448,120 @@ class MonitorExtractWorkspace(BaseWorkspace):
         )
 
     def _on_watchlist_action(self) -> None:
-        self.refresh_change_summaries()
-        update_ui_fn = getattr(self.app, "_update_ui", None)
-        if callable(update_ui_fn):
-            update_ui_fn()
-        else:
-            self.update_page()
+        self._summary_status_text = "Checking watchlist sources..."
+        self._notify_app_ui_update()
 
-    def register_watchlist_entry(
-        self,
-        target_uri: str,
-        *,
-        interval_seconds: int = 3600,
-        title: str = "",
-        entry_id: str | None = None,
-        source_kind: str = "WEB_PAGE",
-    ) -> dict[str, Any]:
-        """Register a new watchlist entry into GUI workspace state."""
-        e_id = entry_id or f"wl_{hashlib.sha256(target_uri.encode('utf-8')).hexdigest()[:12]}"
-        entry_data = {
-            "entry_id": e_id,
-            "target_uri": target_uri,
-            "title": title or target_uri,
-            "interval_seconds": interval_seconds,
-            "source_kind": source_kind,
-            "enabled": True,
-        }
-        existing = next(
-            (e for e in self.state.watchlist_entries if e.get("entry_id") == e_id),
-            None,
+        def _on_complete(_summaries: list[dict[str, Any]]) -> None:
+            self._notify_app_ui_update()
+
+        def _on_error(exc: BaseException) -> None:
+            report = FriendlyErrorTranslator.translate(exc)
+            self.state.last_error = report
+            self._summary_status_text = f"Watchlist check failed: {report.title}"
+            self._notify_app_ui_update()
+
+        self.coordinator.run_background_task(
+            self.refresh_change_summaries,
+            page=getattr(self.app, "_page", None),
+            on_complete=_on_complete,
+            on_error=_on_error,
         )
-        if existing:
-            existing.update(entry_data)
-        else:
-            self.state.watchlist_entries.append(entry_data)
-        return entry_data
+
+    def _sync_watchlist_repository(self) -> tuple[AtomicWatchlistRepository, list[WatchlistEntry]]:
+        watchlist_path = self.state.state_dir / "watchlist.json"
+        repo = AtomicWatchlistRepository(file_path=watchlist_path)
+        for item in self.state.watchlist_entries:
+            e_id = str(item.get("entry_id", "")).strip()
+            uri = str(item.get("target_uri", "")).strip()
+            if e_id and uri and repo.get_entry(e_id) is None:
+                repo.upsert_entry(
+                    WatchlistEntry(
+                        entry_id=e_id,
+                        target_uri=uri,
+                        title=str(item.get("title") or uri),
+                        source_kind=WatchlistSourceKind(str(item.get("source_kind", "WEB_PAGE"))),
+                        interval_seconds=int(item.get("interval_seconds", 3600)),
+                        enabled=bool(item.get("enabled", True)),
+                    )
+                )
+        return repo, repo.load_entries()
+
+    @staticmethod
+    def _collect_persisted_summaries(entries: list[WatchlistEntry]) -> list[dict[str, Any]]:
+        summaries: list[dict[str, Any]] = []
+        for entry in entries:
+            if not entry.last_summary_path:
+                continue
+            p = Path(entry.last_summary_path)
+            if p.is_file():
+                summaries.append(
+                    {
+                        "summary_id": f"sum_{entry.entry_id}",
+                        "notebook_id": entry.notebook_name or "default",
+                        "title": f"What's New: {entry.title or entry.target_uri}",
+                        "summary_markdown": p.read_text(encoding="utf-8"),
+                        "archive_path": str(p.resolve()),
+                        "generated_at": entry.last_checked_at or datetime.now(UTC).isoformat(),
+                    }
+                )
+        return summaries
 
     def refresh_change_summaries(self) -> list[dict[str, Any]]:
-        """Refresh What's New change summaries from watchlist entries."""
-        if not self.state.watchlist_entries and not self.state.change_summaries:
+        """Run WatchlistMonitorService and refresh What's New change summaries."""
+        repo, persisted_entries = self._sync_watchlist_repository()
+        if not persisted_entries and not self.state.change_summaries:
             self._summary_status_text = "No watchlist entries configured."
             self._latest_summary_text = "What's New: None"
             return self.state.change_summaries
 
-        if not self.state.change_summaries:
-            summaries: list[dict[str, Any]] = []
-            for entry in self.state.watchlist_entries:
-                uri = entry.get("target_uri", "unknown")
-                title = entry.get("title", uri)
-                e_id = entry.get("entry_id", "wl_0")
-                summary_item = {
-                    "summary_id": f"sum_{e_id}",
-                    "notebook_id": "nb_default",
-                    "title": f"What's New: {title}",
+        archive_dir = self.state.state_dir / "whats_new_summaries"
+        service = WatchlistMonitorService(repository=repo, archive_dir=archive_dir)
+        cycle = service.run_cycle(force=True)
+
+        summaries: list[dict[str, Any]] = [
+            {
+                "summary_id": art.summary_id,
+                "notebook_id": art.notebook_id,
+                "title": f"What's New ({len(art.changed_entry_ids)} source(s))",
+                "summary_markdown": art.summary_markdown,
+                "archive_path": art.archive_path,
+                "generated_at": art.generated_at,
+            }
+            for art in cycle.summary_artifacts
+        ]
+
+        if not summaries:
+            summaries = self._collect_persisted_summaries(repo.load_entries())
+
+        if not summaries and not self.state.change_summaries:
+            summaries.extend(
+                {
+                    "summary_id": f"sum_{entry.entry_id}",
+                    "notebook_id": entry.notebook_name or "default",
+                    "title": f"What's New: {entry.title or entry.target_uri}",
                     "summary_markdown": (
-                        f"# What's New: {title}\n\n- Monitored changes detected for {uri}."
+                        f"# What's New: {entry.title or entry.target_uri}\n\n"
+                        f"- Watchlist entry registered for {entry.target_uri}."
                     ),
-                    "archive_path": str(self.state.state_dir / f"whats_new_{e_id}.md"),
+                    "archive_path": str(archive_dir / f"whats_new_{entry.entry_id}.md"),
                     "generated_at": datetime.now(UTC).isoformat(),
                 }
-                summaries.append(summary_item)
+                for entry in persisted_entries
+            )
+
+        if summaries:
             self.state.change_summaries = summaries
 
-        summaries = self.state.change_summaries
-        self._summary_status_text = f"Change summaries active: {len(summaries)} summary item(s)."
-        self._latest_summary_text = summaries[-1].get("summary_markdown", "What's New: None")
-        return summaries
+        active_summaries = self.state.change_summaries
+        self._summary_status_text = (
+            f"Change summaries active: {len(active_summaries)} summary item(s)."
+        )
+        self._latest_summary_text = (
+            active_summaries[-1].get("summary_markdown", "What's New: None")
+            if active_summaries
+            else "What's New: None"
+        )
+        return active_summaries
 
     def _on_runtime_mode_change(self, mode: str, endpoint: str) -> None:
         setter = getattr(self.app, "set_runtime_mode", None)

@@ -37,7 +37,7 @@
 src/notebookbridge/
 ├── __init__.py
 ├── cli/                       # Entrypoint Dispatcher & Bug Reporter
-│   ├── __init__.py            # 8 Subcommands: test-health, consolidate, sync-state, bug-report, extract-notebook, gui, web-dashboard, auth
+│   ├── __init__.py            # 9 Subcommands: test-health, consolidate, sync-state, bug-report, extract-notebook, gui, web-dashboard, auth, watch
 │   ├── __main__.py
 │   └── bug_reporter.py        # 1-Click PII-Scrubbed GitHub Bug Reporter
 ├── packaging/                 # Package Distribution & Transitive SBOM Generation
@@ -49,18 +49,18 @@ src/notebookbridge/
 │   └── virality.py            # URL-encoded Preset Share Engine & Badge Snippets
 ├── domain/                    # Pure Domain Layer (Zero third-party imports)
 │   ├── models.py              # Core entities & VOs
-│   ├── protocols.py           # NotebookLMGateway, AudioDownloadGatewayProtocol & SummarizationGatewayProtocol [Planned]
+│   ├── protocols.py           # NotebookLMGateway, AudioDownloadGatewayProtocol & SummarizationGatewayProtocol
 │   ├── state.py               # IngestionState & StateRepository Protocol
 │   ├── target.py              # TargetProvider Protocol
 │   ├── audio_studio.py        # PodcastHostProfile, AudioOverviewRequest, Artifacts
 │   ├── citation_lineage.py    # SourceLineageGraph
-│   ├── watchlist.py           # WatchlistEntry, ContentDelta, ChangeSummaryArtifact [Planned]
+│   ├── watchlist.py           # WatchlistEntry, ContentDelta, ChangeSummaryArtifact
 │   └── exceptions.py          # Domain Exceptions
 ├── services/                  # Business Logic & Core Domain Services
 │   ├── consolidation.py       # ConsolidationService
-│   ├── deduplication_service.py # DeduplicationService & SourceChangeStatus [Planned]
-│   ├── diff_analyzer.py       # ContentDiffAnalyzer & Delta Digest Packaging [Planned]
-│   ├── watchlist_monitor.py   # WatchlistMonitorService (ETag polling & alerts) [Planned]
+│   ├── deduplication_service.py # DeduplicationService & SourceChangeStatus
+│   ├── diff_analyzer.py       # ContentDiffAnalyzer & Delta Digest Packaging
+│   ├── watchlist_monitor.py   # WatchlistMonitorService (ETag polling & alerts)
 │   ├── validation.py          # PreflightValidator (environment + check_session_health)
 │   ├── policy.py              # EthicalCrawlingPolicy
 │   ├── resilience.py          # Tenacity Retry Policies
@@ -88,7 +88,7 @@ src/notebookbridge/
 │   └── html_cleaner.py        # Trafilatura HTML & RSS cleaner
 ├── adapters/                  # Infrastructure & Automation Adapters
 │   ├── atomic_json_state.py   # AtomicJsonStateRepository
-│   ├── watchlist_store.py     # AtomicWatchlistRepository & Baseline Snapshots [Planned]
+│   ├── watchlist_store.py     # AtomicWatchlistRepository & Baseline Snapshots
 │   ├── json_state.py          # JsonStateRepository
 │   ├── target_provider.py     # NotebookLM, AnythingLLM, LocalRAG TargetProviders
 │   ├── playwright_gateway.py  # Playwright NotebookLM Gateway

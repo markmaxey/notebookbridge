@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Table of Contents
 
+- [[3.5.0] - 2026-12-14](#350---2026-12-14)
 - [[3.4.1] - 2026-12-14](#341---2026-12-14)
 - [[3.4.0] - 2026-12-13](#340---2026-12-13)
 - [[3.3.0] - 2026-12-13](#330---2026-12-13)
@@ -32,6 +33,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [[1.0.0] - 2026-12-09](#100---2026-12-09)
 
 ---
+
+## [3.5.0] - 2026-12-14
+
+### Added
+- **Periodic Source Monitoring, Change Diff Engine & NotebookLM Summarization (Capability 27)**:
+  - **Source Watchlist Scheduler & Conditional Change-Detection Engine (Feature 27.1):** Added `src/notebookbridge/domain/watchlist.py` (`WatchlistEntry`, `WatchlistSourceKind`, `SourceChangeStatus`, `ContentDelta`, `SectionDiff`, `ChangeSummaryArtifact`), `AtomicWatchlistRepository` (`src/notebookbridge/adapters/watchlist_store.py` with `RLock` + atomic `watchlist.json` and `snapshots/<entry_id>.txt` persistence), `DeduplicationService.classify_source_change()` + `allow_url_update=True` mode (`src/notebookbridge/services/deduplication_service.py`), and `WatchlistMonitorService` (`src/notebookbridge/services/watchlist_monitor.py`) supporting conditional HTTP `ETag`/`Last-Modified` (`304 Not Modified`), SHA-256 baseline checks, local directory monitoring, and `TrayScheduler` background cycles honoring per-entry `interval_seconds`.
+  - **Content Diff Analyzer & Delta Digest Packaging (Feature 27.2):** Added `ContentDiffAnalyzer` (`src/notebookbridge/services/diff_analyzer.py`) computing fence-aware Markdown section diffs (`added`, `modified`, `removed`) and `difflib.unified_diff` outputs under a `max_diff_lines` CPU guard, plus `package_delta_bundles()` producing focused `"What's New"` `ConsolidatedSource` bundles with valid SHA-256 `ContentHash` digests.
+  - **NotebookLM Change Summarization Gateway & Multi-Channel Alerts (Feature 27.3):** Added `SummarizationGatewayProtocol` (`src/notebookbridge/domain/protocols.py`), `PlaywrightNotebookLMGateway.summarize_changes()` with condition-based output waiting and `summarize_chat`/`summary_output` `InterfaceDriftError` fallback chains (`src/notebookbridge/adapters/playwright_gateway.py`), atomic Markdown `"What's New"` archival, `SystemTrayAdapter` + HMAC-signed `WebhookRelayHub` alerts (`X-Hub-Signature-256` and `X-NotebookBridge-Signature`), the 9th CLI subcommand `notebookbridge watch` (`src/notebookbridge/cli/__init__.py`), and persistent GUI Watchlist & `"What's New"` Summary controls (`SourcesDiscoveryWorkspace`, `MonitorExtractWorkspace`, `GuiWorkspaceState`).
 
 ## [3.4.1] - 2026-12-14
 

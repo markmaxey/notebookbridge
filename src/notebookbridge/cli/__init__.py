@@ -417,7 +417,7 @@ def _run_watch_poll(
         f"unchanged={len(result.unchanged_entry_ids)}, "
         f"errors={len(result.error_entry_ids)}"
     )
-    if (args.summarize or args.archive_dir) and result.changed_outcomes:
+    if args.summarize and result.changed_outcomes:
         summaries = (
             list(result.summary_artifacts)
             if result.summary_artifacts
@@ -448,7 +448,7 @@ def handle_watch(args: argparse.Namespace) -> int:  # noqa: C901
 
         service = WatchlistMonitorService(
             repository=repo,
-            archive_dir=args.archive_dir,
+            archive_dir=args.archive_dir if args.summarize else None,
             webhook_hub=webhook_hub,
         )
 

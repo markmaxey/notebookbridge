@@ -12,7 +12,7 @@ The Process View captures the dynamic runtime behavior of the [src/notebookbridg
 - [6. Ethical Crawling Policy & Fault Tolerance Flow](#6-ethical-crawling-policy--fault-tolerance-flow)
 - [7. Event-Loop-Safe Flet GUI Execution, Global Error Sync & `REMOTE_SERVER` Dispatch (Cap 25 & 26)](#7-event-loop-safe-flet-gui-execution-global-error-sync--remote_server-dispatch-cap-25--26)
 - [8. Per-Session Flet Web Isolation & Spawn Parity (Capability 28)](#8-per-session-flet-web-isolation--spawn-parity-capability-28)
-- [9. Watchlist Conditional Change-Detection & Summarization Flow (Capability 27) `[Planned]`](#9-watchlist-conditional-change-detection--summarization-flow-capability-27-planned)
+- [9. Watchlist Conditional Change-Detection & Summarization Flow (Capability 27)](#9-watchlist-conditional-change-detection--summarization-flow-capability-27)
 
 ## 1. Document Ingestion & Synchronization State Transitions
 
@@ -280,7 +280,7 @@ sequenceDiagram
 
 ---
 
-## 9. Watchlist Conditional Change-Detection & Summarization Flow (Capability 27) `[Planned]`
+## 9. Watchlist Conditional Change-Detection & Summarization Flow (Capability 27)
 
 `WatchlistMonitorService` runs on `TrayScheduler` ticks or CLI/GUI requests, checks `ETag` / `Last-Modified` and SHA-256 hashes, computes `ContentDelta` via `ContentDiffAnalyzer`, uploads `"What's New"` bundles, invokes `PlaywrightNotebookLMGateway.summarize_changes()`, archives Markdown summaries, and dispatches Tray + HMAC Webhook alerts.
 

@@ -11,6 +11,7 @@ Boilerplate scrubbing, deduplication, bundling, pruning, compaction, clustering,
 | [test_boilerplate_filter.py](test_boilerplate_filter.py) | [boilerplate_filter.feature](../../features/processing_targets/boilerplate_filter.feature) |
 | [test_bundle_optimizer.py](test_bundle_optimizer.py) | [bundle_optimizer.feature](../../features/processing_targets/bundle_optimizer.feature) |
 | [test_consolidation_modes.py](test_consolidation_modes.py) | [consolidation_modes.feature](../../features/processing_targets/consolidation_modes.feature) |
+| [test_content_diff_delta_packaging.py](test_content_diff_delta_packaging.py) | [content_diff_delta_packaging.feature](../../features/processing_targets/content_diff_delta_packaging.feature) |
 | [test_deduplication_service.py](test_deduplication_service.py) | [deduplication_service.feature](../../features/processing_targets/deduplication_service.feature) |
 | [test_external_interface_insulation.py](test_external_interface_insulation.py) | [external_interface_insulation.feature](../../features/processing_targets/external_interface_insulation.feature) |
 | [test_gateway_protocol.py](test_gateway_protocol.py) | [gateway_protocol.feature](../../features/processing_targets/gateway_protocol.feature) |
@@ -20,6 +21,7 @@ Boilerplate scrubbing, deduplication, bundling, pruning, compaction, clustering,
 | [test_non_notebooklm_contract_mocks.py](test_non_notebooklm_contract_mocks.py) | [non_notebooklm_contract_mocks.feature](../../features/processing_targets/non_notebooklm_contract_mocks.feature) |
 | [test_notebook_compaction.py](test_notebook_compaction.py) | [notebook_compaction.feature](../../features/processing_targets/notebook_compaction.feature) |
 | [test_notebook_consolidation.py](test_notebook_consolidation.py) | [notebook_consolidation.feature](../../features/processing_targets/notebook_consolidation.feature) |
+| [test_notebooklm_change_summarization.py](test_notebooklm_change_summarization.py) | [notebooklm_change_summarization.feature](../../features/processing_targets/notebooklm_change_summarization.feature) |
 | [test_obsidian_exporter.py](test_obsidian_exporter.py) | [obsidian_exporter.feature](../../features/processing_targets/obsidian_exporter.feature) |
 | [test_parallel_extraction_engine.py](test_parallel_extraction_engine.py) | [parallel_extraction_engine.feature](../../features/processing_targets/parallel_extraction_engine.feature) |
 | [test_payload_cache_index.py](test_payload_cache_index.py) | [payload_cache_index.feature](../../features/processing_targets/payload_cache_index.feature) |

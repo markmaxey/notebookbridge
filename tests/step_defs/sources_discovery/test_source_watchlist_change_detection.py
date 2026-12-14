@@ -360,8 +360,22 @@ def then_service_updates_baseline_and_records_cycle(context: dict[str, Any]) -> 
     assert updated_entry is not None
     assert updated_entry.last_content_hash == new_hash
 
+    # Verify subsequent scheduler tick honors per-entry interval_seconds (force=False)
+    scheduler: TrayScheduler = context["scheduler"]
+    assert scheduler.trigger_now() is True
+    assert service.last_cycle_result is not None
+    assert service.last_cycle_result.checked_count == 0
+
     stored_baseline = repo.load_baseline(entry_id)
     assert stored_baseline == new_content
+
+    # Also verify MEDIA_CHANNEL scheme validation rejects file:// URIs
+    with pytest.raises(ValidationError):
+        service.register_entry(
+            target_uri="file:///tmp/channel",
+            title="Invalid Channel",
+            source_kind=WatchlistSourceKind.MEDIA_CHANNEL,
+        )
 
     # Also verify local directory lifecycle (NEW -> UNCHANGED -> MODIFIED) and empty-dir ERROR
     docs_dir = repo.file_path.parent / "local_docs_cycle"
