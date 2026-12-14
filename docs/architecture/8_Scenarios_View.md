@@ -79,6 +79,10 @@ flowchart TB
         F263["26.3 Real pip-audit/bandit & Live Probes"]
         F264["26.4 Transitive uv.lock SBOM"]
         F265["26.5 Affinity Docs, SemVer & Atlas"]
+        F291["29.1 Folder READMEs, TOCs & Links [Planned]"]
+        F292["29.2 9-Domain Gherkin & Drift Guard [Planned]"]
+        F293["29.3 Traceability Atlas [Planned]"]
+        F294["29.4 Docs-Only PR Review Gate [Planned]"]
     end
 
     AffinitySetup --> AffinitySources
@@ -184,7 +188,7 @@ sequenceDiagram
     participant CLI as notebookbridge CLI / GUI
     participant Parser as CompositeDocumentParser
     participant CS as ConsolidationService
-    participant Web as WebDashboard (/api/v1/jobs/ingest)
+    participant Web as WebDashboard
     participant Target as TargetProvider
 
     Operator->>CLI: notebookbridge consolidate / Execute Ingestion Job
@@ -235,8 +239,8 @@ sequenceDiagram
     actor Maintainer as Maintainer / CI Matrix
     participant Gate as scripts/validate_all.sh & CI
     participant Sec as CISecurityGate
-    participant CVE as CVEAuditService (pip-audit)
-    participant AST as ASTSecurityService + bandit
+    participant CVE as CVEAuditService
+    participant AST as ASTSecurityService / bandit
     participant SBOM as SPDXSBOMGenerator
 
     Maintainer->>Gate: ./scripts/validate_all.sh
@@ -260,3 +264,6 @@ sequenceDiagram
 | **Code Formatting & Linting (`ruff`)** | 0 lint/format violations | `uv run ruff check . && uv run ruff format --check .` |
 | **Security Vulnerability Gate** | 0 un-remediated high CVEs or AST flaws | `CISecurityGate.run_project_security_scan()` |
 | **Mermaid Diagram Syntax** | 0 parse errors | `validate-mermaid docs/architecture/*.md` |
+| **Folder READMEs, TOCs & 3rd-Party Links `[Planned]`** | 100% tracked folders indexed; active docs `>= 80` lines / `>= 4` headings have TOC | `scripts/verify_docs_integrity.py` (Cap 29.1) |
+| **Gherkin 9-Domain Parity & Drift Guard `[Planned]`** | 0 root `.feature` / `test_*.py` files; 1:1 domain parity (`Planned` exempted) | `scripts/verify_docs_integrity.py` (Cap 29.2) |
+| **Capability -> Feature -> Gherkin Traceability `[Planned]`** | 100% Cap 0–29 mapping verified in `tests/features/README.md` | `scripts/verify_docs_integrity.py` (Cap 29.3) |

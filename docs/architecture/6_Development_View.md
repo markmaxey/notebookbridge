@@ -94,11 +94,12 @@ The project uses modern Python tooling exclusively (`uv`, `ty`, `ruff`, `pytest-
 flowchart LR
     subgraph DeveloperWorkspace ["Developer Local Environment"]
         CODE_EDIT["Source Code Edits<br/>(src/notebookbridge/)"]
-        FEATURE_EDIT["Gherkin Feature Edits<br/>(tests/features/*.feature)"]
+        FEATURE_EDIT["Gherkin Feature Edits<br/>(tests/features/<domain>/*.feature)"]
     end
 
     subgraph VerificationGate ["Unified Local Validation Gate (scripts/validate_all.sh)"]
         SYNC_DEPS["1. uv sync --all-groups & sync_version.py (SemVer 2.0.0)"]
+        DOCS_INT["1.6. verify_docs_integrity.py [Planned]<br/>(READMEs, TOCs, 3rd-Party, Traceability, Mermaid)"]
         RUFF_LINT["2. uv run ruff check . & ruff format --check ."]
         TY_CHECK["3. uv run ty check"]
         PYTEST["4. uv run pytest (Gherkin BDD + >=80% cov)"]
@@ -131,4 +132,6 @@ Dependencies are managed exclusively via `uv` (`uv add`, `uv sync --all-groups`,
 
 ## 5. 100% Gherkin BDD Testing Architecture
 
-Per [AGENTS.md](../../AGENTS.md), 100% of test suites use Behavior-Driven Development (`tests/features/*.feature` + `pytest-bdd` `@scenario` step definitions in [tests/step_defs/](../../tests/step_defs/) and [tests/e2e/](../../tests/e2e/)). Capability 26 Feature 26.2 migrated all remaining 53 plain `def test_*` functions across 23 files and enforces zero non-`@scenario` `test_*` functions via the AST compliance gate in [tests/step_defs/test_82_bdd_compliance_cross_platform_gui_e2e.py](../../tests/step_defs/test_82_bdd_compliance_cross_platform_gui_e2e.py).
+Per [AGENTS.md](../../AGENTS.md) and [ADR 0015](../adr/0015-docs-navigation-gherkin-taxonomy-and-pr-review-gate.md), 100% of test suites use Behavior-Driven Development (`tests/features/*.feature` + `pytest-bdd` `@scenario` step definitions in [tests/step_defs/](../../tests/step_defs/) and [tests/e2e/](../../tests/e2e/)). Capability 26 Feature 26.2 migrated all remaining 53 plain `def test_*` functions across 23 files and enforces zero non-`@scenario` `test_*` functions via the AST compliance gate in [tests/step_defs/test_82_bdd_compliance_cross_platform_gui_e2e.py](../../tests/step_defs/test_82_bdd_compliance_cross_platform_gui_e2e.py).
+
+`[Planned — Capability 29]` All `.feature` files and step-definition modules are migrating into 9 canonical domain subfolders (`core_domain`, `setup_presets`, `sources_discovery`, `processing_targets`, `audio_studio`, `monitoring_diagnostics`, `security_resilience`, `e2e`, `packaging_ci`) with strict 1:1 `test_<topic>.py` parity and offline drift verification in `scripts/verify_docs_integrity.py`.
