@@ -45,6 +45,11 @@ jobs:
       - name: Run Pytest Test Suite
         run: |
           uv run pytest -v --tb=long -rA | tee pytest-output.log
+      - name: Report Pytest Failures
+        if: failure()
+        run: |
+          echo "=== PYTEST SHORT SUMMARY INFO ==="
+          grep -A 30 "short test summary info" pytest-output.log || tail -n 50 pytest-output.log
       - name: Upload Test Results Artifact
         if: always()
         uses: actions/upload-artifact@v4
