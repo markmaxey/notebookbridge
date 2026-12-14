@@ -17,6 +17,9 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - name: Install uv
@@ -33,12 +36,14 @@ jobs:
       - name: Install Playwright Browsers (Non-Linux)
         if: runner.os != 'Linux'
         run: uv run playwright install chromium
-      - name: Run Quality Gates
-        run: |
-          uv run ruff check .
-          uv run ruff format --check .
-          uv run ty check
-          uv run pytest
+      - name: Run Ruff Linter
+        run: uv run ruff check .
+      - name: Run Ruff Formatter Check
+        run: uv run ruff format --check .
+      - name: Run Type Checker (ty)
+        run: uv run ty check
+      - name: Run Pytest Test Suite
+        run: uv run pytest -v --tb=short
       - name: Run CI Security Vulnerability Gate
         run: |
           uv run python -c "from notebookbridge.services.ci_security_gate import CISecurityGate; gate = CISecurityGate(); report = gate.run_project_security_scan(offline_cve_warn_only=False); print(report.metrics); (print(report.remediation_log) if (not report.passed or '[WARNING]' in report.remediation_log) else None); exit(report.exit_code)"
@@ -51,6 +56,9 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - name: Install uv
