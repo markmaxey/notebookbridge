@@ -6,9 +6,10 @@ import importlib
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import flet as ft
+from flet.controls.context import _context_page
 
 from notebookbridge.adapters.atomic_json_state import AtomicJsonStateRepository
 from notebookbridge.cli.bug_reporter import GitHubBugReporter
@@ -24,6 +25,7 @@ from notebookbridge.utils.diagnostics import DiagnosticExporter, sanitize_pii
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from contextvars import ContextVar
 
 
 @dataclass
@@ -831,11 +833,19 @@ class StateDiagnosticsWorkspace(BaseWorkspace):
     def _ensure_url_launcher(self, page: ft.Page | None) -> ft.UrlLauncher | None:
         if page is None:
             return None
-        existing = next((svc for svc in page.services if isinstance(svc, ft.UrlLauncher)), None)
-        if existing is not None:
-            return existing
-        launcher = ft.UrlLauncher()
-        page.services.append(launcher)
+        services = getattr(page, "services", None)
+        if isinstance(services, list):
+            existing = next((svc for svc in services if isinstance(svc, ft.UrlLauncher)), None)
+            if existing is not None:
+                return existing
+        context_page_var = cast("ContextVar[ft.Page | None]", _context_page)
+        token = context_page_var.set(page)
+        try:
+            launcher = ft.UrlLauncher()
+        finally:
+            context_page_var.reset(token)
+        if isinstance(services, list) and launcher not in services:
+            services.append(launcher)
         return launcher
 
     def _run_session_health_action(

@@ -1,4 +1,5 @@
 import shutil
+from pathlib import Path
 from typing import Any, NamedTuple
 
 import pytest
@@ -97,3 +98,14 @@ def when_init_invalid_threshold(context: dict[str, Any]) -> None:
 def then_validation_error_raised(context: dict[str, Any]) -> None:
     assert "exception" in context
     assert isinstance(context["exception"], ValidationError)
+
+
+@given("a not-yet-created target state directory path")
+def given_nonexistent_target_dir(context: dict[str, Any], tmp_path: Path) -> None:
+    context["target_dir"] = tmp_path / "fresh_install" / "nested" / "state"
+
+
+@when("PreflightValidator checks environment health for the target directory")
+def when_check_environment_health_for_target(context: dict[str, Any]) -> None:
+    validator = PreflightValidator(min_disk_gb=0.001)
+    context["result"] = validator.check_environment_health(path=context["target_dir"])

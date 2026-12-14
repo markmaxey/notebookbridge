@@ -60,6 +60,8 @@ test = [
     "pytest>=9.2.0",
     "pytest-bdd>=9.0.1",
     "pytest-cov>=7.1.0",
+    "pytest-randomly>=5.1.0",
+    "pytest-repeat>=0.9.4",
     "pytest-xdist>=3.6.0",
 ]
 

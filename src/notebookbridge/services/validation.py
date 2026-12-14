@@ -146,8 +146,11 @@ class PreflightValidator:
         warnings: list[str] = []
 
         target_path = Path(path).resolve()
+        probe_path = target_path
+        while not probe_path.exists() and probe_path.parent != probe_path:
+            probe_path = probe_path.parent
         try:
-            usage = shutil.disk_usage(target_path)
+            usage = shutil.disk_usage(probe_path)
             free_gb = usage.free / (1024**3)
             total_gb = usage.total / (1024**3)
         except OSError as exc:

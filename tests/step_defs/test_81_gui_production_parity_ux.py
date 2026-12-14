@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import gc
 import http.server
 import importlib
 import inspect
@@ -16,6 +17,7 @@ from typing import TYPE_CHECKING, Any, cast
 import flet as ft
 import httpx
 from fastapi.testclient import TestClient
+from flet.controls.context import _context_page
 from flet.messaging.connection import Connection
 from flet.messaging.session import Session
 from flet.pubsub import PubSubHub
@@ -1766,3 +1768,67 @@ def then_verify_file_picker_populated_paths(picker_context: dict[str, Any]) -> N
     assert "FletUnsupportedPlatformException" in app.workspace_state.last_error.technical_summary
     assert app._error_banner_container is not None  # noqa: SLF001
     assert app._error_banner_container.visible is True  # noqa: SLF001
+
+
+# --- Scenario 6: UrlLauncher Context Isolation Against Destroyed Sessions ---
+
+
+@scenario(
+    "../features/81_gui_production_parity_ux.feature",
+    "Binding UrlLauncher service safely when Flet context holds a destroyed session page",
+)
+def test_url_launcher_isolates_from_destroyed_context_session() -> None:
+    """BDD Scenario 6: UrlLauncher service binds to the target page despite stale _context_page."""
+
+
+@given(
+    "Flet context_page still references a garbage-collected destroyed Session page",
+    target_fixture="stale_context_state",
+)
+def given_stale_destroyed_flet_context_page(tmp_path: Path) -> Any:
+    def _create_and_destroy_page() -> ft.Page:
+        sess, stale_page, _conn = _create_real_flet_session()
+        assert sess.get_page_patch() is not None
+        return stale_page
+
+    stale_page = _create_and_destroy_page()
+    gc.collect()
+    token = _context_page.set(stale_page)
+    try:
+        yield {"tmp_path": tmp_path, "stale_page": stale_page}
+    finally:
+        _context_page.reset(token)
+
+
+@when("building StateDiagnosticsWorkspace on a fresh active Flet Session page")
+def when_building_state_diagnostics_with_stale_context(
+    stale_context_state: dict[str, Any],
+) -> None:
+    tmp_path: Path = stale_context_state["tmp_path"]
+    state_dir = tmp_path / "fresh_state"
+    downloads_dir = tmp_path / "fresh_downloads"
+    state_dir.mkdir(parents=True, exist_ok=True)
+    downloads_dir.mkdir(parents=True, exist_ok=True)
+
+    app = _HostAppStub(state_dir=state_dir, downloads_dir=downloads_dir)
+    sess, fresh_page, _conn = _create_real_flet_session()
+    app._page = fresh_page  # noqa: SLF001
+    workspace = StateDiagnosticsWorkspace(app)
+    root = workspace.build()
+
+    stale_context_state["sess"] = sess
+    stale_context_state["fresh_page"] = fresh_page
+    stale_context_state["root"] = root
+
+
+@then(
+    "UrlLauncher should attach to the fresh active page without raising "
+    "a destroyed session RuntimeError"
+)
+def then_url_launcher_attached_to_fresh_page(stale_context_state: dict[str, Any]) -> None:
+    fresh_page: ft.Page = stale_context_state["fresh_page"]
+    stale_page: ft.Page = stale_context_state["stale_page"]
+    assert stale_context_state["root"] is not None
+    launchers = [svc for svc in fresh_page.services if isinstance(svc, ft.UrlLauncher)]
+    assert len(launchers) == 1
+    assert _context_page.get() is stale_page

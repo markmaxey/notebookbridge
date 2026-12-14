@@ -13,14 +13,13 @@ jobs:
     name: Build Standalone Binary (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
         include:
           - os: ubuntu-latest
             asset_name: notebookbridge-linux-x86_64
           - os: windows-latest
             asset_name: notebookbridge-windows-x86_64.exe
-          - os: macos-latest
-            asset_name: notebookbridge-macos-x86_64
     steps:
       - uses: actions/checkout@v4
       - name: Install uv
@@ -48,6 +47,33 @@ jobs:
           name: binary-${{ matrix.os }}
           path: release_assets/*
 
+  build-macos-executable:
+    name: Build Standalone Binary (macos-latest, Best-Effort)
+    continue-on-error: true
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Set up Python
+        run: uv python install
+      - name: Install dependencies
+        run: uv sync --all-groups
+      - name: Build PyInstaller Binary
+        run: uv run pyinstaller packaging/notebookbridge.spec --noconfirm --clean
+      - name: Rename Executable for Release Asset
+        shell: bash
+        run: |
+          mkdir -p release_assets
+          cp dist/notebookbridge release_assets/notebookbridge-macos-x86_64
+      - name: Upload Executable Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: binary-macos-latest
+          path: release_assets/*
+
   build-package:
     name: Build Python Wheel, Packages & SBOM
     runs-on: ubuntu-latest
@@ -73,7 +99,8 @@ jobs:
 
   publish-release:
     name: Create & Publish GitHub Release
-    needs: [build-executables, build-package]
+    needs: [build-executables, build-macos-executable, build-package]
+    if: ${{ needs.build-executables.result == 'success' && needs.build-package.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

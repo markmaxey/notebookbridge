@@ -164,3 +164,21 @@ def then_report_extraction_error(context: dict[str, Any], caplog: pytest.LogCapt
     assert isinstance(error, MediaExtractionError)
     assert "unaccessible" in str(error).lower() or "failed" in str(error).lower()
     assert "Audio download failed" in caplog.text
+
+
+@given(
+    "a localhost podcast episode URL on ephemeral port 34043",
+    target_fixture="context",
+)
+def given_localhost_url_with_404_port(tmp_path: pathlib.Path) -> dict[str, Any]:
+    downloads_dir = tmp_path / "downloads"
+    stt_engine = MockSTTEngine()
+    pipeline = AudioSTTFallbackPipeline(stt_engine=stt_engine, downloader=mock_downloader)
+    return {
+        "media_url": "http://127.0.0.1:34043/audio/ep_stt.mp3",
+        "downloads_dir": downloads_dir,
+        "stt_engine": stt_engine,
+        "pipeline": pipeline,
+        "result": None,
+        "error": None,
+    }

@@ -640,7 +640,11 @@ def when_invoke_media_pruning_compaction_and_studio(context: dict[str, Any]) -> 
     _set_textfield(page, "Title Filter Pattern (regex)", "")
     _set_checkbox(page, "Enable Local Audio STT Fallback", value=True)
     _click_button(page, "Expand & Extract Media")
-    assert len(app.workspace_state.extracted_documents) == 3
+    assert len(app.workspace_state.extracted_documents) == 3, (
+        f"Expected 3 extracted documents after media expansion, "
+        f"got {len(app.workspace_state.extracted_documents)}; "
+        f"last_error={app.workspace_state.last_error!r}"
+    )
 
     # 2. Process & Targets -> Clean, Prune & Cluster (Guardrail block -> force_prune override)
     navigate_via_drawer_or_nav(page, WorkspaceName.PROCESS_TARGETS.value)
@@ -852,10 +856,21 @@ def when_resume_checkpoint_retry_state_and_export_diagnostics(context: dict[str,
     assert app.get_config_value("log_level") == "DEBUG"
     context["config_path"] = config_path
 
+    # Restore isolated test directories when PII scrubbing redacted user-home temp paths (Windows)
+    state_dir: Path = context["state_dir"]
+    _set_textfield(page, "State Directory (state_dir)", str(state_dir))
+    _set_textfield(page, "Downloads Directory (downloads_dir)", str(downloads_dir))
+    assert app.workspace_state.state_dir == state_dir
+    assert app.workspace_state.downloads_dir == downloads_dir
+
     # 4. Preflight & Diagnostics: preflight, diagnostics.zip, HelpLinker modal
     select_tab(page, "Preflight & Diagnostics")
     _click_button(page, "Run Preflight Check")
-    assert any("Preflight OK" in t for t in _all_text_values(page))
+    preflight_texts = _all_text_values(page)
+    assert any("Preflight OK" in t for t in preflight_texts), (
+        f"Expected 'Preflight OK' in UI texts, got: {preflight_texts!r}; "
+        f"last_error={app.workspace_state.last_error!r}"
+    )
 
     _click_button(page, "Export Diagnostics Bundle")
     _select_dropdown(page, "Help Topic", "PREFLIGHT_HEALTH")

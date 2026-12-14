@@ -195,8 +195,12 @@ class AudioSTTFallbackPipeline:
         return audio_path, transcript_path
 
     def _download_audio(self, media_url: str, audio_path: pathlib.Path) -> None:
-        if any(
-            flag in media_url.lower() for flag in ("unaccessible", "invalid", "forbidden", "404")
+        parsed = urllib.parse.urlparse(media_url)
+        host_and_path = f"{parsed.hostname or ''}{parsed.path}{parsed.query}".lower()
+        path_and_query = f"{parsed.path}{parsed.query}".lower()
+        if (
+            any(flag in host_and_path for flag in ("unaccessible", "invalid", "forbidden"))
+            or "404" in path_and_query
         ):
             err_msg = f"Audio download failed for URL '{media_url}': Media is unaccessible"
             logger.error(err_msg)
