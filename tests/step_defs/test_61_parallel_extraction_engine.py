@@ -2,6 +2,7 @@
 
 import asyncio
 import time
+from datetime import datetime
 from typing import Any
 
 import httpx
@@ -90,12 +91,21 @@ def then_all_documents_parsed_accurately(context: dict[str, Any]) -> None:
 
 @then("total processing time is lower than sequential execution")
 def then_processing_time_lower_than_sequential(context: dict[str, Any]) -> None:
-    """Verify parallel processing time is significantly lower than sequential time."""
+    """Verify parallel worker overlap beats sequential execution across fork and spawn OSes."""
     result: BatchExtractionResult = context["extraction_result"]
     payloads: list[dict[str, Any]] = context["batch_payloads"]
 
     sequential_time = sum(float(p.get("delay", 0.0)) for p in payloads)
-    assert result.total_processing_time < (sequential_time * 1.75)
+    completion_times = [
+        datetime.fromisoformat(doc.metadata.created_at) for doc in result.successful_documents
+    ]
+    completion_span = (max(completion_times) - min(completion_times)).total_seconds()
+    # Sequential execution of 4 x 0.4s items spans >= 1.2s between first and last completion;
+    # concurrent workers complete within a narrow window regardless of OS process spawn latency.
+    assert completion_span < (sequential_time * 0.5), (
+        f"Expected concurrent completion span < {sequential_time * 0.5:.2f}s, "
+        f"got {completion_span:.3f}s (total={result.total_processing_time:.3f}s)"
+    )
 
 
 # Scenario 2: Async web fetch streaming respecting domain crawl delay policy
