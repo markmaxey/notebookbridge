@@ -157,6 +157,8 @@ unused-ignore-comment = "warn"
 testpaths = ["tests"]
 pythonpath = ["src"]
 addopts = [
+    "-n",
+    "auto",
     "--cov=notebookbridge",
     "--cov-report=term-missing",
     "--cov-fail-under=80",
