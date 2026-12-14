@@ -43,13 +43,14 @@ jobs:
       - name: Run Type Checker (ty)
         run: uv run ty check src
       - name: Run Pytest Test Suite
-        run: uv run pytest -vv --tb=long -rA
+        run: |
+          uv run pytest -v --tb=long -rA | tee pytest-output.log
       - name: Upload Test Results Artifact
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: pytest-results-${{ matrix.os }}
-          path: pytest-results.xml
+          name: pytest-output-${{ matrix.os }}
+          path: pytest-output.log
       - name: Run CI Security Vulnerability Gate
         run: |
           uv run python -c "from notebookbridge.services.ci_security_gate import CISecurityGate; gate = CISecurityGate(); report = gate.run_project_security_scan(offline_cve_warn_only=False); print(report.metrics); (print(report.remediation_log) if (not report.passed or '[WARNING]' in report.remediation_log) else None); exit(report.exit_code)"
