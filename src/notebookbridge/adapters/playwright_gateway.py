@@ -21,7 +21,7 @@ from notebookbridge.domain.audio_studio import (
 )
 from notebookbridge.domain.exceptions import DomainError, InterfaceDriftError, ValidationError
 from notebookbridge.domain.models import SourceDocument
-from notebookbridge.domain.protocols import NotebookLMGateway
+from notebookbridge.domain.protocols import NotebookLMGateway, SummarizationGatewayProtocol
 
 NOTEBOOKLM_BASE_URL = "https://notebooklm.google.com"
 
@@ -75,6 +75,20 @@ SELECTOR_FALLBACKS: dict[str, tuple[str, ...]] = {
         "button:has-text('YouTube')",
         "button:has-text('Website')",
     ),
+    "summarize_chat": (
+        "textarea[placeholder*='Ask']",
+        "textarea[aria-label*='Ask']",
+        "textarea[placeholder*='Chat']",
+        "div[role='textbox'][aria-label*='Chat']",
+        "button:has-text('Briefing doc')",
+    ),
+    "summary_output": (
+        "div.summary-output",
+        "[data-testid='summary-output']",
+        "div.chat-response",
+        "div.response-markdown",
+        "article.markdown-body",
+    ),
 }
 
 
@@ -112,7 +126,7 @@ def _parse_transcript_segments(raw_segments: Any) -> list[TranscriptSegment]:  #
     return parsed
 
 
-class PlaywrightNotebookLMGateway(NotebookLMGateway):
+class PlaywrightNotebookLMGateway(NotebookLMGateway, SummarizationGatewayProtocol):
     """Adapter for interacting with Google NotebookLM via Playwright browser automation."""
 
     def __init__(
@@ -448,6 +462,70 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway):
             json.dumps(transcript_payload, indent=2).encode("utf-8"),
         )
         return audio_path, transcript_path, segments
+
+    def summarize_changes(
+        self,
+        notebook_id: str,
+        delta_documents: list[SourceDocument],
+        *,
+        prompt: str = "",
+    ) -> str:
+        """Generate a concise change summary for delta documents using NotebookLM chat.
+
+        Args:
+            notebook_id: Target remote notebook ID.
+            delta_documents: Collection of delta SourceDocument objects.
+            prompt: Optional custom summarization focus prompt.
+
+        Returns:
+            Extracted summary Markdown/text.
+
+        Raises:
+            ValidationError: If session is unauthenticated or summary output is empty.
+            InterfaceDriftError: If chat input or summary output selectors cannot be resolved.
+        """
+        page: Any = self._get_page()
+
+        effective_prompt = prompt.strip()
+        if not effective_prompt:
+            titles = [doc.title for doc in delta_documents if doc.title]
+            titles_summary = ", ".join(titles[:10]) if titles else "monitored sources"
+            effective_prompt = (
+                f"Please provide a concise 'What's New' change summary of recent updates "
+                f"in: {titles_summary}."
+            )
+
+        _, chat_loc = self._resolve_selector(page, "summarize_chat")
+        if hasattr(chat_loc, "fill") and callable(chat_loc.fill):
+            chat_loc.fill(effective_prompt)
+            if hasattr(chat_loc, "press") and callable(chat_loc.press):
+                chat_loc.press("Enter")
+        elif hasattr(chat_loc, "click") and callable(chat_loc.click):
+            chat_loc.click()
+
+        _, output_loc = self._resolve_selector(page, "summary_output")
+        summary_text = ""
+        if hasattr(output_loc, "inner_text") and callable(output_loc.inner_text):
+            with contextlib.suppress(Exception):
+                summary_text = output_loc.inner_text()
+        if (
+            not summary_text
+            and hasattr(output_loc, "text_content")
+            and callable(output_loc.text_content)
+        ):
+            with contextlib.suppress(Exception):
+                summary_text = output_loc.text_content() or ""
+        if not summary_text:
+            page_text = getattr(page, "summary_text", "")
+            if isinstance(page_text, str):
+                summary_text = page_text
+
+        summary_text = (summary_text or "").strip()
+        if not summary_text:
+            msg = f"NotebookLM summary output for notebook '{notebook_id}' was empty."
+            raise ValidationError(msg)
+
+        return summary_text
 
 
 PlaywrightGateway = PlaywrightNotebookLMGateway

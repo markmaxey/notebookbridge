@@ -32,7 +32,7 @@ NotebookBridge is an automated, fault-tolerant, idempotent pipeline that aligns 
 2. **Sources & Discovery** — Source checklist matrix, local directory parsing (PDF, DOCX, PPTX, XLSX, HTML, TXT, MD), cloud scrapers ([Google Drive](https://drive.google.com), OneDrive, [Dropbox](https://www.dropbox.com)), [Playwright](https://playwright.dev) JS web crawling & RSS auto-detection, universal IMAP email (`Gmail`, `AOL`, `Outlook`, `Yahoo`), `pytesseract` + `Pillow` OCR, and `$0.00` audio/video transcripts.
 3. **Process & Targets** — `trafilatura` + `beautifulsoup4` boilerplate cleanup, content-loss-guarded pruning, semantic clustering, word-capped compaction (`notebookbridge consolidate`), webhooks, and multi-target delivery to **Google NotebookLM**, **AnythingLLM**, **LocalRAG**, and **Obsidian**.
 4. **Audio Studio** — Programmatic NotebookLM Audio Overview generation, local MP3/WAV + transcript downloads, and citation lineage verification.
-5. **Monitor & Extract** — Live `LOCAL_ENGINE` / `REMOTE_SERVER` progress monitoring, [FastAPI](https://fastapi.tiangolo.com) `WebDashboard` (`notebookbridge web-dashboard`), checkpoint recovery (`session_checkpoint.json`), system tray scheduling, and local Markdown extraction (`notebookbridge extract-notebook`).
+5. **Monitor & Extract** — Live `LOCAL_ENGINE` / `REMOTE_SERVER` progress monitoring, [FastAPI](https://fastapi.tiangolo.com) `WebDashboard` (`notebookbridge web-dashboard`), checkpoint recovery (`session_checkpoint.json`), system tray scheduling, local Markdown extraction (`notebookbridge extract-notebook`), and scheduled source monitoring (`notebookbridge watch`).
 6. **State, Settings & Diagnostics** — Atomic state inspection (`state.json`, `notebookbridge sync-state`), PII-scrubbed config export/import, preflight checks (`notebookbridge test-health`), `HelpLinker` guide modal, anonymized `diagnostics.zip`, and 1-click GitHub bug reports (`notebookbridge bug-report`).
 
 - **$0.00 Gemini & STT API Cost**: Runs via local Playwright browser automation and optional local `faster-whisper` transcription (or NotebookLM native media passthrough) without paid cloud APIs.
@@ -225,6 +225,16 @@ uv run notebookbridge extract-notebook \
   --output-dir ~/NotebookLM_Archives/research_vault \
   --compact \
   --max-words 500000
+```
+
+#### Monitoring Scheduled Watchlists via CLI (`notebookbridge watch`)
+```bash
+uv run notebookbridge watch \
+  --add https://example.com/docs \
+  --title "Documentation Updates" \
+  --interval 3600 \
+  --run-once \
+  --summarize
 ```
 
 ---

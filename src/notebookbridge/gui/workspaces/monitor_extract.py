@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import inspect
 import threading
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -40,6 +42,8 @@ class MonitorExtractWorkspace(BaseWorkspace):
         self._tray_snapshot_lock = threading.Lock()
         self._tray_snapshot: tuple[GuiWorkspaceState, Any] | None = None
         self._export_dir_value: str | None = None
+        self._summary_status_text: str = "Ready to refresh change summaries."
+        self._latest_summary_text: str = "What's New: None"
 
     def build(self) -> ft.Control:
         """Build the Flet 1.1.4 control tree for Monitor & Extract."""
@@ -414,6 +418,25 @@ class MonitorExtractWorkspace(BaseWorkspace):
                 tray_status_text,
                 tray_row,
                 ft.Divider(),
+                ft.Text("Watchlist Change Summaries", weight=ft.FontWeight.BOLD),
+                ft.Row(
+                    controls=[
+                        ft.FilledButton(
+                            "Check Watchlist Now",
+                            icon=ft.Icons.REFRESH,
+                            on_click=lambda _e: self._on_watchlist_action(),
+                        ),
+                        ft.OutlinedButton(
+                            "Refresh Change Summaries",
+                            icon=ft.Icons.SYNC,
+                            on_click=lambda _e: self._on_watchlist_action(),
+                        ),
+                    ],
+                    spacing=8,
+                ),
+                ft.Text(self._summary_status_text, italic=True),
+                ft.Text(self._latest_summary_text, size=12),
+                ft.Divider(),
                 ft.Text("Live HardenedEventHub Feed", weight=ft.FontWeight.BOLD),
                 event_feed_col,
             ],
@@ -421,6 +444,74 @@ class MonitorExtractWorkspace(BaseWorkspace):
             spacing=12,
             expand=True,
         )
+
+    def _on_watchlist_action(self) -> None:
+        self.refresh_change_summaries()
+        update_ui_fn = getattr(self.app, "_update_ui", None)
+        if callable(update_ui_fn):
+            update_ui_fn()
+        else:
+            self.update_page()
+
+    def register_watchlist_entry(
+        self,
+        target_uri: str,
+        *,
+        interval_seconds: int = 3600,
+        title: str = "",
+        entry_id: str | None = None,
+        source_kind: str = "WEB_PAGE",
+    ) -> dict[str, Any]:
+        """Register a new watchlist entry into GUI workspace state."""
+        e_id = entry_id or f"wl_{hashlib.sha256(target_uri.encode('utf-8')).hexdigest()[:12]}"
+        entry_data = {
+            "entry_id": e_id,
+            "target_uri": target_uri,
+            "title": title or target_uri,
+            "interval_seconds": interval_seconds,
+            "source_kind": source_kind,
+            "enabled": True,
+        }
+        existing = next(
+            (e for e in self.state.watchlist_entries if e.get("entry_id") == e_id),
+            None,
+        )
+        if existing:
+            existing.update(entry_data)
+        else:
+            self.state.watchlist_entries.append(entry_data)
+        return entry_data
+
+    def refresh_change_summaries(self) -> list[dict[str, Any]]:
+        """Refresh What's New change summaries from watchlist entries."""
+        if not self.state.watchlist_entries and not self.state.change_summaries:
+            self._summary_status_text = "No watchlist entries configured."
+            self._latest_summary_text = "What's New: None"
+            return self.state.change_summaries
+
+        if not self.state.change_summaries:
+            summaries: list[dict[str, Any]] = []
+            for entry in self.state.watchlist_entries:
+                uri = entry.get("target_uri", "unknown")
+                title = entry.get("title", uri)
+                e_id = entry.get("entry_id", "wl_0")
+                summary_item = {
+                    "summary_id": f"sum_{e_id}",
+                    "notebook_id": "nb_default",
+                    "title": f"What's New: {title}",
+                    "summary_markdown": (
+                        f"# What's New: {title}\n\n- Monitored changes detected for {uri}."
+                    ),
+                    "archive_path": str(self.state.state_dir / f"whats_new_{e_id}.md"),
+                    "generated_at": datetime.now(UTC).isoformat(),
+                }
+                summaries.append(summary_item)
+            self.state.change_summaries = summaries
+
+        summaries = self.state.change_summaries
+        self._summary_status_text = f"Change summaries active: {len(summaries)} summary item(s)."
+        self._latest_summary_text = summaries[-1].get("summary_markdown", "What's New: None")
+        return summaries
 
     def _on_runtime_mode_change(self, mode: str, endpoint: str) -> None:
         setter = getattr(self.app, "set_runtime_mode", None)

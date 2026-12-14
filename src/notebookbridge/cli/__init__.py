@@ -1,5 +1,7 @@
 """CLI entrypoint dispatcher for NotebookLM ingestion pipeline."""
 
+from __future__ import annotations
+
 import argparse
 import importlib
 import ipaddress
@@ -7,18 +9,97 @@ import json
 import sys
 import threading
 import webbrowser
-from collections.abc import Callable
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 from notebookbridge.adapters.json_state import JsonStateRepository
+from notebookbridge.adapters.watchlist_store import AtomicWatchlistRepository
+from notebookbridge.adapters.webhook_relay import WebhookRelayHub
 from notebookbridge.cli.bug_reporter import GitHubBugReporter, create_bug_report
-from notebookbridge.domain.exceptions import DomainError, ValidationError
+from notebookbridge.domain.exceptions import DomainError, StateError, ValidationError
 from notebookbridge.domain.models import SourceDocument
+from notebookbridge.domain.watchlist import WatchlistSourceKind
 from notebookbridge.services.consolidation import ConsolidationService
 from notebookbridge.services.notebook_compaction import LocalNotebookExporter
 from notebookbridge.services.validation import PreflightValidator
+from notebookbridge.services.watchlist_monitor import WatchlistMonitorService
 
 __all__ = ["GitHubBugReporter", "create_bug_report", "main"]
+
+
+def _add_watch_subparser(
+    subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> None:
+    watch_parser = subparsers.add_parser(
+        "watch", help="Monitor scheduled sources, detect diffs, and generate change summaries"
+    )
+    watch_parser.add_argument(
+        "--add",
+        help="Target URI to register in watchlist",
+    )
+    watch_parser.add_argument(
+        "--title",
+        default="",
+        help="Optional title for the monitored source",
+    )
+    watch_parser.add_argument(
+        "--kind",
+        default=WatchlistSourceKind.WEB_PAGE.value,
+        choices=[k.value for k in WatchlistSourceKind],
+        help="Monitored source kind (default: WEB_PAGE)",
+    )
+    watch_parser.add_argument(
+        "--interval",
+        type=int,
+        default=3600,
+        help="Polling interval in seconds (default: 3600)",
+    )
+    watch_parser.add_argument(
+        "--notebook",
+        default="default",
+        help="Target notebook name (default: default)",
+    )
+    watch_parser.add_argument(
+        "--list",
+        action="store_true",
+        help="List all configured watchlist entries",
+    )
+    watch_parser.add_argument(
+        "--remove",
+        help="Entry ID to remove from watchlist",
+    )
+    watch_parser.add_argument(
+        "--run-once",
+        action="store_true",
+        help="Execute immediate monitoring cycle across enabled entries",
+    )
+    watch_parser.add_argument(
+        "--summarize",
+        action="store_true",
+        help="Generate What's New change summaries for detected updates",
+    )
+    watch_parser.add_argument(
+        "--watchlist-file",
+        default="watchlist.json",
+        help="Path to watchlist JSON repository (default: watchlist.json)",
+    )
+    watch_parser.add_argument(
+        "--archive-dir",
+        default="./whats_new_summaries",
+        help="Directory to archive What's New Markdown summaries (default: ./whats_new_summaries)",
+    )
+    watch_parser.add_argument(
+        "--webhook-url",
+        help="Optional webhook URL to dispatch summary alerts to",
+    )
+    watch_parser.add_argument(
+        "--webhook-secret",
+        default="",
+        help="Optional HMAC signing secret for webhook dispatch",
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -167,6 +248,8 @@ def build_parser() -> argparse.ArgumentParser:
         default=120.0,
         help="Authentication wait timeout in seconds",
     )
+
+    _add_watch_subparser(subparsers)
 
     return parser
 
@@ -322,6 +405,95 @@ def handle_auth(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_watch_poll(
+    service: WatchlistMonitorService,
+    args: argparse.Namespace,
+    webhook_hub: WebhookRelayHub | None,
+) -> None:
+    result = service.run_cycle(force=True)
+    print(
+        f"Watchlist cycle completed: checked={result.checked_count}, "
+        f"changed={len(result.changed_outcomes)}, "
+        f"unchanged={len(result.unchanged_entry_ids)}, "
+        f"errors={len(result.error_entry_ids)}"
+    )
+    if (args.summarize or args.archive_dir) and result.changed_outcomes:
+        summaries = (
+            list(result.summary_artifacts)
+            if result.summary_artifacts
+            else service.summarize_and_notify(
+                result.changed_outcomes,
+                notebook_name=args.notebook,
+                archive_dir=args.archive_dir,
+                webhook_hub=webhook_hub,
+            )
+        )
+        print(f"Generated {len(summaries)} What's New change summary artifact(s).")
+        for s in summaries:
+            print(f"  - [{s.summary_id}] Saved to: {s.archive_path}")
+
+
+def handle_watch(args: argparse.Namespace) -> int:  # noqa: C901
+    """Handle watch subcommand for watchlist monitoring, polling, and change summarization."""
+    try:
+        watchlist_file = Path(args.watchlist_file)
+        repo = AtomicWatchlistRepository(file_path=watchlist_file)
+
+        webhook_hub: WebhookRelayHub | None = None
+        if args.webhook_url:
+            webhook_hub = WebhookRelayHub(
+                endpoints=[args.webhook_url],
+                secret=args.webhook_secret or "default_secret",
+            )
+
+        service = WatchlistMonitorService(
+            repository=repo,
+            archive_dir=args.archive_dir,
+            webhook_hub=webhook_hub,
+        )
+
+        if args.add:
+            title = args.title or args.add
+            entry = service.register_entry(
+                target_uri=args.add,
+                title=title,
+                source_kind=WatchlistSourceKind(args.kind),
+                interval_seconds=args.interval,
+                notebook_name=args.notebook,
+            )
+            print(f"Registered watchlist entry: id={entry.entry_id} uri={entry.target_uri}")
+
+        if args.remove:
+            if not service.remove_entry(args.remove):
+                print(f"Watchlist entry '{args.remove}' not found.", file=sys.stderr)
+                return 1
+            print(f"Removed watchlist entry: {args.remove}")
+
+        if args.list:
+            entries = service.list_entries()
+            if not entries:
+                print("No watchlist entries configured.")
+            else:
+                print(f"Watchlist contains {len(entries)} entry/entries:")
+                for e in entries:
+                    print(
+                        f"- [{e.entry_id}] {e.title} ({e.source_kind.value}) "
+                        f"-> {e.target_uri} (interval: {e.interval_seconds}s)"
+                    )
+
+        if args.run_once:
+            _run_watch_poll(service, args, webhook_hub)
+
+        if not (args.add or args.remove or args.list or args.run_once):
+            entries = service.list_entries()
+            print(f"Watchlist loaded: {len(entries)} entries. Use --help to view options.")
+    except (ValidationError, StateError, DomainError, KeyError, ValueError) as exc:
+        print(f"Watchlist operation failed: {exc}", file=sys.stderr)
+        return 1
+    else:
+        return 0
+
+
 COMMAND_HANDLERS: dict[str, Callable[[argparse.Namespace], int]] = {
     "test-health": handle_test_health,
     "consolidate": handle_consolidate,
@@ -331,6 +503,7 @@ COMMAND_HANDLERS: dict[str, Callable[[argparse.Namespace], int]] = {
     "gui": handle_gui,
     "web-dashboard": handle_web_dashboard,
     "auth": handle_auth,
+    "watch": handle_watch,
 }
 
 

@@ -47,3 +47,18 @@ class NotebookLMGateway(Protocol):
             True if deletion succeeded, False otherwise.
         """
         ...
+
+
+@runtime_checkable
+class SummarizationGatewayProtocol(Protocol):
+    """Protocol for gateways capable of generating change summaries."""
+
+    def summarize_changes(
+        self,
+        notebook_id: str,
+        delta_documents: list[SourceDocument],
+        *,
+        prompt: str = "",
+    ) -> str:
+        """Generate a concise change summary for the provided delta documents."""
+        ...

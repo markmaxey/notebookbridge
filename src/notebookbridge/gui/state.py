@@ -175,6 +175,8 @@ class GuiWorkspaceState:
     consolidated_bundles: list[ConsolidatedSource] = field(default_factory=list)
     ingestion_state: IngestionState = field(default_factory=IngestionState)
     audio_artifacts: list[AudioDownloadArtifact] = field(default_factory=list)
+    watchlist_entries: list[dict[str, Any]] = field(default_factory=list)
+    change_summaries: list[dict[str, Any]] = field(default_factory=list)
     last_error: FriendlyErrorReport | None = None
     active_subtabs: dict[str, int] = field(default_factory=_default_subtabs)
 

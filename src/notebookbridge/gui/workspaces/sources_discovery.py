@@ -179,6 +179,9 @@ class SourcesDiscoveryWorkspace(BaseWorkspace):
         self._topic_value: str = ""
         self._max_recs: str = "5"
         self._min_relevance: str = "0.6"
+        self._watchlist_uri_value: str = ""
+        self._watchlist_interval_value: str = "3600"
+        self._watchlist_status: str = "Ready to register monitored watchlist sources."
 
         self._clipper_endpoint: WebClipperEndpoint | None = None
         self._clipper_lock: threading.Lock = threading.Lock()
@@ -598,11 +601,75 @@ class SourcesDiscoveryWorkspace(BaseWorkspace):
                     spacing=8,
                 ),
                 clipper_status,
+                ft.Divider(),
+                ft.Text("Watchlist Monitoring", weight=ft.FontWeight.BOLD),
+                ft.TextField(
+                    label="Watchlist URI",
+                    value=self._watchlist_uri_value,
+                    on_change=lambda e: setattr(
+                        self, "_watchlist_uri_value", e.control.value or ""
+                    ),
+                ),
+                ft.TextField(
+                    label="Polling Interval (seconds)",
+                    value=self._watchlist_interval_value,
+                    on_change=lambda e: setattr(
+                        self, "_watchlist_interval_value", e.control.value or "3600"
+                    ),
+                ),
+                ft.FilledButton(
+                    "Add to Watchlist",
+                    icon=ft.Icons.BOOKMARK_ADD,
+                    on_click=lambda _e: self._on_add_watchlist_clicked(),
+                ),
+                ft.Text(self._watchlist_status, italic=True),
             ],
             scroll=ft.ScrollMode.AUTO,
             spacing=12,
             expand=True,
         )
+
+    def _on_add_watchlist_clicked(self) -> None:
+        uri = (self._watchlist_uri_value or "").strip()
+        interval_str = (self._watchlist_interval_value or "3600").strip()
+        interval = int(interval_str) if interval_str.isdigit() and int(interval_str) > 0 else 3600
+        if not uri:
+            self._watchlist_status = "Watchlist URI cannot be empty."
+            self._refresh_after_task()
+            return
+        entry = self.register_watchlist_entry(uri, interval_seconds=interval)
+        self._watchlist_status = f"Added watchlist entry: {entry.get('entry_id')}"
+        self._refresh_after_task()
+
+    def register_watchlist_entry(
+        self,
+        target_uri: str,
+        *,
+        interval_seconds: int = 3600,
+        title: str = "",
+        entry_id: str | None = None,
+        source_kind: str = "WEB_PAGE",
+    ) -> dict[str, Any]:
+        """Register a new watchlist entry into GUI workspace state."""
+        e_id = entry_id or f"wl_{hashlib.sha256(target_uri.encode('utf-8')).hexdigest()[:12]}"
+        entry_data = {
+            "entry_id": e_id,
+            "target_uri": target_uri,
+            "title": title or target_uri,
+            "interval_seconds": interval_seconds,
+            "source_kind": source_kind,
+            "enabled": True,
+        }
+        existing = next(
+            (e for e in self.state.watchlist_entries if e.get("entry_id") == e_id),
+            None,
+        )
+        if existing:
+            existing.update(entry_data)
+        else:
+            self.state.watchlist_entries.append(entry_data)
+        self._watchlist_status = f"Added watchlist entry: {e_id}"
+        return entry_data
 
     def _execute_crawl_job(self, params: _CrawlParams) -> list[SourceDocument]:
         policy = _RobotsAwareCrawlingPolicy(

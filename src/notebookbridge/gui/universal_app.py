@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import logging
 import os
 from pathlib import Path
@@ -175,6 +176,46 @@ class NotebookBridgeUniversalApp:
     @_candidate_sources.setter
     def _candidate_sources(self, value: list[dict[str, Any]]) -> None:
         self.workspace_state.candidate_sources = value
+
+    def register_watchlist_entry(
+        self,
+        target_uri: str,
+        *,
+        interval_seconds: int = 3600,
+        title: str = "",
+        entry_id: str | None = None,
+        source_kind: str = "WEB_PAGE",
+    ) -> dict[str, Any]:
+        """Register a new watchlist entry on the universal app."""
+        sources_ws: Any = self._workspaces.get(WorkspaceName.SOURCES_DISCOVERY.value)
+        if sources_ws and hasattr(sources_ws, "register_watchlist_entry"):
+            res: dict[str, Any] = sources_ws.register_watchlist_entry(
+                target_uri,
+                interval_seconds=interval_seconds,
+                title=title,
+                entry_id=entry_id,
+                source_kind=source_kind,
+            )
+            return res
+        e_id = entry_id or f"wl_{hashlib.sha256(target_uri.encode('utf-8')).hexdigest()[:12]}"
+        entry_data = {
+            "entry_id": e_id,
+            "target_uri": target_uri,
+            "title": title or target_uri,
+            "interval_seconds": interval_seconds,
+            "source_kind": source_kind,
+            "enabled": True,
+        }
+        self.workspace_state.watchlist_entries.append(entry_data)
+        return entry_data
+
+    def refresh_change_summaries(self) -> list[dict[str, Any]]:
+        """Refresh What's New change summaries on the universal app."""
+        monitor_ws: Any = self._workspaces.get(WorkspaceName.MONITOR_EXTRACT.value)
+        if monitor_ws and hasattr(monitor_ws, "refresh_change_summaries"):
+            res: list[dict[str, Any]] = monitor_ws.refresh_change_summaries()
+            return res
+        return self.workspace_state.change_summaries
 
     def get_navigation_style(self) -> str:
         """Return the navigation shell style for the configured form factor."""

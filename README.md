@@ -196,7 +196,7 @@ uv run playwright install chromium
 
 ## 🧭 Workflows by Functional Affinity (GUI & CLI)
 
-NotebookBridge exposes **6 Universal GUI Workspaces** (defined in [`WorkspaceName`](src/notebookbridge/gui/state.py)) and **8 CLI subcommands** (defined in [src/notebookbridge/cli/\_\_init\_\_.py](src/notebookbridge/cli/__init__.py)):
+NotebookBridge exposes **6 Universal GUI Workspaces** (defined in [`WorkspaceName`](src/notebookbridge/gui/state.py)) and **9 CLI subcommands** (defined in [src/notebookbridge/cli/\_\_init\_\_.py](src/notebookbridge/cli/__init__.py)):
 
 | Functional Affinity / GUI Workspace | GUI Tabs | Matching CLI Subcommands |
 | :--- | :--- | :--- |
@@ -204,7 +204,7 @@ NotebookBridge exposes **6 Universal GUI Workspaces** (defined in [`WorkspaceNam
 | **2. Sources & Discovery** | `Source Checklist`, `Local & Cloud`, `Web Crawl & IMAP`, `Media & Recommender` | `notebookbridge gui --web` / `--mobile` |
 | **3. Process & Targets** | `Clean, Prune & Cluster`, `Compact & Merge`, `Targets & Webhooks` | `notebookbridge consolidate` |
 | **4. Audio Studio** | `Studio Generator`, `Citation Lineage` | `notebookbridge auth`, `notebookbridge gui` |
-| **5. Monitor & Extract** | `Live Monitor & Tray`, `Notebook Extractor` | `notebookbridge web-dashboard`, `notebookbridge extract-notebook` |
+| **5. Monitor & Extract** | `Live Monitor & Tray`, `Notebook Extractor` | `notebookbridge web-dashboard`, `notebookbridge extract-notebook`, `notebookbridge watch` |
 | **6. State, Settings & Diagnostics** | `State Inspector`, `Settings & Overrides`, `Preflight & Diagnostics` | `notebookbridge test-health`, `notebookbridge sync-state`, `notebookbridge bug-report`, `notebookbridge auth` |
 
 ### 1. Setup & Presets
@@ -271,6 +271,14 @@ uv run notebookbridge extract-notebook \
   --output-dir ./extracted_sources \
   --compact \
   --max-words 500000
+
+# Monitor scheduled sources and generate What's New change summaries
+uv run notebookbridge watch \
+  --add https://example.com/docs \
+  --title "Documentation Updates" \
+  --interval 3600 \
+  --run-once \
+  --summarize
 ```
 
 ### 6. State, Settings & Diagnostics
