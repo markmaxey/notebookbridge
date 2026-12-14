@@ -461,6 +461,7 @@ def when_running_semver_and_changelog_checks(
     for mutable_rel in (
         "README.md",
         "CHANGELOG.md",
+        "docs/README.md",
         "docs/USER_GUIDE.md",
         "docs/ACCEPTANCE_TESTING.md",
     ):

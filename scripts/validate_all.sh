@@ -11,6 +11,7 @@ uv sync --all-groups
 
 echo "=== 1.5. Auditing Version Synchronization & Documentation Integrity ==="
 uv run python scripts/sync_version.py
+uv run python scripts/verify_docs_integrity.py
 
 echo "=== 2. Running Ruff Linter ==="
 uv run ruff check .
@@ -28,7 +29,11 @@ echo "=== 6. Evaluating CI Security Vulnerability Gate ==="
 uv run python -c "import os; from notebookbridge.services.ci_security_gate import CISecurityGate; gate = CISecurityGate(); report = gate.run_project_security_scan(offline_cve_warn_only=(not bool(os.getenv('CI')))); print(report.metrics); (print(report.remediation_log) if (not report.passed or '[WARNING]' in report.remediation_log) else None); exit(report.exit_code)"
 
 echo "=== 7. Validating Mermaid Diagrams in Documentation ==="
-validate-mermaid docs/architecture/*.md
+if command -v validate-mermaid >/dev/null 2>&1; then
+    validate-mermaid docs/architecture/*.md
+else
+    echo "Info: validate-mermaid (Node.js) not found; pure-Python Mermaid validation already ran in Step 1.5"
+fi
 
 echo "=== 8. Verifying Release Assets Probe (Mock Mode) ==="
 uv run python scripts/verify_published_packages.py --mock

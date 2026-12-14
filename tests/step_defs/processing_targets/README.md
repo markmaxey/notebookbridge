@@ -1,6 +1,6 @@
 # Step Definitions: `processing_targets`
 
-Boilerplate scrubbing, deduplication, bundling, pruning, compaction, clustering, Playwright gateway, and TargetProvider contracts.
+Boilerplate scrubbing, deduplication, bundling, pruning, compaction, clustering, [Playwright](https://playwright.dev) gateway, and TargetProvider contracts.
 
 ## Files
 

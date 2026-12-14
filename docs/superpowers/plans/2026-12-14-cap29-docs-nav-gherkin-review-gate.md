@@ -32,7 +32,7 @@
   - Create `tests/step_defs/packaging_ci/test_gherkin_domain_organization_guard.py`
   - Create `tests/step_defs/packaging_ci/test_requirements_gherkin_traceability.py`
 - **Implementation Steps:**
-  1. Write Red BDD step definitions for Features 29.1, 29.2, and 29.3 using temporary repo fixtures (`tmp_path`) to test missing folder `README.md`, missing parent-to-child links, missing TOCs, missing 3rd-party homepage links, flat `.feature`/`test_*.py` root violations, cross-file test imports, `Planned` WSJF exemptions, stale traceability references, and invalid Mermaid syntax.
+  1. Write Red BDD step definitions for Features 29.1, 29.2, and 29.3 using temporary repo fixtures (`tmp_path`) to test missing folder `README.md`, missing parent-to-child links, missing TOCs, missing 3rd-party homepage links, flat `.feature`/`test_*.py` root violations, cross-file test imports, `Planned` WSJF exemptions, stale traceability references, and invalid [Mermaid](https://mermaid.js.org) syntax.
   2. Implement `scripts/verify_docs_integrity.py` with strictly typed pure-Python functions (`audit_folder_readmes`, `audit_tables_of_contents`, `audit_third_party_links`, `audit_gherkin_organization`, `audit_traceability_atlas`, `audit_mermaid_syntax`, `run_all_checks`) plus CLI entrypoint (`--root`, `--json`, `--check ...`).
   3. Ensure `audit_third_party_links` ignores code fences, inline backticks, headings, table headers, and existing Markdown links; ensure `audit_traceability_atlas` & `audit_gherkin_organization` respect `Status == Planned` in [ADR 0009](../../adr/0009-wsjf-feature-prioritization-matrix.md) and the `tests/e2e/gui/test_gui_full_matrix_e2e.py` binding rule.
 - **Verification Gate:**

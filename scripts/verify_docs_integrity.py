@@ -189,6 +189,9 @@ def _iter_functional_dirs(root_dir: Path) -> list[Path]:
                 dirs.append(current)
             dirnames[:] = []
             continue
+        if rel == Path("tests/fixtures/sample_sources"):
+            dirnames[:] = []
+            continue
         dirs.append(current)
     return sorted(dirs)
 

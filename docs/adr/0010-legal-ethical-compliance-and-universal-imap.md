@@ -1,5 +1,13 @@
 # ADR 10: Legal & Ethical Compliance, Universal IMAP, and Documentation Help Links
 
+## Table of Contents
+
+- [Context and Problem Statement](#context-and-problem-statement)
+- [Decision Drivers](#decision-drivers)
+- [Decision Outcome](#decision-outcome)
+- [Status](#status)
+- [Consequences](#consequences)
+
 ## Context and Problem Statement
 The NotebookLM ingestion tool must comply with legal, ethical, and privacy standards when scraping web pages, extracting documents, and automating email verification. Additionally, users need universal email provider support (Gmail, Outlook, AOL, Yahoo) and direct 1-click access to the user guide from within the Desktop GUI.
 

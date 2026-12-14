@@ -21,7 +21,7 @@
 - **Capability:** Capability 29 — Repository Documentation Navigation, Gherkin Domain Organization & Pre-Implementation PR Review Gate
 - **Related ADRs:** [ADR 0009](../../adr/0009-wsjf-feature-prioritization-matrix.md), [ADR 0015](../../adr/0015-docs-navigation-gherkin-taxonomy-and-pr-review-gate.md)
 - **Capability Acceptance Criteria (AC):**
-  *Developers and AI agents can navigate every tracked functional directory via parent-linked `README.md` indexes and purposeful Mermaid diagrams, jump inside any non-trivial active Markdown document (`>= 80` lines or `>= 4` headings) via a Table of Contents, reach official 3rd-party product homepages from first-mention hyperlinks, trace every Capability and Feature directly to domain-organized Gherkin `.feature` files and 1:1 `pytest-bdd` step definitions protected by CI guardrails, and review/approve all architecture, spec, plan, and Gherkin test design artifacts via a dedicated Docs-Only GitHub PR before Stage D implementation begins.*
+  *Developers and AI agents can navigate every tracked functional directory via parent-linked `README.md` indexes and purposeful [Mermaid](https://mermaid.js.org) diagrams, jump inside any non-trivial active Markdown document (`>= 80` lines or `>= 4` headings) via a Table of Contents, reach official 3rd-party product homepages from first-mention hyperlinks, trace every Capability and Feature directly to domain-organized Gherkin `.feature` files and 1:1 `pytest-bdd` step definitions protected by CI guardrails, and review/approve all architecture, spec, plan, and Gherkin test design artifacts via a dedicated Docs-Only GitHub PR before Stage D implementation begins.*
 
 ---
 
@@ -29,7 +29,7 @@
 
 All 9 findings from the Stage B Pre-Mortem Audit are resolved directly in this design (no Critical/High risks deferred):
 
-1. **[CRITICAL-1] Offline Python Mermaid Validator for CI Parity:** `validate-mermaid` is a workstation-local binary wrapping `npx @probelabs/maid`, absent from GitHub Actions (`ubuntu-latest` / `windows-latest`). `scripts/verify_docs_integrity.py` implements a deterministic pure-Python Mermaid structural validator (`validate_mermaid_blocks`) checking diagram headers, unquoted pipe edge labels (`-->|"..."|`), unquoted multi-word `subgraph` IDs, and balanced code fences in both [scripts/validate_all.sh](../../../scripts/validate_all.sh) and [.github/workflows/ci.yml](../../../.github/workflows/ci.yml). Local `validate_all.sh` continues invoking `validate-mermaid` when present (skipping gracefully if absent).
+1. **[CRITICAL-1] Offline Python Mermaid Validator for CI Parity:** `validate-mermaid` is a workstation-local binary wrapping `npx @probelabs/maid`, absent from [GitHub Actions](https://github.com/features/actions) (`ubuntu-latest` / `windows-latest`). `scripts/verify_docs_integrity.py` implements a deterministic pure-Python Mermaid structural validator (`validate_mermaid_blocks`) checking diagram headers, unquoted pipe edge labels (`-->|"..."|`), unquoted multi-word `subgraph` IDs, and balanced code fences in both [scripts/validate_all.sh](../../../scripts/validate_all.sh) and [.github/workflows/ci.yml](../../../.github/workflows/ci.yml). Local `validate_all.sh` continues invoking `validate-mermaid` when present (skipping gracefully if absent).
 2. **[CRITICAL-2] `scripts/sync_version.py` Path Sync:** Lines 204–228 of [scripts/sync_version.py](../../../scripts/sync_version.py) are updated atomically with the Feature 29.2 file moves to reference `tests/step_defs/packaging_ci/test_packaging_ci_version_bdd.py`, `tests/features/packaging_ci/packaging_ci_version_bdd.feature`, and `tests/features/monitoring_diagnostics/web_dashboard.feature`.
 3. **[CRITICAL-3] `pytest-bdd` Relative `FEATURE_FILE` & `Path(__file__).parents[...]` Depth:** Every relocated `tests/step_defs/<domain>/test_<topic>.py` rewrites `../features/...` to `../../features/<domain>/<topic>.feature` (or `Path(__file__).resolve().parents[2] / "features" / "<domain>" / "<topic>.feature"`). In addition, all 4 step modules that compute `tests/` or repo root via `Path(__file__).resolve().parents[...]` increment their parent index by `+1`:
    - `test_80a_gui_e2e_harness_preflight.py` (`parents[1] -> parents[2]`)
@@ -149,7 +149,7 @@ Feature: 29.2 Gherkin Domain Organization & Structural Drift Guardrails
 
   Scenario: Every non-E2E domain feature file has a strict 1-to-1 step definition module without cross-file test imports
     Given all domain feature files outside tests/features/e2e/ and all modules under tests/step_defs/
-    When inspecting pytest-bdd scenarios() bindings and AST imports across tests/step_defs/
+    When inspecting [pytest-bdd](https://pytest-bdd.readthedocs.io) scenarios() bindings and AST imports across tests/step_defs/
     Then each non-E2E feature file should bind to exactly one tests/step_defs/<domain>/test_<topic>.py module
     And no test_*.py module should import another test_*.py module
 
@@ -381,30 +381,30 @@ Every existing `.feature` file in [tests/features/](../../../tests/features/) ma
 
 `scripts/verify_docs_integrity.py` maintains an offline dictionary mapping registered third-party product names to their canonical official homepage URLs, verifying that the first prose mention in any active document uses a Markdown link to that URL. To avoid breaking heading slugs or code snippets, `audit_third_party_links` evaluates only paragraph and list-item prose outside fenced code blocks (` ``` `), inline backticks, Markdown headings (`#`–`######`), table header rows, and existing `[label](url)` Markdown links, matching whole product names on word boundaries:
 
-- **Google NotebookLM:** `https://notebooklm.google.com`
-- **AnythingLLM:** `https://anythingllm.com`
-- **Obsidian:** `https://obsidian.md`
-- **Logseq:** `https://logseq.com`
-- **Flet:** `https://flet.dev`
-- **Playwright:** `https://playwright.dev`
-- **FastAPI:** `https://fastapi.tiangolo.com`
-- **PyInstaller:** `https://pyinstaller.org`
-- **uv:** `https://docs.astral.sh/uv/`
-- **Ruff:** `https://docs.astral.sh/ruff/`
-- **ty:** `https://docs.astral.sh/ty/`
-- **pytest:** `https://docs.pytest.org`
-- **pytest-bdd:** `https://pytest-bdd.readthedocs.io`
-- **Mermaid:** `https://mermaid.js.org`
-- **Tesseract:** `https://github.com/tesseract-ocr/tesseract`
-- **Pillow:** `https://python-pillow.org`
-- **Whisper / faster-whisper:** `https://github.com/SYSTRAN/faster-whisper`
-- **BeautifulSoup:** `https://www.crummy.com/software/BeautifulSoup/`
-- **Google Drive:** `https://drive.google.com`
-- **Microsoft OneDrive:** `https://www.microsoft.com/microsoft-365/onedrive/online-cloud-storage`
-- **Dropbox:** `https://www.dropbox.com`
-- **CycloneDX / SPDX:** `https://spdx.dev`
-- **GitHub Actions:** `https://github.com/features/actions`
-- **Docker:** `https://www.docker.com`
+- **[Google NotebookLM](https://notebooklm.google.com):** `https://notebooklm.google.com`
+- **[AnythingLLM](https://anythingllm.com):** `https://anythingllm.com`
+- **[Obsidian](https://obsidian.md):** `https://obsidian.md`
+- **[Logseq](https://logseq.com):** `https://logseq.com`
+- **[Flet](https://flet.dev):** `https://flet.dev`
+- **[Playwright](https://playwright.dev):** `https://playwright.dev`
+- **[FastAPI](https://fastapi.tiangolo.com):** `https://fastapi.tiangolo.com`
+- **[PyInstaller](https://pyinstaller.org):** `https://pyinstaller.org`
+- **[uv](https://docs.astral.sh/uv/):** `https://docs.astral.sh/uv/`
+- **[Ruff](https://docs.astral.sh/ruff/):** `https://docs.astral.sh/ruff/`
+- **[ty](https://docs.astral.sh/ty/):** `https://docs.astral.sh/ty/`
+- **[pytest](https://docs.pytest.org):** `https://docs.pytest.org`
+- **[pytest-bdd](https://pytest-bdd.readthedocs.io):** `https://pytest-bdd.readthedocs.io`
+- **[Mermaid](https://mermaid.js.org):** `https://mermaid.js.org`
+- **[Tesseract](https://github.com/tesseract-ocr/tesseract):** `https://github.com/tesseract-ocr/tesseract`
+- **[Pillow](https://python-pillow.org):** `https://python-pillow.org`
+- **[Whisper](https://github.com/SYSTRAN/faster-whisper) / [faster-whisper](https://github.com/SYSTRAN/faster-whisper):** `https://github.com/SYSTRAN/faster-whisper`
+- **[BeautifulSoup](https://www.crummy.com/software/BeautifulSoup/):** `https://www.crummy.com/software/BeautifulSoup/`
+- **[Google Drive](https://drive.google.com):** `https://drive.google.com`
+- **[Microsoft OneDrive](https://www.microsoft.com/microsoft-365/onedrive/online-cloud-storage):** `https://www.microsoft.com/microsoft-365/onedrive/online-cloud-storage`
+- **[Dropbox](https://www.dropbox.com):** `https://www.dropbox.com`
+- **[CycloneDX](https://cyclonedx.org) / [SPDX](https://spdx.dev):** `https://spdx.dev`
+- **[GitHub Actions](https://github.com/features/actions):** `https://github.com/features/actions`
+- **[Docker](https://www.docker.com):** `https://www.docker.com`
 
 ---
 

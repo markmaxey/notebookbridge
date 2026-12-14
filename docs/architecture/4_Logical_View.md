@@ -2,6 +2,14 @@
 
 The Logical View describes the object-oriented and functional structure of the [src/notebookbridge/](../../src/notebookbridge/) system, illustrating domain entities, value objects, domain services, protocols (interfaces), exceptions, and infrastructure adapters.
 
+## Table of Contents
+
+- [1. Domain Class & Entity Model](#1-domain-class--entity-model)
+- [2. Service, Adapter, Packaging & GUI Model](#2-service-adapter-packaging--gui-model)
+- [3. State Entity Relationship (ER) Model](#3-state-entity-relationship-er-model)
+- [4. Exception Hierarchy](#4-exception-hierarchy)
+- [5. Architectural Component Summary](#5-architectural-component-summary)
+
 ## 1. Domain Class & Entity Model
 
 The domain layer ([src/notebookbridge/domain/](../../src/notebookbridge/domain/)) contains pure domain models and aggregate roots with **zero external dependencies**.
@@ -270,11 +278,11 @@ classDiagram
 | `TargetProvider` | Domain (Cap 11) | `notebookbridge.domain.target` | Implemented | Multi-target backend protocol |
 | `ConsolidationService`, `PreflightValidator`, `EthicalCrawlingPolicy` | Services (Cap 0/19) | `notebookbridge.services.*` | Implemented | Consolidation, disk/session preflight, `robots.txt` policy |
 | `AtomicJsonStateRepository` | Adapters (Cap 8) | `notebookbridge.adapters.atomic_json_state` | Implemented | Atomic temp-file replacement `state.json` store |
-| `PlaywrightNotebookLMGateway` | Adapters (Cap 1/20/26) | `notebookbridge.adapters.playwright_gateway` | Implemented (`upload_media_source()` & audio download) | Playwright browser automation with selector fallbacks & session guard |
-| `OCREngineAdapter` | Adapters (Cap 2/26) | `notebookbridge.adapters.ocr_engine` | Implemented | Tesseract OCR with `Pillow` preprocessing |
+| `PlaywrightNotebookLMGateway` | Adapters (Cap 1/20/26) | `notebookbridge.adapters.playwright_gateway` | Implemented (`upload_media_source()` & audio download) | [Playwright](https://playwright.dev) browser automation with selector fallbacks & session guard |
+| `OCREngineAdapter` | Adapters (Cap 2/26) | `notebookbridge.adapters.ocr_engine` | Implemented | [Tesseract](https://github.com/tesseract-ocr/tesseract) OCR with `Pillow` preprocessing |
 | `AudioSTTFallbackPipeline`, `FasterWhisperSTTEngine` | Services (Cap 14/15/26) | `notebookbridge.services.audio_downloader` | Implemented (`faster-whisper` & passthrough) | `$0.00` local STT & NotebookLM native media passthrough |
 | `CISecurityGate`, `CVEAuditService`, `ASTSecurityService` | Services (Cap 22/26) | `notebookbridge.services.*` | Implemented | Real `pip-audit`, AST, and `bandit` security gate |
-| `SPDXSBOMGenerator` | Packaging (Cap 11/26) | `notebookbridge.packaging.sbom` | Implemented | Full transitive `uv.lock` SPDX 2.3 JSON SBOM generator |
+| `SPDXSBOMGenerator` | Packaging (Cap 11/26) | `notebookbridge.packaging.sbom` | Implemented | Full transitive `uv.lock` [SPDX](https://spdx.dev) 2.3 JSON SBOM generator |
 | `CLI Dispatcher` | Application (Cap 0–26) | `notebookbridge.cli` | Implemented | 8 CLI subcommands (`test-health`, `consolidate`, `sync-state`, `bug-report`, `extract-notebook`, `gui`, `web-dashboard`, `auth`) |
-| `GuiWorkspaceState`, `PipelineCoordinator`, [`targets.py`](../../src/notebookbridge/gui/targets.py), `Workspace Builders (x6)` | GUI (Cap 25/26) | `notebookbridge.gui.*` | Implemented | Six Flet `1.1.4` workspaces, `REMOTE_SERVER`, error banner, `FilePicker`, & decoupled target providers |
-| `NotebookBridgeUniversalApp`, `WebDashboard` | GUI (Cap 5/24/25/26) | `notebookbridge.gui.universal_app`, `web_dashboard` | Implemented | Adaptive Flet shell & FastAPI + WebSocket server (`/api/v1/jobs/ingest`) |
+| `GuiWorkspaceState`, `PipelineCoordinator`, [`targets.py`](../../src/notebookbridge/gui/targets.py), `Workspace Builders (x6)` | GUI (Cap 25/26) | `notebookbridge.gui.*` | Implemented | Six [Flet](https://flet.dev) `1.1.4` workspaces, `REMOTE_SERVER`, error banner, `FilePicker`, & decoupled target providers |
+| `NotebookBridgeUniversalApp`, `WebDashboard` | GUI (Cap 5/24/25/26) | `notebookbridge.gui.universal_app`, `web_dashboard` | Implemented | Adaptive Flet shell & [FastAPI](https://fastapi.tiangolo.com) + WebSocket server (`/api/v1/jobs/ingest`) |

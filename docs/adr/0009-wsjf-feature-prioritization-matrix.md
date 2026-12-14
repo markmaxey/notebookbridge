@@ -1,5 +1,14 @@
 # ADR 9: Dependency-First WSJF Capability & Feature Prioritization Matrix
 
+## Table of Contents
+
+- [Context and Problem Statement](#context-and-problem-statement)
+- [Requirements Hierarchy Alignment](#requirements-hierarchy-alignment)
+- [Dependency-First WSJF Formula](#dependency-first-wsjf-formula)
+- [Dependency-First Prioritized Roadmap](#dependency-first-prioritized-roadmap)
+- [Completed Capabilities Archive (0–26)](#completed-capabilities-archive-026)
+- [Status](#status)
+
 ## Context and Problem Statement
 To execute development cleanly during EGM architecture and SuperPowers TDD, system capabilities and features must be prioritized strictly by **Prerequisite Dependency Capabilities** (so foundational components are built before dependent features), and then ranked by **Weighted Shortest Job First (WSJF)** within each capability.
 
@@ -28,10 +37,10 @@ Full Feature tables, Git tags, commit SHAs, and Gherkin Traceability Matrices fo
 
 | Capabilities | Release | Outcome | Archive Reference |
 | :---: | :---: | :--- | :--- |
-| **0–3** | `v1.0.0` | Core Domain Models, Playwright Gateway, Multi-Format Parsers, OCR, IMAP, Tray & CI | [docs/archive/wsjf/completed-capabilities.md](../archive/wsjf/completed-capabilities.md#capability-0-core-domain-models--validation-v100-completed) |
-| **4–10** | `v1.1.0`–`v1.4.0` | FastAPI WebDashboard, Hardened Event Hub, Atomic State, Boilerplate/Dedup/Bundle & RAG Purge | [docs/archive/wsjf/completed-capabilities.md](../archive/wsjf/completed-capabilities.md#capability-5-asynchronous-fastapi-web-dashboard--real-time-event-hub-v110-completed) |
+| **0–3** | `v1.0.0` | Core Domain Models, [Playwright](https://playwright.dev) Gateway, Multi-Format Parsers, OCR, IMAP, Tray & CI | [docs/archive/wsjf/completed-capabilities.md](../archive/wsjf/completed-capabilities.md#capability-0-core-domain-models--validation-v100-completed) |
+| **4–10** | `v1.1.0`–`v1.4.0` | [FastAPI](https://fastapi.tiangolo.com) WebDashboard, Hardened Event Hub, Atomic State, Boilerplate/Dedup/Bundle & RAG Purge | [docs/archive/wsjf/completed-capabilities.md](../archive/wsjf/completed-capabilities.md#capability-5-asynchronous-fastapi-web-dashboard--real-time-event-hub-v110-completed) |
 | **11–17** | `v2.0.0`–`v2.6.0` | Multi-Target Providers, Cloud Scrapers, Clustering, Vault, Audio Studio, Compaction & Smoke Suite | [docs/archive/wsjf/completed-capabilities.md](../archive/wsjf/completed-capabilities.md#capability-11-notebookbridge-multi-target-engine-non-tech-desktop-ux--package-matrix-v200-completed) |
-| **18–25** | `v2.7.0`–`v3.3.0` | Live Monitor, Risk Suite, Selector Guard, Acceleration, CVE/AST Gates & 6-Workspace Flet GUI + E2E | [docs/archive/wsjf/completed-capabilities.md](../archive/wsjf/completed-capabilities.md#capability-18-desktop-gui-non-technical-wizard--system-tray-live-monitor-v270-completed) |
+| **18–25** | `v2.7.0`–`v3.3.0` | Live Monitor, Risk Suite, Selector Guard, Acceleration, CVE/AST Gates & 6-Workspace [Flet](https://flet.dev) GUI + E2E | [docs/archive/wsjf/completed-capabilities.md](../archive/wsjf/completed-capabilities.md#capability-18-desktop-gui-non-technical-wizard--system-tray-live-monitor-v270-completed) |
 | **26** | `v3.4.0` | Production GUI Parity (`auth`, `REMOTE_SERVER`, UX), 100% BDD + 3-OS CI, Security Gates, Transitive SBOM, Affinity Docs & `$0.00` STT/Passthrough | [docs/archive/wsjf/completed-capabilities.md](../archive/wsjf/completed-capabilities.md#capability-26-production-gui-parity-full-bddsecurity-hardening-transitive-sbom--affinity-documentation-v340-completed) |
 
 ---
@@ -43,7 +52,7 @@ Full Feature tables, Git tags, commit SHAs, and Gherkin Traceability Matrices fo
 | Rank | Feature | Feature AC | Gherkin Feature File(s) | CoD | Job Size | WSJF | Status |
 | :---: | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
 | **27.1** | **Source Watchlist Scheduler & Conditional Change-Detection Engine ([tray_scheduler.py](../../src/notebookbridge/adapters/tray_scheduler.py), [deduplication_service.py](../../src/notebookbridge/services/deduplication_service.py))** | Persists monitored source watchlists and polling intervals, updates `DeduplicationService` & `PipelineCoordinator` so unchanged hashes are skipped while modified payloads at an existing URL are detected via SHA-256 + `ETag`/`Last-Modified`, and runs continuous monitoring cycles in `TrayScheduler` + GUI/CLI. | `tests/features/sources_discovery/source_watchlist_change_detection.feature` | 38 | 2 | **19.00** | Planned |
-| **27.2** | **Content Diff Analyzer & Delta Digest Packaging** | Computes structured line/section-level `difflib` deltas (`added`, `modified`, `removed`) between prior baseline snapshots and newly fetched payloads, packaging focused "What's New" delta `ConsolidatedSource` bundles for NotebookLM and local Obsidian archives. | `tests/features/processing_targets/content_diff_delta_packaging.feature` | 36 | 2 | **18.00** | Planned |
+| **27.2** | **Content Diff Analyzer & Delta Digest Packaging** | Computes structured line/section-level `difflib` deltas (`added`, `modified`, `removed`) between prior baseline snapshots and newly fetched payloads, packaging focused "What's New" delta `ConsolidatedSource` bundles for NotebookLM and local [Obsidian](https://obsidian.md) archives. | `tests/features/processing_targets/content_diff_delta_packaging.feature` | 36 | 2 | **18.00** | Planned |
 | **27.3** | **NotebookLM Change Summarization Gateway & Multi-Channel Alerts ([playwright_gateway.py](../../src/notebookbridge/adapters/playwright_gateway.py))** | Extends `NotebookLMGateway` and `PlaywrightNotebookLMGateway` with `summarize_changes()` (resilient fallback selectors querying NotebookLM chat / Briefing Doc on new/updated diffs), archives Markdown "What's New" summaries locally, and dispatches Tray notifications & HMAC Webhook alerts via CLI and GUI. | `tests/features/processing_targets/notebooklm_change_summarization.feature` | 36 | 3 | **12.00** | Planned |
 
 #### Gherkin Traceability Matrix
@@ -67,7 +76,7 @@ Full Feature tables, Git tags, commit SHAs, and Gherkin Traceability Matrices fo
 
 ### Capability 29: Repository Documentation Navigation, Gherkin Domain Organization & Pre-Implementation PR Review Gate (Planned)
 *Depends on Capability 26 affinity documentation (`scripts/sync_version.py`, `validate-mermaid`, `docs/architecture/8_Scenarios_View.md`) and `.github/workflows/ci.yml`.*
-- **Capability AC:** *Developers and AI agents can navigate every tracked functional directory via parent-linked `README.md` indexes and purposeful Mermaid diagrams, jump inside any non-trivial active Markdown document (`>= 80` lines or `>= 4` headings) via a Table of Contents, reach official 3rd-party product homepages from first-mention hyperlinks, trace every Capability and Feature directly to domain-organized Gherkin `.feature` files and 1:1 `pytest-bdd` step definitions protected by CI guardrails, and review/approve all architecture, spec, plan, and Gherkin test design artifacts via a dedicated Docs-Only GitHub PR before Stage D implementation begins.*
+- **Capability AC:** *Developers and AI agents can navigate every tracked functional directory via parent-linked `README.md` indexes and purposeful [Mermaid](https://mermaid.js.org) diagrams, jump inside any non-trivial active Markdown document (`>= 80` lines or `>= 4` headings) via a Table of Contents, reach official 3rd-party product homepages from first-mention hyperlinks, trace every Capability and Feature directly to domain-organized Gherkin `.feature` files and 1:1 `pytest-bdd` step definitions protected by CI guardrails, and review/approve all architecture, spec, plan, and Gherkin test design artifacts via a dedicated Docs-Only GitHub PR before Stage D implementation begins.*
 
 | Rank | Feature | Feature AC | Gherkin Feature File(s) | CoD | Job Size | WSJF | Status |
 | :---: | :--- | :--- | :--- | :---: | :---: | :---: | :--- |

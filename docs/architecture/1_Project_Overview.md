@@ -1,16 +1,24 @@
 # 1. Project Overview
 
+## Table of Contents
+
+- [What is NotebookBridge?](#what-is-notebookbridge)
+- [Core Purpose](#core-purpose)
+- [Technology Stack](#technology-stack)
+- [Project Structure ([src/notebookbridge/](../../src/notebookbridge/))](#project-structure-srcnotebookbridgesrcnotebookbridge)
+- [Architecture Views Navigation (C4 + 4+1)](#architecture-views-navigation-c4--41)
+
 ## What is NotebookBridge?
 
-**NotebookBridge** (formerly NotebookLM Ingestion Software Factory) is a modular Python application and Desktop suite designed to extract, clean, consolidate, and synchronize external content (Bible research, bookmark collections, text dumps, emails, media transcripts, cloud storage) into Google NotebookLM and alternative AI knowledge tools automatically and idempotently.
+**NotebookBridge** (formerly NotebookLM Ingestion Software Factory) is a modular Python application and Desktop suite designed to extract, clean, consolidate, and synchronize external content (Bible research, bookmark collections, text dumps, emails, media transcripts, cloud storage) into [Google NotebookLM](https://notebooklm.google.com) and alternative AI knowledge tools automatically and idempotently.
 
 ## Core Purpose
 
-- **Multi-Target Ingestion & Delta Sync:** Track document content hashes (`SHA-256`) in an atomic state store (`state.json`) to upload added or modified content to Google NotebookLM or alternative `TargetProvider` backends (e.g. AnythingLLM, local vector stores).
+- **Multi-Target Ingestion & Delta Sync:** Track document content hashes (`SHA-256`) in an atomic state store (`state.json`) to upload added or modified content to Google NotebookLM or alternative `TargetProvider` backends (e.g. [AnythingLLM](https://anythingllm.com), local vector stores).
 - **Consolidation Modes & Capacity Management:** Support `full_sync`, `consolidate_only`, and `fill_capacity` to bundle documents staying within NotebookLM capacity limits (~500,000 words max).
 - **Non-Technical Desktop Accessibility:** Desktop installers (`.msi`, `.dmg`), Start Menu shortcuts, and visual setup wizards guiding bookmark and credential procurement.
 - **Unmocked Zero-PII Acceptance Testing:** Live acceptance tests backed by automated config helpers ([scripts/setup_test_config.py](../../scripts/setup_test_config.py)), strictly guaranteeing zero PII or credentials committed to Git.
-- **Packaging & Matrix Distribution:** PyInstaller spec compilation, transitive [uv.lock](../../uv.lock) SPDX 2.3 SBOM generation ([packaging/sbom.py](../../src/notebookbridge/packaging/sbom.py)), Docker containers, native DEB/RPM Linux specs, NPM wrapper installers, and automated package validation.
+- **Packaging & Matrix Distribution:** [PyInstaller](https://pyinstaller.org) spec compilation, transitive [uv.lock](../../uv.lock) [SPDX](https://spdx.dev) 2.3 SBOM generation ([packaging/sbom.py](../../src/notebookbridge/packaging/sbom.py)), [Docker](https://www.docker.com) containers, native DEB/RPM Linux specs, NPM wrapper installers, and automated package validation.
 - **Presets & Viral Share Engine:** Pre-configured workflow presets (`academic_research`, `tech_doc_digest`, `finance_earnings`, `podcast_prep`, `legal_discovery`), JSON export/import, URL-encoded preset sharing (`ViralityShareEngine.decode_share_link` GUI import), and markdown/HTML badge generator ("Powered by NotebookBridge").
 - **Privacy, Ethical Compliance & Zero-API-Cost Media:** Enforce `robots.txt` rate delays, scrub PII from diagnostic reports, provide 1-click GitHub bug reporting ([cli/bug_reporter.py](../../src/notebookbridge/cli/bug_reporter.py)), and transcribe uncaptioned media via `$0.00` local `faster-whisper` or NotebookLM native media passthrough.
 

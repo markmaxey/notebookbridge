@@ -43,6 +43,8 @@ jobs:
         run: uv run ruff format --check .
       - name: Run Type Checker (ty)
         run: uv run ty check src
+      - name: Run Documentation & Gherkin Integrity Gate
+        run: uv run python scripts/verify_docs_integrity.py
       - name: Run Pytest Test Suite
         run: uv run pytest -v --tb=short 2>&1 | tee pytest.log
       - name: Upload Failure Diagnostics
@@ -114,6 +116,8 @@ jobs:
         run: uv run ruff format --check .
       - name: Run Type Checker (ty)
         run: uv run ty check src
+      - name: Run Documentation & Gherkin Integrity Gate
+        run: uv run python scripts/verify_docs_integrity.py
       - name: Run Pytest Test Suite
         run: uv run pytest -v --tb=short 2>&1 | tee pytest.log
       - name: Upload Failure Diagnostics

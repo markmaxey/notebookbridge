@@ -1,5 +1,10 @@
 # 3. Workflow Overview
 
+## Table of Contents
+
+- [Core Ingestion & Sync Workflow (Baseline)](#core-ingestion--sync-workflow-baseline)
+- [Workflow Step Summary](#workflow-step-summary)
+
 ## Core Ingestion & Sync Workflow (Baseline)
 
 This sequence diagram illustrates the lifecycle of document extraction, validation, consolidation, state store lookup, and state persistence during an ingestion run.
@@ -37,7 +42,7 @@ sequenceDiagram
 
 ### Capability 25 & 26 GUI-Orchestrated Local & `REMOTE_SERVER` Workflow
 
-This sequence diagram illustrates how the 6-workspace Flet GUI executes end-user workflows safely via `PipelineCoordinator`, either locally or via `REMOTE_SERVER` HTTP/WebSocket dispatch to `WebDashboard`.
+This sequence diagram illustrates how the 6-workspace [Flet](https://flet.dev) GUI executes end-user workflows safely via `PipelineCoordinator`, either locally or via `REMOTE_SERVER` HTTP/WebSocket dispatch to `WebDashboard`.
 
 ```mermaid
 sequenceDiagram
@@ -106,9 +111,9 @@ sequenceDiagram
 
 ---
 
-### Capability 29 Pre-Implementation Docs-Only GitHub PR Review Gate `[Planned]`
+### Capability 29 Pre-Implementation Docs-Only GitHub PR Review Gate
 
-This workflow details the Stage C documentation review loop introduced by [ADR 0015](../adr/0015-docs-navigation-gherkin-taxonomy-and-pr-review-gate.md) so humans review rendered specs, C4+4+1 Mermaid diagrams, plans, and planned `.feature` scenarios on GitHub before Stage D coding starts.
+This workflow details the Stage C documentation review loop introduced by [ADR 0015](../adr/0015-docs-navigation-gherkin-taxonomy-and-pr-review-gate.md) so humans review rendered specs, C4+4+1 [Mermaid](https://mermaid.js.org) diagrams, plans, and planned `.feature` scenarios on GitHub before Stage D coding starts.
 
 ```mermaid
 sequenceDiagram
@@ -134,7 +139,7 @@ sequenceDiagram
 
 ## Workflow Step Summary
 
-1. **Pre-Flight Environment & Session Health Check:** `PreflightValidator` checks disk space (>1GB), PII email format, and Google NotebookLM session cookies (`check_session_health` / `notebookbridge auth`).
+1. **Pre-Flight Environment & Session Health Check:** `PreflightValidator` checks disk space (>1GB), PII email format, and [Google NotebookLM](https://notebooklm.google.com) session cookies (`check_session_health` / `notebookbridge auth`).
 2. **Ethical Crawl Verification:** `EthicalCrawlingPolicy` parses `robots.txt` and enforces polite rate throttling before web crawling.
 3. **Document Consolidation & Media Transcription:** `ConsolidationService` bundles documents under ~500,000 words; uncaptioned media routes through Tier 1 captions, local `$0.00` `faster-whisper`, or `$0.00` NotebookLM native passthrough.
 4. **Idempotent Delta Sync Check:** `AtomicJsonStateRepository` loads `state.json`, compares SHA-256 `ContentHash` values, and skips unchanged bundles.

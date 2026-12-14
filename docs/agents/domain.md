@@ -2,6 +2,13 @@
 
 How the engineering skills should consume this repo's domain documentation when exploring the codebase.
 
+## Table of Contents
+
+- [Before exploring, read these](#before-exploring-read-these)
+- [File structure](#file-structure)
+- [Use the glossary's vocabulary](#use-the-glossarys-vocabulary)
+- [Flag ADR conflicts](#flag-adr-conflicts)
+
 ## Before exploring, read these
 
 - **[GLOSSARY.md](../../GLOSSARY.md)** at the repo root, or

@@ -1,5 +1,13 @@
 # ADR 6: Media Transcripts, System Tray Integration, Multi-Account Profiles, and Table Extraction
 
+## Table of Contents
+
+- [Context and Problem Statement](#context-and-problem-statement)
+- [Decision Drivers](#decision-drivers)
+- [Decision Outcome](#decision-outcome)
+- [Status](#status)
+- [Consequences](#consequences)
+
 ## Context and Problem Statement
 To maximize the tool's versatility across diverse media types and user workflows, users need the ability to extract text from video/audio sources (YouTube, Podcasts), run background syncs unobtrusively in the system tray, switch between work and personal Google accounts, and preserve structured tabular data from web pages, PDFs, and spreadsheets.
 
@@ -16,7 +24,7 @@ Chosen Options:
 2. **System Tray Integration (`pystray` + `plyer`)**:
    - Runs background auto-sync in the OS system tray (Windows notification area / macOS Menu Bar) with native desktop notifications.
 3. **Multi-Account Profile Gateway**:
-   - Maintains isolated Playwright storage state files (`storageState_personal.json`, `storageState_work.json`) for effortless switching.
+   - Maintains isolated [Playwright](https://playwright.dev) storage state files (`storageState_personal.json`, `storageState_work.json`) for effortless switching.
 4. **Table-to-Markdown Extraction Strategy**:
    - Extracts HTML, PDF (`pdfplumber`), and Excel tables, formatting them into standard Markdown table syntax.
 

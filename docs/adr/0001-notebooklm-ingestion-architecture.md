@@ -1,5 +1,14 @@
 # ADR 1: NotebookLM Ingestion Software Factory Architecture
 
+## Table of Contents
+
+- [Context and Problem Statement](#context-and-problem-statement)
+- [Decision Drivers](#decision-drivers)
+- [Considered Options](#considered-options)
+- [Decision Outcome](#decision-outcome)
+- [Status](#status)
+- [Consequences](#consequences)
+
 ## Context and Problem Statement
 
 NotebookLM does not provide an official REST API for programmatically managing notebooks and uploading sources. Additionally, content extracted from various sources (Bible sources/transcripts, ~100 bookmark websites, iPhone text dumps, AOL sent emails) must be ingested cleanly without exceeding NotebookLM's source limits while avoiding duplicate sources or redundant uploads. Some external web content is gated behind registration forms requiring user contact info and email verification.
@@ -14,7 +23,7 @@ NotebookLM does not provide an official REST API for programmatically managing n
 
 ## Considered Options
 
-1. Direct reverse-engineered HTTP API endpoints vs Playwright Browser Automation.
+1. Direct reverse-engineered HTTP API endpoints vs [Playwright](https://playwright.dev) Browser Automation.
 2. SQLite database vs JSON File State Store.
 3. Monolithic script vs DDD Layered Architecture (Entities, Value Objects, Domain Services, Infrastructure Adapters).
 

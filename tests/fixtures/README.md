@@ -2,8 +2,9 @@
 
 Repository-wide static sample inputs used across parser, consolidation, and GUI E2E tests.
 
-## Subdirectories
+## Fixture Data Directories
 
-| Subdirectory | Description |
-| :--- | :--- |
-| [sample_sources/README.md](sample_sources/README.md) | Sample HTML, Markdown, and plain-text source documents |
+- `sample_sources/` *(scanned directly by source-discovery & GUI E2E tests — kept free of extra Markdown files)*:
+  - [sample.html](sample_sources/sample.html) — Sample HTML document with article structure
+  - [sample.md](sample_sources/sample.md) — Sample Markdown source document
+  - [sample.txt](sample_sources/sample.txt) — Sample plain-text source document

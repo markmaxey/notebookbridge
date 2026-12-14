@@ -1,5 +1,16 @@
 # Glossary & Domain Model
 
+## Table of Contents
+
+- [Bounded Context: NotebookBridge Content Ingestion & AI Knowledge Factory](#bounded-context-notebookbridge-content-ingestion--ai-knowledge-factory)
+  - [Domain Taxonomy & Requirements Hierarchy](#domain-taxonomy--requirements-hierarchy)
+  - [Core Domain Concepts](#core-domain-concepts)
+- [Domain Architecture (DDD Contexts & Services)](#domain-architecture-ddd-contexts--services)
+  - [1. Ingestion / Extractor Service (`Domain Service`)](#1-ingestion--extractor-service-domain-service)
+  - [2. Consolidation & Packaging Domain Service (`Domain Service`)](#2-consolidation--packaging-domain-service-domain-service)
+  - [3. NotebookLM Automation Gateway (`Infrastructure Adapter`)](#3-notebooklm-automation-gateway-infrastructure-adapter)
+  - [4. Registration Automation Adapter (`Infrastructure Adapter`)](#4-registration-automation-adapter-infrastructure-adapter)
+
 ## Bounded Context: NotebookBridge Content Ingestion & AI Knowledge Factory
 
 ### Domain Taxonomy & Requirements Hierarchy
@@ -48,12 +59,12 @@ A polymorphic parsing interface implemented for extracting clean text and `Conte
 
 #### OCR Engine (Infrastructure Adapter)
 
-An Optical Character Recognition component using PyTesseract and **Pillow (`PIL`)** image pre-processing (grayscale, contrast enhancement, binarization) to extract text from standalone images (PNG, JPG, TIFF, BMP) and scanned documents.
+An Optical Character Recognition component using [Tesseract](https://github.com/tesseract-ocr/tesseract) (PyTesseract) and **[Pillow](https://python-pillow.org) (`PIL`)** image pre-processing (grayscale, contrast enhancement, binarization) to extract text from standalone images (PNG, JPG, TIFF, BMP) and scanned documents.
 _Avoid_: `OpenCV`, `cv2`
 
 #### Binary Distribution (Infrastructure / Release)
 
-A standalone cross-platform executable distribution (built using PyInstaller, bundling Tesseract OCR binaries, and published via GitHub Actions CI/CD to https://github.com/markmaxey) enabling non-technical users on Windows (`.exe`), macOS, and Linux to run the tool with a desktop GUI launcher without installing Python, Tesseract, or dependencies manually.
+A standalone cross-platform executable distribution (built using [PyInstaller](https://pyinstaller.org), bundling Tesseract OCR binaries, and published via [GitHub Actions](https://github.com/features/actions) CI/CD to https://github.com/markmaxey) enabling non-technical users on Windows (`.exe`), macOS, and Linux to run the tool with a desktop GUI launcher without installing Python, Tesseract, or dependencies manually.
 
 #### Recursive URL Scanning Engine (Domain Service)
 
@@ -65,7 +76,7 @@ A content analysis component that groups extracted documents into thematic sub-b
 
 #### Bidirectional Sync & Webhook Relay Hub (Infrastructure Adapter)
 
-An event-driven relay adapter sending update events, status notifications, and payload hashes to external webhook targets (Obsidian, Notion, GitHub) upon source consolidation.
+An event-driven relay adapter sending update events, status notifications, and payload hashes to external webhook targets ([Obsidian](https://obsidian.md), Notion, GitHub) upon source consolidation.
 
 #### Encrypted Team Vault & RBAC Engine (Infrastructure Adapter)
 
@@ -101,7 +112,7 @@ An externalized configuration file (`config.json` / GUI setup wizard) storing us
 
 #### Dynamic Web Scraper (Infrastructure Adapter)
 
-A Playwright-driven headless web crawler that executes JavaScript, processes CSS-rendered DOM layouts, handles dynamic Single Page Applications (SPAs), auto-detects embedded RSS/blog feed headers (`<link rel="alternate">`), and recursively crawls blog posts and page links.
+A [Playwright](https://playwright.dev)-driven headless web crawler that executes JavaScript, processes CSS-rendered DOM layouts, handles dynamic Single Page Applications (SPAs), auto-detects embedded RSS/blog feed headers (`<link rel="alternate">`), and recursively crawls blog posts and page links.
 
 #### Checkpoint & Recovery Service (Domain Service)
 
@@ -121,7 +132,7 @@ A local filesystem backup directory containing structured, metadata-enriched Mar
 
 #### Target Provider (Domain Service / Interface)
 
-A polymorphic backend adapter interface (`NotebookLMProvider`, `AnythingLLMProvider`, `LocalRAGProvider`, `ObsidianTargetProvider`) enabling document consolidation and upload to **Google NotebookLM**, **AnythingLLM**, **LocalRAG** vector stores, and **Obsidian / Logseq** Markdown vaults.
+A polymorphic backend adapter interface (`NotebookLMProvider`, `AnythingLLMProvider`, `LocalRAGProvider`, `ObsidianTargetProvider`) enabling document consolidation and upload to **[Google NotebookLM](https://notebooklm.google.com)**, **[AnythingLLM](https://anythingllm.com)**, **LocalRAG** vector stores, and **[Obsidian](https://obsidian.md) / [Logseq](https://logseq.com)** Markdown vaults.
 
 #### NotebookBridge (Bounded Context / Brand)
 
@@ -141,7 +152,7 @@ An automated helper tool ([scripts/setup_test_config.py](scripts/setup_test_conf
 
 #### Package Distribution Matrix (Infrastructure / Release)
 
-A multi-platform distribution engine packaging Docker images (`ghcr.io`), native Linux `.deb`/`.rpm` packages, `npm` binary installers, Windows `.msi` / macOS `.dmg` desktop launchers, and SPDX/CycloneDX JSON SBOM artifacts.
+A multi-platform distribution engine packaging [Docker](https://www.docker.com) images (`ghcr.io`), native Linux `.deb`/`.rpm` packages, `npm` binary installers, Windows `.msi` / macOS `.dmg` desktop launchers, and [SPDX](https://spdx.dev)/[CycloneDX](https://cyclonedx.org) JSON SBOM artifacts.
 
 #### Preset Pipeline Library (Value Object / Preset)
 
@@ -158,7 +169,7 @@ An interactive Desktop GUI view providing live text previews, word count statist
 
 #### Optional Cloud Sync Service (Infrastructure Adapter)
 
-An optional backup service (disabled by default) that mirrors generated local Markdown archives (`~/NotebookLM_Archives/`) to a user-configured cloud storage path (Google Drive, OneDrive, or local backup directory).
+An optional backup service (disabled by default) that mirrors generated local Markdown archives (`~/NotebookLM_Archives/`) to a user-configured cloud storage path ([Google Drive](https://drive.google.com), OneDrive, or local backup directory).
 
 #### Extension Queue Endpoint (Infrastructure Adapter)
 
@@ -296,12 +307,12 @@ _Avoid_: `CustomTkinter Desktop App`, `desktop_app.py`, `Legacy Desktop GUI`
 
 #### Universal Cross-Device GUI Application (GUI Component / UX)
 
-The single canonical Flet-powered cross-platform GUI ([universal_app.py](src/notebookbridge/gui/universal_app.py)) running across desktop (Windows, macOS, Linux) and mobile (iOS, Android) form factors (`SIDE_DRAWER` on desktop, `BOTTOM_NAV_BAR` on mobile). Organizes 100% of end-user functional capabilities into six adaptive workspaces (**Setup & Presets**, **Sources & Discovery**, **Process & Targets**, **Audio Studio**, **Monitor & Extract**, and **State, Settings & Diagnostics**) wired directly to real backend services, and verified via unmocked Flet control-tree BDD tests and Playwright rendered-UI E2E tests (`@pytest.mark.gui_e2e`).
+The single canonical [Flet](https://flet.dev)-powered cross-platform GUI ([universal_app.py](src/notebookbridge/gui/universal_app.py)) running across desktop (Windows, macOS, Linux) and mobile (iOS, Android) form factors (`SIDE_DRAWER` on desktop, `BOTTOM_NAV_BAR` on mobile). Organizes 100% of end-user functional capabilities into six adaptive workspaces (**Setup & Presets**, **Sources & Discovery**, **Process & Targets**, **Audio Studio**, **Monitor & Extract**, and **State, Settings & Diagnostics**) wired directly to real backend services, and verified via unmocked Flet control-tree BDD tests and Playwright rendered-UI E2E tests (`@pytest.mark.gui_e2e`).
 _Avoid_: `CustomTkinter Desktop App`, `desktop_app.py`
 
 #### Web Monitoring Dashboard (GUI Component / Remote Server)
 
-An optional FastAPI + WebSocket remote monitoring UI and REST control gateway ([web_dashboard.py](src/notebookbridge/gui/web_dashboard.py)) rendering live pipeline status, real-time `EventHub` streams, and `SystemMetricsCollector` telemetry in a browser (`GET /`) and serving `REMOTE_SERVER` mode for the **Universal Cross-Device GUI Application**.
+An optional [FastAPI](https://fastapi.tiangolo.com) + WebSocket remote monitoring UI and REST control gateway ([web_dashboard.py](src/notebookbridge/gui/web_dashboard.py)) rendering live pipeline status, real-time `EventHub` streams, and `SystemMetricsCollector` telemetry in a browser (`GET /`) and serving `REMOTE_SERVER` mode for the **Universal Cross-Device GUI Application**.
 _Avoid_: `Primary Desktop GUI`
 
 #### Live System Tray Status Monitor (Infrastructure Adapter / Observer)

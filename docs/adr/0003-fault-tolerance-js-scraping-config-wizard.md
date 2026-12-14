@@ -1,5 +1,13 @@
 # ADR 3: Fault-Tolerance, Dynamic JS Scraping, and Configuration Simplicity
 
+## Table of Contents
+
+- [Context and Problem Statement](#context-and-problem-statement)
+- [Decision Drivers](#decision-drivers)
+- [Decision Outcome](#decision-outcome)
+- [Status](#status)
+- [Consequences](#consequences)
+
 ## Context and Problem Statement
 The NotebookLM ingestion software factory must be usable by any non-technical user while remaining robust against real-world failures (network drops, site timeouts, dynamic JS rendering, broken files). Users need to input local directory paths, HTML bookmark exports, seed URLs, and personal contact info effortlessly. Execution must be resilient, fault-tolerant, and idempotent with a minimal state footprint.
 
@@ -14,7 +22,7 @@ Chosen Options:
 1. **Interactive Configuration Wizard & External `config.json`**:
    - GUI First-Run Wizard allows users to configure inputs (directories, bookmark HTML files, seed URLs, personal profile).
    - Initial defaults pre-populated with baseline profile template (`user@example.com`).
-2. **Playwright Dynamic JS/CSS Scraper**:
+2. **[Playwright](https://playwright.dev) Dynamic JS/CSS Scraper**:
    - Headless Playwright browser loads pages, executes JavaScript, waits for DOM rendering/network idle, and extracts fully rendered content.
 3. **Atomic Checkpointing & Resiliency Pipeline**:
    - State written atomically to `state.json` after every document block.

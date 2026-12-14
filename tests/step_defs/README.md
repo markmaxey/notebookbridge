@@ -23,8 +23,8 @@ flowchart LR
 | [core_domain/README.md](core_domain/README.md) | Core domain models, state, policy, CLI dispatcher, and validation step defs |
 | [e2e/README.md](e2e/README.md) | Control-tree E2E matrix, harness preflight, parity UX, and live acceptance step defs |
 | [monitoring_diagnostics/README.md](monitoring_diagnostics/README.md) | WebDashboard, WebSockets, metrics, tray scheduler, diagnostics, and webhook step defs |
-| [packaging_ci/README.md](packaging_ci/README.md) | CI, PyInstaller, SBOM, semver, doc-governance, and PR-review-gate step defs |
-| [processing_targets/README.md](processing_targets/README.md) | Parsers-to-targets, Playwright gateway, pruning, compaction, and clustering step defs |
+| [packaging_ci/README.md](packaging_ci/README.md) | CI, [PyInstaller](https://pyinstaller.org), SBOM, semver, doc-governance, and PR-review-gate step defs |
+| [processing_targets/README.md](processing_targets/README.md) | Parsers-to-targets, [Playwright](https://playwright.dev) gateway, pruning, compaction, and clustering step defs |
 | [security_resilience/README.md](security_resilience/README.md) | Retries, checkpoints, session recovery, CVE/AST gates, and RBAC vault step defs |
 | [setup_presets/README.md](setup_presets/README.md) | Wizard, HelpLinker, storage config, presets, bookmarks, and GUI shell step defs |
 | [sources_discovery/README.md](sources_discovery/README.md) | Document parsers, OCR, IMAP, cloud scrapers, media playlists, and web discovery step defs |

@@ -1,5 +1,12 @@
 # 2. Architecture Overview
 
+## Table of Contents
+
+- [System Context Diagram (C4 Level 1)](#system-context-diagram-c4-level-1)
+- [Container Architecture (C4 Level 2)](#container-architecture-c4-level-2)
+- [Component Architecture (C4 Level 3)](#component-architecture-c4-level-3)
+- [Key Design Decisions & ADR Traceability](#key-design-decisions--adr-traceability)
+
 ## System Context Diagram (C4 Level 1)
 
 The System Context diagram illustrates how the [src/notebookbridge/](../../src/notebookbridge/) ingestion software factory interacts with desktop/mobile GUI users, CLI operators, target data sources, and external AI/cloud backends.
@@ -22,7 +29,7 @@ graph TB
 
 ## Container Architecture (C4 Level 2)
 
-The Container diagram depicts the high-level boundary containers and execution environments within the software factory, including the 6-workspace Flet GUI shell, live `WebDashboard` server (`REMOTE_SERVER` dispatch), `notebookbridge auth`, transitive `uv.lock` SBOM, `pip-audit`/`bandit` security scanning, and `$0.00` local `faster-whisper` STT / NotebookLM native media passthrough.
+The Container diagram depicts the high-level boundary containers and execution environments within the software factory, including the 6-workspace [Flet](https://flet.dev) GUI shell, live `WebDashboard` server (`REMOTE_SERVER` dispatch), `notebookbridge auth`, transitive `uv.lock` SBOM, `pip-audit`/`bandit` security scanning, and `$0.00` local `faster-whisper` STT / NotebookLM native media passthrough.
 
 ```mermaid
 graph TB

@@ -1,6 +1,6 @@
 # Step Definitions: `packaging_ci`
 
-PyInstaller packaging, desktop installers, SBOM generation, SemVer sync, 100% BDD compliance, doc governance, and PR review gates.
+[PyInstaller](https://pyinstaller.org) packaging, desktop installers, SBOM generation, SemVer sync, 100% BDD compliance, doc governance, and PR review gates.
 
 ## Files
 

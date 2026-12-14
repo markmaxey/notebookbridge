@@ -4,7 +4,22 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Build Status](https://img.shields.io/github/actions/workflow/status/markmaxey/notebookbridge/ci.yml)](https://github.com/markmaxey/notebookbridge/actions)
 
-An automated, fault-tolerant, idempotent software factory for ingesting local directories, browser bookmark HTML files, dynamic JavaScript web pages, universal IMAP emails (Gmail, AOL, Outlook, Yahoo), YouTube/podcast media transcripts, cloud storage (Google Drive, OneDrive, Dropbox), and multi-format documents (PDF, DOCX, PPTX, XLSX, HTML, images) into **Google NotebookLM**, **AnythingLLM**, **LocalRAG** vector stores, and **Obsidian / Logseq** Markdown vaults.
+An automated, fault-tolerant, idempotent software factory for ingesting local directories, browser bookmark HTML files, dynamic JavaScript web pages, universal IMAP emails (Gmail, AOL, Outlook, Yahoo), YouTube/podcast media transcripts, cloud storage ([Google Drive](https://drive.google.com), OneDrive, [Dropbox](https://www.dropbox.com)), and multi-format documents (PDF, DOCX, PPTX, XLSX, HTML, images) into **[Google NotebookLM](https://notebooklm.google.com)**, **[AnythingLLM](https://anythingllm.com)**, **LocalRAG** vector stores, and **[Obsidian](https://obsidian.md) / [Logseq](https://logseq.com)** Markdown vaults.
+
+---
+
+## Table of Contents
+
+- [Key Features (v3.4.0)](#-key-features-v340)
+- [Architecture Overview](#-architecture-overview)
+- [Documentation Quick Links](#-documentation-quick-links)
+- [Repository Navigation](#-repository-navigation)
+- [Installation & Setup](#-installation--setup)
+- [Workflows by Functional Affinity (GUI & CLI)](#-workflows-by-functional-affinity-gui--cli)
+- [3rd-Party Dependencies & Consuming Target Tools](#-3rd-party-dependencies--consuming-target-tools)
+- [Support & Troubleshooting](#-support--troubleshooting)
+- [Changelog (v3.4.0)](#-changelog-v340)
+- [License](#-license)
 
 ---
 
@@ -13,14 +28,14 @@ An automated, fault-tolerant, idempotent software factory for ingesting local di
 NotebookBridge organizes every GUI workflow and CLI automation entrypoint around six functional affinities matching [`WorkspaceName`](src/notebookbridge/gui/state.py):
 
 1. **Setup & Presets** *(Setup, Accounts, Bookmarks & Presets)*: Guided setup wizard, browser bookmark import, preset library with `ViralityShareEngine` share-link decoding, encrypted credential vault, and multi-account browser session auth (`notebookbridge auth`).
-2. **Sources & Discovery** *(Source Discovery, Crawling, Email, Cloud & Media)*: Interactive source checklist, recursive local document parsing (PDF, DOCX, PPTX, XLSX, HTML, TXT, MD), Playwright web crawling & RSS auto-detection, universal IMAP email & gated link verification, cloud directory scrapers, `pytesseract` + `Pillow` OCR, and `$0.00` media transcription (`faster-whisper` optional STT or NotebookLM native media passthrough).
+2. **Sources & Discovery** *(Source Discovery, Crawling, Email, Cloud & Media)*: Interactive source checklist, recursive local document parsing (PDF, DOCX, PPTX, XLSX, HTML, TXT, MD), [Playwright](https://playwright.dev) web crawling & RSS auto-detection, universal IMAP email & gated link verification, cloud directory scrapers, `pytesseract` + `Pillow` OCR, and `$0.00` media transcription (`faster-whisper` optional STT or NotebookLM native media passthrough).
 3. **Process & Targets** *(Cleaning, Pruning, Clustering, Compaction & Multi-Target Sync)*: Boilerplate removal (`trafilatura`, `beautifulsoup4`), semantic clustering, content-loss-guarded pruning, single/multi-notebook compaction, webhook relay, and pluggable `TargetProvider` delivery to **Google NotebookLM**, **AnythingLLM**, **LocalRAG**, and **Obsidian**.
 4. **Audio Studio** *(Audio Studio & Citation Lineage)*: Programmatic NotebookLM Audio Overview generation with host focus prompts, local MP3/WAV + transcript downloads, and source citation lineage verification.
-5. **Monitor & Extract** *(Monitoring, Checkpoints, System Tray & Local Extraction)*: Real-time `LOCAL_ENGINE` / `REMOTE_SERVER` progress monitor, FastAPI `WebDashboard` (`notebookbridge web-dashboard`), session checkpoint recovery (`session_checkpoint.json`), system tray scheduler, and local Markdown extraction (`notebookbridge extract-notebook`).
+5. **Monitor & Extract** *(Monitoring, Checkpoints, System Tray & Local Extraction)*: Real-time `LOCAL_ENGINE` / `REMOTE_SERVER` progress monitor, [FastAPI](https://fastapi.tiangolo.com) `WebDashboard` (`notebookbridge web-dashboard`), session checkpoint recovery (`session_checkpoint.json`), system tray scheduler, and local Markdown extraction (`notebookbridge extract-notebook`).
 6. **State, Settings & Diagnostics** *(State Inspection, Config Portability, Auth & Diagnostics)*: Atomic state repository (`state.json`, `notebookbridge sync-state`), PII-scrubbed configuration export/import, environment preflight checks (`notebookbridge test-health`), interactive browser auth (`notebookbridge auth`), `HelpLinker` guide modal, anonymized `diagnostics.zip` bundles, and 1-click GitHub bug reports (`notebookbridge bug-report`).
 
 - **$0.00 Gemini Token Cost**: Operates via local Playwright browser automation and optional local STT without paid cloud LLM or transcription APIs.
-- **Package Distribution Matrix**: Native executables (`.exe`, `.dmg`), Docker/Podman containers (`ghcr.io`), `.deb`/`.rpm` Linux packages, Python wheels (`.whl`), and transitive SPDX 2.3 JSON SBOM metadata (`sbom.spdx.json` published as a GitHub Release asset).
+- **Package Distribution Matrix**: Native executables (`.exe`, `.dmg`), [Docker](https://www.docker.com)/Podman containers (`ghcr.io`), `.deb`/`.rpm` Linux packages, Python wheels (`.whl`), and transitive [SPDX](https://spdx.dev) 2.3 JSON SBOM metadata (`sbom.spdx.json` published as a GitHub Release asset).
 
 ---
 
@@ -69,6 +84,19 @@ Detailed architectural documentation, C4 diagrams, and 4+1 View Models live unde
 - [Domain Glossary & Concepts](GLOSSARY.md)
 - [C4 & 4+1 Architectural Views](docs/architecture/1_Project_Overview.md)
 - [Architectural Decision Records (ADRs)](docs/adr/0009-wsjf-feature-prioritization-matrix.md)
+
+---
+
+## 🗂️ Repository Navigation
+
+The repository is organized into the following functional directories:
+
+- [.github/README.md](.github/README.md): CI/CD workflows, issue templates, and [GitHub Actions](https://github.com/features/actions) automation.
+- [docs/README.md](docs/README.md): Project architecture diagrams, user manuals, and specifications.
+- [packaging/README.md](packaging/README.md): Package manifests and distribution specs (`.deb`, `.rpm`, `.whl`, [PyInstaller](https://pyinstaller.org)).
+- [scripts/README.md](scripts/README.md): Developer tooling, validation gates, and packaging utilities.
+- [src/README.md](src/README.md): Core application source tree, adapters, CLI dispatcher, and Universal GUI.
+- [tests/README.md](tests/README.md): BDD Gherkin feature files, step definitions, and E2E test suites.
 
 ---
 
@@ -303,6 +331,12 @@ If you encounter issues:
 1. Run `uv run notebookbridge test-health` to verify environment and disk readiness.
 2. Open **State, Settings & Diagnostics** in the GUI and click **Export Diagnostics Bundle** (or run `uv run notebookbridge bug-report --message "..." --out bug_report.md`).
 3. Attach the generated PII-scrubbed `diagnostics.zip` or `bug_report.md` when opening an issue on [GitHub Issues](https://github.com/markmaxey/notebookbridge/issues).
+
+---
+
+## 📋 Changelog (v3.4.0)
+
+See [CHANGELOG.md](CHANGELOG.md) for full release history and milestone notes across all releases.
 
 ---
 

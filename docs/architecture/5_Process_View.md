@@ -2,6 +2,16 @@
 
 The Process View captures the dynamic runtime behavior of the [src/notebookbridge/](../../src/notebookbridge/) system, illustrating concurrency models, process boundaries, state transitions, atomic persistence, fault isolation, and retry flows.
 
+## Table of Contents
+
+- [1. Document Ingestion & Synchronization State Transitions](#1-document-ingestion--synchronization-state-transitions)
+- [2. CLI Preflight Health & Session Authentication Process Flow](#2-cli-preflight-health--session-authentication-process-flow)
+- [3. Document Consolidation & Composite Hashing Process Flow](#3-document-consolidation--composite-hashing-process-flow)
+- [4. Atomic State Repository Persistence Flow](#4-atomic-state-repository-persistence-flow)
+- [5. Resumable Session Checkpoint & Recovery Process Flow](#5-resumable-session-checkpoint--recovery-process-flow)
+- [6. Ethical Crawling Policy & Fault Tolerance Flow](#6-ethical-crawling-policy--fault-tolerance-flow)
+- [7. Event-Loop-Safe Flet GUI Execution, Global Error Sync & `REMOTE_SERVER` Dispatch (Cap 25 & 26)](#7-event-loop-safe-flet-gui-execution-global-error-sync--remote_server-dispatch-cap-25--26)
+
 ## 1. Document Ingestion & Synchronization State Transitions
 
 The system manages document lifecycle transitions via `IngestionState` and `AtomicJsonStateRepository`.
@@ -47,7 +57,7 @@ stateDiagram-v2
 
 ## 2. CLI Preflight Health & Session Authentication Process Flow
 
-When the operator runs `notebookbridge test-health` or `notebookbridge auth`, the CLI validates environment readiness and Google NotebookLM persistent Chromium cookies.
+When the operator runs `notebookbridge test-health` or `notebookbridge auth`, the CLI validates environment readiness and [Google NotebookLM](https://notebooklm.google.com) persistent Chromium cookies.
 
 ```mermaid
 sequenceDiagram
@@ -214,7 +224,7 @@ sequenceDiagram
 
 ## 7. Event-Loop-Safe Flet GUI Execution, Global Error Sync & `REMOTE_SERVER` Dispatch (Cap 25 & 26)
 
-Because `DynamicWebScraper` and `PlaywrightNotebookLMGateway` use `sync_playwright()` while Flet runs an active `asyncio` event loop, `PipelineCoordinator` offloads blocking actions to worker threads, bridges `HardenedEventHub` events to `WebDashboard`, and syncs `_error_banner_container` across all 6 workspaces.
+Because `DynamicWebScraper` and `PlaywrightNotebookLMGateway` use `sync_playwright()` while [Flet](https://flet.dev) runs an active `asyncio` event loop, `PipelineCoordinator` offloads blocking actions to worker threads, bridges `HardenedEventHub` events to `WebDashboard`, and syncs `_error_banner_container` across all 6 workspaces.
 
 ```mermaid
 sequenceDiagram

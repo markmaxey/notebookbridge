@@ -1,5 +1,13 @@
 # ADR 5: Source Inspector Dashboard, Modular Low-Complexity Plugins, and Optional Cloud Sync
 
+## Table of Contents
+
+- [Context and Problem Statement](#context-and-problem-statement)
+- [Decision Drivers](#decision-drivers)
+- [Decision Outcome](#decision-outcome)
+- [Status](#status)
+- [Consequences](#consequences)
+
 ## Context and Problem Statement
 To maximize DevX, user control, and flexibility without introducing unnecessary complexity, the tool needs a visual inspection mechanism for non-technical users to preview consolidated sources before upload. It also requires optional, modular plugins for custom tagging, language detection, browser clipping, and cloud storage archive sync (which can be disabled).
 
@@ -17,7 +25,7 @@ Chosen Options:
    - **Custom Tagging**: Configurable array of string tags per pipeline (e.g., `tags: ["#theology", "#research"]`) embedded into YAML metadata headers.
    - **Lightweight Web Clipper Endpoint**: Background HTTP listener endpoint (`/api/clip`) that accepts URL payloads from optional browser extensions or bookmarklets.
 3. **Optional Cloud Archive Sync (Disabled by Default)**:
-   - GUI toggle allowing users to enable sync of `~/NotebookLM_Archives/` to a target cloud folder (Google Drive, OneDrive, or custom directory).
+   - GUI toggle allowing users to enable sync of `~/NotebookLM_Archives/` to a target cloud folder ([Google Drive](https://drive.google.com), OneDrive, or custom directory).
 
 ## Status
 Accepted.

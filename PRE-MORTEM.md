@@ -3,6 +3,20 @@
 **Scope:** `src/notebooklm/`
 **Date:** December 9, 2026
 
+## Table of Contents
+
+- [Summary](#summary)
+- [Post-Mortems](#post-mortems)
+  - [1. Silent Bundle Overflow from Decoupled Header Formatting in Chunk Consolidation](#1-silent-bundle-overflow-from-decoupled-header-formatting-in-chunk-consolidation)
+  - [2. Upstream Sync Failure via Unvalidated String Fallback in Content Hash Coercion](#2-upstream-sync-failure-via-unvalidated-string-fallback-in-content-hash-coercion)
+  - [3. Total State Persistence Wipeout on Corrupted JSON Repository Load](#3-total-state-persistence-wipeout-on-corrupted-json-repository-load)
+  - [4. Remote API Rejection from Token Window Spills via Whitespace Word-Count Assumptions](#4-remote-api-rejection-from-token-window-spills-via-whitespace-word-count-assumptions)
+  - [5. Cross-Partition Disk Space Exhaustion Unnoticed by Preflight Validator](#5-cross-partition-disk-space-exhaustion-unnoticed-by-preflight-validator)
+  - [6. Bundle ID Collisions Under Non-Unique Notebook Slugification](#6-bundle-id-collisions-under-non-unique-notebook-slugification)
+- [Themes and Recommendations](#themes-and-recommendations)
+  - [Systemic Patterns](#systemic-patterns)
+  - [Architectural Recommendations](#architectural-recommendations)
+
 ## Summary
 
 This pre-mortem analysis evaluates the production codebase in `src/notebooklm/` (`domain/`, `adapters/`, `services/`, and `cli.py`). The domain models and services are cleanly structured with high testability and strong typing. However, several implicit invariants, decoupled formatting calculations, silent error fallbacks, and storage assumptions create fragility against future maintenance edits. Across 6 fictional incident scenarios, the dominant themes center around **decoupled invariants between formatting and word-counting**, **silent fallback behavior when handling malformed inputs**, **broad exception suppression during state deserialization**, and **whitespace tokenization assumptions**.

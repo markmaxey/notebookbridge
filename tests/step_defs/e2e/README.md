@@ -1,6 +1,6 @@
 # Step Definitions: `e2e`
 
-End-to-end system integration, batch scale, benchmarks, Playwright browser E2E, control-tree matrix, hybrid smoke, and live acceptance.
+End-to-end system integration, batch scale, benchmarks, [Playwright](https://playwright.dev) browser E2E, control-tree matrix, hybrid smoke, and live acceptance.
 
 ## Files
 

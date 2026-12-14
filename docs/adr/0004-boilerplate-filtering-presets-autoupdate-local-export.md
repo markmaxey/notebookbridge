@@ -1,5 +1,13 @@
 # ADR 4: Boilerplate Removal, Anonymized Templates, Local Markdown Archives, and GitHub Auto-Update
 
+## Table of Contents
+
+- [Context and Problem Statement](#context-and-problem-statement)
+- [Decision Drivers](#decision-drivers)
+- [Decision Outcome](#decision-outcome)
+- [Status](#status)
+- [Consequences](#consequences)
+
 ## Context and Problem Statement
 To maximize the value of the NotebookLM ingestion tool for the open-source community, the software must strip noisy web page clutter (navigation bars, ads, cookie banners), provide reusable ingestion templates without exposing Personally Identifiable Information (PII), offer local offline knowledge base exports, and notify non-technical users of software updates on GitHub.
 

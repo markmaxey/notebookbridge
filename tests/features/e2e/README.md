@@ -1,6 +1,6 @@
 # Gherkin Features: `e2e`
 
-End-to-end system integration, batch scale, benchmarks, Playwright browser E2E, control-tree matrix, hybrid smoke, and live acceptance.
+End-to-end system integration, batch scale, benchmarks, [Playwright](https://playwright.dev) browser E2E, control-tree matrix, hybrid smoke, and live acceptance.
 
 ## Table of Contents
 
@@ -30,7 +30,7 @@ flowchart LR
 | :--- | :--- | :---: | :--- | :--- |
 | [e2e_benchmarks.feature](e2e_benchmarks.feature) | NotebookLM End-to-End Performance Benchmarks and Audit Metrics | 3 | Capability 5 (5.3), Capability 5 (5.3) | [test_e2e_benchmarks.py](../../../tests/e2e/test_e2e_benchmarks.py) |
 | [e2e_system_flow.feature](e2e_system_flow.feature) | NotebookLM End-to-End Integration System Flow | 4 | Core | [test_system_flow.py](../../../tests/e2e/test_system_flow.py) |
-| [gui_control_tree_e2e_matrix.feature](gui_control_tree_e2e_matrix.feature) | 25.6 Unmocked Flet Control-Tree & Real-Backend BDD Test Matrix | 3 | Capability 25 (25.6), Capability 25 (25.6) | [test_gui_control_tree_e2e_matrix.py](../../step_defs/e2e/test_gui_control_tree_e2e_matrix.py) |
+| [gui_control_tree_e2e_matrix.feature](gui_control_tree_e2e_matrix.feature) | 25.6 Unmocked [Flet](https://flet.dev) Control-Tree & Real-Backend BDD Test Matrix | 3 | Capability 25 (25.6), Capability 25 (25.6) | [test_gui_control_tree_e2e_matrix.py](../../step_defs/e2e/test_gui_control_tree_e2e_matrix.py) |
 | [gui_e2e_harness_preflight.feature](gui_e2e_harness_preflight.feature) | 25.7a GUI E2E Harness Preflight Policy and Ephemeral Subprocess Lifecycle | 6 | Capability 25 (25.7a) | [test_gui_e2e_harness_preflight.py](../../step_defs/e2e/test_gui_e2e_harness_preflight.py) |
 | [gui_playwright_browser_e2e.feature](gui_playwright_browser_e2e.feature) | 25.7 Playwright Rendered-UI E2E Verification Suite | 3 | Capability 25 (25.7), Capability 25 (25.7) | [test_gui_playwright_browser_e2e.py](../../../tests/e2e/gui/test_gui_playwright_browser_e2e.py) |
 | [gui_production_parity_ux.feature](gui_production_parity_ux.feature) | 26.1 Production GUI Gateway Wiring, Auth Flow, Remote Dispatch & UX Parity | 6 | Capability 26 (26.1), Capability 26 (26.1) | [test_gui_production_parity_ux.py](../../step_defs/e2e/test_gui_production_parity_ux.py) |

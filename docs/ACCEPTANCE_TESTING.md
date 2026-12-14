@@ -4,15 +4,29 @@ This document describes the acceptance testing framework for **NotebookBridge**,
 
 ---
 
+## Table of Contents
+
+- [1. Scope & Architecture of Acceptance Testing](#1-scope--architecture-of-acceptance-testing)
+- [2. Live Resource Interaction & Scope (What Tests Do vs. Don't Do)](#2-live-resource-interaction--scope-what-tests-do-vs-dont-do)
+- [3. Detailed Acceptance Test Coverage](#3-detailed-acceptance-test-coverage)
+- [4. Real-World Operational Risks & Mitigation Strategies](#4-real-world-operational-risks--mitigation-strategies)
+- [5. Hybrid Dual-Mode Smoke Suite Strategy (Approach C)](#5-hybrid-dual-mode-smoke-suite-strategy-approach-c)
+- [6. Part A Offline CLI Input & Assertion Matrix](#6-part-a-offline-cli-input--assertion-matrix)
+- [7. Real Resource Verification (Unmocked Execution)](#7-real-resource-verification-unmocked-execution)
+- [8. Initial Configuration & Acceptance Test Execution Guide](#8-initial-configuration--acceptance-test-execution-guide)
+- [9. Related Documentation](#9-related-documentation)
+
+---
+
 ## 1. Scope & Architecture of Acceptance Testing
 
 NotebookBridge uses a Behavior-Driven Development (BDD) acceptance testing architecture powered by `pytest-bdd` and executable Gherkin feature files stored in [tests/features/](../tests/features/).
 
 The acceptance testing framework spans four complementary tiers:
 1. **Offline & System Acceptance Suite**: Executable Gherkin `.feature` specifications and pytest step definitions under [tests/step_defs/](../tests/step_defs/) covering domain models, atomic state persistence, document parsing, HTML scrubbing, CLI workflows, resilience, cloud scrapers, and target providers.
-2. **Universal GUI Control-Tree & Browser E2E Suite**: Tier 1 Flet session control-tree integration tests and Tier 2 Playwright Chromium rendered-UI tests ([tests/e2e/gui/test_gui_playwright_browser_e2e.py](../tests/e2e/gui/test_gui_playwright_browser_e2e.py), `@pytest.mark.gui_e2e`) driving the 6 functional-affinity workspaces.
+2. **Universal GUI Control-Tree & Browser E2E Suite**: Tier 1 [Flet](https://flet.dev) session control-tree integration tests and Tier 2 [Playwright](https://playwright.dev) Chromium rendered-UI tests ([tests/e2e/gui/test_gui_playwright_browser_e2e.py](../tests/e2e/gui/test_gui_playwright_browser_e2e.py), `@pytest.mark.gui_e2e`) driving the 6 functional-affinity workspaces.
 3. **Zero-PII Live Acceptance Suite**: Specialized unmocked acceptance tests ([tests/features/e2e/live_acceptance.feature](../tests/features/e2e/live_acceptance.feature) and [tests/step_defs/e2e/test_live_acceptance.py](../tests/step_defs/e2e/test_live_acceptance.py)) verifying end-to-end pipelines with isolated zero-PII local configurations.
-4. **Hybrid Dual-Mode Smoke Suite (Approach C)**: A dedicated end-to-end suite under [tests/e2e/smoke/](../tests/e2e/smoke/) combining an offline CLI process runner (Approach A) with an opt-in live Google NotebookLM canary probe (Approach B in [tests/e2e/smoke/test_notebooklm_live_probe.py](../tests/e2e/smoke/test_notebooklm_live_probe.py)) and published release probe ([tests/e2e/smoke/test_published_packages_probe.py](../tests/e2e/smoke/test_published_packages_probe.py)).
+4. **Hybrid Dual-Mode Smoke Suite (Approach C)**: A dedicated end-to-end suite under [tests/e2e/smoke/](../tests/e2e/smoke/) combining an offline CLI process runner (Approach A) with an opt-in live [Google NotebookLM](https://notebooklm.google.com) canary probe (Approach B in [tests/e2e/smoke/test_notebooklm_live_probe.py](../tests/e2e/smoke/test_notebooklm_live_probe.py)) and published release probe ([tests/e2e/smoke/test_published_packages_probe.py](../tests/e2e/smoke/test_published_packages_probe.py)).
 
 ---
 
@@ -32,8 +46,8 @@ Live acceptance tests interact with Google NotebookLM **without storing password
 | **Target Notebook Setup** | Creates/selects a temporary test notebook (`"Canary Smoke Test Notebook"`). | Clusters & creates production notebooks based on domain tags and `max_words` limits (`notebookbridge consolidate`). |
 | **Data Payload Scale** | Uploads a single tiny 1-line text fixture (`canary.txt`) & 1 static URL (`https://example.com`). | Processes large batch payloads (PDF, DOCX, PPTX, XLSX, HTML, OCR images, audio transcripts, Gmail/IMAP). |
 | **Teardown & Data Retention** | **Immediate Teardown**: Deletes uploaded test source documents inside `try...finally` blocks. | **Permanent Storage**: Retains notebooks, source documents, state (`state.json`), and extracted vaults (`notebookbridge extract-notebook`). |
-| **Multi-Backend Export** | Google NotebookLM canary probe only. | Delivers to **Google NotebookLM**, **AnythingLLM**, **LocalRAG**, and **Obsidian** vaults (`~/NotebookLM_Archives/`). |
-| **Background Execution** | Synchronous test execution under `pytest`. | `TrayScheduler`, `WebDashboard` (`notebookbridge web-dashboard`), and `REMOTE_SERVER` WebSocket telemetry (`/api/v1/events`). |
+| **Multi-Backend Export** | Google NotebookLM canary probe only. | Delivers to **[Google NotebookLM](https://notebooklm.google.com)**, **[AnythingLLM](https://anythingllm.com)**, **LocalRAG**, and **[Obsidian](https://obsidian.md)** vaults (`~/NotebookLM_Archives/`). |
+| **Background Execution** | Synchronous test execution under [pytest](https://docs.pytest.org). | `TrayScheduler`, `WebDashboard` (`notebookbridge web-dashboard`), and `REMOTE_SERVER` WebSocket telemetry (`/api/v1/events`). |
 
 ---
 
@@ -132,9 +146,9 @@ The acceptance suite exercises real underlying system resources:
 | **APT (Debian / Ubuntu)** | `sudo apt install ./notebookbridge_3.4.0-1_all.deb` | Native DEB package installation. |
 | **YUM / DNF (RHEL / Fedora / Rocky)** | `sudo dnf localinstall notebookbridge-3.4.0-1.x86_64.rpm` | Native RPM package installation. |
 | **Pip Wheel (PyPI / Wheel)** | `pip install notebookbridge-3.4.0-py3-none-any.whl` | Direct Python wheel installation via `pip`. |
-| **Docker Container** | `docker run --rm -it ghcr.io/markmaxey/notebookbridge:latest --help` | Zero-installation Docker container runtime. |
+| **Docker Container** | `docker run --rm -it ghcr.io/markmaxey/notebookbridge:latest --help` | Zero-installation [Docker](https://www.docker.com) container runtime. |
 | **Podman Container** | `podman run --rm -it ghcr.io/markmaxey/notebookbridge:latest --help` | Container runtime via Podman. |
-| **SPDX 2.3 JSON SBOM Metadata** | Download `sbom.spdx.json` from [GitHub Releases](https://github.com/markmaxey/notebookbridge/releases) | Machine-readable Software Bill of Materials published with every release. |
+| **SPDX 2.3 JSON SBOM Metadata** | Download `sbom.spdx.json` from [GitHub Releases](https://github.com/markmaxey/notebookbridge/releases) | Machine-readable [SPDX](https://spdx.dev) 2.3 Software Bill of Materials published with every release. |
 | **Published Package Availability Probe** | `NOTEBOOKLM_CHECK_PUBLISHED=true uv run pytest tests/e2e/smoke/test_published_packages_probe.py -v --no-cov` | Verifies published release assets (`.deb`, `.rpm`, `.whl`, binaries, `ghcr.io`) exist via HTTP HEAD. |
 | **Standalone Package Probe Script** | `uv run python scripts/verify_published_packages.py --tag v3.4.0` | CLI probe script verifying release asset availability without full binary downloads. |
 | **All Offline / Mock Tests (Default)** | `uv run pytest` | Runs all offline unit, integration, and BDD tests with 80%+ coverage gate. |

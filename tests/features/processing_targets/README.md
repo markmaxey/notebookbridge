@@ -1,6 +1,6 @@
 # Gherkin Features: `processing_targets`
 
-Boilerplate scrubbing, deduplication, bundling, pruning, compaction, clustering, Playwright gateway, and TargetProvider contracts.
+Boilerplate scrubbing, deduplication, bundling, pruning, compaction, clustering, [Playwright](https://playwright.dev) gateway, and TargetProvider contracts.
 
 ## Table of Contents
 
@@ -54,7 +54,7 @@ flowchart LR
 | [non_notebooklm_contract_mocks.feature](non_notebooklm_contract_mocks.feature) | 59.1 Non-NotebookLM Multi-Backend Test Suite & Contract Mock Engine | 3 | Capability 20 (20.4), Capability 20 (20.4) | [test_non_notebooklm_contract_mocks.py](../../step_defs/processing_targets/test_non_notebooklm_contract_mocks.py) |
 | [notebook_compaction.feature](notebook_compaction.feature) | 16.3 Single-Notebook Resource Compaction Engine | 4 | Capability 16 (16.3), Capability 16 (16.3) | [test_notebook_compaction.py](../../step_defs/processing_targets/test_notebook_compaction.py) |
 | [notebook_consolidation.feature](notebook_consolidation.feature) | 16.1 Multi-Notebook Consolidation & Compaction | 4 | Capability 16 (16.1), Capability 16 (16.1) | [test_notebook_consolidation.py](../../step_defs/processing_targets/test_notebook_consolidation.py) |
-| [obsidian_exporter.feature](obsidian_exporter.feature) | Obsidian Vault Compatible Exporter | 4 | Capability 2 (2.2), Capability 2 (2.2) | [test_obsidian_exporter.py](../../step_defs/processing_targets/test_obsidian_exporter.py) |
+| [obsidian_exporter.feature](obsidian_exporter.feature) | [Obsidian](https://obsidian.md) Vault Compatible Exporter | 4 | Capability 2 (2.2), Capability 2 (2.2) | [test_obsidian_exporter.py](../../step_defs/processing_targets/test_obsidian_exporter.py) |
 | [parallel_extraction_engine.feature](parallel_extraction_engine.feature) | 21.1 Parallel Worker Pool & Async Extraction Engine | 3 | Capability 21 (21.1), Capability 21 (21.1) | [test_parallel_extraction_engine.py](../../step_defs/processing_targets/test_parallel_extraction_engine.py) |
 | [payload_cache_index.feature](payload_cache_index.feature) | 21.2 Content-Addressed Payload Cache & Fast In-Memory Digest Index | 4 | Capability 21 (21.2), Capability 21 (21.2) | [test_payload_cache_index.py](../../step_defs/processing_targets/test_payload_cache_index.py) |
 | [playwright_gateway.feature](playwright_gateway.feature) | Playwright NotebookLM Gateway Adapter | 3 | Capability 1 (1.2), Capability 1 (1.2) | [test_playwright_gateway.py](../../step_defs/processing_targets/test_playwright_gateway.py) |

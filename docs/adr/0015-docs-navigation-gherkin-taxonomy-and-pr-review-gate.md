@@ -14,7 +14,7 @@ As NotebookBridge scaled across 26+ completed Capabilities (`v1.0.0`–`v3.4.0`)
 
 1. **Documentation Discoverability & Link Gaps:** Across `41` non-archive directories, only the root [README.md](../../README.md) exists (`38` functional directories lack a `README.md`), `128` of `129` active Markdown documents lack a Table of Contents, and third-party tool mentions do not consistently link to their official homepages on first mention.
 2. **Unbounded Flat Test Layout:** All `110` Gherkin files in [tests/features/](../../tests/features/) and `100` step-definition files in [tests/step_defs/](../../tests/step_defs/) reside in flat directories with three incompatible naming schemes (`01_`–`86_` with collisions at `42_*` and `43_*`, `layer11_*`–`layer14_*`, and unnumbered names), `4` multi-feature step-definition files (`test_pruning_service.py`, `test_50_notebook_compaction.py`, `test_54_multi_backend_contracts.py`, `test_11_playwright_gateway.py`), `1` mismatched stem (`47_resource_metadata_retention.feature` vs. `test_resource_metadata.py`), and no automated guardrails preventing future drift when Capabilities add, rename, or delete tests.
-3. **Inadequate Console-Only Design Reviews:** Reviewing large EGM specs, architecture diagrams, implementation plans, and Gherkin scenarios inside the OpenCode terminal console before coding is difficult to scan and lacks line-level comments or rendered Mermaid previews.
+3. **Inadequate Console-Only Design Reviews:** Reviewing large EGM specs, architecture diagrams, implementation plans, and Gherkin scenarios inside the OpenCode terminal console before coding is difficult to scan and lacks line-level comments or rendered [Mermaid](https://mermaid.js.org) previews.
 
 ## Decision
 

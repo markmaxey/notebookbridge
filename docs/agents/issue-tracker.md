@@ -2,6 +2,13 @@
 
 Issues and specs for this repo live as markdown files in `.scratch/`.
 
+## Table of Contents
+
+- [Conventions](#conventions)
+- [When a skill says "publish to the issue tracker"](#when-a-skill-says-publish-to-the-issue-tracker)
+- [When a skill says "fetch the relevant ticket"](#when-a-skill-says-fetch-the-relevant-ticket)
+- [Wayfinding operations](#wayfinding-operations)
+
 ## Conventions
 
 - One feature per directory: `.scratch/<feature-slug>/`

@@ -1,8 +1,18 @@
 # 8. +1 Scenarios View
 
-The +1 Scenarios View binds together the Logical, Process, Development, and Physical views through end-to-end user journeys, the 6-affinity Capability→Feature atlas matching [`WorkspaceName`](../../src/notebookbridge/gui/state.py), execution traces, and audit metrics.
+The +1 Scenarios View binds together the Logical, Process, Development, and Physical views through end-to-end user journeys, the 6-affinity Capability→Feature atlas matching [`WorkspaceName`](../../src/notebookbridge/gui/state.py), executable BDD feature specifications detailed in [tests/features/README.md](../../tests/features/README.md), execution traces, and audit metrics.
 
-## 1. Capability→Feature Affinity Atlas (Cap 0–26)
+## Table of Contents
+
+- [1. Capability→Feature Affinity Atlas (Cap 0–29)](#1-capabilityfeature-affinity-atlas-cap-029)
+- [2. Comprehensive System Use-Case Model](#2-comprehensive-system-use-case-model)
+- [3. End-to-End Execution Trace: Scenario 1 — Pre-flight Health Check & Authentication](#3-end-to-end-execution-trace-scenario-1--pre-flight-health-check--authentication)
+- [4. End-to-End Execution Trace: Scenario 2 — Extraction, Consolidation & `REMOTE_SERVER` Sync](#4-end-to-end-execution-trace-scenario-2--extraction-consolidation--remote_server-sync)
+- [5. End-to-End Execution Trace: Scenario 3 — Delta State Tracking, Source Inspection & Diagnostics](#5-end-to-end-execution-trace-scenario-3--delta-state-tracking-source-inspection--diagnostics)
+- [6. End-to-End Execution Trace: Scenario 4 — Security Scan & Transitive SBOM Verification](#6-end-to-end-execution-trace-scenario-4--security-scan--transitive-sbom-verification)
+- [7. System Verification Targets & Quality Metrics](#7-system-verification-targets--quality-metrics)
+
+## 1. Capability→Feature Affinity Atlas (Cap 0–29)
 
 Every Capability and Feature in [ADR 0009](../adr/0009-wsjf-feature-prioritization-matrix.md) maps to NotebookBridge's six canonical functional affinities (`Setup & Presets`, `Sources & Discovery`, `Process & Targets`, `Audio Studio`, `Monitor & Extract`, `State, Settings & Diagnostics`):
 
@@ -79,10 +89,10 @@ flowchart TB
         F263["26.3 Real pip-audit/bandit & Live Probes"]
         F264["26.4 Transitive uv.lock SBOM"]
         F265["26.5 Affinity Docs, SemVer & Atlas"]
-        F291["29.1 Folder READMEs, TOCs & Links [Planned]"]
-        F292["29.2 9-Domain Gherkin & Drift Guard [Planned]"]
-        F293["29.3 Traceability Atlas [Planned]"]
-        F294["29.4 Docs-Only PR Review Gate [Planned]"]
+        F291["29.1 Folder READMEs, TOCs & Links"]
+        F292["29.2 9-Domain Gherkin & Drift Guard"]
+        F293["29.3 Traceability Atlas"]
+        F294["29.4 Docs-Only PR Review Gate"]
     end
 
     AffinitySetup --> AffinitySources
@@ -263,7 +273,7 @@ sequenceDiagram
 | **Static Type Safety (`ty check`)** | 0 errors | `uv run ty check` |
 | **Code Formatting & Linting (`ruff`)** | 0 lint/format violations | `uv run ruff check . && uv run ruff format --check .` |
 | **Security Vulnerability Gate** | 0 un-remediated high CVEs or AST flaws | `CISecurityGate.run_project_security_scan()` |
-| **Mermaid Diagram Syntax** | 0 parse errors | `validate-mermaid docs/architecture/*.md` |
-| **Folder READMEs, TOCs & 3rd-Party Links `[Planned]`** | 100% tracked folders indexed; active docs `>= 80` lines / `>= 4` headings have TOC | `scripts/verify_docs_integrity.py` (Cap 29.1) |
-| **Gherkin 9-Domain Parity & Drift Guard `[Planned]`** | 0 root `.feature` / `test_*.py` files; 1:1 domain parity (`Planned` exempted) | `scripts/verify_docs_integrity.py` (Cap 29.2) |
-| **Capability -> Feature -> Gherkin Traceability `[Planned]`** | 100% Cap 0–29 mapping verified in `tests/features/README.md` | `scripts/verify_docs_integrity.py` (Cap 29.3) |
+| **[Mermaid](https://mermaid.js.org) Diagram Syntax** | 0 parse errors | `validate-mermaid docs/architecture/*.md` |
+| **Folder READMEs, TOCs & 3rd-Party Links** | 100% tracked folders indexed; active docs `>= 80` lines / `>= 4` headings have TOC | `scripts/verify_docs_integrity.py` (Cap 29.1) |
+| **Gherkin 9-Domain Parity & Drift Guard** | 0 root `.feature` / `test_*.py` files; 1:1 domain parity (`Planned` exempted) | `scripts/verify_docs_integrity.py` (Cap 29.2) |
+| **Capability -> Feature -> Gherkin Traceability** | 100% Cap 0–29 mapping verified in `tests/features/README.md` | `scripts/verify_docs_integrity.py` (Cap 29.3) |

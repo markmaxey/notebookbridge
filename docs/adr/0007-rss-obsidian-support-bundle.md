@@ -1,7 +1,15 @@
 # ADR 7: RSS Feed Ingestion, Obsidian Vault Compatibility, and Diagnostic Support Bundles
 
+## Table of Contents
+
+- [Context and Problem Statement](#context-and-problem-statement)
+- [Decision Drivers](#decision-drivers)
+- [Decision Outcome](#decision-outcome)
+- [Status](#status)
+- [Consequences](#consequences)
+
 ## Context and Problem Statement
-To make the tool useful for personal knowledge management enthusiasts and open-source contributors, the application needs zero-cost RSS/Atom feed tracking, out-of-the-box compatibility with local knowledge vault apps (Obsidian, Logseq), and a simple diagnostic bundle exporter for non-technical users reporting bugs on GitHub (`https://github.com/markmaxey`).
+To make the tool useful for personal knowledge management enthusiasts and open-source contributors, the application needs zero-cost RSS/Atom feed tracking, out-of-the-box compatibility with local knowledge vault apps ([Obsidian](https://obsidian.md), [Logseq](https://logseq.com)), and a simple diagnostic bundle exporter for non-technical users reporting bugs on GitHub (`https://github.com/markmaxey`).
 
 ## Decision Drivers
 - **Zero Incurred Costs**: Features must operate locally without requiring paid third-party APIs or subscription fees.

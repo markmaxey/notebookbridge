@@ -1,6 +1,6 @@
 # Gherkin Features: `audio_studio`
 
-Audio overview generation, local faster-whisper STT fallback, Google passthrough, audio downloading, and citation lineage.
+Audio overview generation, local [faster-whisper](https://github.com/SYSTRAN/faster-whisper) STT fallback, Google passthrough, audio downloading, and citation lineage.
 
 ## Table of Contents
 

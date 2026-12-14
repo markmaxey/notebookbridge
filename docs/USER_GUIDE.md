@@ -1,6 +1,6 @@
 # NotebookBridge: Universal Knowledge Ingestion Software Factory — User Guide & Setup Manual (v3.4.0)
 
-Welcome to the **NotebookBridge: Universal Knowledge Ingestion Software Factory** (v3.4.0). This manual provides end-to-end instructions for installing, configuring, operating, and automating production ingestion pipelines for **Google NotebookLM**, **AnythingLLM**, **LocalRAG** vector stores, and **Obsidian / Logseq** Markdown vaults.
+Welcome to the **NotebookBridge: Universal Knowledge Ingestion Software Factory** (v3.4.0). This manual provides end-to-end instructions for installing, configuring, operating, and automating production ingestion pipelines for **[Google NotebookLM](https://notebooklm.google.com)**, **[AnythingLLM](https://anythingllm.com)**, **LocalRAG** vector stores, and **[Obsidian](https://obsidian.md) / [Logseq](https://logseq.com)** Markdown vaults.
 
 ---
 
@@ -26,13 +26,13 @@ Welcome to the **NotebookBridge: Universal Knowledge Ingestion Software Factory*
 
 ## Overview & Core v3.4.0 Capabilities
 
-NotebookBridge is an automated, fault-tolerant, idempotent pipeline that aligns every CLI command and Universal Flet GUI workspace around **6 functional affinities** defined in [`WorkspaceName`](../src/notebookbridge/gui/state.py):
+NotebookBridge is an automated, fault-tolerant, idempotent pipeline that aligns every CLI command and Universal [Flet](https://flet.dev) GUI workspace around **6 functional affinities** defined in [`WorkspaceName`](../src/notebookbridge/gui/state.py):
 
 1. **Setup & Presets** — Guided first-run setup, Chrome/Firefox bookmarks import, preset sharing (`ViralityShareEngine`), encrypted credential vault, and interactive NotebookLM browser authentication (`notebookbridge auth`).
-2. **Sources & Discovery** — Source checklist matrix, local directory parsing (PDF, DOCX, PPTX, XLSX, HTML, TXT, MD), cloud scrapers (Google Drive, OneDrive, Dropbox), Playwright JS web crawling & RSS auto-detection, universal IMAP email (`Gmail`, `AOL`, `Outlook`, `Yahoo`), `pytesseract` + `Pillow` OCR, and `$0.00` audio/video transcripts.
+2. **Sources & Discovery** — Source checklist matrix, local directory parsing (PDF, DOCX, PPTX, XLSX, HTML, TXT, MD), cloud scrapers ([Google Drive](https://drive.google.com), OneDrive, [Dropbox](https://www.dropbox.com)), [Playwright](https://playwright.dev) JS web crawling & RSS auto-detection, universal IMAP email (`Gmail`, `AOL`, `Outlook`, `Yahoo`), `pytesseract` + `Pillow` OCR, and `$0.00` audio/video transcripts.
 3. **Process & Targets** — `trafilatura` + `beautifulsoup4` boilerplate cleanup, content-loss-guarded pruning, semantic clustering, word-capped compaction (`notebookbridge consolidate`), webhooks, and multi-target delivery to **Google NotebookLM**, **AnythingLLM**, **LocalRAG**, and **Obsidian**.
 4. **Audio Studio** — Programmatic NotebookLM Audio Overview generation, local MP3/WAV + transcript downloads, and citation lineage verification.
-5. **Monitor & Extract** — Live `LOCAL_ENGINE` / `REMOTE_SERVER` progress monitoring, FastAPI `WebDashboard` (`notebookbridge web-dashboard`), checkpoint recovery (`session_checkpoint.json`), system tray scheduling, and local Markdown extraction (`notebookbridge extract-notebook`).
+5. **Monitor & Extract** — Live `LOCAL_ENGINE` / `REMOTE_SERVER` progress monitoring, [FastAPI](https://fastapi.tiangolo.com) `WebDashboard` (`notebookbridge web-dashboard`), checkpoint recovery (`session_checkpoint.json`), system tray scheduling, and local Markdown extraction (`notebookbridge extract-notebook`).
 6. **State, Settings & Diagnostics** — Atomic state inspection (`state.json`, `notebookbridge sync-state`), PII-scrubbed config export/import, preflight checks (`notebookbridge test-health`), `HelpLinker` guide modal, anonymized `diagnostics.zip`, and 1-click GitHub bug reports (`notebookbridge bug-report`).
 
 - **$0.00 Gemini & STT API Cost**: Runs via local Playwright browser automation and optional local `faster-whisper` transcription (or NotebookLM native media passthrough) without paid cloud APIs.
@@ -46,7 +46,7 @@ Download the latest release assets from [GitHub Releases](https://github.com/mar
 - **Debian / Ubuntu (`.deb`)**: `sudo apt install ./notebookbridge_3.4.0-1_all.deb`
 - **RHEL / Fedora / Rocky (`.rpm`)**: `sudo dnf localinstall notebookbridge-3.4.0-1.x86_64.rpm`
 - **Python Wheel (`.whl`)**: `pip install notebookbridge-3.4.0-py3-none-any.whl`
-- **Docker / Podman**: `docker run --rm -it ghcr.io/markmaxey/notebookbridge:latest --help`
+- **[Docker](https://www.docker.com) / Podman**: `docker run --rm -it ghcr.io/markmaxey/notebookbridge:latest --help`
 - **Windows / macOS / Linux Executables**: `notebookbridge-windows-x64.exe`, `notebookbridge-macos.dmg`, `notebookbridge-linux-x64`
 
 ### Python Source Installation (`uv`)
@@ -83,7 +83,7 @@ All package modules live under [../src/notebookbridge/](../src/notebookbridge/):
 2. **Extractor Suite (`notebookbridge.extractors`)**:
    - Document Parsers ([parsers.py](../src/notebookbridge/extractors/parsers.py)), HTML Cleaner ([html_cleaner.py](../src/notebookbridge/extractors/html_cleaner.py)), Boilerplate Filter ([boilerplate_filter.py](../src/notebookbridge/extractors/boilerplate_filter.py)), Table Extractor ([tables.py](../src/notebookbridge/extractors/tables.py)), Media Transcripts ([media.py](../src/notebookbridge/extractors/media.py)), and Obsidian Exporter ([obsidian.py](../src/notebookbridge/extractors/obsidian.py)).
 3. **Adapters & System Services (`notebookbridge.adapters`, `notebookbridge.services`)**:
-   - Playwright Web Gateway ([playwright_gateway.py](../src/notebookbridge/adapters/playwright_gateway.py)), Tesseract + `Pillow` OCR Engine ([ocr_engine.py](../src/notebookbridge/adapters/ocr_engine.py)), IMAP Email Adapter ([imap_adapter.py](../src/notebookbridge/adapters/imap_adapter.py)), Atomic State Repository ([atomic_json_state.py](../src/notebookbridge/adapters/atomic_json_state.py)), Consolidation Service ([consolidation.py](../src/notebookbridge/services/consolidation.py)), and Preflight Validator ([validation.py](../src/notebookbridge/services/validation.py)).
+   - Playwright Web Gateway ([playwright_gateway.py](../src/notebookbridge/adapters/playwright_gateway.py)), [Tesseract](https://github.com/tesseract-ocr/tesseract) + `Pillow` OCR Engine ([ocr_engine.py](../src/notebookbridge/adapters/ocr_engine.py)), IMAP Email Adapter ([imap_adapter.py](../src/notebookbridge/adapters/imap_adapter.py)), Atomic State Repository ([atomic_json_state.py](../src/notebookbridge/adapters/atomic_json_state.py)), Consolidation Service ([consolidation.py](../src/notebookbridge/services/consolidation.py)), and Preflight Validator ([validation.py](../src/notebookbridge/services/validation.py)).
 4. **Presentation & Interface (`notebookbridge.gui`, `notebookbridge.cli`)**:
    - Universal 6-Workspace Flet GUI ([universal_app.py](../src/notebookbridge/gui/universal_app.py)), Help Linker ([help_linker.py](../src/notebookbridge/gui/help_linker.py)), and CLI Dispatcher ([__init__.py](../src/notebookbridge/cli/__init__.py)).
 

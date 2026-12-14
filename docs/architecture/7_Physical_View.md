@@ -2,6 +2,12 @@
 
 The Physical View maps the software components of the [src/notebookbridge/](../../src/notebookbridge/) system to physical hardware nodes, runtime execution processes, local file storage boundaries, external service endpoints, and network topologies.
 
+## Table of Contents
+
+- [1. System Deployment & Runtime Topology](#1-system-deployment--runtime-topology)
+- [2. Infrastructure Node Specifications](#2-infrastructure-node-specifications)
+- [3. Network & Security Ports Matrix](#3-network--security-ports-matrix)
+
 ## 1. System Deployment & Runtime Topology
 
 The system operates as a local workstation/mobile client engine (Desktop GUI, Web mode, CLI, and embedded/remote `WebDashboard`) interacting with local storage and remote Web/IMAP/AI backends.
@@ -72,12 +78,12 @@ flowchart LR
 
 | Node / Runtime | Platform / Binary Requirements | Network / I-O Protocols | Security & Privacy Boundaries | Status |
 |---|---|---|---|---|
-| **Python CLI & GUI Engine** | Python 3.11+ / PyInstaller on Linux, macOS, Windows | Standard I/O, Local File System, Flet UI | Zero elevated privileges; PII scrubbed from logs/reports | Implemented (`3-OS CI smoke`) |
+| **Python CLI & GUI Engine** | Python 3.11+ / [PyInstaller](https://pyinstaller.org) on Linux, macOS, Windows | Standard I/O, Local File System, [Flet](https://flet.dev) UI | Zero elevated privileges; PII scrubbed from logs/reports | Implemented (`3-OS CI smoke`) |
 | **State Repository** | Local File System (JSON format) | Atomic File Replacement (`replace`) | Single-writer atomic replace; hashes/IDs only (no passwords) | Implemented |
-| **Playwright Subprocess** | Headless/Headed Chromium (`playwright install chromium`) | CDP / HTTPS | Persistent profile directory (`NOTEBOOKLM_USER_DATA_DIR`); zero credential logging | Implemented (`has_saved_session` & media gateway) |
-| **WebDashboard Server** | FastAPI + Uvicorn ASGI (`127.0.0.1` default) | HTTP REST + WebSockets (`/ws/status`, `/ws/metrics`) | Localhost origin regex CORS; injectable `job_executor` | Implemented (`/api/v1/jobs/ingest`) |
+| **Playwright Subprocess** | Headless/Headed Chromium (`[Playwright](https://playwright.dev) install chromium`) | CDP / HTTPS | Persistent profile directory (`NOTEBOOKLM_USER_DATA_DIR`); zero credential logging | Implemented (`has_saved_session` & media gateway) |
+| **WebDashboard Server** | [FastAPI](https://fastapi.tiangolo.com) + Uvicorn ASGI (`127.0.0.1` default) | HTTP REST + WebSockets (`/ws/status`, `/ws/metrics`) | Localhost origin regex CORS; injectable `job_executor` | Implemented (`/api/v1/jobs/ingest`) |
 | **Universal IMAP Adapter** | Python `imaplib` + SSL/TLS | Outbound IMAPS Port 993 | Read-only verification/attachment extraction | Implemented |
-| **Tesseract OCR + Pillow** | Binary `tesseract` + `Pillow` (`PIL`) | Local subprocess stream (`SubprocessGuard`) | In-memory image preprocessing via `Pillow` (`PIL`) | Implemented |
+| **Tesseract OCR + Pillow** | Binary `tesseract` + `Pillow` (`PIL`) | Local subprocess stream (`SubprocessGuard`) | In-memory image preprocessing via [Tesseract](https://github.com/tesseract-ocr/tesseract) and [Pillow](https://python-pillow.org) (`PIL`) | Implemented |
 | **Local STT Fallback** | Optional `faster-whisper` (`[stt]` extra) | Local CPU/int8 inference | `$0.00` offline transcription; no audio sent to paid APIs | Implemented |
 
 ---

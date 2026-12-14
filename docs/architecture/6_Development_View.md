@@ -2,6 +2,14 @@
 
 The Development View documents the codebase organization, module architecture, package layout, layer isolation rules, build system configuration, and testing boundaries for the [src/notebookbridge/](../../src/notebookbridge/) package.
 
+## Table of Contents
+
+- [1. Package Organization & Module Dependency Graph](#1-package-organization--module-dependency-graph)
+- [2. Layer Isolation & Dependency Rules](#2-layer-isolation--dependency-rules)
+- [3. Toolchain & Quality Verification Gate (`modern-python`)](#3-toolchain--quality-verification-gate-modern-python)
+- [4. PEP 735 Dependency Groups & Optional Extras ([pyproject.toml](../../pyproject.toml))](#4-pep-735-dependency-groups--optional-extras-pyprojecttomlpyprojecttoml)
+- [5. 100% Gherkin BDD Testing Architecture](#5-100-gherkin-bdd-testing-architecture)
+
 ## 1. Package Organization & Module Dependency Graph
 
 The package follows the `src/` layout pattern ([src/notebookbridge/](../../src/notebookbridge/)) with strict unidirectional dependency flow from upper layers down to the core domain.
@@ -99,7 +107,7 @@ flowchart LR
 
     subgraph VerificationGate ["Unified Local Validation Gate (scripts/validate_all.sh)"]
         SYNC_DEPS["1. uv sync --all-groups & sync_version.py (SemVer 2.0.0)"]
-        DOCS_INT["1.6. verify_docs_integrity.py [Planned]<br/>(READMEs, TOCs, 3rd-Party, Traceability, Mermaid)"]
+        DOCS_INT["1.6. verify_docs_integrity.py<br/>(READMEs, TOCs, 3rd-Party, Traceability, Mermaid)"]
         RUFF_LINT["2. uv run ruff check . & ruff format --check ."]
         TY_CHECK["3. uv run ty check"]
         PYTEST["4. uv run pytest (Gherkin BDD + >=80% cov)"]
@@ -134,4 +142,4 @@ Dependencies are managed exclusively via `uv` (`uv add`, `uv sync --all-groups`,
 
 Per [AGENTS.md](../../AGENTS.md) and [ADR 0015](../adr/0015-docs-navigation-gherkin-taxonomy-and-pr-review-gate.md), 100% of test suites use Behavior-Driven Development (`tests/features/<domain>/*.feature` + `pytest-bdd` `@scenario` step definitions in [tests/step_defs/](../../tests/step_defs/) and [tests/e2e/](../../tests/e2e/)). Capability 26 Feature 26.2 migrated all remaining 53 plain `def test_*` functions across 23 files and enforces zero non-`@scenario` `test_*` functions via the AST compliance gate in [tests/step_defs/packaging_ci/test_bdd_compliance_cross_platform_gui_e2e.py](../../tests/step_defs/packaging_ci/test_bdd_compliance_cross_platform_gui_e2e.py).
 
-`[Planned — Capability 29]` All `.feature` files and step-definition modules are migrating into 9 canonical domain subfolders (`core_domain`, `setup_presets`, `sources_discovery`, `processing_targets`, `audio_studio`, `monitoring_diagnostics`, `security_resilience`, `e2e`, `packaging_ci`) with strict 1:1 `test_<topic>.py` parity and offline drift verification in `scripts/verify_docs_integrity.py`.
+**Capability 29:** All `.feature` files and step-definition modules are organized into 9 canonical domain subfolders (`core_domain`, `setup_presets`, `sources_discovery`, `processing_targets`, `audio_studio`, `monitoring_diagnostics`, `security_resilience`, `e2e`, `packaging_ci`) with strict 1:1 `test_<topic>.py` parity and offline drift verification in `scripts/verify_docs_integrity.py`.
