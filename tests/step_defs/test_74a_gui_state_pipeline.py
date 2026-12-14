@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import threading
-import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import patch
@@ -263,12 +262,12 @@ def then_check_view_aliases(context: dict[str, Any]) -> None:
 
 @given("a GuiWorkspaceState initialized in a temporary workspace directory")
 def given_workspace_state(context: dict[str, Any], tmp_path: Path) -> None:
-    dir1 = tmp_path / "state1"
+    dir1 = (tmp_path / "state1").resolve()
     dir1.mkdir()
-    dl1 = tmp_path / "downloads"
+    dl1 = (tmp_path / "downloads").resolve()
     dl1.mkdir()
     context["state"] = GuiWorkspaceState(state_dir=dir1, downloads_dir=dl1)
-    context["dir2"] = tmp_path / "state2"
+    context["dir2"] = (tmp_path / "state2").resolve()
 
 
 @given("an existing state.json file in a second directory containing a synced source entry")
@@ -614,7 +613,9 @@ def when_run_coordinator_workflows(context: dict[str, Any]) -> None:
 
     # Shutdown cleanly
     coord.shutdown()
-    time.sleep(0.05)
+    assert coord.dashboard_url is None
+    with pytest.raises((httpx.ConnectError, httpx.CloseError, OSError)):
+        httpx.get(f"{url}/health", timeout=1.0)
 
 
 @then(

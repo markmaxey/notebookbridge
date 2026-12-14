@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 from pathlib import Path
@@ -122,7 +123,7 @@ def _click_flet_tab(page: Page, label: str) -> None:
         # scrollIntoView; invoking click() on the flt-tappable semantics node activates the tab.
         tab.evaluate("el => el.click()")
     expect(tab).to_have_attribute("aria-selected", "true", timeout=_UI_ACTION_TIMEOUT_MS)
-    page.wait_for_timeout(350)
+    page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
 
 
 def _path_to_regex(val: str) -> re.Pattern[str]:
@@ -165,15 +166,15 @@ def _fill_flet_textfield(page: Page, label: str, value: str) -> None:
         page.evaluate(
             "() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
         )
-        page.wait_for_timeout(120)
+        page.wait_for_function("() => document.activeElement !== null")
 
         page.keyboard.press("ControlOrMeta+a")
         page.keyboard.press("Backspace")
-        page.wait_for_timeout(80)
         if field.input_value():
             field.evaluate("el => el.select()")
             page.keyboard.press("Backspace")
-            page.wait_for_timeout(80)
+        with contextlib.suppress(Exception):
+            expect(field).to_have_value("", timeout=2000)
 
         start_idx = len(ws_sent) if ws_sent is not None else 0
         if value:
@@ -192,11 +193,15 @@ def _fill_flet_textfield(page: Page, label: str, value: str) -> None:
             if dom_ok and ws_ok:
                 synced = True
                 break
-            page.wait_for_timeout(60)
+            page.evaluate(
+                "() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
+            )
 
         if synced:
             # Verify Flutter did not snap the DOM input back to its prior value on re-render.
-            page.wait_for_timeout(150)
+            page.evaluate(
+                "() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
+            )
             last_dom_value = field.input_value()
             if _value_matches_expected(last_dom_value, value):
                 return

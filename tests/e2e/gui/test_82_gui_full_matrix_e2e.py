@@ -103,14 +103,19 @@ def _clear_error_banner_if_present(page: Page) -> None:
 
 def _navigate_workspace(page: Page, workspace_name: str, expected_signature: str) -> None:
     """Open the navigation drawer if needed and switch to the requested workspace."""
+    tab = page.get_by_role("tab", name=re.compile(re.escape(expected_signature))).first
     sig = _semantic_by_text(page, expected_signature).first
     if sig.count() > 0 and sig.is_visible():
+        if tab.count() > 0 and tab.get_attribute("aria-selected") != "true":
+            _click_flet_tab(page, expected_signature)
         return
     _click_open_navigation(page)
     drawer_item = page.get_by_role("button", name=re.compile(re.escape(workspace_name))).last
     drawer_item.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
     drawer_item.click()
     _wait_for_drawer_closed(page)
+    if tab.count() > 0:
+        _click_flet_tab(page, expected_signature)
     expect(_semantic_by_text(page, expected_signature).first).to_be_visible(
         timeout=_UI_ACTION_TIMEOUT_MS
     )
@@ -127,7 +132,9 @@ def _scroll_into_flutter_view(page: Page, locator: Any) -> None:
             return
         delta = -300 if (box is not None and box["y"] < 120) else 300
         page.mouse.wheel(0, delta)
-        page.wait_for_timeout(150)
+        page.evaluate(
+            "() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
+        )
 
 
 def _select_flet_dropdown(page: Page, option_text: str, *, index: int = 0) -> None:

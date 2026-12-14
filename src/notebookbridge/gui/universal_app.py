@@ -212,6 +212,11 @@ class NotebookBridgeUniversalApp:
                 self._page.navigation_bar.selected_index = active_idx
         self._update_ui()
 
+    @property
+    def active_view(self) -> str:
+        """Return the name/title of the currently active workspace."""
+        return self._active_view
+
     def get_active_view_title(self) -> str:
         """Return the title of the currently active workspace."""
         return self._active_view
@@ -1003,6 +1008,29 @@ class NotebookBridgeUniversalApp:
         run_universal_app(desktop=self.form_factor == "DESKTOP")
 
 
+def build_web_session_entrypoint(
+    form_factor: str = "DESKTOP",
+) -> Callable[[ft.Page], None]:
+    """Build an isolated per-session Flet entrypoint callable for web deployments.
+
+    Each connecting web client page gets its own independent NotebookBridgeUniversalApp
+    instance, isolated GuiWorkspaceState, and dedicated PipelineCoordinator lifecycle.
+
+    Args:
+        form_factor: Screen form factor, either "DESKTOP" or "MOBILE".
+
+    Returns:
+        Callable accepting a Flet Page instance for session initialization.
+    """
+
+    def _session_main(page: ft.Page) -> None:
+        session_app = NotebookBridgeUniversalApp(form_factor=form_factor)
+        setattr(page, "_session_app", session_app)  # noqa: B010
+        session_app.main(page)
+
+    return _session_main
+
+
 def run_universal_app(
     desktop: bool = True,  # noqa: FBT001, FBT002
     *,
@@ -1021,7 +1049,7 @@ def run_universal_app(
         open_browser: When web=True, open the user's browser automatically if True.
     """
     form_factor = "DESKTOP" if desktop else "MOBILE"
-    app = NotebookBridgeUniversalApp(form_factor=form_factor)
+    app: NotebookBridgeUniversalApp | None = None
     try:
         if web:
             view = ft.AppView.WEB_BROWSER if open_browser else ft.AppView.FLET_APP_WEB
@@ -1033,11 +1061,12 @@ def run_universal_app(
                 host,
                 port,
             )
+            entrypoint = build_web_session_entrypoint(form_factor)
             if not open_browser:
                 prev_force_web = os.environ.get("FLET_FORCE_WEB_SERVER")
                 os.environ["FLET_FORCE_WEB_SERVER"] = "1"
                 try:
-                    ft_app.run(app.main, host=host, port=port, view=view, no_cdn=True)
+                    ft_app.run(entrypoint, host=host, port=port, view=view, no_cdn=True)
                 finally:
                     if prev_force_web is None:
                         os.environ.pop("FLET_FORCE_WEB_SERVER", None)
@@ -1045,10 +1074,12 @@ def run_universal_app(
                         os.environ["FLET_FORCE_WEB_SERVER"] = prev_force_web
                 return
 
-            ft_app.run(app.main, host=host, port=port, view=view, no_cdn=True)
+            ft_app.run(entrypoint, host=host, port=port, view=view, no_cdn=True)
             return
 
         logger.info("Launching NotebookBridge Universal App (form_factor=%s)...", form_factor)
+        app = NotebookBridgeUniversalApp(form_factor=form_factor)
         ft_app.run(app.main, view=ft.AppView.FLET_APP)
     finally:
-        app._shutdown_session()  # noqa: SLF001
+        if app is not None:
+            app._shutdown_session()  # noqa: SLF001
