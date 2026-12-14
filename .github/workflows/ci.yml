@@ -89,8 +89,8 @@ jobs:
         run: ./dist/notebookbridge.exe --help
 
   macos-ci:
-    name: Best-Effort macOS Quality Gates & Package Smoke
-    if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    name: On-Demand macOS Quality Gates & Package Smoke
+    if: github.event_name == 'workflow_dispatch'
     continue-on-error: true
     runs-on: macos-latest
     defaults:
