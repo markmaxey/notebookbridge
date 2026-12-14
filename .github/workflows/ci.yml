@@ -11,8 +11,12 @@ permissions:
 
 jobs:
   test:
-    name: Run Quality Gates & Tests
-    runs-on: ubuntu-latest
+    name: Run Quality Gates & Tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - name: Install uv
@@ -23,14 +27,45 @@ jobs:
         run: uv python install
       - name: Install dependencies
         run: uv sync --all-groups
-      - name: Install Playwright Browsers
+      - name: Install Playwright Browsers (Linux)
+        if: runner.os == 'Linux'
         run: uv run playwright install --with-deps chromium
+      - name: Install Playwright Browsers (Non-Linux)
+        if: runner.os != 'Linux'
+        run: uv run playwright install chromium
       - name: Run Quality Gates
         run: |
           uv run ruff check .
           uv run ruff format --check .
-          uv run ty check src/
+          uv run ty check
           uv run pytest
       - name: Run CI Security Vulnerability Gate
         run: |
           uv run python -c "from notebookbridge.services.ci_security_gate import CISecurityGate; gate = CISecurityGate(); report = gate.run_project_security_scan(offline_cve_warn_only=False); print(report.metrics); (print(report.remediation_log) if (not report.passed or '[WARNING]' in report.remediation_log) else None); exit(report.exit_code)"
+
+  package-smoke:
+    name: PyInstaller Package & Startup Smoke Probe (${{ matrix.os }})
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Set up Python
+        run: uv python install
+      - name: Install dependencies
+        run: uv sync --all-groups
+      - name: Build PyInstaller Standalone Binary
+        run: uv run pyinstaller packaging/notebookbridge.spec --noconfirm --clean
+      - name: Execute Startup Smoke Probe (POSIX)
+        if: runner.os != 'Windows'
+        run: ./dist/notebookbridge --help
+      - name: Execute Startup Smoke Probe (Windows)
+        if: runner.os == 'Windows'
+        run: dist\notebookbridge.exe --help
