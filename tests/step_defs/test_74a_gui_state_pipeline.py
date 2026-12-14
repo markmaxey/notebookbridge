@@ -13,7 +13,7 @@ import pytest
 from flet.messaging.connection import Connection
 from flet.messaging.session import Session
 from flet.pubsub import PubSubHub
-from pytest_bdd import given, scenarios, then, when
+from pytest_bdd import given, scenario, scenarios, then, when
 
 from notebookbridge.adapters.atomic_json_state import AtomicJsonStateRepository
 from notebookbridge.adapters.target_provider import (
@@ -62,7 +62,7 @@ if TYPE_CHECKING:
 
     from notebookbridge.services.event_hub import PipelineEvent
 
-scenarios("../features/74a_gui_state_pipeline.feature")
+FEATURE_FILE = "../features/74a_gui_state_pipeline.feature"
 
 
 class InMemoryConnection(Connection):
@@ -816,8 +816,27 @@ def then_verify_mode_and_endpoint_second_order(context: dict[str, Any]) -> None:
     assert app.get_server_endpoint() == "http://second-host:9200"
 
 
-def test_sources_discovery_async_scan_and_missing_loader_fallback(tmp_path: Path) -> None:
-    # 1. Missing loader fallback on a minimal custom host
+@scenario(
+    FEATURE_FILE,
+    "SourcesDiscoveryWorkspace async scan updates UI thread and falls back cleanly on minimal host",
+)
+def test_sources_discovery_async_scan_and_missing_loader_fallback() -> None:
+    """Scenario: SourcesDiscoveryWorkspace minimal host fallback and live loop UI thread scan."""
+
+
+@scenario(
+    FEATURE_FILE,
+    "MonitorExtractWorkspace executes fallback coordinator ingestion and live async loop ingestion",
+)
+def test_monitor_extract_async_and_fallback_ingestion() -> None:
+    """Scenario: MonitorExtractWorkspace fallback host and async loop ingestion."""
+
+
+@given(
+    "a minimal host without source loader and a live NotebookBridgeUniversalApp on a session loop",
+    target_fixture="scan_hosts_ctx",
+)
+def given_scan_hosts(tmp_path: Path) -> dict[str, Any]:
     class _MinimalHost:
         def __init__(self, state: GuiWorkspaceState, coord: PipelineCoordinator) -> None:
             self.workspace_state = state
@@ -836,6 +855,24 @@ def test_sources_discovery_async_scan_and_missing_loader_fallback(tmp_path: Path
     tree_min = ws_min.build()
     page_min.add(tree_min)
     assert sess_min.get_page_patch() is not None
+
+    scan_dir = tmp_path / "scan_docs"
+    scan_dir.mkdir()
+    (scan_dir / "guide.txt").write_text("Guide body for scan.", encoding="utf-8")
+
+    app = NotebookBridgeUniversalApp(form_factor="DESKTOP")
+    app.workspace_state.downloads_dir = scan_dir
+    return {
+        "sess_min": sess_min,
+        "tree_min": tree_min,
+        "scan_dir": scan_dir,
+        "app": app,
+    }
+
+
+@when('clicking "Scan Local Path" on both hosts')
+def when_clicking_scan_local_path_on_both(scan_hosts_ctx: dict[str, Any]) -> None:
+    tree_min = scan_hosts_ctx["tree_min"]
     scan_btn_min = next(
         c
         for c in _walk_controls(tree_min)
@@ -845,18 +882,8 @@ def test_sources_discovery_async_scan_and_missing_loader_fallback(tmp_path: Path
     cast("Callable[[ft.Event[ft.FilledButton]], Any]", scan_btn_min.on_click)(
         ft.Event(name="click", control=scan_btn_min)
     )
-    assert any(
-        isinstance(c, ft.Text) and isinstance(c.value, str) and "not available" in c.value
-        for c in _walk_controls(tree_min)
-    )
 
-    # 2. Live loop scan uses update_ui=False off-thread and refreshes UI on UI thread
-    scan_dir = tmp_path / "scan_docs"
-    scan_dir.mkdir()
-    (scan_dir / "guide.txt").write_text("Guide body for scan.", encoding="utf-8")
-
-    app = NotebookBridgeUniversalApp(form_factor="DESKTOP")
-    app.workspace_state.downloads_dir = scan_dir
+    app: NotebookBridgeUniversalApp = scan_hosts_ctx["app"]
     conn = InMemoryConnection()
     sess = Session(conn)
     page = sess.page
@@ -901,20 +928,41 @@ def test_sources_discovery_async_scan_and_missing_loader_fallback(tmp_path: Path
                 ft.Event(name="click", control=scan_btn)
             )
             assert done.wait(timeout=3.0)
-        assert ui_thread_ids == [thread.ident]
-        assert any(
-            isinstance(c, ft.Text)
-            and isinstance(c.value, str)
-            and f"Scanned sources from {scan_dir}" in c.value
+        scan_hosts_ctx["ui_thread_ids"] = ui_thread_ids
+        scan_hosts_ctx["loop_thread_id"] = thread.ident
+        scan_hosts_ctx["live_page_texts"] = [
+            c.value
             for c in _walk_controls(page)
-        )
+            if isinstance(c, ft.Text) and isinstance(c.value, str)
+        ]
     finally:
         loop_holder[0].call_soon_threadsafe(loop_holder[0].stop)
         thread.join(timeout=2.0)
 
 
-def test_monitor_extract_async_and_fallback_ingestion(tmp_path: Path) -> None:
-    # 1. Fallback host without execute_ingestion_job_async runs coordinator.run_ingestion
+@then(
+    "the minimal host should show a not available message "
+    "and the live app should scan on the worker and update UI on the loop thread"
+)
+def then_verify_scan_hosts(scan_hosts_ctx: dict[str, Any]) -> None:
+    tree_min = scan_hosts_ctx["tree_min"]
+    scan_dir: Path = scan_hosts_ctx["scan_dir"]
+    assert any(
+        isinstance(c, ft.Text) and isinstance(c.value, str) and "not available" in c.value
+        for c in _walk_controls(tree_min)
+    )
+    assert scan_hosts_ctx["ui_thread_ids"] == [scan_hosts_ctx["loop_thread_id"]]
+    assert any(
+        f"Scanned sources from {scan_dir}" in txt for txt in scan_hosts_ctx["live_page_texts"]
+    )
+
+
+@given(
+    "a fallback host without async ingestion and a live NotebookBridgeUniversalApp on a "
+    "session loop",
+    target_fixture="ingest_hosts_ctx",
+)
+def given_ingest_hosts(tmp_path: Path) -> dict[str, Any]:
     class _FallbackHost:
         def __init__(self, state: GuiWorkspaceState, coord: PipelineCoordinator) -> None:
             self.workspace_state = state
@@ -948,25 +996,7 @@ def test_monitor_extract_async_and_fallback_ingestion(tmp_path: Path) -> None:
     tree_fb = ws_fb.build()
     page_fb.add(tree_fb)
     assert sess_fb.get_page_patch() is not None
-    exec_btn_fb = next(
-        c
-        for c in _walk_controls(tree_fb)
-        if isinstance(c, ft.FilledButton) and c.content == "Execute Ingestion Job"
-    )
-    assert callable(exec_btn_fb.on_click)
-    cast("Callable[[ft.Event[ft.FilledButton]], Any]", exec_btn_fb.on_click)(
-        ft.Event(name="click", control=exec_btn_fb)
-    )
-    fb_texts = [
-        c.value
-        for c in _walk_controls(tree_fb)
-        if isinstance(c, ft.Text) and isinstance(c.value, str)
-    ]
-    assert "Progress: 100%" in fb_texts
-    assert "Stage Status: Ingestion complete" in fb_texts
-    assert (ws_state.state_dir / "state.json").exists()
 
-    # 2. NotebookBridgeUniversalApp on a real running loop transitions Starting -> 100% complete
     app = NotebookBridgeUniversalApp(form_factor="DESKTOP")
     app.workspace_state.sync_state_dir(tmp_path / "async_state")
     app.workspace_state.downloads_dir = tmp_path / "async_downloads"
@@ -983,7 +1013,33 @@ def test_monitor_extract_async_and_fallback_ingestion(tmp_path: Path) -> None:
             }
         ]
     )
+    return {
+        "sess_fb": sess_fb,
+        "ws_state": ws_state,
+        "tree_fb": tree_fb,
+        "app": app,
+    }
 
+
+@when('clicking "Execute Ingestion Job" on both hosts')
+def when_clicking_execute_ingestion_on_both(ingest_hosts_ctx: dict[str, Any]) -> None:
+    tree_fb = ingest_hosts_ctx["tree_fb"]
+    exec_btn_fb = next(
+        c
+        for c in _walk_controls(tree_fb)
+        if isinstance(c, ft.FilledButton) and c.content == "Execute Ingestion Job"
+    )
+    assert callable(exec_btn_fb.on_click)
+    cast("Callable[[ft.Event[ft.FilledButton]], Any]", exec_btn_fb.on_click)(
+        ft.Event(name="click", control=exec_btn_fb)
+    )
+    ingest_hosts_ctx["fb_texts"] = [
+        c.value
+        for c in _walk_controls(tree_fb)
+        if isinstance(c, ft.Text) and isinstance(c.value, str)
+    ]
+
+    app: NotebookBridgeUniversalApp = ingest_hosts_ctx["app"]
     conn = InMemoryConnection()
     sess = Session(conn)
     page = sess.page
@@ -1026,15 +1082,31 @@ def test_monitor_extract_async_and_fallback_ingestion(tmp_path: Path) -> None:
             cast("Callable[[ft.Event[ft.FilledButton]], Any]", exec_btn.on_click)(
                 ft.Event(name="click", control=exec_btn)
             )
-            assert app.get_stage_status_label() != "Idle"
+            ingest_hosts_ctx["stage_not_idle"] = app.get_stage_status_label() != "Idle"
             assert done.wait(timeout=3.0)
-        final_texts = [
+        ingest_hosts_ctx["final_texts"] = [
             c.value
             for c in _walk_controls(page)
             if isinstance(c, ft.Text) and isinstance(c.value, str)
         ]
-        assert "Progress: 100%" in final_texts
-        assert "Stage Status: Ingestion complete" in final_texts
     finally:
         loop_holder[0].call_soon_threadsafe(loop_holder[0].stop)
         thread.join(timeout=2.0)
+
+
+@then('both hosts should transition to 100 percent progress and "Ingestion complete" status')
+def then_verify_ingest_hosts(ingest_hosts_ctx: dict[str, Any]) -> None:
+    ws_state: GuiWorkspaceState = ingest_hosts_ctx["ws_state"]
+    fb_texts = ingest_hosts_ctx["fb_texts"]
+    final_texts = ingest_hosts_ctx["final_texts"]
+
+    assert "Progress: 100%" in fb_texts
+    assert "Stage Status: Ingestion complete" in fb_texts
+    assert (ws_state.state_dir / "state.json").exists()
+
+    assert ingest_hosts_ctx["stage_not_idle"] is True
+    assert "Progress: 100%" in final_texts
+    assert "Stage Status: Ingestion complete" in final_texts
+
+
+scenarios(FEATURE_FILE)

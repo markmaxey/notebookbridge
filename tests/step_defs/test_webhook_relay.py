@@ -7,7 +7,7 @@ from typing import Any
 
 import httpx
 import pytest
-from pytest_bdd import given, parsers, scenarios, then, when
+from pytest_bdd import given, parsers, scenario, scenarios, then, when
 
 from notebookbridge.adapters.webhook_relay import (
     RetryPolicy,
@@ -18,7 +18,7 @@ from notebookbridge.adapters.webhook_relay import (
     verify_signature,
 )
 
-scenarios("../features/webhook_relay.feature")
+FEATURE_FILE = "../features/webhook_relay.feature"
 
 
 @pytest.fixture
@@ -110,7 +110,7 @@ def given_hub_with_mock_200(context: dict[str, Any]) -> None:
     client = httpx.Client(transport=transport)
     hub = WebhookRelayHub(
         endpoints=["https://api.target1.org/webhook", "https://api.target2.org/webhook"],
-        secret="hubsecret",  # noqa: S106 # pragma: allowlist secret # pragma: allowlist secret
+        secret="hubsecret",  # nosec B106 # noqa: S106 # pragma: allowlist secret
         http_client=client,
     )
     context["hub"] = hub
@@ -164,7 +164,7 @@ def given_hub_with_failing_mock(
 
     hub = WebhookRelayHub(
         endpoints=["https://failing.target.org/webhook"],
-        secret="retrysecret",  # noqa: S106 # pragma: allowlist secret # pragma: allowlist secret
+        secret="retrysecret",  # nosec B106 # noqa: S106 # pragma: allowlist secret
         retry_policy=retry_policy,
         http_client=client,
     )
@@ -253,105 +253,204 @@ def then_untampered_verification_succeeds(context: dict[str, Any]) -> None:
     assert verify_signature(untampered_dict, secret) is True
 
 
-# --- Unit tests for additional code paths in WebhookRelayHub ---
+# --- BDD scenarios for additional code paths in WebhookRelayHub ---
 
 
+@scenario(
+    FEATURE_FILE,
+    "Dispatching to a disabled webhook endpoint returns immediate failure",
+)
 def test_webhook_relay_hub_disabled_endpoint() -> None:
     """Test dispatching to a disabled endpoint returns immediate failure result."""
-    endpoint = WebhookEndpoint(url="https://disabled.org/hook", enabled=False)
-    hub = WebhookRelayHub(endpoints=[endpoint])
-    event = hub.create_event("test_event", {"foo": "bar"})
-
-    results = hub.dispatch_event(event)
-    assert len(results) == 1
-    assert results[0].success is False
-    assert results[0].error == "Endpoint disabled"
 
 
+@scenario(
+    FEATURE_FILE,
+    "Non-retryable 404 response halts retry attempts immediately",
+)
 def test_webhook_relay_hub_non_retryable_status() -> None:
     """Test 404 status breaks retry loop immediately."""
 
+
+@scenario(
+    FEATURE_FILE,
+    "Asynchronous webhook dispatch delivers events cleanly via dispatch_event_async",
+)
+def test_webhook_relay_hub_async_dispatch() -> None:
+    """Test dispatch_event_async coroutine method."""
+
+
+@scenario(
+    FEATURE_FILE,
+    "Signature verification returns False when signature key is missing",
+)
+def test_verify_signature_missing_signature() -> None:
+    """Test verify_signature returns False if signature key is missing."""
+
+
+@scenario(
+    FEATURE_FILE,
+    "WebhookRelayHub context manager handles secret overrides, removals, and transport errors",
+)
+def test_webhook_relay_hub_additional_branches() -> None:
+    """Test additional edge cases to achieve 100% test coverage."""
+
+
+@scenario(
+    FEATURE_FILE,
+    "Non-blocking webhook dispatch invokes completion callback on success",
+)
+def test_webhook_relay_hub_nonblocking_callback() -> None:
+    """Test nonblocking dispatch callback execution."""
+
+
+@scenario(
+    FEATURE_FILE,
+    "Non-blocking webhook dispatch handles callback exceptions gracefully",
+)
+def test_webhook_relay_hub_nonblocking_callback_exception() -> None:
+    """Test nonblocking dispatch callback exception logging."""
+
+
+@given("a WebhookRelayHub configured with a disabled endpoint")
+def given_hub_with_disabled_endpoint(context: dict[str, Any]) -> None:
+    endpoint = WebhookEndpoint(url="https://disabled.org/hook", enabled=False)
+    context["hub"] = WebhookRelayHub(endpoints=[endpoint])
+
+
+@when("dispatching a test event to the disabled endpoint")
+def when_dispatching_to_disabled_endpoint(context: dict[str, Any]) -> None:
+    hub: WebhookRelayHub = context["hub"]
+    event = hub.create_event("test_event", {"foo": "bar"})
+    context["results"] = hub.dispatch_event(event)
+
+
+@then(parsers.parse('the dispatch result should fail with "{expected_err}"'))
+def then_verify_disabled_dispatch_failure(context: dict[str, Any], expected_err: str) -> None:
+    results = context["results"]
+    assert len(results) == 1
+    assert results[0].success is False
+    assert results[0].error == expected_err
+
+
+@given("a WebhookRelayHub targeting a mock endpoint returning HTTP 404 with max_retries 5")
+def given_hub_with_404_endpoint(context: dict[str, Any]) -> None:
     def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(404, text="Not Found")
 
     transport = httpx.MockTransport(handler)
     client = httpx.Client(transport=transport)
     policy = RetryPolicy(max_retries=5, backoff_factor=0.01)
-
-    hub = WebhookRelayHub(
+    context["hub"] = WebhookRelayHub(
         endpoints=["https://notfound.org/hook"],
         retry_policy=policy,
         http_client=client,
     )
-    results = hub.dispatch_event(("test_404", {}))
+
+
+@when("dispatching an event that receives HTTP 404")
+def when_dispatching_404_event(context: dict[str, Any]) -> None:
+    context["results"] = context["hub"].dispatch_event(("test_404", {}))
+
+
+@then("the dispatch should fail after 1 attempt with status_code 404")
+def then_verify_404_non_retryable(context: dict[str, Any]) -> None:
+    results = context["results"]
     assert len(results) == 1
     assert results[0].success is False
     assert results[0].attempts == 1
     assert results[0].status_code == 404
 
 
-def test_webhook_relay_hub_async_dispatch() -> None:
-    """Test dispatch_event_async coroutine method."""
-
+@given("a WebhookRelayHub with an async mock transport returning HTTP 200")
+def given_hub_with_async_200(context: dict[str, Any]) -> None:
     def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"ok": True})
 
     transport = httpx.MockTransport(handler)
     client = httpx.Client(transport=transport)
-
-    hub = WebhookRelayHub(
+    context["hub"] = WebhookRelayHub(
         endpoints=["https://async-coro.org/hook"],
         http_client=client,
     )
 
-    async def _run() -> None:
-        results = await hub.dispatch_event_async(("async_test", {"x": 1}))
-        assert len(results) == 1
-        assert results[0].success is True
 
-    asyncio.run(_run())
+@when("dispatching an event asynchronously via dispatch_event_async")
+def when_dispatching_async(context: dict[str, Any]) -> None:
+    hub: WebhookRelayHub = context["hub"]
+
+    async def _run() -> list[WebhookDispatchResult]:
+        return await hub.dispatch_event_async(("async_test", {"x": 1}))
+
+    context["results"] = asyncio.run(_run())
     hub.close()
 
 
-def test_verify_signature_missing_signature() -> None:
-    """Test verify_signature returns False if signature key is missing."""
-    data = {"event_type": "foo", "payload": {}}
-    assert verify_signature(data, "secret") is False  # pragma: allowlist secret
+@then("the async dispatch result should succeed")
+def then_verify_async_dispatch(context: dict[str, Any]) -> None:
+    results = context["results"]
+    assert len(results) == 1
+    assert results[0].success is True
 
 
-def test_webhook_relay_hub_additional_branches() -> None:
-    """Test additional edge cases to achieve 100% test coverage."""
-    # Context manager
-    with WebhookRelayHub(secret="cm_secret") as hub:  # noqa: S106 # pragma: allowlist secret
-        # Add endpoint object with secret override
+@given("an unsigned webhook payload dictionary missing the signature field")
+def given_unsigned_payload(context: dict[str, Any]) -> None:
+    context["unsigned_data"] = {"event_type": "foo", "payload": {}}
+
+
+@when(parsers.parse('verifying the signature with secret "{secret}"'))
+def when_verifying_missing_signature(context: dict[str, Any], secret: str) -> None:
+    context["verified"] = verify_signature(context["unsigned_data"], secret)
+
+
+@then("verify_signature should return False")
+def then_verify_signature_false(context: dict[str, Any]) -> None:
+    assert context["verified"] is False
+
+
+@given(parsers.parse('a WebhookRelayHub used as a context manager with secret "{cm_secret}"'))
+def given_hub_context_manager_secret(context: dict[str, Any], cm_secret: str) -> None:
+    context["cm_secret"] = cm_secret
+
+
+@when(
+    "adding an endpoint with secret override, removing a missing URL, "
+    "dispatching to mixed targets, and hitting a DNS error"
+)
+def when_exercising_additional_hub_branches(context: dict[str, Any]) -> None:
+    with WebhookRelayHub(secret=context["cm_secret"]) as hub:
         ep = WebhookEndpoint(url="https://ep-obj.org/hook")
-        hub.add_endpoint(ep, secret="override_secret")  # noqa: S106 # pragma: allowlist secret
-        assert ep.secret == "override_secret"  # noqa: S105 # pragma: allowlist secret
-
-        # Remove non-existent endpoint
-        assert hub.remove_endpoint("https://nonexistent.org") is False
-
-        # Dispatch with target_urls list (both registered and unregistered)
-        results = hub.dispatch_event(
+        hub.add_endpoint(ep, secret="override_secret")  # nosec B106 # noqa: S106 # pragma: allowlist secret
+        context["ep_secret"] = ep.secret
+        context["remove_missing"] = hub.remove_endpoint("https://nonexistent.org")
+        context["mixed_results"] = hub.dispatch_event(
             ("evt", {}),
             target_urls=["https://ep-obj.org/hook", "https://unregistered.org/hook"],
         )
-        assert len(results) == 2
 
-    # Dispatch with client exception and without passing preconfigured http_client
-    # Using invalid URL to trigger transport error
     hub_err = WebhookRelayHub(
         endpoints=["https://invalid-host-name-12345.org/hook"],
         retry_policy=RetryPolicy(max_retries=1, backoff_factor=0.0),
     )
-    res_err = hub_err.dispatch_event(("err_evt", {}))
-    assert res_err[0].success is False
-    assert res_err[0].error is not None
+    context["err_results"] = hub_err.dispatch_event(("err_evt", {}))
     hub_err.close()
 
 
-def test_webhook_relay_hub_nonblocking_callback() -> None:
-    """Test nonblocking dispatch callback execution."""
+@then(
+    "endpoint secret overrides, removal booleans, mixed dispatch counts, "
+    "and transport error capture should behave accurately"
+)
+def then_verify_additional_hub_branches(context: dict[str, Any]) -> None:
+    assert context["ep_secret"] == "override_secret"  # noqa: S105 # pragma: allowlist secret
+    assert context["remove_missing"] is False
+    assert len(context["mixed_results"]) == 2
+    res_err = context["err_results"]
+    assert res_err[0].success is False
+    assert res_err[0].error is not None
+
+
+@given("a WebhookRelayHub with an HTTP 200 mock endpoint and a completion callback")
+def given_hub_with_nonblocking_callback(context: dict[str, Any]) -> None:
     callback_called = {"flag": False}
 
     def _cb(_results: list[WebhookDispatchResult]) -> None:
@@ -361,17 +460,26 @@ def test_webhook_relay_hub_nonblocking_callback() -> None:
         return httpx.Response(200, json={"ok": True})
 
     client = httpx.Client(transport=httpx.MockTransport(handler))
-    hub = WebhookRelayHub(endpoints=["https://cb.org/hook"], http_client=client)
+    context["hub"] = WebhookRelayHub(endpoints=["https://cb.org/hook"], http_client=client)
+    context["callback"] = _cb
+    context["callback_called"] = callback_called
 
-    future = hub.dispatch_event_nonblocking(("cb_evt", {}), callback=_cb)
+
+@when("dispatching an event non-blocking with the callback")
+def when_dispatching_nonblocking_with_callback(context: dict[str, Any]) -> None:
+    hub: WebhookRelayHub = context["hub"]
+    future = hub.dispatch_event_nonblocking(("cb_evt", {}), callback=context["callback"])
     future.result(timeout=2.0)
-    assert callback_called["flag"] is True
     hub.close()
 
 
-def test_webhook_relay_hub_nonblocking_callback_exception() -> None:
-    """Test nonblocking dispatch callback exception logging."""
+@then("the completion callback should execute once the future resolves")
+def then_verify_nonblocking_callback_executed(context: dict[str, Any]) -> None:
+    assert context["callback_called"]["flag"] is True
 
+
+@given("a WebhookRelayHub with an HTTP 200 mock endpoint and a failing completion callback")
+def given_hub_with_failing_nonblocking_callback(context: dict[str, Any]) -> None:
     def _failing_cb(_results: list[WebhookDispatchResult]) -> None:
         msg = "Callback failed"
         raise RuntimeError(msg)
@@ -380,8 +488,21 @@ def test_webhook_relay_hub_nonblocking_callback_exception() -> None:
         return httpx.Response(200, json={"ok": True})
 
     client = httpx.Client(transport=httpx.MockTransport(handler))
-    hub = WebhookRelayHub(endpoints=["https://cb.org/hook"], http_client=client)
+    context["hub"] = WebhookRelayHub(endpoints=["https://cb.org/hook"], http_client=client)
+    context["callback"] = _failing_cb
 
-    future = hub.dispatch_event_nonblocking(("cb_evt", {}), callback=_failing_cb)
-    future.result(timeout=2.0)
+
+@when("dispatching an event non-blocking with the failing callback")
+def when_dispatching_nonblocking_with_failing_callback(context: dict[str, Any]) -> None:
+    hub: WebhookRelayHub = context["hub"]
+    future = hub.dispatch_event_nonblocking(("cb_evt", {}), callback=context["callback"])
+    context["future_result"] = future.result(timeout=2.0)
     hub.close()
+
+
+@then("the future should resolve cleanly without crashing the caller")
+def then_verify_nonblocking_failing_callback_resolved(context: dict[str, Any]) -> None:
+    assert isinstance(context["future_result"], list)
+
+
+scenarios(FEATURE_FILE)

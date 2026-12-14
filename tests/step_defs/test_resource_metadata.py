@@ -1,14 +1,39 @@
 """pytest-bdd step definitions for Feature 15.5 Enriched Resource Metadata Retention."""
 
+from pathlib import Path
 from typing import Any
 
-from pytest_bdd import given, parsers, scenarios, then, when
+from pytest_bdd import given, parsers, scenario, scenarios, then, when
 
 from notebookbridge.domain.models import ContextMetadata, SourceDocument
 from notebookbridge.services.consolidation import ConsolidationService
 from notebookbridge.utils.metadata import extract_file_metadata
 
-scenarios("../features/47_resource_metadata_retention.feature")
+FEATURE_FILE = "../features/47_resource_metadata_retention.feature"
+
+
+@scenario(
+    FEATURE_FILE,
+    "Retaining extended duration and format fields on ContextMetadata domain model",
+)
+def test_context_metadata_extended_fields() -> None:
+    """Scenario: Extended ContextMetadata domain model fields."""
+
+
+@scenario(
+    FEATURE_FILE,
+    "Extracting file metadata populates filename, size, local flag, and POSIX location",
+)
+def test_extract_file_metadata_existing_file() -> None:
+    """Scenario: extract_file_metadata on an existing local file."""
+
+
+@scenario(
+    FEATURE_FILE,
+    "Formatting consolidation Markdown ends with heading and body after YAML frontmatter",
+)
+def test_consolidation_formats_yaml_frontmatter() -> None:
+    """Scenario: ConsolidationService YAML frontmatter formatting and body suffix."""
 
 
 @given(
@@ -98,3 +123,112 @@ def then_verify_filesystem_timestamps(local_extracted_metadata: ContextMetadata)
     assert local_extracted_metadata.creation_date != ""
     assert local_extracted_metadata.modification_date != ""
     assert local_extracted_metadata.is_local is True
+
+
+@given(
+    "extended ContextMetadata attributes including duration and format",
+    target_fixture="extended_meta_kwargs",
+)
+def given_extended_meta_kwargs() -> dict[str, Any]:
+    return {
+        "source_url": "https://example.com/article",
+        "scraped_at": "2026-12-11T12:00:00+00:00",
+        "creation_date": "2026-01-15T08:30:00Z",
+        "modification_date": "2026-01-16T10:00:00Z",
+        "resource_location": "https://example.com/article",
+        "duration_seconds": 120,
+        "file_format": "text/html",
+    }
+
+
+@when(
+    "constructing the ContextMetadata domain model instance",
+    target_fixture="extended_meta_instance",
+)
+def when_constructing_extended_meta(extended_meta_kwargs: dict[str, Any]) -> ContextMetadata:
+    return ContextMetadata(**extended_meta_kwargs)
+
+
+@then("all extended fields including duration_seconds and file_format should be preserved")
+def then_verify_extended_meta(extended_meta_instance: ContextMetadata) -> None:
+    assert extended_meta_instance.scraped_at == "2026-12-11T12:00:00+00:00"
+    assert extended_meta_instance.creation_date == "2026-01-15T08:30:00Z"
+    assert extended_meta_instance.modification_date == "2026-01-16T10:00:00Z"
+    assert extended_meta_instance.resource_location == "https://example.com/article"
+    assert extended_meta_instance.duration_seconds == 120
+    assert extended_meta_instance.file_format == "text/html"
+
+
+@given(
+    parsers.parse('an existing local text file "{filename}" with content "{content}"'),
+    target_fixture="existing_local_file",
+)
+def given_existing_local_text_file(tmp_path: Path, filename: str, content: str) -> Path:
+    test_file = tmp_path / filename
+    test_file.write_text(content, encoding="utf-8")
+    return test_file
+
+
+@when(
+    "extract_file_metadata inspects the existing local file",
+    target_fixture="existing_file_meta",
+)
+def when_extract_file_metadata_existing(existing_local_file: Path) -> ContextMetadata:
+    return extract_file_metadata(existing_local_file)
+
+
+@then(
+    "the metadata should record filename, positive file_size, timestamps, "
+    "is_local True, and POSIX resource_location"
+)
+def then_verify_existing_file_meta(
+    existing_file_meta: ContextMetadata,
+    existing_local_file: Path,
+) -> None:
+    assert existing_file_meta.filename == existing_local_file.name
+    assert existing_file_meta.file_size > 0
+    assert existing_file_meta.creation_date != ""
+    assert existing_file_meta.modification_date != ""
+    assert existing_file_meta.is_local is True
+    assert existing_file_meta.resource_location == existing_local_file.as_posix()
+
+
+@given(
+    "a SourceDocument with Sample Item ContextMetadata and Body text",
+    target_fixture="sample_item_doc",
+)
+def given_sample_item_doc() -> SourceDocument:
+    meta = ContextMetadata(
+        source_url="https://example.com/item",
+        title="Sample Item",
+        author="Jane Author",
+        creation_date="2026-01-10",
+        file_format="text/html",
+    )
+    return SourceDocument(id="doc1", title="Sample Item", content="Body text", metadata=meta)
+
+
+@when(
+    "ConsolidationService formats the document Markdown",
+    target_fixture="sample_item_formatted",
+)
+def when_consolidation_formats_sample_item(sample_item_doc: SourceDocument) -> str:
+    service = ConsolidationService()
+    return service._format_doc_markdown(sample_item_doc)  # noqa: SLF001
+
+
+@then(
+    "the formatted Markdown should include YAML frontmatter fields and end with the "
+    "Sample Item body"
+)
+def then_verify_sample_item_formatted(sample_item_formatted: str) -> None:
+    assert sample_item_formatted.startswith("---\n")
+    assert "title: Sample Item" in sample_item_formatted
+    assert "resource_location: https://example.com/item" in sample_item_formatted
+    assert "author: Jane Author" in sample_item_formatted
+    assert "creation_date: 2026-01-10" in sample_item_formatted
+    assert "file_format: text/html" in sample_item_formatted
+    assert sample_item_formatted.endswith("# Sample Item\n\nBody text")
+
+
+scenarios(FEATURE_FILE)

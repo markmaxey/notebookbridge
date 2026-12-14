@@ -423,11 +423,11 @@ def when_inspecting_live_published_probe_and_version(
     monkeypatch.delenv("NOTEBOOKLM_RELEASE_TAG", raising=False)
     monkeypatch.setenv("NOTEBOOKLM_CHECK_PUBLISHED", "true")
 
-    published_probe_mod.test_published_packages_probe_mock_mode()
-    published_probe_mod.test_published_packages_probe_live()
+    published_probe_mod.run_published_packages_probe_mock_mode()
+    published_probe_mod.run_published_packages_probe_live()
 
     monkeypatch.setenv("NOTEBOOKLM_RELEASE_TAG", "v9.9.9")
-    published_probe_mod.test_published_packages_probe_live()
+    published_probe_mod.run_published_packages_probe_live()
 
     live_section = validate_sh_text.split('if [ "$RUN_LIVE" = true ]; then', maxsplit=1)[-1]
     published_probe_context["validate_sh_live_section"] = live_section

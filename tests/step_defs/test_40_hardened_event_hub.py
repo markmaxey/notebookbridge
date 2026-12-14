@@ -7,12 +7,12 @@ import threading
 from typing import Any
 
 import pytest
-from pytest_bdd import given, parsers, scenarios, then, when
+from pytest_bdd import given, parsers, scenario, scenarios, then, when
 
 from notebookbridge.services.event_hub import PipelineEvent
 from notebookbridge.services.hardened_event_hub import HardenedEventHub
 
-scenarios("../features/40_hardened_event_hub.feature")
+FEATURE_FILE = "../features/40_hardened_event_hub.feature"
 
 DISCONNECT_MSG = "WebSocket connection reset by peer"
 FAIL_MSG = "Async subscriber failed"
@@ -165,76 +165,143 @@ def then_async_queue_receives_event_on_loop(context: dict[str, Any], event_type:
     assert received.payload == {"source": "worker"}
 
 
-# --- Additional Unit Tests for HardenedEventHub ---
+# --- Additional BDD Scenarios for HardenedEventHub ---
 
 
+@scenario(
+    FEATURE_FILE,
+    "Async publish prunes failing coroutine and full queue subscribers",
+)
 def test_hardened_event_hub_async_publish_and_auto_prune() -> None:
     """Test async publish prunes failing coroutine and queue subscribers."""
 
-    async def run_test() -> None:
-        hub = HardenedEventHub()
-        received: list[PipelineEvent] = []
 
-        async def healthy_async_sub(event: PipelineEvent) -> None:
-            received.append(event)
+@scenario(
+    FEATURE_FILE,
+    "Async subscribe and unsubscribe manage subscriber lifecycle cleanly",
+)
+def test_hardened_event_hub_async_subscribe_unsubscribe() -> None:
+    """Test subscribe_async and unsubscribe_async concurrency methods."""
 
-        async def failing_async_sub(_event: PipelineEvent) -> None:
-            raise RuntimeError(FAIL_MSG)
 
-        queue: asyncio.Queue[PipelineEvent] = asyncio.Queue(maxsize=1)
-        # Fill queue so next put_nowait raises QueueFull
-        queue.put_nowait(PipelineEvent(event_type="dummy"))
+@scenario(
+    FEATURE_FILE,
+    "Hub statistics report active subscribers, event history count, and max history limit",
+)
+def test_hardened_event_hub_stats_and_metrics() -> None:
+    """Test get_stats returns correct active subscriber and event history counts."""
 
+
+@given("a HardenedEventHub with healthy async, failing async, and full queue subscribers")
+def given_hub_with_async_and_queue_subscribers(context: dict[str, Any]) -> None:
+    hub = HardenedEventHub()
+    received: list[PipelineEvent] = []
+
+    async def healthy_async_sub(event: PipelineEvent) -> None:
+        received.append(event)
+
+    async def failing_async_sub(_event: PipelineEvent) -> None:
+        raise RuntimeError(FAIL_MSG)
+
+    queue: asyncio.Queue[PipelineEvent] = asyncio.Queue(maxsize=1)
+    queue.put_nowait(PipelineEvent(event_type="dummy"))
+
+    async def setup_subs() -> None:
         await hub.subscribe_async(healthy_async_sub)
         await hub.subscribe_async(failing_async_sub)
         await hub.subscribe_async(queue)
 
-        assert hub.subscriber_count == 3
+    asyncio.run(setup_subs())
+    assert hub.subscriber_count == 3
 
-        event = PipelineEvent(event_type="test_async")
-        await hub.publish(event)
-
-        assert len(received) == 1
-        assert received[0].event_type == "test_async"
-        assert hub.subscriber_count == 1
-        assert healthy_async_sub in hub._subscribers  # noqa: SLF001
-        assert failing_async_sub not in hub._subscribers  # noqa: SLF001
-        assert queue not in hub._subscribers  # noqa: SLF001
-
-    asyncio.run(run_test())
+    context["hub"] = hub
+    context["received"] = received
+    context["healthy_async_sub"] = healthy_async_sub
+    context["failing_async_sub"] = failing_async_sub
+    context["queue"] = queue
 
 
-def test_hardened_event_hub_async_subscribe_unsubscribe() -> None:
-    """Test subscribe_async and unsubscribe_async concurrency methods."""
+@when("publishing an async event through HardenedEventHub")
+def when_publishing_async_event(context: dict[str, Any]) -> None:
+    hub: HardenedEventHub = context["hub"]
+    event = PipelineEvent(event_type="test_async")
+    asyncio.run(hub.publish(event))
 
-    async def run_test() -> None:
-        hub = HardenedEventHub()
 
-        def dummy_sub(_event: PipelineEvent) -> None:
-            pass
+@then("only the healthy async subscriber should receive the event and remain subscribed")
+def then_verify_healthy_async_sub_remains(context: dict[str, Any]) -> None:
+    hub: HardenedEventHub = context["hub"]
+    received: list[PipelineEvent] = context["received"]
+    healthy_async_sub = context["healthy_async_sub"]
+    failing_async_sub = context["failing_async_sub"]
+    queue = context["queue"]
 
+    assert len(received) == 1
+    assert received[0].event_type == "test_async"
+    assert hub.subscriber_count == 1
+    assert healthy_async_sub in hub._subscribers  # noqa: SLF001
+    assert failing_async_sub not in hub._subscribers  # noqa: SLF001
+    assert queue not in hub._subscribers  # noqa: SLF001
+
+
+@given("a fresh HardenedEventHub instance for async subscription lifecycle")
+def given_fresh_hub_for_async_lifecycle(context: dict[str, Any]) -> None:
+    context["hub"] = HardenedEventHub()
+
+
+@when("subscribing and unsubscribing a callback asynchronously")
+def when_subscribing_and_unsubscribing_async(context: dict[str, Any]) -> None:
+    hub: HardenedEventHub = context["hub"]
+
+    def dummy_sub(_event: PipelineEvent) -> None:
+        pass
+
+    async def run_lifecycle() -> tuple[int, bool, int, bool]:
         await hub.subscribe_async(dummy_sub)
-        assert hub.subscriber_count == 1
-        assert dummy_sub in hub._subscribers  # noqa: SLF001
+        count_after_sub = hub.subscriber_count
+        present_after_sub = dummy_sub in hub._subscribers  # noqa: SLF001
 
         await hub.unsubscribe_async(dummy_sub)
-        assert hub.subscriber_count == 0
-        assert dummy_sub not in hub._subscribers  # noqa: SLF001
+        count_after_unsub = hub.subscriber_count
+        present_after_unsub = dummy_sub in hub._subscribers  # noqa: SLF001
+        return count_after_sub, present_after_sub, count_after_unsub, present_after_unsub
 
-    asyncio.run(run_test())
+    context["lifecycle"] = asyncio.run(run_lifecycle())
 
 
-def test_hardened_event_hub_stats_and_metrics() -> None:
-    """Test get_stats returns correct active subscriber and event history counts."""
+@then("the subscriber count should update from 1 to 0")
+def then_verify_subscriber_count_lifecycle(context: dict[str, Any]) -> None:
+    count_sub, present_sub, count_unsub, present_unsub = context["lifecycle"]
+    assert count_sub == 1
+    assert present_sub is True
+    assert count_unsub == 0
+    assert present_unsub is False
+
+
+@given("a HardenedEventHub initialized with max_history 50 and an active subscriber")
+def given_hub_with_max_history_50(context: dict[str, Any]) -> None:
     hub = HardenedEventHub(max_history=50)
 
     def sub(_event: PipelineEvent) -> None:
         pass
 
     hub.subscribe(sub)
-    hub.publish_event_sync(event_type="test_stats", payload={"key": "val"})
+    context["hub"] = hub
 
-    stats = hub.get_stats()
+
+@when("publishing a synchronous stats event and querying get_stats")
+def when_publishing_stats_event(context: dict[str, Any]) -> None:
+    hub: HardenedEventHub = context["hub"]
+    hub.publish_event_sync(event_type="test_stats", payload={"key": "val"})
+    context["stats"] = hub.get_stats()
+
+
+@then("get_stats should report subscriber_count 1, history_count 1, and max_history 50")
+def then_verify_hub_stats(context: dict[str, Any]) -> None:
+    stats = context["stats"]
     assert stats["subscriber_count"] == 1
     assert stats["history_count"] == 1
     assert stats["max_history"] == 50
+
+
+scenarios(FEATURE_FILE)

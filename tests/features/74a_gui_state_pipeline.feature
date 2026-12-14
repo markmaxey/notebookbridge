@@ -43,3 +43,13 @@ Feature: 25.1a Shared GUI State, Error Translation, PipelineCoordinator, and 6-W
     Then the app should preserve both the updated endpoint URL and runtime mode
     When the user rebuilds MonitorExtractWorkspace, switches Runtime Mode first, and then updates Remote Server Endpoint
     Then the app should preserve both the switched runtime mode and updated endpoint URL
+
+  Scenario: SourcesDiscoveryWorkspace async scan updates UI thread and falls back cleanly on minimal host
+    Given a minimal host without source loader and a live NotebookBridgeUniversalApp on a session loop
+    When clicking "Scan Local Path" on both hosts
+    Then the minimal host should show a not available message and the live app should scan on the worker and update UI on the loop thread
+
+  Scenario: MonitorExtractWorkspace executes fallback coordinator ingestion and live async loop ingestion
+    Given a fallback host without async ingestion and a live NotebookBridgeUniversalApp on a session loop
+    When clicking "Execute Ingestion Job" on both hosts
+    Then both hosts should transition to 100 percent progress and "Ingestion complete" status
