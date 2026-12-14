@@ -26,7 +26,7 @@ stateDiagram-v2
         CheckingHash --> ContentChanged : Content Hash Differs
     }
 
-    ContentChanged --> SyncingRemote : Re-upload Delta Payload
+    ContentChanged --> SyncingRemote : Reupload Delta Payload
     UpToDate --> Idle : No Operation Needed
 
     Failed --> SyncingRemote : Retried via Exponential Backoff
@@ -38,8 +38,8 @@ stateDiagram-v2
         ReadFile --> CorruptedState : JSON Decode Error
         CorruptedState --> StateError : Raise StateError
         InMemoryMap --> TempFileWrite : Save Triggered
-        TempFileWrite --> AtomicReplace : Write state.json.tmp.uuid
-        AtomicReplace --> [*] : Replace state.json
+        TempFileWrite --> AtomicReplace : Write temporary file
+        AtomicReplace --> [*] : Replace target file
     }
 ```
 
@@ -53,10 +53,10 @@ When the operator runs `notebookbridge test-health` or `notebookbridge auth`, th
 sequenceDiagram
     autonumber
     actor CLIUser as CLI User
-    participant CLI as notebookbridge CLI (cli/__init__.py)
-    participant Val as PreflightValidator (services/validation.py)
+    participant CLI as notebookbridge CLI
+    participant Val as PreflightValidator
     participant PW as PlaywrightNotebookLMGateway
-    participant System as System / Chromium Profile
+    participant System as System Chromium Profile
 
     CLIUser->>CLI: notebookbridge test-health --path . --min-disk-gb 1.0
     CLI->>Val: check_environment_health(path=".", min_disk_gb=1.0)
@@ -84,11 +84,11 @@ When consolidating raw source documents via `ConsolidationService`, documents ar
 sequenceDiagram
     autonumber
     actor CLIUser as CLI User
-    participant CLI as notebookbridge CLI (cli/__init__.py)
-    participant CS as ConsolidationService (services/consolidation.py)
-    participant Doc as SourceDocument (domain/models.py)
-    participant CSrc as ConsolidatedSource (domain/models.py)
-    participant Hash as ContentHash (domain/models.py)
+    participant CLI as notebookbridge CLI
+    participant CS as ConsolidationService
+    participant Doc as SourceDocument
+    participant CSrc as ConsolidatedSource
+    participant Hash as ContentHash
 
     CLIUser->>CLI: notebookbridge consolidate --source-file docs.json --max-words 500000
     CLI->>CLI: Load & deserialize docs.json into list[SourceDocument]
@@ -122,7 +122,7 @@ To prevent state file corruption during abrupt shutdowns or system crashes, `Ato
 sequenceDiagram
     autonumber
     participant Client as Service / CLI / GUI Coordinator
-    participant Repo as AtomicJsonStateRepository (adapters/atomic_json_state.py)
+    participant Repo as AtomicJsonStateRepository
     participant FS as Local File System
 
     Client->>Repo: save(ingestion_state)
@@ -152,8 +152,8 @@ sequenceDiagram
 sequenceDiagram
     autonumber
     actor User as CLI / GUI Launcher
-    participant Engine as SessionRecoveryEngine (services/session_recovery.py)
-    participant FS as Local File System (session_checkpoint.json)
+    participant Engine as SessionRecoveryEngine
+    participant FS as Local session_checkpoint.json
     participant Pipeline as Batch Ingestion Pipeline
 
     User->>Engine: load_checkpoint()
@@ -186,7 +186,7 @@ sequenceDiagram
 sequenceDiagram
     autonumber
     participant Scraper as DynamicWebScraper
-    participant Policy as EthicalCrawlingPolicy (services/policy.py)
+    participant Policy as EthicalCrawlingPolicy
     participant Robot as RobotFileParser
     participant Target as External Web Server
 
@@ -224,7 +224,7 @@ sequenceDiagram
     participant App as NotebookBridgeUniversalApp
     participant Coord as PipelineCoordinator
     participant Hub as HardenedEventHub
-    participant Web as WebDashboard (WS /status & /api/v1/jobs/ingest)
+    participant Web as WebDashboard ASGI Server
 
     User->>WS: Click Action (Crawl / Prune / Sync / Studio)
     WS->>Coord: run_background_task(fn)
@@ -238,4 +238,30 @@ sequenceDiagram
         Web-->>Coord: JSON result or HTTP 400 error
         Coord-->>App: Update ProgressBar / Global Error Banner
     end
+```
+
+---
+
+## 8. Per-Session Flet Web Isolation & Spawn Parity [Planned - Cap 28]
+
+When `run_universal_app(web=True)` serves multiple browser connections, `build_web_session_entrypoint(form_factor)` creates an isolated `NotebookBridgeUniversalApp` and `PipelineCoordinator` per WebSocket client so disconnecting one session never resets or terminates another session.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor ClientA as Browser Client A
+    actor ClientB as Browser Client B
+    participant FletWeb as ft_app.run Session Entrypoint
+    participant AppA as Session A App
+    participant AppB as Session B App
+
+    ClientA->>FletWeb: WebSocket Connect
+    FletWeb->>AppA: Instantiate NotebookBridgeUniversalApp & main(page_a)
+    ClientA->>AppA: Navigate workspaces & mutate state
+    ClientA->>FletWeb: Disconnect
+    FletWeb->>AppA: page_a.on_disconnect invokes _shutdown_session()
+
+    ClientB->>FletWeb: WebSocket Connect
+    FletWeb->>AppB: Instantiate fresh NotebookBridgeUniversalApp & main(page_b)
+    AppB-->>ClientB: Starts cleanly on Setup & Presets with active Coordinator
 ```

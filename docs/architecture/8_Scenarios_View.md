@@ -79,6 +79,9 @@ flowchart TB
         F263["26.3 Real pip-audit/bandit & Live Probes"]
         F264["26.4 Transitive uv.lock SBOM"]
         F265["26.5 Affinity Docs, SemVer & Atlas"]
+        F281["28.1 Nightly MacBook Pro CI [Planned]"]
+        F282["28.2 Flet Web Session Determinism [Planned]"]
+        F283["28.3 Linux Cross-OS Parity & Viewports [Planned]"]
     end
 
     AffinitySetup --> AffinitySources
@@ -124,6 +127,12 @@ flowchart LR
         UC50("Transcribe via $0.00 faster-whisper or NLM Passthrough")
     end
 
+    subgraph Cap28Cases ["Capability 28 Use Cases (Planned)"]
+        UC51("Verify MacBook Pro arm64 and Intel x86_64 Nightly CI")
+        UC52("Isolate Per-Session Flet Web Apps & Condition Waits")
+        UC53("Simulate Spawn, Symlinks, Mocked OS & Viewports on Linux")
+    end
+
     User --> UC1
     User --> UC3
     User --> UC5
@@ -135,11 +144,14 @@ flowchart LR
     User --> UC45
     User --> UC46
     User --> UC50
+    User --> UC52
 
     Admin --> UC44
     Admin --> UC47
     Admin --> UC48
     Admin --> UC49
+    Admin --> UC51
+    Admin --> UC53
 
     UC7 --> TargetWeb
     UC11 --> TargetWeb
@@ -184,7 +196,7 @@ sequenceDiagram
     participant CLI as notebookbridge CLI / GUI
     participant Parser as CompositeDocumentParser
     participant CS as ConsolidationService
-    participant Web as WebDashboard (/api/v1/jobs/ingest)
+    participant Web as WebDashboard Jobs Endpoint
     participant Target as TargetProvider
 
     Operator->>CLI: notebookbridge consolidate / Execute Ingestion Job
@@ -235,8 +247,8 @@ sequenceDiagram
     actor Maintainer as Maintainer / CI Matrix
     participant Gate as scripts/validate_all.sh & CI
     participant Sec as CISecurityGate
-    participant CVE as CVEAuditService (pip-audit)
-    participant AST as ASTSecurityService + bandit
+    participant CVE as CVEAuditService pip-audit
+    participant AST as ASTSecurityService bandit
     participant SBOM as SPDXSBOMGenerator
 
     Maintainer->>Gate: ./scripts/validate_all.sh

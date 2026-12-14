@@ -107,8 +107,9 @@ flowchart LR
         RELEASE_PROBE["7. Release Assets Probe (--mock / --live)"]
     end
 
-    subgraph CIMatrix ["GitHub Actions 3-OS CI Matrix"]
-        OS_MATRIX["ubuntu-latest / windows-latest / macos-latest"]
+    subgraph CIMatrix ["GitHub Actions Multi-OS CI & Nightly MacBook Pro Matrix"]
+        OS_MATRIX["Required: ubuntu-latest / windows-latest<br/>On-Demand: macos-latest"]
+        MAC_NIGHTLY["Nightly 07:00 UTC [Planned - Cap 28]<br/>macos-latest arm64 + macos-15-intel x86_64"]
         PYINST_SMOKE["PyInstaller binary --help startup smoke"]
     end
 

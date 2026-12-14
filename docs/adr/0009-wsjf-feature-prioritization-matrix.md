@@ -1,38 +1,35 @@
 # ADR 9: Dependency-First WSJF Capability & Feature Prioritization Matrix
 
-## Context and Problem Statement
-To execute development cleanly during EGM architecture and SuperPowers TDD, system capabilities and features must be prioritized strictly by **Prerequisite Dependency Capabilities** (so foundational components are built before dependent features), and then ranked by **Weighted Shortest Job First (WSJF)** within each capability.
-
-## Requirements Hierarchy Alignment
-Following [~/.config/opencode/AGENTS.md](../../AGENTS.md), work is structured in a strict three-tier hierarchy:
-- **Capability (Top-Level Phase):** Major functional outcome defining explicit **Capability Acceptance Criteria (AC)**.
-- **Feature (Work Toward a Capability):** Cohesive deliverable with explicit **Feature AC**, Gherkin Feature file mapping, and executable **Gherkin Scenarios**.
-- **User Story (Story):** Atomic TDD slice verifying the parent Feature's Gherkin scenarios.
-
-### Two-Tier WSJF & Gherkin Verification Schema
-1. **Compact WSJF Roadmap Table**: High-level WSJF prioritization metrics, Feature AC, and target Gherkin `.feature` file paths.
-2. **Gherkin Traceability Matrix**: Detailed bulleted scenario verification lists following each Capability table.
-## Dependency-First WSJF Formula
-$$\text{WSJF} = \frac{\text{Cost of Delay}}{\text{Job Size (Implementation Complexity)}}$$
-Where:
-- $\text{Cost of Delay} = \text{User Value} + \text{Time Criticality} + \text{Risk Reduction / Opportunity Enablement}$
-- **Gemini API Token Cost**: **$0.00** (Local execution + web automation; zero token charges on user Google account).
+## Context, Taxonomy & WSJF Formula
+Work is prioritized by **Prerequisite Dependency Capabilities** then **WSJF** ($\frac{\text{Cost of Delay}}{\text{Job Size}}$, where $\text{CoD} = \text{User Value} + \text{Time Criticality} + \text{Risk Reduction}$; Gemini API token cost = **$0.00**), structured as **Capability** (with Capability AC) -> **Feature** (with Feature AC + Gherkin scenarios) -> **User Story** (TDD slice). Completed Capabilities 0–26 are archived in [docs/archive/wsjf/completed-capabilities.md](../archive/wsjf/completed-capabilities.md) (`v1.0.0`–`v3.4.0`).
 
 ---
 
-## Dependency-First Prioritized Roadmap
+### Capability 28: Nightly MacBook Pro / macOS CI, Cross-Platform Linux Parity & Deterministic E2E Hardening (Planned — Prerequisite Priority)
+*Depends on Capability 26 (`v3.4.0`) CI/GUI/E2E baseline; prerequisite stability & MacBook Pro verification gate ahead of Capability 27.*
+- **Capability AC:** *MacBook Pro (`macos-latest` Apple Silicon `arm64`) and Intel Mac (`macos-15-intel` `x86_64`) builds and full quality gates run automatically every night at 07:00 UTC without `continue-on-error` (triggering GitHub failure emails without impacting `master`'s CI badge); `release.yml` produces properly named `arm64` and `x86_64` macOS binaries; Playwright GUI E2E and BDD suites pass `-p randomly --count=5` deterministically via per-session `NotebookBridgeUniversalApp` isolation and condition-based waits; and Linux CI locally verifies `multiprocessing` `spawn`, symlinked `/private/var` `tmp_path` resolution, mocked `darwin`/`win32` branches, and multi-viewport Playwright sweeps.*
 
-## Completed Capabilities Archive (0–26)
+| Rank | Feature | Feature AC | Gherkin Feature File(s) | CoD | Job Size | WSJF | Status |
+| :---: | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
+| **28.1** | **Nightly MacBook Pro / macOS CI Workflow & Release Arch Alignment (`ci_macos_nightly.yml`, [.github/workflows/release.yml](../../.github/workflows/release.yml))** | Adds scheduled `0 7 * * *` + `workflow_dispatch` macOS CI matrix (`macos-latest` Apple Silicon + `macos-15-intel` `x86_64`, `fail-fast: false`, no `continue-on-error`, diagnostics upload) and aligns `release.yml` to emit `notebookbridge-macos-arm64` and `notebookbridge-macos-x86_64`. | `tests/features/90_macos_nightly_ci_workflow.feature` | 40 | 1 | **40.00** | Planned |
+| **28.2** | **Deterministic Flet Web Session Isolation & Wait Hardening ([universal_app.py](../../src/notebookbridge/gui/universal_app.py), [tests/e2e/gui/](../../tests/e2e/gui/))** | Isolates per-WebSocket-session `NotebookBridgeUniversalApp` instances in `run_universal_app(web=True)`, hardens `test_80`/`test_82` tab & session isolation, fixes `test_74a` `.resolve()`, and replaces fixed `time.sleep`/`wait_for_timeout` calls with condition-based waits so `-p randomly --count=5` passes cleanly. | `tests/features/91_gui_session_determinism.feature` | 42 | 2 | **21.00** | Planned |
+| **28.3** | **Cross-Platform Linux Parity Suite & Multi-Viewport Sweeps ([parallel_extractor.py](../../src/notebookbridge/services/parallel_extractor.py), `test_92_gui_viewport_sweep_e2e.py`)** | Adds `mp_start_method` (`spawn`) support to `ParallelExtractor`, normalizes `.resolve()` across 4 flagged `tmp_path` test files, adds `/private/var` symlink simulation & mocked `darwin`/`win32` BDD scenarios, and sweeps desktop (`1280x800`, `1440x900`) and mobile (`375x667`, `390x844`, `412x915`) Playwright viewports. | `tests/features/92_cross_platform_linux_parity.feature` | 38 | 2 | **19.00** | Planned |
 
-Full Feature tables, Git tags, commit SHAs, and Gherkin Traceability Matrices for completed Capabilities 0–26 are archived in [docs/archive/wsjf/completed-capabilities.md](../archive/wsjf/completed-capabilities.md).
-
-| Capabilities | Release | Outcome | Archive Reference |
-| :---: | :---: | :--- | :--- |
-| **0–3** | `v1.0.0` | Core Domain Models, Playwright Gateway, Multi-Format Parsers, OCR, IMAP, Tray & CI | [docs/archive/wsjf/completed-capabilities.md](../archive/wsjf/completed-capabilities.md#capability-0-core-domain-models--validation-v100-completed) |
-| **4–10** | `v1.1.0`–`v1.4.0` | FastAPI WebDashboard, Hardened Event Hub, Atomic State, Boilerplate/Dedup/Bundle & RAG Purge | [docs/archive/wsjf/completed-capabilities.md](../archive/wsjf/completed-capabilities.md#capability-5-asynchronous-fastapi-web-dashboard--real-time-event-hub-v110-completed) |
-| **11–17** | `v2.0.0`–`v2.6.0` | Multi-Target Providers, Cloud Scrapers, Clustering, Vault, Audio Studio, Compaction & Smoke Suite | [docs/archive/wsjf/completed-capabilities.md](../archive/wsjf/completed-capabilities.md#capability-11-notebookbridge-multi-target-engine-non-tech-desktop-ux--package-matrix-v200-completed) |
-| **18–25** | `v2.7.0`–`v3.3.0` | Live Monitor, Risk Suite, Selector Guard, Acceleration, CVE/AST Gates & 6-Workspace Flet GUI + E2E | [docs/archive/wsjf/completed-capabilities.md](../archive/wsjf/completed-capabilities.md#capability-18-desktop-gui-non-technical-wizard--system-tray-live-monitor-v270-completed) |
-| **26** | `v3.4.0` | Production GUI Parity (`auth`, `REMOTE_SERVER`, UX), 100% BDD + 3-OS CI, Security Gates, Transitive SBOM, Affinity Docs & `$0.00` STT/Passthrough | [docs/archive/wsjf/completed-capabilities.md](../archive/wsjf/completed-capabilities.md#capability-26-production-gui-parity-full-bddsecurity-hardening-transitive-sbom--affinity-documentation-v340-completed) |
+#### Gherkin Traceability Matrix
+- **Feature 28.1: Nightly MacBook Pro / macOS CI Workflow & Release Arch Alignment**
+  - **File:** `tests/features/90_macos_nightly_ci_workflow.feature` (`Feature: 28.1 Nightly MacBook Pro and macOS CI Workflow and Release Architecture`)
+    - `Scenario: Nightly macOS CI triggers at 07:00 UTC on Apple Silicon and Intel without continue-on-error`
+    - `Scenario: Release workflow builds properly named arm64 and x86_64 macOS binaries`
+- **Feature 28.2: Deterministic Flet Web Session Isolation & Wait Hardening**
+  - **File:** `tests/features/91_gui_session_determinism.feature` (`Feature: 28.2 Deterministic Flet Web Session Isolation and Wait Hardening`)
+    - `Scenario: Separate Flet web client connections receive isolated NotebookBridgeUniversalApp sessions`
+    - `Scenario: Background scheduler and dashboard shutdown verification use condition-based waits`
+- **Feature 28.3: Cross-Platform Linux Parity Suite & Multi-Viewport Sweeps**
+  - **File:** `tests/features/92_cross_platform_linux_parity.feature` (`Feature: 28.3 Cross-Platform Linux Parity Suite and Multi-Viewport Sweeps`)
+    - `Scenario: ParallelExtractor executes batch parsing cleanly under multiprocessing spawn context`
+    - `Scenario: Symlinked temporary directory paths simulate macOS /private/var resolution parity`
+    - `Scenario: Mocked darwin and win32 platform branches produce valid diagnostics, regex, and installer outputs`
+    - `Scenario: Playwright Chromium renders all desktop and mobile viewports without horizontal overflow`
 
 ---
 
@@ -66,4 +63,4 @@ Full Feature tables, Git tags, commit SHAs, and Gherkin Traceability Matrices fo
     - `Scenario: Configuring watchlist monitoring and viewing change summaries in GUI and CLI`
 
 ## Status
-Accepted (Updated for Capabilities 0 through 27 alignment with Domain Taxonomy, ADR 14, and Requirements Hierarchy).
+Accepted (Updated for Capabilities 0 through 28 alignment with Domain Taxonomy, ADR 14, and Requirements Hierarchy).
