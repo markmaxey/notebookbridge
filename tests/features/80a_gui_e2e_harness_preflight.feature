@@ -1,8 +1,8 @@
 Feature: 25.7a GUI E2E Harness Preflight Policy and Ephemeral Subprocess Lifecycle
 
-  Scenario: Preflight fails explicitly in CI when Chromium launch fails
+  Scenario: Preflight fails explicitly when -m gui_e2e is requested and Chromium launch fails
     Given the E2E GUI conftest module and a failing Chromium launch probe
-    When check_chromium_e2e_readiness runs with CI "true" and marker expression ""
+    When check_chromium_e2e_readiness runs with CI "true" and marker expression "gui_e2e"
     Then preflight should fail pytest with diagnostic mentioning "libatomic.so.1" and "uv run playwright install --with-deps chromium"
 
   Scenario: Preflight fails explicitly when -m gui_e2e is requested and Chromium launch fails

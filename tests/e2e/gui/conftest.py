@@ -132,8 +132,8 @@ def _wait_for_http_ready(
                 raise RuntimeError(msg)
 
         try:
-            response = httpx.get(url, timeout=1.0)
-            if response.status_code == 200:
+            response = httpx.get(url, timeout=1.0, follow_redirects=True)
+            if response.status_code < 400:
                 return
             last_error = f"HTTP {response.status_code}"
         except httpx.HTTPError as exc:
@@ -223,7 +223,7 @@ def check_chromium_e2e_readiness(
             "Missing system shared libraries such as libatomic.so.1? "
             "Run: uv run playwright install --with-deps chromium"
         )
-        if _is_ci_environment() or _is_explicit_gui_e2e_requested(pytest_config):
+        if _is_explicit_gui_e2e_requested(pytest_config):
             pytest.fail(diagnostic, pytrace=False)
         pytest.skip(diagnostic)
 

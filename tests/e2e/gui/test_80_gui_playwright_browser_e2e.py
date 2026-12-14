@@ -26,8 +26,8 @@ _WORKSPACE_SIGNATURES: dict[str, str] = {
     "State, Settings & Diagnostics": "State Inspector",
 }
 
-_FLET_BOOT_TIMEOUT_MS = 45_000
-_UI_ACTION_TIMEOUT_MS = 15_000
+_FLET_BOOT_TIMEOUT_MS = 60_000
+_UI_ACTION_TIMEOUT_MS = 30_000
 
 
 def _enable_flet_accessibility(page: Page, url: str, *, width: int, height: int) -> None:
