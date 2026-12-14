@@ -242,9 +242,9 @@ sequenceDiagram
 
 ---
 
-## 8. Per-Session Flet Web Isolation & Spawn Parity [Planned - Cap 28]
+## 8. Per-Session Flet Web Isolation & Spawn Parity (Capability 28)
 
-When `run_universal_app(web=True)` serves multiple browser connections, `build_web_session_entrypoint(form_factor)` creates an isolated `NotebookBridgeUniversalApp` and `PipelineCoordinator` per WebSocket client so disconnecting one session never resets or terminates another session.
+When `run_universal_app(web=True)` serves multiple browser connections, `build_web_session_entrypoint(form_factor)` creates an isolated `NotebookBridgeUniversalApp` and `PipelineCoordinator` per WebSocket client so disconnecting one session never resets or terminates another session. Additionally, `ParallelExtractor(..., mp_start_method="spawn")` validates start methods and passes explicit `mp_context` instances for macOS/Windows process-pool parity on Linux.
 
 ```mermaid
 sequenceDiagram

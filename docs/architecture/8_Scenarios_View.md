@@ -79,9 +79,9 @@ flowchart TB
         F263["26.3 Real pip-audit/bandit & Live Probes"]
         F264["26.4 Transitive uv.lock SBOM"]
         F265["26.5 Affinity Docs, SemVer & Atlas"]
-        F281["28.1 Nightly MacBook Pro CI [Planned]"]
-        F282["28.2 Flet Web Session Determinism [Planned]"]
-        F283["28.3 Linux Cross-OS Parity & Viewports [Planned]"]
+        F281["28.1 Nightly MacBook Pro CI"]
+        F282["28.2 Flet Web Session Determinism"]
+        F283["28.3 Linux Cross-OS Parity & Viewports"]
     end
 
     AffinitySetup --> AffinitySources
@@ -127,7 +127,7 @@ flowchart LR
         UC50("Transcribe via $0.00 faster-whisper or NLM Passthrough")
     end
 
-    subgraph Cap28Cases ["Capability 28 Use Cases (Planned)"]
+    subgraph Cap28Cases ["Capability 28 Use Cases (Implemented)"]
         UC51("Verify MacBook Pro arm64 and Intel x86_64 Nightly CI")
         UC52("Isolate Per-Session Flet Web Apps & Condition Waits")
         UC53("Simulate Spawn, Symlinks, Mocked OS & Viewports on Linux")
