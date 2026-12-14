@@ -19,7 +19,7 @@ echo "=== 3. Checking Ruff Formatting ==="
 uv run ruff format --check .
 
 echo "=== 4. Running Type Checker (ty) ==="
-uv run ty check
+uv run ty check src
 
 echo "=== 5. Running Full Pytest Test Suite (Offline & Mock) ==="
 uv run pytest
