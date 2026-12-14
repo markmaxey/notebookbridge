@@ -1,288 +1,335 @@
 # NotebookBridge: Universal Knowledge Ingestion Software Factory — User Guide & Setup Manual (v3.3.0)
 
-Welcome to the **NotebookBridge: Universal Knowledge Ingestion Software Factory** (v3.3.0). This manual provides end-to-end instructions for installing, configuring, operating, and automating production ingestion pipelines for Google NotebookLM, AnythingLLM, Local RAG vector stores, and custom target providers.
+Welcome to the **NotebookBridge: Universal Knowledge Ingestion Software Factory** (v3.3.0). This manual provides end-to-end instructions for installing, configuring, operating, and automating production ingestion pipelines for **Google NotebookLM**, **AnythingLLM**, **LocalRAG** vector stores, and **Obsidian / Logseq** Markdown vaults.
 
 ---
 
-## 📋 Table of Contents
-1. [Overview & Key Features](#-overview--key-features)
-2. [Architecture Overview & Component Boundaries](#-architecture-overview--component-boundaries)
-3. [Installation Guide](#-installation-guide)
-   - [Windows Standalone Executable](#windows-standalone-executable)
-   - [macOS Standalone Binary / DMG](#macos-standalone-binary--dmg)
-   - [Linux Standalone Binary](#linux-standalone-binary)
-   - [Python Source Installation (uv)](#python-source-installation-uv)
-4. [First-Run Setup Wizard & Configuration](#-first-run-setup-wizard--configuration)
-   - [Configuring Profiles & PII Safety](#configuring-profiles--pii-safety)
-   - [Connecting Email Providers (Gmail, AOL, Outlook, Yahoo)](#connecting-email-providers)
-   - [Configuring Input Sources](#configuring-input-sources)
-5. [Desktop GUI User Guide](#-desktop-gui-user-guide)
-   - [Pre-Flight System Check](#pre-flight-system-check)
-   - [Source Inspector & Token Estimator](#source-inspector--token-estimator)
-   - [System Tray Scheduler](#system-tray-scheduler)
-6. [Command-Line Interface (CLI) Guide](#-command-line-interface-cli-guide)
-   - [Full Ingestion Sync](#full-ingestion-sync)
-   - [Dry-Run Inspection](#dry-run-inspection)
-   - [Diagnostic & Subsystem Testing](#diagnostic--subsystem-testing)
-7. [Production Deployment & Scheduling](#-production-deployment--scheduling)
-   - [Cron & Task Scheduler Integration](#cron--task-scheduler-integration)
-   - [Multi-Notebook Pipelines](#multi-notebook-pipelines)
-8. [Obsidian & Logseq Vault Export](#-obsidian--logseq-vault-export)
-9. [Security, Privacy & Legal Compliance](#-security-privacy--legal-compliance)
-10. [Troubleshooting & Support Bundle Exporter](#-troubleshooting--support-bundle-exporter)
+## Table of Contents
+1. [Overview & Core v3.3.0 Capabilities](#overview--core-v330-capabilities)
+2. [Installation Guide](#installation-guide)
+3. [Architecture Overview & Package Boundaries](#architecture-overview--package-boundaries)
+4. [1. Setup & Presets](#1-setup--presets)
+   - [Gated Authentication & Browser Session Setup (`gated-auth`)](#gated-authentication--browser-session-setup)
+5. [2. Sources & Discovery](#2-sources--discovery)
+6. [3. Process & Targets](#3-process--targets)
+7. [4. Audio Studio](#4-audio-studio)
+8. [5. Monitor & Extract](#5-monitor--extract)
+   - [Obsidian & Logseq Vault Export (`obsidian-vault-export`)](#obsidian--logseq-vault-export)
+9. [6. State, Settings & Diagnostics](#6-state-settings--diagnostics)
+   - [State Storage & State Inspector (`state-storage`)](#state-storage--state-inspector)
+   - [Troubleshooting Sync Errors & Support Bundles (`troubleshooting-sync`)](#troubleshooting-sync-errors--support-bundles)
+   - [Preflight Health Checks & Auth Diagnostics (`preflight-health-checks`)](#preflight-health-checks--auth-diagnostics)
+10. [3rd-Party Dependencies & Consuming Target Tools](#3rd-party-dependencies--consuming-target-tools)
+11. [Security, Privacy & Legal Compliance](#security-privacy--legal-compliance)
 
 ---
 
-## 🚀 Overview & Key Features
+## Overview & Core v3.3.0 Capabilities
 
-The NotebookLM Ingestion Software Factory is an automated, fault-tolerant, idempotent pipeline for populating Google NotebookLM notebooks from diverse input sources.
+NotebookBridge is an automated, fault-tolerant, idempotent pipeline that aligns every CLI command and Universal Flet GUI workspace around **6 functional affinities** defined in [`WorkspaceName`](../src/notebookbridge/gui/state.py):
 
-### Core v3.3.0 Capabilities:
-- **$0.00 Gemini Token Cost**: Uses local Playwright browser automation on your desktop—no API token costs on your Google account.
-- **Universal Input Extractors**:
-  - **Local Directory Trees**: Recursively parses PDF, DOCX, PPTX, XLSX, HTML, TXT, and MD files.
-  - **Browser Bookmarks**: Ingests Chrome and Firefox `bookmarks.html` exports.
-  - **Dynamic Web Scraper**: Renders JavaScript/CSS pages via Playwright and auto-detects RSS/Atom blog feeds.
-  - **Universal IMAP Email**: Connects to Gmail, AOL, Outlook, and Yahoo for Sent emails and automated gated registration links.
-  - **Media Transcripts**: Extracts YouTube closed-caption transcripts and RSS podcast show notes/transcripts.
-- **Tesseract OCR + OpenCV Engine**: High-fidelity text extraction from images and embedded document figures using `pytesseract` (`tessdata_best`) with grayscale, adaptive thresholding, and deskew pre-processing.
-- **Boilerplate Reduction**: Strips cookie banners, sidebars, headers, footers, and ads using `trafilatura` and `beautifulsoup4`.
-- **Fault-Tolerant Checkpoints**: Saves atomic progress states (`state.json`) and retries failed web requests using exponential backoff (`tenacity`) and circuit breakers.
-- **Obsidian & Logseq Compatible**: Formats output Markdown files with YAML front matter, sanitized filenames, and Obsidian `[[wikilinks]]`.
+1. **Setup & Presets** — Guided first-run setup, Chrome/Firefox bookmarks import, preset sharing (`ViralityShareEngine`), encrypted credential vault, and interactive NotebookLM browser authentication (`notebookbridge auth`).
+2. **Sources & Discovery** — Source checklist matrix, local directory parsing (PDF, DOCX, PPTX, XLSX, HTML, TXT, MD), cloud scrapers (Google Drive, OneDrive, Dropbox), Playwright JS web crawling & RSS auto-detection, universal IMAP email (`Gmail`, `AOL`, `Outlook`, `Yahoo`), `pytesseract` + `Pillow` OCR, and `$0.00` audio/video transcripts.
+3. **Process & Targets** — `trafilatura` + `beautifulsoup4` boilerplate cleanup, content-loss-guarded pruning, semantic clustering, word-capped compaction (`notebookbridge consolidate`), webhooks, and multi-target delivery to **Google NotebookLM**, **AnythingLLM**, **LocalRAG**, and **Obsidian**.
+4. **Audio Studio** — Programmatic NotebookLM Audio Overview generation, local MP3/WAV + transcript downloads, and citation lineage verification.
+5. **Monitor & Extract** — Live `LOCAL_ENGINE` / `REMOTE_SERVER` progress monitoring, FastAPI `WebDashboard` (`notebookbridge web-dashboard`), checkpoint recovery (`session_checkpoint.json`), system tray scheduling, and local Markdown extraction (`notebookbridge extract-notebook`).
+6. **State, Settings & Diagnostics** — Atomic state inspection (`state.json`, `notebookbridge sync-state`), PII-scrubbed config export/import, preflight checks (`notebookbridge test-health`), `HelpLinker` guide modal, anonymized `diagnostics.zip`, and 1-click GitHub bug reports (`notebookbridge bug-report`).
+
+- **$0.00 Gemini & STT API Cost**: Runs via local Playwright browser automation and optional local `faster-whisper` transcription (or NotebookLM native media passthrough) without paid cloud APIs.
 
 ---
 
-## 🏗️ Architecture Overview & Component Boundaries
+## Installation Guide
 
-The software factory follows a clean modular architecture:
+### Windows, macOS & Linux Packages / Standalone Executables
+Download the latest release assets from [GitHub Releases](https://github.com/markmaxey/notebookbridge/releases):
+- **Debian / Ubuntu (`.deb`)**: `sudo apt install ./notebookbridge_3.3.0-1_all.deb`
+- **RHEL / Fedora / Rocky (`.rpm`)**: `sudo dnf localinstall notebookbridge-3.3.0-1.x86_64.rpm`
+- **Python Wheel (`.whl`)**: `pip install notebookbridge-3.3.0-py3-none-any.whl`
+- **Docker / Podman**: `docker run --rm -it ghcr.io/markmaxey/notebookbridge:latest --help`
+- **Windows / macOS / Linux Executables**: `notebookbridge-windows-x64.exe`, `notebookbridge-macos.dmg`, `notebookbridge-linux-x64`
 
-1. **Core Domain Layer (`notebooklm.domain`)**:
-   - Entities (`SourceDocument`, `ConsolidatedSource`, `IngestionConfig`, `IMAPConfig`, `GatedAuthConfig`, `SourceType`).
-   - State Manager (`state.json`) for atomic progress checkpoints and crash recovery.
-   - Domain Exception hierarchy (`NotebookLMError`, `OCREngineUnavailableError`, etc.).
-2. **Extractor Suite (`notebooklm.extractors`)**:
-   - Document Parsers ([parsers.py](../src/notebookbridge/extractors/parsers.py)), Boilerplate Cleaner ([html_cleaner.py](../src/notebookbridge/extractors/html_cleaner.py)), Table Extractor ([tables.py](../src/notebookbridge/extractors/tables.py)), Media Transcripts ([media.py](../src/notebookbridge/extractors/media.py)), and Obsidian Exporter ([obsidian.py](../src/notebookbridge/extractors/obsidian.py)).
-3. **Adapters & System Services (`notebooklm.adapters`, `notebooklm.services`)**:
-   - Playwright Web Gateway, OCR Engine, IMAP Email Adapter, Web Clipper HTTP Server, Consolidation Service, Policy Engine (`robots.txt`, crawl delays, PII scrubbing), and Resilience retries.
-4. **Presentation & Interface (`notebooklm.gui`, `notebooklm.cli`)**:
-   - Desktop GUI Dashboard, First-Run Setup Wizard, System Tray Scheduler, and CLI subcommands.
-
-Detailed C4 diagrams and 4+1 View Models are maintained in `docs/architecture/`.
-
----
-
-## 📦 Installation Guide
-
-### Windows Standalone Executable
-1. Download `notebooklm-ingest-windows-x64.exe` from [GitHub Releases](https://github.com/markmaxey/notebooklm-ingest/releases).
-2. Double-click `notebooklm-ingest-windows-x64.exe` to launch the Desktop GUI.
-   *(All runtime dependencies, Playwright drivers, and OCR engines are pre-bundled).*
-
-### macOS Standalone Binary / DMG
-1. Download `notebooklm-ingest-macos.dmg` from [GitHub Releases](https://github.com/markmaxey/notebooklm-ingest/releases).
-2. Open the DMG image and drag `NotebookLM Ingest` to your `Applications` folder.
-
-### Linux Standalone Binary
-1. Download `notebooklm-ingest-linux-x64` from [GitHub Releases](https://github.com/markmaxey/notebooklm-ingest/releases).
-2. Mark executable and run:
-   ```bash
-   chmod +x notebooklm-ingest-linux-x64
-   ./notebooklm-ingest-linux-x64
-   ```
-
-### Python Source Installation (uv)
-For developers running from source, install dependencies using `uv`:
+### Python Source Installation (`uv`)
+For developers running from source, manage dependencies exclusively with `uv` ([../pyproject.toml](../pyproject.toml)):
 
 ```bash
 # Clone repository
-git clone https://github.com/markmaxey/notebooklm-ingest.git
-cd notebooklm-ingest
+git clone https://github.com/markmaxey/notebookbridge.git
+cd notebookbridge
 
 # Synchronize dependencies with uv
 uv sync --all-groups
 
-# Install Playwright browser engines
-uv run playwright install
+# Optional: install $0.00 local faster-whisper STT fallback
+uv sync --all-groups --extra stt
 
-# Verify setup
-uv run pytest
-uv run ty check
-uv run ruff check .
+# Install Playwright Chromium browser engine
+uv run playwright install chromium
+
+# Verify full offline pre-commit suite
+./scripts/validate_all.sh
 ```
 
 ---
 
-## 📱 🖥️ Universal Cross-Platform GUI (iOS, Android, Windows & macOS)
+## Architecture Overview & Package Boundaries
 
-Launch the Universal GUI by double-clicking the standalone `notebooklm.exe` or `notebookbridge` executable on Windows/macOS, or run via CLI:
+All package modules live under [../src/notebookbridge/](../src/notebookbridge/):
+
+1. **Core Domain Layer (`notebookbridge.domain`)**:
+   - Entities (`SourceDocument`, `ConsolidatedSource`, `IngestionConfig`, `IMAPConfig`, `GatedAuthConfig`, `SourceType`) in [models.py](../src/notebookbridge/domain/models.py) and [state.py](../src/notebookbridge/domain/state.py).
+   - State Manager (`state.json`) for atomic checkpoints and crash recovery.
+   - Domain Exception hierarchy in [exceptions.py](../src/notebookbridge/domain/exceptions.py).
+2. **Extractor Suite (`notebookbridge.extractors`)**:
+   - Document Parsers ([parsers.py](../src/notebookbridge/extractors/parsers.py)), HTML Cleaner ([html_cleaner.py](../src/notebookbridge/extractors/html_cleaner.py)), Boilerplate Filter ([boilerplate_filter.py](../src/notebookbridge/extractors/boilerplate_filter.py)), Table Extractor ([tables.py](../src/notebookbridge/extractors/tables.py)), Media Transcripts ([media.py](../src/notebookbridge/extractors/media.py)), and Obsidian Exporter ([obsidian.py](../src/notebookbridge/extractors/obsidian.py)).
+3. **Adapters & System Services (`notebookbridge.adapters`, `notebookbridge.services`)**:
+   - Playwright Web Gateway ([playwright_gateway.py](../src/notebookbridge/adapters/playwright_gateway.py)), Tesseract + `Pillow` OCR Engine ([ocr_engine.py](../src/notebookbridge/adapters/ocr_engine.py)), IMAP Email Adapter ([imap_adapter.py](../src/notebookbridge/adapters/imap_adapter.py)), Atomic State Repository ([atomic_json_state.py](../src/notebookbridge/adapters/atomic_json_state.py)), Consolidation Service ([consolidation.py](../src/notebookbridge/services/consolidation.py)), and Preflight Validator ([validation.py](../src/notebookbridge/services/validation.py)).
+4. **Presentation & Interface (`notebookbridge.gui`, `notebookbridge.cli`)**:
+   - Universal 6-Workspace Flet GUI ([universal_app.py](../src/notebookbridge/gui/universal_app.py)), Help Linker ([help_linker.py](../src/notebookbridge/gui/help_linker.py)), and CLI Dispatcher ([__init__.py](../src/notebookbridge/cli/__init__.py)).
+
+Detailed C4 diagrams and 4+1 View Models are maintained in [C4 & 4+1 Architecture Docs](architecture/1_Project_Overview.md).
+
+---
+
+## 1. Setup & Presets
+
+**GUI Workspace:** `Setup & Presets` ([setup_presets.py](../src/notebookbridge/gui/workspaces/setup_presets.py))
+**Tabs:** `Setup Wizard` · `Bookmarks & Presets` · `Team Vault & Accounts`
+
+### Launching the Universal GUI & Setup Wizard
+Launch the cross-platform Flet GUI on Desktop, Web, or Mobile viewports:
 
 ```bash
-# Launch Universal GUI via CLI
-uv run notebooklm gui
+# Launch Desktop Universal GUI
+uv run notebookbridge gui
 
-# Or launch dedicated GUI script
-uv run notebooklm-gui
+# Launch via dedicated GUI entrypoint script
+uv run notebookbridge-gui
+
+# Launch in web browser or mobile form-factor simulation
+uv run notebookbridge gui --web --host 127.0.0.1 --port 8550
+uv run notebookbridge gui --mobile
 ```
 
-### Universal GUI Feature Matrix:
-- **Adaptive Cross-Platform Shell**: Automatically switches between a multi-column side drawer on Desktop (Windows/macOS) and a touch-optimized bottom navigation bar on Mobile (iOS/Android).
-- **Interactive Source Discovery & Checklist Matrix**: Discovers candidate sources, calculates estimated word counts, and provides category filter chips (`[All]`, `[Web]`, `[PDF]`, `[Media]`, `[Email]`), search bar, individual item checkboxes, Select/Deselect All batch toggles, and content preview modal dialogs.
-- **Settings & Parameter Overrides Manager**: Visual form fields to customize user configuration parameters (`max_words`, `state_dir`, `downloads_dir`, PII scrubbing rules, crawl depth, rate limits) with a 1-click **Reset to Defaults** button.
-- **Live Asynchronous Progress Monitor**: Displays a real-time 0–100% progress bar, stage notifications (*"Scanning files..."*, *"Scrubbing PII..."*, *"Ingestion complete"*), and a dual-mode engine switcher (`LOCAL_ENGINE` vs `REMOTE_SERVER`).
+### Profiles, Bookmarks & Shared Presets
+- **Setup Wizard tab**: Configure primary/secondary registration names and emails stored locally in `config.json`. Exported preset templates scrub PII (`YOUR_NAME`, `YOUR_EMAIL`).
+- **Bookmarks & Presets tab**: Import Chrome/Firefox `bookmarks.html` exports, select curated presets, or paste a `notebookbridge://` link into **Import Shared Preset URL** and click **Import Share Link** (`ViralityShareEngine.decode_share_link`).
+- **Team Vault & Accounts tab**: Store encrypted IMAP/target credentials in the local `EncryptedVault` and manage multiple NotebookLM profiles.
 
----
+<a id="gated-auth"></a>
 
-## ⚙️ First-Run Setup Wizard & Configuration
+### Gated Authentication & Browser Session Setup
 
-Launch the setup wizard from the Desktop / Universal GUI or CLI:
-```bash
-uv run notebooklm gui
-```
+NotebookBridge handles two forms of authentication without storing plaintext passwords in source code:
 
-### Configuring Profiles & PII Safety
-The wizard creates a local `config.json` profile:
-- **Primary Name**: `Mark Maxey`
-- **Primary Email**: `user@example.com`
-- **Secondary Email**: `user2@example.com`
-
-> **PII Protection**: Your credentials and personal info remain strictly local in your private `config.json`. When exporting configurations for template sharing, all PII fields are sanitized with placeholders (`YOUR_NAME`, `YOUR_EMAIL`).
-
----
-
-### Connecting Email Providers
-
-#### 🟢 Gmail (`imap.gmail.com`:993)
-1. Enable 2-Step Verification in your [Google Security Settings](https://myaccount.google.com/security).
-2. Create an **App Password** (Select App: *Custom* -> `NotebookLM Ingest`).
-3. In the Setup Wizard, select provider **Gmail**, enter your email, and paste the 16-character App Password.
-
-#### 🟡 AOL Email (`imap.aol.com`:993)
-1. Log into your AOL Account Security page.
-2. Generate an **AOL App Password**.
-3. In the Setup Wizard, select provider **AOL** and enter your credentials.
-
-#### 🔵 Outlook / Office 365 (`outlook.office365.com`:993)
-1. Ensure IMAP access is enabled in Outlook settings.
-2. Enter your Outlook credentials or App Password.
-
----
-
-### Configuring Input Sources
-
-You can add four primary source types:
-1. **Local File Folders**: Specify local directories (e.g., `C:\Documents\Research` or `/home/user/Notes`). Scanned recursively.
-2. **Browser Bookmarks**: Select export `.html` files from Chrome or Firefox.
-3. **Seed URLs / Web Scraper**: Provide website URLs. Playwright renders dynamic JavaScript content and auto-detects RSS feeds.
-4. **Podcast & Media Feeds**: Provide YouTube video URLs or podcast RSS feeds for transcript extraction.
-
----
-
-## 🖥️ Desktop GUI User Guide
-
-Launch the Desktop GUI:
-```bash
-uv run notebooklm
-```
-
-### Pre-Flight System Check
-Click **Run Pre-Flight Check** to verify environment readiness before syncing:
-- ✅ Network & Google NotebookLM reachability
-- ✅ Playwright browser engine initialization
-- ✅ Tesseract OCR & OpenCV library status
-- ✅ IMAP server login validation
-- ✅ Local storage space availability
-
-### Source Inspector & Token Estimator
-Preview all parsed files before uploading:
-- Inspect cleaned body text and stripped boilerplate.
-- View document metadata, word counts, and estimated Gemini token counts.
-
-### System Tray Scheduler
-Enable **Run in System Tray** to minimize the GUI into your OS taskbar. The application runs scheduled background syncs silently without interrupting your workflow.
-
----
-
-## 💻 Command-Line Interface (CLI) Guide
-
-### Full Ingestion Sync
-```bash
-# Execute sync with a specific profile and notebook target
-uv run notebooklm sync --config config.json --notebook research_vault
-```
-
-### Dry-Run Inspection
-```bash
-# Parse, clean, and estimate token counts without saving checkpoints or uploading
-uv run notebooklm sync --config config.json --dry-run
-```
-
-### Diagnostic & Subsystem Testing
-```bash
-# Test Playwright browser automation & NotebookLM authentication
-uv run notebooklm test auth
-
-# Test gated registration forms and automated email confirmation link handling
-uv run notebooklm test gated --url "https://example.com/gated-paper"
-
-# Test IMAP connection for an email provider
-uv run notebooklm test imap --provider gmail
-
-# Export sanitized diagnostic bundle
-uv run notebooklm export-diagnostics --output diagnostics.zip
-```
-
----
-
-## 🚀 Production Deployment & Scheduling
-
-### Cron & Task Scheduler Integration
-To run automated daily ingestion on Linux/macOS, add a crontab entry:
+#### 1. Persistent Google NotebookLM Browser Auth (`notebookbridge auth`)
+Authenticate once into a persistent Chromium user data directory (`~/.config/notebooklm/playwright`):
 
 ```bash
-# Run daily at 02:00 AM
-0 2 * * * cd /home/user/notebooklm-ingest && uv run notebooklm sync --config config.json >> ~/ingest.log 2>&1
+# Interactive browser sign-in (opens Chromium window for Google login / 2FA)
+uv run notebookbridge auth --user-data-dir ~/.config/notebooklm/playwright --timeout 120
 ```
 
-For Windows, set up a Scheduled Task executing `notebooklm-ingest-windows-x64.exe sync --config config.json`.
+You can also trigger interactive sign-in directly inside the GUI by opening **State, Settings & Diagnostics** → **Preflight & Diagnostics** and clicking **Authenticate NotebookLM**.
 
-### Multi-Notebook Pipelines
-Maintain separate configuration files for different research projects:
+#### 2. Gated Whitepaper & IMAP Confirmation Links
+When web discovery encounters a registration wall, `GatedAuthConfig` submits your non-sensitive registration profile and polls your configured IMAP mailbox (`imap.gmail.com:993`, `imap.aol.com:993`, `outlook.office365.com:993`, `imap.mail.yahoo.com:993`) using an App Password to confirm the verification link automatically.
+
+---
+
+## 2. Sources & Discovery
+
+**GUI Workspace:** `Sources & Discovery` ([sources_discovery.py](../src/notebookbridge/gui/workspaces/sources_discovery.py))
+**Tabs:** `Source Checklist` · `Local & Cloud` · `Web Crawl & IMAP` · `Media & Recommender`
+
+### GUI Discovery Workflow
+1. **Local & Cloud tab**: Click **Browse Scan Dir** (`FilePicker`) to select a local folder (recursively parses PDF, DOCX, PPTX, XLSX, HTML, TXT, MD, plus scanned images via `pytesseract` + `Pillow`), or configure Google Drive / OneDrive / Dropbox directory scraping.
+2. **Web Crawl & IMAP tab**: Enter seed URLs for Playwright dynamic JS rendering and RSS/Atom feed auto-detection, or fetch Sent emails & attachments from Gmail, AOL, Outlook, or Yahoo IMAP folders.
+3. **Media & Recommender tab**: Paste YouTube URLs or podcast RSS feeds. Native captions are extracted as Tier 1; when captions are missing, enable **NotebookLM Native Media Passthrough** or install the `[stt]` extra (`faster-whisper`) for `$0.00` local transcription.
+4. **Source Checklist tab**: Filter discovered candidates by `[All]`, `[Web]`, `[PDF]`, `[Media]`, or `[Email]`, inspect word count estimates, toggle checkboxes, and batch-select sources for processing.
+
+### CLI Discovery Note
+Source discovery parameters are configured in the GUI (`Sources & Discovery` or web UI via `uv run notebookbridge gui --web --no-browser`) and exported to JSON payloads consumed by `notebookbridge consolidate`.
+
+---
+
+## 3. Process & Targets
+
+**GUI Workspace:** `Process & Targets` ([process_targets.py](../src/notebookbridge/gui/workspaces/process_targets.py))
+**Tabs:** `Clean, Prune & Cluster` · `Compact & Merge` · `Targets & Webhooks`
+
+### GUI Processing & Multi-Target Sync
+- **Clean, Prune & Cluster tab**: Run `BoilerplateFilter` (`trafilatura` + `beautifulsoup4`), `SourcePruningEngine` guarded by `ContentLossGuardrail`, and `SemanticClusteringEngine`.
+- **Compact & Merge tab**: Preview dry-run compaction and enforce `max_words` limits (default `500,000` words per NotebookLM source bundle).
+- **Targets & Webhooks tab**: Select your consuming target (`Google NotebookLM`, `AnythingLLM`, `LocalRAG`, or `Obsidian`) and configure optional HMAC-signed webhook notifications.
+
+### CLI Consolidation Example (`notebookbridge consolidate`)
+Run headless document consolidation from any JSON array of source payloads (`[{"id": "...", "title": "...", "content": "..."}]`):
+
 ```bash
-uv run notebooklm sync --config configs/tech_research.json --notebook tech_ai
-uv run notebooklm sync --config configs/history_project.json --notebook history_docs
+uv run notebookbridge consolidate \
+  --notebook-name research_vault \
+  --max-words 500000 \
+  --source-file sources_batch.json
 ```
 
 ---
 
-## 📁 Obsidian & Logseq Vault Export
+## 4. Audio Studio
 
-All extracted and cleaned documents are automatically saved to your local archive folder (`~/NotebookLM_Archives/`).
+**GUI Workspace:** `Audio Studio` ([audio_studio.py](../src/notebookbridge/gui/workspaces/audio_studio.py))
+**Tabs:** `Studio Generator` · `Citation Lineage`
 
-### Opening in Obsidian or Logseq:
-1. Open **Obsidian** or **Logseq**.
-2. Select **Open folder as vault**.
-3. Choose `~/NotebookLM_Archives/`.
-4. Browse fully formatted Markdown files complete with YAML Front Matter metadata, source URLs, tag structures, and `[[Source Title]]` wikilinks!
+### GUI Audio Overview & Citation Verification
+1. Ensure you have an authenticated session (`uv run notebookbridge auth`).
+2. Open **Audio Studio** → **Studio Generator**, configure host focus prompt, target length (positive integer minutes), and tone, then click **Generate Audio Overview** to trigger NotebookLM studio creation and download `.mp3` + `_transcript.json` locally.
+3. Open **Citation Lineage** to verify that generated claims trace back to ingested source documents.
+
+```bash
+# Authenticate session first, then launch GUI for Audio Studio generation
+uv run notebookbridge auth --timeout 120
+uv run notebookbridge gui
+```
 
 ---
 
-## ⚖️ Security, Privacy & Legal Compliance
+## 5. Monitor & Extract
 
-- **Local-First Privacy**: All credentials, raw document text, and personal data remain strictly on your machine.
-- **PII Scrubbing**: Diagnostic exporters run `sanitize_pii()` to scrub email addresses, authorization tokens, passwords, and file paths.
-- **Robots.txt Enforcement**: Web scrapers parse and respect site `robots.txt` directives.
-- **Polite Crawl Delays**: Throttles web requests with a default 1.5-second crawl delay.
+**GUI Workspace:** `Monitor & Extract` ([monitor_extract.py](../src/notebookbridge/gui/workspaces/monitor_extract.py))
+**Tabs:** `Live Monitor & Tray` · `Notebook Extractor`
+
+### Live Execution, WebDashboard & System Tray
+- **Runtime Mode Switcher**: Run pipelines directly in `LOCAL_ENGINE` mode or dispatch jobs over HTTP to a running `WebDashboard` (`POST /api/v1/jobs/ingest`) in `REMOTE_SERVER` mode.
+- **Checkpoints & Tray**: Resume interrupted runs from `session_checkpoint.json` or enable `TrayScheduler` background execution.
+- **Launch WebDashboard**: Click **Launch WebDashboard** in the GUI or start the standalone FastAPI telemetry server via CLI:
+
+```bash
+# Serve the FastAPI WebDashboard monitoring and remote-ingest server
+uv run notebookbridge web-dashboard --host 127.0.0.1 --port 8000 --no-browser
+```
+
+<a id="obsidian-vault-export"></a>
+
+### Obsidian & Logseq Vault Export
+
+All extracted and compacted documents can be exported to a local Markdown archive folder (default `~/NotebookLM_Archives/` or `./extracted_sources`) formatted with YAML front matter, sanitized filenames, and `[[Source Title]]` wikilinks.
+
+#### Opening in Obsidian or Logseq (GUI)
+1. Open **Monitor & Extract** → **Notebook Extractor**, click **Browse Export Dir** (`FilePicker`), toggle compaction if desired, and click **Extract Notebook**.
+2. Open **Obsidian** or **Logseq**, choose **Open folder as vault**, and select your export folder.
+
+#### Extracting via CLI (`notebookbridge extract-notebook`)
+```bash
+uv run notebookbridge extract-notebook \
+  --notebook research_vault \
+  --output-dir ~/NotebookLM_Archives/research_vault \
+  --compact \
+  --max-words 500000
+```
+
+---
+
+## 6. State, Settings & Diagnostics
+
+**GUI Workspace:** `State, Settings & Diagnostics` ([state_diagnostics.py](../src/notebookbridge/gui/workspaces/state_diagnostics.py))
+**Tabs:** `State Inspector` · `Settings & Overrides` · `Preflight & Diagnostics`
+
+<a id="state-storage"></a>
+
+### State Storage & State Inspector
+
+NotebookBridge tracks every ingested document idempotently using SHA-256 `ContentHash` digests inside an atomic JSON repository (`state.json`, managed by [`AtomicJsonStateRepository`](../src/notebookbridge/adapters/atomic_json_state.py)).
+
+#### Inspecting & Retrying State in the GUI
+- Open **State, Settings & Diagnostics** → **State Inspector** to filter synced/failed sources, click **Inspect** to view `char_count`, `word_count`, `estimated_tokens`, `content_hash`, and `content_preview`, retry failed entries, or click **Browse History Export** to save sync history JSON.
+- Open **Settings & Overrides** to adjust `max_words`, `state_dir`, `downloads_dir`, and export/import PII-scrubbed `config.json` files using **Browse Export Config** / **Browse Import Config**.
+
+#### Inspecting & Updating State via CLI (`notebookbridge sync-state`)
+```bash
+# Inspect current entries in state.json
+uv run notebookbridge sync-state --state-file state.json
+
+# Register or update an idempotent source record in state.json
+uv run notebookbridge sync-state \
+  --state-file state.json \
+  --source-id doc-001 \
+  --content-hash e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 \
+  --notebooklm-id nlm_doc_001
+```
+
+<a id="troubleshooting-sync"></a>
+
+### Troubleshooting Sync Errors & Support Bundles
+
+Every GUI workspace renders a persistent global error banner powered by [`FriendlyErrorTranslator`](../src/notebookbridge/gui/state.py) (with **Clear Error** dismissal) that scrubs PII before displaying guidance.
+
+#### Common Recovery Steps
+1. **Unauthenticated Session**: Run `uv run notebookbridge auth` or click **Authenticate NotebookLM** in **Preflight & Diagnostics**.
+2. **Content Loss Guardrail Blocked**: Review pruned entity counts in **Process & Targets** or adjust pruning sensitivity.
+3. **Export Support Bundle (`diagnostics.zip`)**: Click **Export Diagnostics Bundle** in **Preflight & Diagnostics** to generate a PII-redacted `diagnostics.zip` containing sanitized `errors.log` entries and environment metadata.
+
+#### Generating a PII-Scrubbed Bug Report via CLI (`notebookbridge bug-report`)
+```bash
+uv run notebookbridge bug-report \
+  --message "NotebookLM upload timed out on PDF batch" \
+  --out bug_report.md
+```
+Attach the generated `bug_report.md` or `diagnostics.zip` when opening an issue at [GitHub Issues](https://github.com/markmaxey/notebookbridge/issues).
+
+<a id="preflight-health-checks"></a>
+
+### Preflight Health Checks & Auth Diagnostics
+
+Before executing large ingestion batches, verify environment health, free disk space, and browser authentication status.
+
+#### Running Preflight & Auth in the GUI
+Open **State, Settings & Diagnostics** → **Preflight & Diagnostics** and click:
+- **Run Preflight Check**: Verifies writable directories, disk space, Playwright readiness, and OCR dependencies.
+- **Authenticate NotebookLM**: Opens an interactive Chromium window (`headless=False`) to refresh Google NotebookLM session cookies.
+- **View Help** / **Open Help in Browser**: Launches this section via [`HelpLinker`](../src/notebookbridge/gui/help_linker.py).
+
+#### Running Preflight & Auth via CLI (`notebookbridge test-health` & `notebookbridge auth`)
+```bash
+# Check environment readiness and enforce at least 1.0 GB free disk space
+uv run notebookbridge test-health --path . --min-disk-gb 1.0
+
+# Refresh persistent Google NotebookLM browser session cookies
+uv run notebookbridge auth --user-data-dir ~/.config/notebooklm/playwright --timeout 120
+```
+
+---
+
+## 3rd-Party Dependencies & Consuming Target Tools
+
+### Runtime & Optional Dependencies ([../pyproject.toml](../pyproject.toml))
+
+| Dependency | Purpose |
+| :--- | :--- |
+| `flet` / `flet-web` | Cross-platform desktop, web, and mobile Universal GUI |
+| `playwright` | Dynamic JavaScript web scraping & `$0.00` Google NotebookLM browser automation |
+| `fastapi` / `uvicorn` / `websockets` | `WebDashboard` monitoring server, WebSocket telemetry, and `REMOTE_SERVER` dispatch |
+| `httpx` | Remote ingestion client, webhook delivery, and media download requests |
+| `trafilatura` / `beautifulsoup4` | HTML boilerplate removal and bookmark parsing |
+| `pdfplumber` / `python-docx` / `python-pptx` / `openpyxl` | Multi-format document and table parsing |
+| `pytesseract` / `pillow` | OCR text recognition from images using `Pillow` grayscale, contrast enhancement, and binarization/thresholding preprocessing |
+| `cryptography` | Encrypted credential vault and HMAC webhook signing |
+| `tenacity` / `pyyaml` / `pysocks` | Resilient retries, Obsidian YAML front matter, and proxy support |
+| `pyinstaller` | Native single-file executable packaging for Windows (`.exe`), macOS (`.dmg`), and Linux distributions |
+| `faster-whisper` *(optional `[stt]` extra)* | `$0.00` local audio/video Speech-to-Text fallback |
+
+### Consuming Target Platforms
+- **Google NotebookLM**: Automated Playwright web upload, Audio Studio generation, citation verification, and native media passthrough.
+- **AnythingLLM**: Workspace document ingestion via REST API.
+- **LocalRAG**: Local vector database ingestion endpoint.
+- **Obsidian / Logseq**: Structured Markdown vault export (`~/NotebookLM_Archives/`) with YAML front matter and `[[wikilinks]]`.
+
+---
+
+## Security, Privacy & Legal Compliance
+
+- **Local-First Privacy**: Credentials, raw document text, and session cookies remain strictly on your machine.
+- **PII Scrubbing**: `sanitize_pii()` scrubs email addresses, authorization tokens, passwords, and home paths before saving diagnostic bundles or GitHub bug reports.
+- **Robots.txt & Polite Crawl Delays**: Web crawlers obey site `robots.txt` directives and enforce a default polite crawl delay.
 - **Fair Use Compliance (17 U.S.C. § 107)**: Designed for personal research, study, and knowledge synthesis.
-
----
-
-## 🛠️ Troubleshooting & Support Bundle Exporter
-
-If an error occurs during execution:
-1. Open the Desktop GUI and click **Generate Support Bundle** (or run `uv run notebooklm export-diagnostics`).
-2. The tool creates a PII-scrubbed `diagnostics.zip` file containing sanitized `errors.log` entries and system environment details.
-3. Attach `diagnostics.zip` when creating an issue at [GitHub Issues](https://github.com/markmaxey/notebooklm-ingest/issues).
-
----
 
 *Thank you for using NotebookBridge: Universal Knowledge Ingestion Software Factory v3.3.0!*

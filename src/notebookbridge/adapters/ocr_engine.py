@@ -1,4 +1,4 @@
-"""Bundled Tesseract OCR & OpenCV Image Preprocessing Adapter."""
+"""Bundled Tesseract OCR & Pillow Image Preprocessing Adapter."""
 
 import io
 import re

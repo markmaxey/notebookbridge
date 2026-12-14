@@ -63,6 +63,103 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Zero-PII config generator UI for 1-click configuration creation.
   - Live system tray status monitor with real-time status icon updates.
 
+## [2.6.0] - 2026-12-11
+
+### Added
+- **Hybrid Dual-Mode Smoke Suite & Real-World Resilience Engine (Capability 17)**:
+  - Added offline CLI process smoke test runner (`tests/e2e/smoke/test_cli_offline_smoke.py`) across nominal, edge, and exceptional input matrices (`pytest -m smoke`).
+  - Added opt-in live Google NotebookLM canary probe (`tests/e2e/smoke/test_notebooklm_live_probe.py`, `pytest -m live_smoke`) with diagnostic bundle capture on failure.
+
+## [2.5.0] - 2026-12-11
+
+### Added
+- **Notebook Consolidation, Resource Compaction & Semantic Discovery Engine (Capability 16)**:
+  - Feature 16.1: Multi-notebook consolidation and inline paragraph-deduplication compaction (`MultiNotebookConsolidationEngine`).
+  - Feature 16.2: Description- and topic-vector-based semantic web resource recommender (`web_discovery.py`).
+  - Feature 16.3: Single-notebook resource compaction engine (`notebook_compaction.py`) with timestamped local archive backups and dry-run previews.
+
+## [2.4.0] - 2026-12-11
+
+### Added
+- **Enhanced Multi-Platform Media Scraping, Configurable Storage & Enriched Metadata Engine (Capability 15)**:
+  - Feature 15.1: Configurable `state_dir` and `downloads_dir` storage workspace (`wizard.py`).
+  - Feature 15.2: Apple Podcasts, YouTube, and Vimeo multi-platform scraper (`media.py`) prioritizing native captions, VTT, and podcast transcript tags.
+  - Feature 15.3: Playlist, channel, and podcast show bulk ingestion expansion.
+  - Feature 15.4: Audio download and local speech-to-text fallback pipeline (`audio_downloader.py`).
+  - Feature 15.5: Enriched `ContextMetadata` capture (`scraped_at`, dates, author/channel, duration, origin URL/path) and YAML front matter injection.
+
+## [2.3.0] - 2026-12-10
+
+### Added
+- **Audio Overview & Multimodal Studio Generation (Capability 14)**:
+  - Feature 14.1: Programmatic NotebookLM Audio Overview generation with custom host focus profiles (`audio_studio.py`).
+  - Feature 14.2: Multimodal Studio MP3/WAV audio and synchronized transcript downloader (`audio_downloader.py`).
+  - Feature 14.3: Source lineage and citation verification graph (`citation_lineage.py`).
+
+## [2.2.0] - 2026-12-10
+
+### Added
+- **Web Resource Discovery & Logical Redundancy Pruning (Capability 13)**:
+  - Feature 13.1: Web resource candidate discovery & interactive hyperlink checklist engine (`web_discovery.py`).
+  - Feature 13.2: Logical redundancy and paragraph-level deduplication engine (`redundancy_pruning.py`).
+
+## [2.1.0] - 2026-12-10
+
+### Added
+- **Recursive Scraping, Topic Clustering, Sync Webhooks, RBAC Vault & Pruning (Capability 12)**:
+  - Feature 12.1: Recursive document URL link scraper with cycle/loop protection (`recursive_url_crawler.py`).
+  - Feature 12.2: Semantic topic clustering & auto-categorization pipeline (`semantic_clustering.py`).
+  - Feature 12.3: Bidirectional multi-target sync & HMAC-signed webhook relay hub (`webhook_relay.py`).
+  - Feature 12.4: Client-side encrypted team bundle exporter & RBAC workspace vault (`encrypted_vault.py`).
+  - Feature 12.5: 3-tier source pruning & automatic bundle compaction engine (`pruning_service.py`).
+  - Feature 12.6: Resumable session checkpoint (`session_checkpoint.json`) & interrupted run recovery engine (`session_recovery.py`).
+
+## [2.0.0] - 2026-12-10
+
+### Changed
+- **Rebranded to NotebookBridge (`src/notebookbridge/`)**:
+  - Migrated package namespace and CLI from legacy `notebooklm-ingest` to **NotebookBridge** (`notebookbridge`) supporting multi-target AI knowledge stores.
+
+### Added
+- **NotebookBridge Multi-Target Engine, Non-Tech Desktop UX & Package Matrix (Capability 11)**:
+  - Feature 11.1: Pluggable `TargetProvider` interface and auto-create notebook engine (`Google NotebookLM`, `AnythingLLM`, `LocalRAG`, `Obsidian`).
+  - Feature 11.2: Unmocked zero-PII live acceptance test suite and `scripts/setup_test_config.py`.
+  - Feature 11.3: Multi-mode consolidation (`full_sync`, `consolidate_only`, `fill_capacity`) and Gmail Sent/attachment IMAP scraper.
+  - Feature 11.4: Native OS desktop installers (`.msi`, `.dmg`, `.desktop`) and visual bookmark importer (`bookmark_wizard.py`).
+  - Feature 11.5: Cloud storage directory scrapers (Google Drive, OneDrive, Dropbox).
+  - Feature 11.6: 1-click PII-scrubbed GitHub bug reporter (`notebookbridge bug-report`).
+  - Feature 11.7: Multi-platform package distribution matrix (Docker, `.deb`, `.rpm`, `.whl`) and SPDX SBOM generator (`sbom.py`).
+  - Feature 11.8: Curated presets library and `ViralityShareEngine` share-link encoder/decoder.
+
+## [1.4.0] - 2026-12-10
+
+### Removed
+- **Local Vector DB & RAG Subsystem Removal (Capability 10)**:
+  - Purged local vector store (`domain/vector.py`, `vector_search.py`, `sqlite_vector_store.py`) and local RAG synthesis pipeline (`rag_service.py`) to focus purely on clean source ingestion and multi-target delivery.
+
+## [1.3.0] - 2026-12-10
+
+### Added
+- **Optimal NotebookLM Ingestion & Source Preparation (Capability 9)**:
+  - Feature 9.1: Automated web boilerplate & noise scrubber (`boilerplate_filter.py`).
+  - Feature 9.2: Cross-run source content deduplication engine (`deduplication_service.py`).
+  - Feature 9.3: Smart notebook bundle & capacity optimizer (`bundle_optimizer.py`).
+
+## [1.2.0] - 2026-12-10
+
+### Added
+- **Hardened WebSockets Hub, Real-Time Metrics & Infrastructure Resilience (Capabilities 6, 7 & 8)**:
+  - Capability 6 *(superseded in v1.4.0)*: Disk-backed SQLite vector store and vectorized similarity batch ingestion.
+  - Capability 7: `HardenedEventHub` (`hardened_event_hub.py`) with subscriber auto-pruning and `SystemMetricsCollector` REST/WebSocket router (`routers/metrics.py`).
+  - Capability 8: Atomic JSON file state persistence (`atomic_json_state.py`) and `SubprocessGuard` timeout protection (`ocr_engine.py`).
+
+## [1.1.0] - 2026-12-10
+
+### Added
+- **Async FastAPI Web Dashboard, Real-Time Event Hub & Local Vector Prototype (Capabilities 4 & 5)**:
+  - Capability 4 *(superseded in v1.4.0)*: Recursive document chunking, local vector similarity search, and RAG synthesis prototype.
+  - Capability 5: Asynchronous FastAPI `WebDashboard` REST gateway (`web_dashboard.py`), real-time WebSockets status stream (`routers/ws.py`), and end-to-end system benchmarks (`benchmarks.py`).
+
 ## [1.0.0] - 2026-12-09
 
 ### Added

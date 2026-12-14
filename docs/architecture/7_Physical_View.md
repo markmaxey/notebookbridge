@@ -11,7 +11,7 @@ flowchart LR
     subgraph ClientHost ["Local Workstation / Execution Node (Windows, macOS, Linux)"]
         subgraph PythonRuntime ["Python 3.11+ / PyInstaller Runtime Environment"]
             CLI_PROC["notebookbridge CLI Process<br/>(cli/__init__.py)"]
-            DOMAIN_SVC["Domain, STT & Compaction Engine<br/>(services/ + faster-whisper [Planned])"]
+            DOMAIN_SVC["Domain, STT & Compaction Engine<br/>(services/ + faster-whisper [Planned - Cap 26.6])"]
             JSON_REPO["AtomicJsonStateRepository"]
         end
 
@@ -24,13 +24,13 @@ flowchart LR
         end
 
         subgraph HeadlessBrowser ["Playwright / Chromium Subprocess"]
-            PLAYWRIGHT_PROC["Playwright Chromium<br/>(Auth, Upload, Media Passthrough [Planned])"]
+            PLAYWRIGHT_PROC["Playwright Chromium<br/>(Auth, Upload & Media Gateway)"]
         end
 
         subgraph DesktopUI["Universal GUI & Live WebDashboard Subsystem"]
             TRAY_PROC["System Tray Daemon<br/>(pystray / TrayScheduler)"]
             FLET_UI["Flet 1.1.4 6-Workspace GUI<br/>(Desktop / Mobile / FLET_APP_WEB)"]
-            WEB_DASH["WebDashboard ASGI Server<br/>(uvicorn + WS + /api/v1/jobs/ingest [Planned])"]
+            WEB_DASH["WebDashboard ASGI Server<br/>(uvicorn + WS + /api/v1/jobs/ingest)"]
         end
     end
 
@@ -63,7 +63,7 @@ flowchart LR
     DOMAIN_SVC -->|HTTPS Sync / HMAC Webhook| CLOUD_MIRROR
     TRAY_PROC -->|Schedule Trigger| DOMAIN_SVC
     FLET_UI -->|LOCAL_ENGINE| DOMAIN_SVC
-    FLET_UI -->|REMOTE_SERVER HTTP/WS &#91;Planned&#93;| WEB_DASH
+    FLET_UI -->|REMOTE_SERVER HTTP/WS| WEB_DASH
 ```
 
 ---
@@ -72,13 +72,13 @@ flowchart LR
 
 | Node / Runtime | Platform / Binary Requirements | Network / I-O Protocols | Security & Privacy Boundaries | Status |
 |---|---|---|---|---|
-| **Python CLI & GUI Engine** | Python 3.11+ / PyInstaller on Linux, macOS, Windows | Standard I/O, Local File System, Flet UI | Zero elevated privileges; PII scrubbed from logs/reports | Implemented (`auth` & 3-OS smoke `[Planned - Cap 26]`) |
+| **Python CLI & GUI Engine** | Python 3.11+ / PyInstaller on Linux, macOS, Windows | Standard I/O, Local File System, Flet UI | Zero elevated privileges; PII scrubbed from logs/reports | Implemented (`3-OS smoke [Planned - Cap 26.2]`) |
 | **State Repository** | Local File System (JSON format) | Atomic File Replacement (`replace`) | Single-writer atomic replace; hashes/IDs only (no passwords) | Implemented |
-| **Playwright Subprocess** | Headless/Headed Chromium (`playwright install chromium`) | CDP / HTTPS | Persistent profile directory (`NOTEBOOKLM_USER_DATA_DIR`); zero credential logging | Implemented (`has_saved_session` & media `[Planned - Cap 26]`) |
-| **WebDashboard Server** | FastAPI + Uvicorn ASGI (`127.0.0.1` default) | HTTP REST + WebSockets (`/ws/status`, `/ws/metrics`) | Localhost origin regex CORS; injectable `job_executor` | Implemented (`/api/v1/jobs/ingest` `[Planned - Cap 26]`) |
+| **Playwright Subprocess** | Headless/Headed Chromium (`playwright install chromium`) | CDP / HTTPS | Persistent profile directory (`NOTEBOOKLM_USER_DATA_DIR`); zero credential logging | Implemented (`has_saved_session` & media gateway) |
+| **WebDashboard Server** | FastAPI + Uvicorn ASGI (`127.0.0.1` default) | HTTP REST + WebSockets (`/ws/status`, `/ws/metrics`) | Localhost origin regex CORS; injectable `job_executor` | Implemented (`/api/v1/jobs/ingest`) |
 | **Universal IMAP Adapter** | Python `imaplib` + SSL/TLS | Outbound IMAPS Port 993 | Read-only verification/attachment extraction | Implemented |
-| **Tesseract OCR + Pillow** | Binary `tesseract` + `Pillow` (`PIL`) | Local subprocess stream (`SubprocessGuard`) | In-memory image preprocessing; no `OpenCV` dependency | Implemented (`Pillow` docs sync `[Planned - Cap 26]`) |
-| **Local STT Fallback** | Optional `faster-whisper` (`[stt]` extra) | Local CPU/int8 inference | `$0.00` offline transcription; no audio sent to paid APIs | `[Planned - Cap 26]` |
+| **Tesseract OCR + Pillow** | Binary `tesseract` + `Pillow` (`PIL`) | Local subprocess stream (`SubprocessGuard`) | In-memory image preprocessing via `Pillow` (`PIL`) | Implemented |
+| **Local STT Fallback** | Optional `faster-whisper` (`[stt]` extra) | Local CPU/int8 inference | `$0.00` offline transcription; no audio sent to paid APIs | `[Planned - Cap 26.6]` |
 
 ---
 
@@ -105,4 +105,4 @@ flowchart TD
 
 - **Local Listeners:** `WebDashboard` and `WebClipperEndpoint` bind to `127.0.0.1` by default (never exposing unauthenticated wildcard interfaces unless explicitly configured).
 - **Outbound Connections:** Client-initiated outbound HTTP/HTTPS (crawling, Playwright NotebookLM, REST targets, webhooks) and IMAPS (Port 993).
-- **Supply Chain Integrity:** Full transitive Python dependency inventory exported to `sbom.spdx.json` from [uv.lock](../../uv.lock) (`[Planned - Cap 26]`), strictly excluding external SaaS endpoints.
+- **Supply Chain Integrity:** Full transitive Python dependency inventory exported to `sbom.spdx.json` from [uv.lock](../../uv.lock), strictly excluding external SaaS endpoints.

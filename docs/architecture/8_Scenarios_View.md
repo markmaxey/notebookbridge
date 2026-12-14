@@ -1,81 +1,93 @@
 # 8. +1 Scenarios View
 
-The +1 Scenarios View binds together the Logical, Process, Development, and Physical views through end-to-end user journeys, a Capability→Feature affinity atlas, execution traces, and audit metrics.
+The +1 Scenarios View binds together the Logical, Process, Development, and Physical views through end-to-end user journeys, the 6-affinity Capability→Feature atlas matching [`WorkspaceName`](../../src/notebookbridge/gui/state.py), execution traces, and audit metrics.
 
 ## 1. Capability→Feature Affinity Atlas (Cap 0–26)
 
+Every Capability and Feature in [ADR 0009](../adr/0009-wsjf-feature-prioritization-matrix.md) maps to NotebookBridge's six canonical functional affinities (`Setup & Presets`, `Sources & Discovery`, `Process & Targets`, `Audio Studio`, `Monitor & Extract`, `State, Settings & Diagnostics`):
+
 ```mermaid
 flowchart TB
-    subgraph AffinitySetup ["Affinity 1: Setup, Accounts, Vault & Auth"]
+    subgraph AffinitySetup ["1. Setup & Presets"]
         F02["0.2 Pre-Flight & PII"]
         F23["2.3 / 18.1 Setup Wizard"]
         F35["3.5 Multi-Account & Cloud Sync"]
+        F114["11.4 Desktop UX & Bookmarks"]
         F118["11.8 Presets & Virality"]
         F124["12.4 Encrypted RBAC Vault"]
+        F151["15.1 State & Download Dirs"]
         F252["25.2 Setup Workspace"]
-        F261A["26.1 auth CLI/GUI & Share Import [Planned]"]
+        F261A["26.1 auth CLI/GUI & Share Import"]
     end
 
-    subgraph AffinitySources ["Affinity 2: Sources, Crawling, Email, Cloud & Media"]
+    subgraph AffinitySources ["2. Sources & Discovery"]
         F03["0.3 Ethical Policy"]
         F13["1.3 Dynamic Scraper"]
         F21["2.1 Multi-Format Parsers"]
-        F25["2.5 IMAP & Gmail"]
+        F25["2.5 IMAP & 11.3 Gmail"]
         F26["2.6 Tesseract + Pillow OCR"]
-        F115["11.5 Cloud Storage"]
+        F115["11.5 Cloud Storage Scrapers"]
         F121["12.1 Recursive Crawler"]
         F131["13.1 & 16.2 Recommender"]
         F152["15.2-15.5 Media & Metadata"]
+        F211["21.1-21.2 Parallel Extract & Cache"]
         F253["25.3 Sources Workspace"]
-        F266["26.6 faster-whisper & NLM Media [Planned]"]
+        F266["26.6 faster-whisper & NLM Media [Planned - Cap 26.6]"]
     end
 
-    subgraph AffinityProcess ["Affinity 3: Cleaning, Pruning, Compaction & Targets"]
+    subgraph AffinityProcess ["3. Process & Targets"]
         F01["0.1 Consolidation & State"]
+        F12["1.2 Playwright Gateway"]
         F91["9.1-9.3 Boilerplate, Dedup & Bundle"]
         F111["11.1 TargetProvider & 11.3 Modes"]
         F122["12.2 Clustering & 12.3 Webhooks"]
         F125["12.5 Pruning & 20.1 Guardrail"]
+        F132["13.2 Redundancy & 21.3 Streaming"]
         F161["16.1 Merge & 16.3 Compaction"]
+        F205["20.5 Selector Insulation"]
         F254["25.4 Process Workspace"]
-        F261B["26.1 Default Gateways & REMOTE_SERVER [Planned]"]
+        F261B["26.1 Default Gateways & REMOTE_SERVER"]
     end
 
-    subgraph AffinityStudio ["Affinity 4: Audio Studio & Citation Lineage"]
+    subgraph AffinityStudio ["4. Audio Studio"]
         F141["14.1 Audio Studio & 14.2 Downloader"]
         F143["14.3 Citation Lineage"]
         F255A["25.5 Audio Studio Workspace"]
-        F261C["26.1 Wired Audio/Download Gateways [Planned]"]
+        F261C["26.1 Wired Audio/Download Gateways"]
     end
 
-    subgraph AffinityMonitor ["Affinity 5: Monitor, Tray, Extractor & Diagnostics"]
+    subgraph AffinityMonitor ["5. Monitor & Extract"]
         F11["1.1 Resilience & 12.6 Checkpoints"]
         F22["2.2 Obsidian & 20.3 Extractor"]
-        F31["3.1 Diagnostics & 11.6 Bug Reporter"]
         F32["3.2 Tray & 18.2 Live Monitor"]
         F51["5.1-7.2 WebDashboard & Metrics"]
-        F251["25.1 & 25.5 Monitor & State Workspaces"]
-        F261D["26.1 Error Banner, FilePicker & Token Modal [Planned]"]
+        F244["24.4 Dual-Mode Progress"]
+        F251["25.1 & 25.5 Monitor Workspace"]
     end
 
-    subgraph AffinityQuality ["Affinity 6: BDD, Security, SBOM & Affinity Docs"]
-        F117["11.7 Packaging & 3.3 PyInstaller"]
-        F171["17.1-20.5 Smoke & Risk Mitigation"]
+    subgraph AffinityDiagnostics ["6. State, Settings & Diagnostics"]
+        F24["2.4 HelpLinker & 3.4 Source Inspector"]
+        F31["3.1 Diagnostics & 11.6 Bug Reporter"]
+        F33["3.3 PyInstaller & 11.7 Matrix/SBOM"]
+        F81["8.1-8.2 Atomic State & Guard"]
+        F112["11.2, 17.1 & 19.1-20.4 QA Suites"]
         F221["22.1-22.3 CVE/AST Security Gate"]
+        F243["24.3 Config Overrides & 25.5 State Workspace"]
         F256["25.6-25.7 Two-Tier GUI E2E"]
-        F262["26.2 100% BDD, E2E Matrix & 3-OS CI [Planned]"]
-        F263["26.3 Real pip-audit/bandit & Live Probes [Planned]"]
-        F264["26.4 Transitive uv.lock SBOM [Planned]"]
-        F265["26.5 Affinity Docs, SemVer & Atlas [Planned]"]
+        F261D["26.1 Error Banner, FilePicker & Token Modal"]
+        F262["26.2 100% BDD, E2E Matrix & 3-OS CI [Planned - Cap 26.2]"]
+        F263["26.3 Real pip-audit/bandit & Live Probes"]
+        F264["26.4 Transitive uv.lock SBOM"]
+        F265["26.5 Affinity Docs, SemVer & Atlas"]
     end
 
     AffinitySetup --> AffinitySources
     AffinitySources --> AffinityProcess
     AffinityProcess --> AffinityStudio
     AffinityProcess --> AffinityMonitor
-    AffinityQuality -.-> AffinitySetup
-    AffinityQuality -.-> AffinitySources
-    AffinityQuality -.-> AffinityProcess
+    AffinityDiagnostics -.-> AffinitySetup
+    AffinityDiagnostics -.-> AffinitySources
+    AffinityDiagnostics -.-> AffinityProcess
 ```
 
 ---
@@ -103,13 +115,13 @@ flowchart LR
         UC44("Run Two-Tier Control-Tree & Chromium Browser E2E")
     end
 
-    subgraph Cap26Cases ["Capability 26 Use Cases [Planned]"]
+    subgraph Cap26Cases ["Capability 26 Use Cases"]
         UC45("Authenticate via notebookbridge auth & Wired Gateways")
         UC46("Dispatch REMOTE_SERVER Jobs & Inspect Tokens / Error Banner")
-        UC47("Enforce 100% Gherkin BDD & 3-OS CI PyInstaller Smoke")
+        UC47("Enforce 100% Gherkin BDD & 3-OS CI PyInstaller Smoke [Planned - Cap 26.2]")
         UC48("Run Real pip-audit/bandit Gates & Unmocked Live Probes")
         UC49("Generate Transitive uv.lock SPDX 2.3 SBOM")
-        UC50("Transcribe via $0.00 faster-whisper or NotebookLM Passthrough")
+        UC50("Transcribe via $0.00 faster-whisper or NLM Passthrough [Planned - Cap 26.6]")
     end
 
     User --> UC1
@@ -145,7 +157,7 @@ sequenceDiagram
     participant GUI as Flet Universal GUI
     participant CLI as notebookbridge CLI
     participant Val as PreflightValidator
-    participant PW as PlaywrightNotebookLMGateway [Planned - Cap 26]
+    participant PW as PlaywrightNotebookLMGateway
 
     alt CLI Execution Mode
         Operator->>CLI: notebookbridge test-health --path . --min-disk-gb 1.0
@@ -172,7 +184,7 @@ sequenceDiagram
     participant CLI as notebookbridge CLI / GUI
     participant Parser as CompositeDocumentParser
     participant CS as ConsolidationService
-    participant Web as WebDashboard (/api/v1/jobs/ingest [Planned])
+    participant Web as WebDashboard (/api/v1/jobs/ingest)
     participant Target as TargetProvider
 
     Operator->>CLI: notebookbridge consolidate / Execute Ingestion Job
@@ -180,7 +192,7 @@ sequenceDiagram
     Parser-->>CLI: SourceDocument
     CLI->>CS: consolidate(documents, max_words=500000)
     CS-->>CLI: list[ConsolidatedSource]
-    alt REMOTE_SERVER Mode [Planned - Cap 26]
+    alt REMOTE_SERVER Mode
         CLI->>Web: POST /api/v1/jobs/ingest
         Web->>Target: ensure_notebook_exists & upload_document
         Target-->>Web: remote_doc_id
@@ -207,7 +219,7 @@ sequenceDiagram
     Operator->>CLI: notebookbridge sync-state --state-file state.json --source-id doc_101
     CLI->>Repo: load() & register_source(...) & save()
     Repo-->>CLI: Saved atomically
-    Operator->>GUI: Click Inspect on State Inspector row [Planned - Cap 26]
+    Operator->>GUI: Click Inspect on State Inspector row
     GUI->>Dash: get_detailed_source_inspection("doc_101")
     Dash-->>GUI: char_count, word_count, estimated_tokens, preview
     GUI-->>Operator: Render AlertDialog modal
@@ -215,7 +227,7 @@ sequenceDiagram
 
 ---
 
-## 6. End-to-End Execution Trace: Scenario 4 — Security Scan & Transitive SBOM Verification `[Planned - Cap 26]`
+## 6. End-to-End Execution Trace: Scenario 4 — Security Scan & Transitive SBOM Verification
 
 ```mermaid
 sequenceDiagram
@@ -242,9 +254,9 @@ sequenceDiagram
 
 | Verification Gate / Metric | Target Threshold | Scope |
 | :--- | :--- | :--- |
-| **Gherkin BDD Compliance** | 100% `@scenario` functions (`0` plain `def test_*`) `[Planned - Cap 26]` | All files under [tests/](../../tests/) |
+| **Gherkin BDD Compliance** | 100% `@scenario` functions (`0` plain `def test_*`) `[Planned - Cap 26.2]` | All files under [tests/](../../tests/) |
 | **Test Coverage** | >= 80% branch/line coverage (`pytest --cov=notebookbridge`) | [src/notebookbridge/](../../src/notebookbridge/) |
 | **Static Type Safety (`ty check`)** | 0 errors | `uv run ty check` |
 | **Code Formatting & Linting (`ruff`)** | 0 lint/format violations | `uv run ruff check . && uv run ruff format --check .` |
-| **Security Vulnerability Gate** | 0 un-remediated high CVEs or AST flaws `[Planned - Cap 26]` | `CISecurityGate.run_project_security_scan()` |
+| **Security Vulnerability Gate** | 0 un-remediated high CVEs or AST flaws | `CISecurityGate.run_project_security_scan()` |
 | **Mermaid Diagram Syntax** | 0 parse errors | `validate-mermaid docs/architecture/*.md` |

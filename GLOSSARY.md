@@ -121,7 +121,7 @@ A local filesystem backup directory containing structured, metadata-enriched Mar
 
 #### Target Provider (Domain Service / Interface)
 
-A polymorphic backend adapter interface (`NotebookLMProvider`, `AnythingLLMProvider`, `LocalRAGProvider`) enabling document consolidation and upload to Google NotebookLM as well as alternative AI knowledge stores.
+A polymorphic backend adapter interface (`NotebookLMProvider`, `AnythingLLMProvider`, `LocalRAGProvider`, `ObsidianTargetProvider`) enabling document consolidation and upload to **Google NotebookLM**, **AnythingLLM**, **LocalRAG** vector stores, and **Obsidian / Logseq** Markdown vaults.
 
 #### NotebookBridge (Bounded Context / Brand)
 

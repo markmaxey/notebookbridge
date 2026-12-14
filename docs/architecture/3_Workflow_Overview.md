@@ -37,7 +37,7 @@ sequenceDiagram
 
 ### Capability 25 & 26 GUI-Orchestrated Local & `REMOTE_SERVER` Workflow
 
-This sequence diagram illustrates how the 6-workspace Flet GUI executes end-user workflows safely via `PipelineCoordinator`, either locally or via `[Planned - Cap 26]` `REMOTE_SERVER` HTTP/WebSocket dispatch to `WebDashboard`.
+This sequence diagram illustrates how the 6-workspace Flet GUI executes end-user workflows safely via `PipelineCoordinator`, either locally or via `REMOTE_SERVER` HTTP/WebSocket dispatch to `WebDashboard`.
 
 ```mermaid
 sequenceDiagram
@@ -46,7 +46,7 @@ sequenceDiagram
     participant UI as Flet 6-Workspace Shell
     participant Coord as PipelineCoordinator
     participant Hub as HardenedEventHub
-    participant Web as WebDashboard (POST /api/v1/jobs/ingest [Planned])
+    participant Web as WebDashboard (POST /api/v1/jobs/ingest)
     participant Backend as Parsers / Pruning / Consolidation / TargetProvider
 
     User->>UI: Click Execute Ingestion Job
@@ -59,7 +59,7 @@ sequenceDiagram
         Coord->>Backend: Upload via wired TargetProvider & save state.json
         Coord->>Hub: publish_sync(pipeline_completed, 100%)
         Hub-->>UI: Update ProgressBar & Clear Error Banner
-    else REMOTE_SERVER Mode [Planned - Cap 26]
+    else REMOTE_SERVER Mode
         UI->>Coord: run_remote_ingestion(workspace_state, endpoint)
         Coord->>Web: HTTP POST /api/v1/jobs/ingest
         Web->>Backend: Execute Consolidation + build_target_provider
@@ -71,7 +71,7 @@ sequenceDiagram
 
 ---
 
-### Capability 26 `$0.00` Media STT Fallback & Native Passthrough Workflow `[Planned - Cap 26]`
+### Capability 26 `$0.00` Media STT Fallback & Native Passthrough Workflow `[Planned - Cap 26.6]`
 
 ```mermaid
 sequenceDiagram
@@ -79,8 +79,8 @@ sequenceDiagram
     actor User as Sources & Discovery User
     participant Media as MediaTranscriptExtractor
     participant STT as AudioSTTFallbackPipeline
-    participant Whisper as FasterWhisperSTTEngine [Planned]
-    participant PW as PlaywrightNotebookLMGateway [Planned]
+    participant Whisper as FasterWhisperSTTEngine [Planned - Cap 26.6]
+    participant PW as PlaywrightNotebookLMGateway
 
     User->>Media: Extract YouTube / Vimeo / Podcast URL
     alt Tier 1 Native Captions Available
@@ -108,8 +108,8 @@ sequenceDiagram
 
 ## Workflow Step Summary
 
-1. **Pre-Flight Environment & Session Health Check:** `PreflightValidator` checks disk space (>1GB), PII email format, and Google NotebookLM session cookies (`check_session_health` / `notebookbridge auth` `[Planned]`).
+1. **Pre-Flight Environment & Session Health Check:** `PreflightValidator` checks disk space (>1GB), PII email format, and Google NotebookLM session cookies (`check_session_health` / `notebookbridge auth`).
 2. **Ethical Crawl Verification:** `EthicalCrawlingPolicy` parses `robots.txt` and enforces polite rate throttling before web crawling.
-3. **Document Consolidation & Media Transcription:** `ConsolidationService` bundles documents under ~500,000 words; uncaptioned media routes through Tier 1 captions, local `$0.00` `faster-whisper` (`[Planned]`), or `$0.00` NotebookLM native passthrough (`[Planned]`).
+3. **Document Consolidation & Media Transcription:** `ConsolidationService` bundles documents under ~500,000 words; uncaptioned media routes through Tier 1 captions, local `$0.00` `faster-whisper` (`[Planned - Cap 26.6]`), or `$0.00` NotebookLM native passthrough (`[Planned - Cap 26.6]`).
 4. **Idempotent Delta Sync Check:** `AtomicJsonStateRepository` loads `state.json`, compares SHA-256 `ContentHash` values, and skips unchanged bundles.
 5. **UI Synchronization & Atomic Persist:** Wired `TargetProvider` (`PlaywrightNotebookLMGateway`, `AnythingLLMProvider`, `LocalRAGProvider`, `ObsidianTargetProvider`) uploads bundles and updates `state.json` atomically while streaming `HardenedEventHub` telemetry.

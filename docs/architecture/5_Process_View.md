@@ -47,7 +47,7 @@ stateDiagram-v2
 
 ## 2. CLI Preflight Health & Session Authentication Process Flow
 
-When the operator runs `notebookbridge test-health` or `notebookbridge auth` (`[Planned - Cap 26]`), the CLI validates environment readiness and Google NotebookLM persistent Chromium cookies.
+When the operator runs `notebookbridge test-health` or `notebookbridge auth`, the CLI validates environment readiness and Google NotebookLM persistent Chromium cookies.
 
 ```mermaid
 sequenceDiagram
@@ -55,7 +55,7 @@ sequenceDiagram
     actor CLIUser as CLI User
     participant CLI as notebookbridge CLI (cli/__init__.py)
     participant Val as PreflightValidator (services/validation.py)
-    participant PW as PlaywrightNotebookLMGateway [Planned - Cap 26]
+    participant PW as PlaywrightNotebookLMGateway
     participant System as System / Chromium Profile
 
     CLIUser->>CLI: notebookbridge test-health --path . --min-disk-gb 1.0
@@ -214,7 +214,7 @@ sequenceDiagram
 
 ## 7. Event-Loop-Safe Flet GUI Execution, Global Error Sync & `REMOTE_SERVER` Dispatch (Cap 25 & 26)
 
-Because `DynamicWebScraper` and `PlaywrightNotebookLMGateway` use `sync_playwright()` while Flet runs an active `asyncio` event loop, `PipelineCoordinator` offloads blocking actions to worker threads, bridges `HardenedEventHub` events to `WebDashboard`, and syncs `_error_banner_container` across all 6 workspaces (`[Planned - Cap 26]`).
+Because `DynamicWebScraper` and `PlaywrightNotebookLMGateway` use `sync_playwright()` while Flet runs an active `asyncio` event loop, `PipelineCoordinator` offloads blocking actions to worker threads, bridges `HardenedEventHub` events to `WebDashboard`, and syncs `_error_banner_container` across all 6 workspaces.
 
 ```mermaid
 sequenceDiagram
@@ -224,7 +224,7 @@ sequenceDiagram
     participant App as NotebookBridgeUniversalApp
     participant Coord as PipelineCoordinator
     participant Hub as HardenedEventHub
-    participant Web as WebDashboard (WS /status & /api/v1/jobs/ingest [Planned])
+    participant Web as WebDashboard (WS /status & /api/v1/jobs/ingest)
 
     User->>WS: Click Action (Crawl / Prune / Sync / Studio)
     WS->>Coord: run_background_task(fn)
@@ -232,8 +232,8 @@ sequenceDiagram
         Coord->>Hub: publish_sync(PipelineEvent)
         Hub->>Web: loop.call_soon_threadsafe(queue.put_nowait, event)
         Coord-->>WS: Complete or call BaseWorkspace.record_error()
-        WS->>App: _sync_error_banner() [Planned - Cap 26]
-    else REMOTE_SERVER Mode [Planned - Cap 26]
+        WS->>App: _sync_error_banner()
+    else REMOTE_SERVER Mode
         Coord->>Web: HTTP POST /api/v1/jobs/ingest
         Web-->>Coord: JSON result or HTTP 400 error
         Coord-->>App: Update ProgressBar / Global Error Banner

@@ -9,20 +9,20 @@ The package follows the `src/` layout pattern ([src/notebookbridge/](../../src/n
 ```mermaid
 flowchart TD
     subgraph CLI ["Entrypoint Application Layer"]
-        CLI_PY["notebookbridge.cli<br/>(8 Subcommands + auth [Planned])"]
+        CLI_PY["notebookbridge.cli<br/>(8 Subcommands incl. auth)"]
     end
 
     subgraph Services ["Core Services Layer (services/)"]
         CONSOLIDATION["services.consolidation & bundling"]
         VALIDATION["services.validation & policy"]
         RESILIENCE["services.resilience, checkpoint & session_recovery"]
-        SECURITY["services.ci_security_gate, cve_audit & ast_security [Planned - Cap 26]"]
-        AUDIO["services.audio_studio & audio_downloader [faster-whisper Planned]"]
+        SECURITY["services.ci_security_gate, cve_audit & ast_security"]
+        AUDIO["services.audio_studio & audio_downloader [faster-whisper & passthrough Planned - Cap 26.6]"]
     end
 
     subgraph Adapters ["Infrastructure Adapters Layer (adapters/)"]
         JSON_STATE["adapters.atomic_json_state & json_state"]
-        PLAYWRIGHT_GW["adapters.playwright_gateway (+ Audio/Media [Planned])"]
+        PLAYWRIGHT_GW["adapters.playwright_gateway (Auth & Audio; upload_media_source [Planned - Cap 26.6])"]
         SCRAPER["adapters.dynamic_scraper, cloud_storage & imap_adapter"]
         OCR_ENG["adapters.ocr_engine (Tesseract + Pillow)"]
         TRAY_SCHED["adapters.tray_scheduler, cloud_sync & webhook_relay"]
@@ -35,17 +35,17 @@ flowchart TD
     end
 
     subgraph GUI ["Universal Cross-Platform GUI Layer (gui/)"]
-        UAPP["gui.universal_app (+ default gateways & error banner [Planned])"]
-        GSTATE["gui.state (GuiWorkspaceState, FriendlyErrorTranslator)"]
-        TARGETS["gui.targets [Planned - Cap 26] (ObsidianTargetProvider, build_target_provider)"]
-        PCOORD["gui.pipeline (PipelineCoordinator + REMOTE_SERVER [Planned])"]
-        WORKSPACES["gui.workspaces (6 Builders + FilePicker [Planned])"]
-        WEBDASH["gui.web_dashboard (+ POST /api/v1/jobs/ingest [Planned])"]
-        HELP_LINKER["gui.help_linker (Affinity Anchors [Planned])"]
+        UAPP["gui.universal_app (Default Gateways & Error Banner)"]
+        GSTATE["gui.state (GuiWorkspaceState, WorkspaceName, FriendlyErrorTranslator)"]
+        TARGETS["gui.targets (ObsidianTargetProvider, build_target_provider)"]
+        PCOORD["gui.pipeline (PipelineCoordinator + REMOTE_SERVER)"]
+        WORKSPACES["gui.workspaces (6 Affinity Builders + FilePicker)"]
+        WEBDASH["gui.web_dashboard (POST /api/v1/jobs/ingest)"]
+        HELP_LINKER["gui.help_linker (Affinity Anchor Matcher)"]
     end
 
     subgraph PackagingPresets ["Packaging & Presets (packaging/ & presets/)"]
-        SBOM["packaging.sbom (uv.lock Transitive SPDXSBOMGenerator [Planned])"]
+        SBOM["packaging.sbom (uv.lock Transitive SPDXSBOMGenerator)"]
         DIST["packaging.distribution & utils.packaging"]
         PRESETS["presets.library, encrypted_vault & virality"]
     end
@@ -53,7 +53,7 @@ flowchart TD
     subgraph Domain ["Pure Core Domain Layer (domain/) -- ZERO Third-Party Dependencies"]
         DOM_MODELS["domain.models, audio_studio & citation_lineage"]
         DOM_STATE["domain.state & target"]
-        DOM_PROTO["domain.protocols (NotebookLMGateway)"]
+        DOM_PROTO["domain.protocols (NotebookLMGateway, AudioDownloadGatewayProtocol)"]
         DOM_EXC["domain.exceptions"]
     end
 
@@ -81,14 +81,14 @@ To maintain long-term maintainability, testability, and architecture hygiene, [s
    - **Allowed Imports:** Python standard library (`hashlib`, `re`, `dataclasses`, `datetime`, `typing`, `pathlib`).
 2. **Domain Services Boundary ([src/notebookbridge/services/](../../src/notebookbridge/services/)):**
    - **Rule:** May import from `notebookbridge.domain.*`. Must not import from desktop GUI modules.
-3. **Infrastructure Adapters & GUI Target Boundary ([src/notebookbridge/adapters/](../../src/notebookbridge/adapters/), `src/notebookbridge/gui/targets.py` `[Planned]`):**
-   - **Rule:** Implements protocols defined in `notebookbridge.domain` (e.g. `AtomicJsonStateRepository` implements `StateRepository`; `PlaywrightNotebookLMGateway` implements `NotebookLMGateway` and `AudioDownloadGatewayProtocol`; `ObsidianTargetProvider` implements `TargetProvider`). Extracting `targets.py` `[Planned - Cap 26]` keeps `web_dashboard.py` decoupled from `pipeline.py`.
+3. **Infrastructure Adapters & GUI Target Boundary ([src/notebookbridge/adapters/](../../src/notebookbridge/adapters/), [src/notebookbridge/gui/targets.py](../../src/notebookbridge/gui/targets.py)):**
+   - **Rule:** Implements protocols defined in `notebookbridge.domain` (e.g. `AtomicJsonStateRepository` implements `StateRepository`; `PlaywrightNotebookLMGateway` implements `NotebookLMGateway` and `AudioDownloadGatewayProtocol`; `ObsidianTargetProvider` implements `TargetProvider`). Decoupling [src/notebookbridge/gui/targets.py](../../src/notebookbridge/gui/targets.py) keeps [web_dashboard.py](../../src/notebookbridge/gui/web_dashboard.py) free of circular imports with [pipeline.py](../../src/notebookbridge/gui/pipeline.py).
 
 ---
 
 ## 3. Toolchain & Quality Verification Gate (`modern-python`)
 
-The project uses modern Python tooling exclusively (`uv`, `ty`, `ruff`, `pytest-bdd`, `bandit`, `pip-audit`, `prek`) orchestrated via [scripts/validate_all.sh](../../scripts/validate_all.sh) and [.github/workflows/ci.yml](../../.github/workflows/ci.yml) (`3-OS matrix [Planned - Cap 26]`).
+The project uses modern Python tooling exclusively (`uv`, `ty`, `ruff`, `pytest-bdd`, `bandit`, `pip-audit`, `prek`) orchestrated via [scripts/validate_all.sh](../../scripts/validate_all.sh) and [.github/workflows/ci.yml](../../.github/workflows/ci.yml) (`3-OS matrix [Planned - Cap 26.2]`).
 
 ```mermaid
 flowchart LR
@@ -101,13 +101,13 @@ flowchart LR
         SYNC_DEPS["1. uv sync --all-groups & sync_version.py (SemVer 2.0.0)"]
         RUFF_LINT["2. uv run ruff check . & ruff format --check ."]
         TY_CHECK["3. uv run ty check"]
-        PYTEST["4. uv run pytest (100% Gherkin BDD + >=80% cov)"]
-        SECURITY_GATE["5. CISecurityGate.run_project_security_scan [Planned - Cap 26]"]
+        PYTEST["4. uv run pytest (Gherkin BDD + >=80% cov)"]
+        SECURITY_GATE["5. CISecurityGate.run_project_security_scan"]
         MERMAID_VAL["6. validate-mermaid docs/architecture/*.md"]
         RELEASE_PROBE["7. Release Assets Probe (--mock / --live)"]
     end
 
-    subgraph CIMatrix ["GitHub Actions 3-OS CI Matrix [Planned - Cap 26]"]
+    subgraph CIMatrix ["GitHub Actions 3-OS CI Matrix [Planned - Cap 26.2]"]
         OS_MATRIX["ubuntu-latest / windows-latest / macos-latest"]
         PYINST_SMOKE["PyInstaller binary --help startup smoke"]
     end
@@ -124,11 +124,11 @@ Dependencies are managed exclusively via `uv` (`uv add`, `uv sync --all-groups`,
 
 - **`[build-system]`:** `uv_build`
 - **`[project].dependencies`:** `beautifulsoup4`, `cryptography`, `fastapi`, `flet`, `flet-web`, `httpx`, `openpyxl`, `pdfplumber`, `pillow`, `playwright`, `pyinstaller`, `pysocks`, `pytesseract`, `python-docx`, `python-pptx`, `pyyaml`, `tenacity`, `trafilatura`, `uvicorn`, `websockets`
-- **`[project.optional-dependencies]`:** `stt = ["faster-whisper>=1.1.0"]` `[Planned - Cap 26]` (lazy-imported via `importlib.import_module("faster_whisper")`)
+- **`[project.optional-dependencies]`:** `stt = ["faster-whisper>=1.1.0"]` `[Planned - Cap 26.6]` (lazy-imported via `importlib.import_module("faster_whisper")`)
 - **`[dependency-groups]`:** `dev` (`lint` + `test` + `audit`), `lint` (`ruff`, `ty`), `test` (`httpx2`, `pytest`, `pytest-bdd`, `pytest-cov`), `audit` (`bandit`, `pip-audit`)
 
 ---
 
 ## 5. 100% Gherkin BDD Testing Architecture
 
-Per [AGENTS.md](../../AGENTS.md), 100% of test suites use Behavior-Driven Development (`tests/features/*.feature` + `pytest-bdd` `@scenario` step definitions in [tests/step_defs/](../../tests/step_defs/) and [tests/e2e/](../../tests/e2e/)). Capability 26 Feature 26.2 (`[Planned]`) migrates all remaining 53 plain `def test_*` functions across 23 files and enforces zero non-`@scenario` `test_*` functions via an AST compliance gate.
+Per [AGENTS.md](../../AGENTS.md), 100% of test suites use Behavior-Driven Development (`tests/features/*.feature` + `pytest-bdd` `@scenario` step definitions in [tests/step_defs/](../../tests/step_defs/) and [tests/e2e/](../../tests/e2e/)). Capability 26 Feature 26.2 (`[Planned - Cap 26.2]`) migrates all remaining 53 plain `def test_*` functions across 23 files and enforces zero non-`@scenario` `test_*` functions via an AST compliance gate.
