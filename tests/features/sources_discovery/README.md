@@ -1,0 +1,58 @@
+# Gherkin Features: `sources_discovery`
+
+Multi-format parsers, HTML cleaning, dynamic web scraping, OCR, IMAP/Gmail, cloud scrapers, media playlists, and web discovery.
+
+## Table of Contents
+
+- [Traceability Diagram](#traceability-diagram)
+- [Feature & Step Binding Matrix](#feature--step-binding-matrix)
+
+## Traceability Diagram
+
+```mermaid
+flowchart LR
+    Dom["sources_discovery"]
+    Dom --> F0["base_parsers.feature"]
+    Dom --> F1["composite_pdf_parsers.feature"]
+    Dom --> F2["dynamic_scraper.feature"]
+    Dom --> F3["gdrive_scraper.feature"]
+    Dom --> F4["gmail_attachments.feature"]
+    Dom --> F5["gui_sources_discovery_media.feature"]
+    Dom --> F6["html_cleaner.feature"]
+    Dom --> F7["imap_adapter.feature"]
+    Dom --> F8["multi_platform_media_scraper.feature"]
+    Dom --> F9["ocr_engine.feature"]
+    Dom --> F10["office_parsers.feature"]
+    Dom --> F11["onedrive_dropbox.feature"]
+    Dom --> F12["playlist_podcast_item_selection.feature"]
+    Dom --> F13["playlist_series_expansion.feature"]
+    Dom --> F14["recursive_url_crawler.feature"]
+    Dom --> F15["source_discovery_checklist.feature"]
+    Dom --> F16["table_extractor.feature"]
+    Dom --> F17["web_clipper.feature"]
+    Dom --> F18["web_discovery_pruning.feature"]
+```
+
+## Feature & Step Binding Matrix
+
+| Feature File | Feature Title | Scenarios | Capability / Feature | Bound Test Module(s) |
+| :--- | :--- | :---: | :--- | :--- |
+| [base_parsers.feature](base_parsers.feature) | Base Document Parsing Strategies and Text/HTML Extraction | 3 | Capability 2 (2.1), Capability 2 (2.1) | [test_base_parsers.py](../../step_defs/sources_discovery/test_base_parsers.py) |
+| [composite_pdf_parsers.feature](composite_pdf_parsers.feature) | PDF Extraction, Composite Parser Dispatch, and Artifact Sanitization | 6 | Capability 2 (2.1), Capability 2 (2.1) | [test_composite_pdf_parsers.py](../../step_defs/sources_discovery/test_composite_pdf_parsers.py) |
+| [dynamic_scraper.feature](dynamic_scraper.feature) | Dynamic Web Scraper with Ethical Crawl Policy | 5 | Capability 1 (1.3), Capability 1 (1.3) | [test_dynamic_scraper.py](../../step_defs/sources_discovery/test_dynamic_scraper.py) |
+| [gdrive_scraper.feature](gdrive_scraper.feature) | Google Drive Cloud Storage Scraper | 4 | Capability 11 (11.5), Capability 11 (11.5) | [test_gdrive_scraper.py](../../step_defs/sources_discovery/test_gdrive_scraper.py) |
+| [gmail_attachments.feature](gmail_attachments.feature) | Gmail Sent Mail and Email Attachment Scraper | 2 | Capability 11 (11.3), Capability 11 (11.3) | [test_gmail_attachments.py](../../step_defs/sources_discovery/test_gmail_attachments.py) |
+| [gui_sources_discovery_media.feature](gui_sources_discovery_media.feature) | 25.3 Sources, Discovery, Media & Recommender GUI Workspace | 5 | Capability 25 (25.3), Capability 25 (25.3) | [test_gui_sources_discovery_media.py](../../step_defs/sources_discovery/test_gui_sources_discovery_media.py) |
+| [html_cleaner.feature](html_cleaner.feature) | HTML Content Cleaning and RSS Feed Discovery | 2 | Capability 1 (1.3), Capability 1 (1.3) | [test_html_cleaner.py](../../step_defs/sources_discovery/test_html_cleaner.py) |
+| [imap_adapter.feature](imap_adapter.feature) | Universal IMAP Email Gateway Adapter | 6 | Capability 2 (2.5), Capability 2 (2.5) | [test_imap_adapter.py](../../step_defs/sources_discovery/test_imap_adapter.py) |
+| [multi_platform_media_scraper.feature](multi_platform_media_scraper.feature) | Multi-Platform Media Extractor (Apple Podcasts, YouTube, Vimeo) | 4 | Capability 15 (15.2), Capability 15 (15.2) | [test_multi_platform_media_scraper.py](../../step_defs/sources_discovery/test_multi_platform_media_scraper.py) |
+| [ocr_engine.feature](ocr_engine.feature) | Bundled Tesseract OCR and OpenCV Engine | 7 | Capability 2 (2.6), Capability 2 (2.6) | [test_ocr_engine.py](../../step_defs/sources_discovery/test_ocr_engine.py) |
+| [office_parsers.feature](office_parsers.feature) | Office Document Extraction (DOCX, PPTX, XLSX) | 5 | Capability 2 (2.1), Capability 2 (2.1) | [test_office_parsers.py](../../step_defs/sources_discovery/test_office_parsers.py) |
+| [onedrive_dropbox.feature](onedrive_dropbox.feature) | OneDrive and Dropbox Scrapers with CloudStorageFactory | 3 | Capability 11 (11.5), Capability 11 (11.5) | [test_onedrive_dropbox.py](../../step_defs/sources_discovery/test_onedrive_dropbox.py) |
+| [playlist_podcast_item_selection.feature](playlist_podcast_item_selection.feature) | 57.1 Playlist & Podcast Series Live Acceptance Tests with Interactive & Rule-Based Item Selection | 3 | Capability 20 (20.2), Capability 20 (20.2) | [test_playlist_podcast_item_selection.py](../../step_defs/sources_discovery/test_playlist_podcast_item_selection.py) |
+| [playlist_series_expansion.feature](playlist_series_expansion.feature) | Playlist and Series Bulk Ingestion Expansion | 4 | Capability 15 (15.3), Capability 15 (15.3) | [test_playlist_series_expansion.py](../../step_defs/sources_discovery/test_playlist_series_expansion.py) |
+| [recursive_url_crawler.feature](recursive_url_crawler.feature) | 12.1 Recursive Document URL Link Scraper | 5 | Capability 12 (12.1), Capability 12 (12.1) | [test_recursive_url_crawler.py](../../step_defs/sources_discovery/test_recursive_url_crawler.py) |
+| [source_discovery_checklist.feature](source_discovery_checklist.feature) | 24.2 Interactive Source Discovery, Filter Chips & Checklist Selection Matrix | 3 | Capability 24 (24.2), Capability 24 (24.2) | [test_source_discovery_checklist.py](../../step_defs/sources_discovery/test_source_discovery_checklist.py) |
+| [table_extractor.feature](table_extractor.feature) | Markdown Table Converter and HTML Table Extraction | 2 | Capability 6 (6.x) | [test_table_extractor.py](../../step_defs/sources_discovery/test_table_extractor.py) |
+| [web_clipper.feature](web_clipper.feature) | Lightweight Web Clipper Endpoint | 5 | Capability 3 (3.6) | [test_web_clipper.py](../../step_defs/sources_discovery/test_web_clipper.py) |
+| [web_discovery_pruning.feature](web_discovery_pruning.feature) | Layer 13 Web Resource Discovery & Logical Redundancy Pruning | 3 | Capability 13 (13.1), Capability 13 (13.1), Capability 13 (13.2), Capability 13 (13.2) | [test_web_discovery_pruning.py](../../step_defs/sources_discovery/test_web_discovery_pruning.py) |

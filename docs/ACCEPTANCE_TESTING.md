@@ -10,8 +10,8 @@ NotebookBridge uses a Behavior-Driven Development (BDD) acceptance testing archi
 
 The acceptance testing framework spans four complementary tiers:
 1. **Offline & System Acceptance Suite**: Executable Gherkin `.feature` specifications and pytest step definitions under [tests/step_defs/](../tests/step_defs/) covering domain models, atomic state persistence, document parsing, HTML scrubbing, CLI workflows, resilience, cloud scrapers, and target providers.
-2. **Universal GUI Control-Tree & Browser E2E Suite**: Tier 1 Flet session control-tree integration tests and Tier 2 Playwright Chromium rendered-UI tests ([tests/e2e/gui/test_80_gui_playwright_browser_e2e.py](../tests/e2e/gui/test_80_gui_playwright_browser_e2e.py), `@pytest.mark.gui_e2e`) driving the 6 functional-affinity workspaces.
-3. **Zero-PII Live Acceptance Suite**: Specialized unmocked acceptance tests ([tests/features/live_acceptance.feature](../tests/features/live_acceptance.feature) and [tests/step_defs/test_live_acceptance.py](../tests/step_defs/test_live_acceptance.py)) verifying end-to-end pipelines with isolated zero-PII local configurations.
+2. **Universal GUI Control-Tree & Browser E2E Suite**: Tier 1 Flet session control-tree integration tests and Tier 2 Playwright Chromium rendered-UI tests ([tests/e2e/gui/test_gui_playwright_browser_e2e.py](../tests/e2e/gui/test_gui_playwright_browser_e2e.py), `@pytest.mark.gui_e2e`) driving the 6 functional-affinity workspaces.
+3. **Zero-PII Live Acceptance Suite**: Specialized unmocked acceptance tests ([tests/features/e2e/live_acceptance.feature](../tests/features/e2e/live_acceptance.feature) and [tests/step_defs/e2e/test_live_acceptance.py](../tests/step_defs/e2e/test_live_acceptance.py)) verifying end-to-end pipelines with isolated zero-PII local configurations.
 4. **Hybrid Dual-Mode Smoke Suite (Approach C)**: A dedicated end-to-end suite under [tests/e2e/smoke/](../tests/e2e/smoke/) combining an offline CLI process runner (Approach A) with an opt-in live Google NotebookLM canary probe (Approach B in [tests/e2e/smoke/test_notebooklm_live_probe.py](../tests/e2e/smoke/test_notebooklm_live_probe.py)) and published release probe ([tests/e2e/smoke/test_published_packages_probe.py](../tests/e2e/smoke/test_published_packages_probe.py)).
 
 ---
@@ -44,7 +44,7 @@ Live acceptance tests interact with Google NotebookLM **without storing password
 - **Zero Secret Exposure**: Scans generated state logs (`live_state.json`) to confirm sensitive credential keywords (`password`, `secret_key`, `api_key_secret`, `bearer_token`) are never written to disk.
 
 ### B. Configuration & Git Safety Automation
-- **Scrubbed Template Generation**: Tests [scripts/setup_test_config.py](../scripts/setup_test_config.py) via [tests/features/zero_pii_config.feature](../tests/features/zero_pii_config.feature).
+- **Scrubbed Template Generation**: Tests [scripts/setup_test_config.py](../scripts/setup_test_config.py) via [tests/features/core_domain/zero_pii_config.feature](../tests/features/core_domain/zero_pii_config.feature).
 - **Git Ignore Verification**: Verifies via `git check-ignore` that `.env.test`, `.env.live`, and `*.credential.json` are blocked from Git commits.
 
 ### C. Core Domain & State Persistence
@@ -53,8 +53,8 @@ Live acceptance tests interact with Google NotebookLM **without storing password
 - **Multi-Target Consolidation**: Validates bundling for Google NotebookLM, AnythingLLM, LocalRAG, and Obsidian targets.
 
 ### D. End-to-End System Workflows & Benchmarks
-- **System Integration**: Validates multi-stage processing via [tests/features/31_e2e_system_flow.feature](../tests/features/31_e2e_system_flow.feature) and [tests/e2e/test_system_flow.py](../tests/e2e/test_system_flow.py).
-- **Performance Benchmarks**: Measures ingestion speed and bundling throughput via [tests/features/32_e2e_benchmarks.feature](../tests/features/32_e2e_benchmarks.feature), [tests/features/38_e2e_benchmarks.feature](../tests/features/38_e2e_benchmarks.feature), and [tests/e2e/test_e2e_benchmarks.py](../tests/e2e/test_e2e_benchmarks.py).
+- **System Integration**: Validates multi-stage processing via [tests/features/e2e/e2e_system_flow.feature](../tests/features/e2e/e2e_system_flow.feature) and [tests/e2e/test_system_flow.py](../tests/e2e/test_system_flow.py).
+- **Performance Benchmarks**: Measures ingestion speed and bundling throughput via [tests/features/e2e/e2e_benchmarks.feature](../tests/features/e2e/e2e_benchmarks.feature), [tests/features/monitoring_diagnostics/system_benchmarks_audit.feature](../tests/features/monitoring_diagnostics/system_benchmarks_audit.feature), and [tests/e2e/test_e2e_benchmarks.py](../tests/e2e/test_e2e_benchmarks.py).
 
 ---
 
@@ -140,8 +140,8 @@ The acceptance suite exercises real underlying system resources:
 | **All Offline / Mock Tests (Default)** | `uv run pytest` | Runs all offline unit, integration, and BDD tests with 80%+ coverage gate. |
 | **All Local Pre-Commit Gates (Offline)** | `./scripts/validate_all.sh` | Orchestrated by [scripts/validate_all.sh](../scripts/validate_all.sh): executes dependency sync, [scripts/sync_version.py](../scripts/sync_version.py), `ruff`, `ty check`, `pytest`, security gate, `validate-mermaid`, and mock package probe. |
 | **All Validation Gates + Live Probes** | `./scripts/validate_all.sh --live` | Executes all offline gates plus Step 9 zero-PII live acceptance, Google canary probe, and [test_published_packages_probe.py](../tests/e2e/smoke/test_published_packages_probe.py). |
-| **Playwright Browser GUI E2E** | `uv run pytest tests/e2e/gui/test_80_gui_playwright_browser_e2e.py -m gui_e2e -v --no-cov` | Drives live Flet desktop/mobile web UI inside headless Chromium. |
-| **All Live Tests (Acceptance + Probes)** | `NOTEBOOKLM_LIVE_TEST=true NOTEBOOKLM_LIVE_SMOKE=true NOTEBOOKLM_LIVE_MULTI_SOURCE=true NOTEBOOKLM_CHECK_PUBLISHED=true uv run pytest tests/step_defs/test_live_acceptance.py tests/e2e/smoke/test_notebooklm_live_probe.py tests/e2e/smoke/test_published_packages_probe.py -v --no-cov` | Executes unmocked live acceptance, Google NotebookLM canary probes, and published package probes. |
+| **Playwright Browser GUI E2E** | `uv run pytest tests/e2e/gui/test_gui_playwright_browser_e2e.py -m gui_e2e -v --no-cov` | Drives live Flet desktop/mobile web UI inside headless Chromium. |
+| **All Live Tests (Acceptance + Probes)** | `NOTEBOOKLM_LIVE_TEST=true NOTEBOOKLM_LIVE_SMOKE=true NOTEBOOKLM_LIVE_MULTI_SOURCE=true NOTEBOOKLM_CHECK_PUBLISHED=true uv run pytest tests/step_defs/e2e/test_live_acceptance.py tests/e2e/smoke/test_notebooklm_live_probe.py tests/e2e/smoke/test_published_packages_probe.py -v --no-cov` | Executes unmocked live acceptance, Google NotebookLM canary probes, and published package probes. |
 
 ---
 
@@ -197,7 +197,7 @@ export NOTEBOOKLM_CHECK_PUBLISHED=true
    ```
 5. **Run Tier 2 Playwright Rendered-UI Browser E2E**:
    ```bash
-   uv run pytest tests/e2e/gui/test_80_gui_playwright_browser_e2e.py -m gui_e2e -v --no-cov
+   uv run pytest tests/e2e/gui/test_gui_playwright_browser_e2e.py -m gui_e2e -v --no-cov
    ```
 6. **Run All Gherkin BDD Step Definitions**:
    ```bash
@@ -212,7 +212,7 @@ export NOTEBOOKLM_CHECK_PUBLISHED=true
    ```
 2. **Run ALL Live Acceptance, Canary, and Published Package Probes**:
    ```bash
-   NOTEBOOKLM_LIVE_TEST=true NOTEBOOKLM_LIVE_SMOKE=true NOTEBOOKLM_LIVE_MULTI_SOURCE=true NOTEBOOKLM_CHECK_PUBLISHED=true uv run pytest tests/step_defs/test_live_acceptance.py tests/e2e/smoke/test_notebooklm_live_probe.py tests/e2e/smoke/test_published_packages_probe.py -v --no-cov
+   NOTEBOOKLM_LIVE_TEST=true NOTEBOOKLM_LIVE_SMOKE=true NOTEBOOKLM_LIVE_MULTI_SOURCE=true NOTEBOOKLM_CHECK_PUBLISHED=true uv run pytest tests/step_defs/e2e/test_live_acceptance.py tests/e2e/smoke/test_notebooklm_live_probe.py tests/e2e/smoke/test_published_packages_probe.py -v --no-cov
    ```
 3. **Run Live Google NotebookLM Canary Probes Only**:
    ```bash

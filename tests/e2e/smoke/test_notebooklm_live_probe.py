@@ -45,7 +45,7 @@ def _close_gateway(gateway: PlaywrightNotebookLMGateway) -> None:
 
 @pytest.mark.live_smoke
 @scenario(
-    "../../features/51_hybrid_smoke_suite.feature",
+    "../../features/e2e/hybrid_smoke_suite.feature",
     "Execute live Google NotebookLM canary probe with small data payload",
 )
 def test_live_canary_probe() -> None:
@@ -54,7 +54,7 @@ def test_live_canary_probe() -> None:
 
 @pytest.mark.live_smoke
 @scenario(
-    "../../features/51_hybrid_smoke_suite.feature",
+    "../../features/e2e/hybrid_smoke_suite.feature",
     "Capture scrubbed diagnostic bundle on live probe failure",
 )
 def test_live_probe_failure_diagnostics() -> None:
@@ -63,7 +63,7 @@ def test_live_probe_failure_diagnostics() -> None:
 
 @pytest.mark.live_smoke
 @scenario(
-    "../../features/51_hybrid_smoke_suite.feature",
+    "../../features/e2e/hybrid_smoke_suite.feature",
     "Execute live multi-source Google NotebookLM canary probe with metadata tag assertions",
 )
 def test_live_multi_source_canary_probe() -> None:

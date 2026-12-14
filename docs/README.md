@@ -1,0 +1,32 @@
+# NotebookBridge Documentation Hub
+
+Central documentation directory covering user guides, acceptance testing, Architectural Decision Records (ADRs), C4 + 4+1 architecture views, agent standards, backlog registers, and active design specs/plans.
+
+```mermaid
+flowchart TB
+    Docs["docs/README.md"] --> User["USER_GUIDE.md & ACCEPTANCE_TESTING.md"]
+    Docs --> ADR["adr/README.md (Decisions & WSJF)"]
+    Docs --> Arch["architecture/README.md (C4 + 4+1 Views)"]
+    Docs --> Agents["agents/README.md (Repo Agent Standards)"]
+    Docs --> Backlog["backlog/README.md (Tech Debt)"]
+    Docs --> SP["superpowers/README.md (Active Specs & Plans)"]
+    Docs --> Archive["archive/README.md (Completed History)"]
+```
+
+## Subdirectories
+
+| Subdirectory | Description |
+| :--- | :--- |
+| [adr/README.md](adr/README.md) | Architectural Decision Records (`0001`–`0015`) and WSJF Capability/Feature matrix |
+| [agents/README.md](agents/README.md) | Repository-local agent conventions for issue tracking, triage labels, and domain docs |
+| [architecture/README.md](architecture/README.md) | C4 (`1`–`3`) and Kruchten 4+1 (`4`–`8`) architecture documentation and [Mermaid](https://mermaid.js.org) views |
+| [archive/README.md](archive/README.md) | Archived WSJF Capabilities (`0`–`26`), completed specs, and completed plans |
+| [backlog/README.md](backlog/README.md) | Deferred non-blocking technical debt register (`TD-xxx`) |
+| [superpowers/README.md](superpowers/README.md) | Active pre-code design specs and implementation plans |
+
+## Key Guides
+
+| File | Description |
+| :--- | :--- |
+| [USER_GUIDE.md](USER_GUIDE.md) | End-user installation, CLI subcommands, and 6-workspace GUI setup manual |
+| [ACCEPTANCE_TESTING.md](ACCEPTANCE_TESTING.md) | Zero-PII acceptance testing scope, hybrid smoke suite, and execution guide |

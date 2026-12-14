@@ -14,7 +14,7 @@ from notebookbridge.extractors.html_cleaner import clean_html_to_markdown
 from notebookbridge.services.consolidation import ConsolidationService
 from notebookbridge.utils.diagnostics import sanitize_pii
 
-scenarios("../features/32_e2e_benchmarks.feature")
+scenarios("../features/e2e/e2e_benchmarks.feature")
 
 
 @pytest.fixture

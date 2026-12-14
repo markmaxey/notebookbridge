@@ -53,8 +53,8 @@ When the operator runs `notebookbridge test-health` or `notebookbridge auth`, th
 sequenceDiagram
     autonumber
     actor CLIUser as CLI User
-    participant CLI as notebookbridge CLI (cli/__init__.py)
-    participant Val as PreflightValidator (services/validation.py)
+    participant CLI as notebookbridge CLI
+    participant Val as PreflightValidator
     participant PW as PlaywrightNotebookLMGateway
     participant System as System / Chromium Profile
 
@@ -84,11 +84,11 @@ When consolidating raw source documents via `ConsolidationService`, documents ar
 sequenceDiagram
     autonumber
     actor CLIUser as CLI User
-    participant CLI as notebookbridge CLI (cli/__init__.py)
-    participant CS as ConsolidationService (services/consolidation.py)
-    participant Doc as SourceDocument (domain/models.py)
-    participant CSrc as ConsolidatedSource (domain/models.py)
-    participant Hash as ContentHash (domain/models.py)
+    participant CLI as notebookbridge CLI
+    participant CS as ConsolidationService
+    participant Doc as SourceDocument
+    participant CSrc as ConsolidatedSource
+    participant Hash as ContentHash
 
     CLIUser->>CLI: notebookbridge consolidate --source-file docs.json --max-words 500000
     CLI->>CLI: Load & deserialize docs.json into list[SourceDocument]
@@ -122,7 +122,7 @@ To prevent state file corruption during abrupt shutdowns or system crashes, `Ato
 sequenceDiagram
     autonumber
     participant Client as Service / CLI / GUI Coordinator
-    participant Repo as AtomicJsonStateRepository (adapters/atomic_json_state.py)
+    participant Repo as AtomicJsonStateRepository
     participant FS as Local File System
 
     Client->>Repo: save(ingestion_state)
@@ -152,8 +152,8 @@ sequenceDiagram
 sequenceDiagram
     autonumber
     actor User as CLI / GUI Launcher
-    participant Engine as SessionRecoveryEngine (services/session_recovery.py)
-    participant FS as Local File System (session_checkpoint.json)
+    participant Engine as SessionRecoveryEngine
+    participant FS as Local File System
     participant Pipeline as Batch Ingestion Pipeline
 
     User->>Engine: load_checkpoint()
@@ -186,7 +186,7 @@ sequenceDiagram
 sequenceDiagram
     autonumber
     participant Scraper as DynamicWebScraper
-    participant Policy as EthicalCrawlingPolicy (services/policy.py)
+    participant Policy as EthicalCrawlingPolicy
     participant Robot as RobotFileParser
     participant Target as External Web Server
 
@@ -224,7 +224,7 @@ sequenceDiagram
     participant App as NotebookBridgeUniversalApp
     participant Coord as PipelineCoordinator
     participant Hub as HardenedEventHub
-    participant Web as WebDashboard (WS /status & /api/v1/jobs/ingest)
+    participant Web as WebDashboard
 
     User->>WS: Click Action (Crawl / Prune / Sync / Studio)
     WS->>Coord: run_background_task(fn)

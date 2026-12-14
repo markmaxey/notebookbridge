@@ -10,7 +10,7 @@ from pytest_bdd import given, scenario, then, when
 if TYPE_CHECKING:
     from pathlib import Path
 
-FEATURE_FILE = "../../features/82b_smoke_fixtures_and_package_probes.feature"
+FEATURE_FILE = "../../features/e2e/smoke_fixtures_and_package_probes.feature"
 
 
 @pytest.fixture

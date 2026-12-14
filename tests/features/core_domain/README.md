@@ -1,0 +1,38 @@
+# Gherkin Features: `core_domain`
+
+Core domain models, state aggregates, consolidation, validation, crawl policy, CLI dispatcher, and atomic state store.
+
+## Table of Contents
+
+- [Traceability Diagram](#traceability-diagram)
+- [Feature & Step Binding Matrix](#feature--step-binding-matrix)
+
+## Traceability Diagram
+
+```mermaid
+flowchart LR
+    Dom["core_domain"]
+    Dom --> F0["atomic_state_store.feature"]
+    Dom --> F1["cli_dispatcher.feature"]
+    Dom --> F2["consolidation.feature"]
+    Dom --> F3["domain_models.feature"]
+    Dom --> F4["domain_state.feature"]
+    Dom --> F5["json_state.feature"]
+    Dom --> F6["policy.feature"]
+    Dom --> F7["validation.feature"]
+    Dom --> F8["zero_pii_config.feature"]
+```
+
+## Feature & Step Binding Matrix
+
+| Feature File | Feature Title | Scenarios | Capability / Feature | Bound Test Module(s) |
+| :--- | :--- | :---: | :--- | :--- |
+| [atomic_state_store.feature](atomic_state_store.feature) | Atomic File Persistence State Store | 6 | Capability 8 (8.1), Capability 8 (8.1) | [test_atomic_state_store.py](../../step_defs/core_domain/test_atomic_state_store.py) |
+| [cli_dispatcher.feature](cli_dispatcher.feature) | NotebookLM CLI Dispatcher | 8 | Capability 0 (0.2) | [test_cli_dispatcher.py](../../step_defs/core_domain/test_cli_dispatcher.py) |
+| [consolidation.feature](consolidation.feature) | Consolidation Domain Service | 7 | Capability 0 (0.1), Capability 0 (0.1) | [test_consolidation.py](../../step_defs/core_domain/test_consolidation.py) |
+| [domain_models.feature](domain_models.feature) | Core Domain Models & Value Objects | 5 | Capability 0 (0.2), Capability 0 (0.2) | [test_domain_models.py](../../step_defs/core_domain/test_domain_models.py) |
+| [domain_state.feature](domain_state.feature) | Ingestion State Tracking Aggregate | 2 | Capability 0 (0.1) | [test_domain_state.py](../../step_defs/core_domain/test_domain_state.py) |
+| [json_state.feature](json_state.feature) | Atomic State Store JSON Repository | 5 | Capability 0 (0.1), Capability 0 (0.1) | [test_json_state.py](../../step_defs/core_domain/test_json_state.py) |
+| [policy.feature](policy.feature) | Ethical Crawling & Rate Throttling Policy | 6 | Capability 0 (0.3), Capability 0 (0.3) | [test_policy.py](../../step_defs/core_domain/test_policy.py) |
+| [validation.feature](validation.feature) | Pre-Flight Health & PII Validator | 6 | Capability 0 (0.2), Capability 0 (0.2) | [test_validation.py](../../step_defs/core_domain/test_validation.py) |
+| [zero_pii_config.feature](zero_pii_config.feature) | Zero-PII Test Config Automator | 1 | Capability 11 (11.2), Capability 11 (11.2) | [test_zero_pii_config.py](../../step_defs/core_domain/test_zero_pii_config.py) |

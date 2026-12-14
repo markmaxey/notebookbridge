@@ -22,7 +22,7 @@ from notebookbridge.services.consolidation import ConsolidationService
 
 pytestmark = pytest.mark.batch_scale
 
-scenarios("../features/53_synthetic_batch_scale.feature")
+scenarios("../features/e2e/synthetic_batch_scale.feature")
 
 
 def _generate_synthetic_pdf_bytes(title: str, content_text: str) -> bytes:

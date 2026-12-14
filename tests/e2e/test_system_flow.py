@@ -31,7 +31,7 @@ from notebookbridge.services.validation import PreflightValidator
 from notebookbridge.utils.diagnostics import DiagnosticExporter
 from notebookbridge.utils.packaging import generate_pyinstaller_spec, get_build_options
 
-scenarios("../features/31_e2e_system_flow.feature")
+scenarios("../features/e2e/e2e_system_flow.feature")
 
 
 @pytest.fixture

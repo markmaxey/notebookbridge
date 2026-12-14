@@ -201,27 +201,27 @@ def audit_or_sync_versions(version: str, apply_fixes: bool = False) -> list[str]
             f"notebookbridge-{version}.tar.gz",
         ),
         (
-            ROOT_DIR / "tests" / "step_defs" / "test_82a_packaging_ci_version_bdd.py",
+            ROOT_DIR / "tests" / "step_defs" / "packaging_ci" / "test_packaging_ci_version_bdd.py",
             r'__version__\s*==\s*"[^"]+"',
             f'__version__ == "{version}"',
         ),
         (
-            ROOT_DIR / "tests" / "step_defs" / "test_82a_packaging_ci_version_bdd.py",
+            ROOT_DIR / "tests" / "step_defs" / "packaging_ci" / "test_packaging_ci_version_bdd.py",
             rf"synchronized to {SEMVER_INLINE_PATTERN}",
             f"synchronized to {version}",
         ),
         (
-            ROOT_DIR / "tests" / "features" / "82a_packaging_ci_version_bdd.feature",
+            ROOT_DIR / "tests" / "features" / "packaging_ci" / "packaging_ci_version_bdd.feature",
             rf"synchronized to {SEMVER_INLINE_PATTERN}",
             f"synchronized to {version}",
         ),
         (
-            ROOT_DIR / "tests" / "features" / "82a_packaging_ci_version_bdd.feature",
+            ROOT_DIR / "tests" / "features" / "packaging_ci" / "packaging_ci_version_bdd.feature",
             rf'synchronized version "{SEMVER_INLINE_PATTERN}"',
             f'synchronized version "{version}"',
         ),
         (
-            ROOT_DIR / "tests" / "features" / "34_web_dashboard.feature",
+            ROOT_DIR / "tests" / "features" / "monitoring_diagnostics" / "web_dashboard.feature",
             rf'version "{SEMVER_INLINE_PATTERN}"',
             f'version "{version}"',
         ),

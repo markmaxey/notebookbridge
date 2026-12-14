@@ -1,0 +1,13 @@
+# Browser GUI E2E Runners (`tests/e2e/gui/`)
+
+Tier 2 [Playwright](https://playwright.dev) Chromium E2E runners verifying the rendered [Flet](https://flet.dev) 6-workspace web shell and `WebDashboard` across desktop and mobile viewports.
+
+## Files
+
+| File | Description |
+| :--- | :--- |
+| [__init__.py](__init__.py) | Package marker |
+| [conftest.py](conftest.py) | Ephemeral server lifecycle, Playwright page fixtures, and viewport setup |
+| [flet_helpers.py](flet_helpers.py) | Shared Flutter Web semantics navigation and WebSocket-synced text input helpers |
+| [test_gui_full_matrix_e2e.py](test_gui_full_matrix_e2e.py) | Full 6-workspace E2E matrix bound to [bdd_compliance_cross_platform_gui_e2e.feature](../../features/packaging_ci/bdd_compliance_cross_platform_gui_e2e.feature) |
+| [test_gui_playwright_browser_e2e.py](test_gui_playwright_browser_e2e.py) | Browser E2E suite bound to [gui_playwright_browser_e2e.feature](../../features/e2e/gui_playwright_browser_e2e.feature) |

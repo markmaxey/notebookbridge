@@ -9,49 +9,20 @@ import pytest
 from pytest_bdd import given, parsers, scenario, then, when
 from scripts.verify_published_packages import verify_published_assets
 
-import notebookbridge
+from tests.e2e.smoke.probe_helpers import (
+    resolve_release_tag as _resolve_release_tag,
+)
+from tests.e2e.smoke.probe_helpers import (
+    run_published_packages_probe_live,
+    run_published_packages_probe_mock_mode,
+)
 
-FEATURE_FILE = "../../features/82b_smoke_fixtures_and_package_probes.feature"
+__all__ = [
+    "run_published_packages_probe_live",
+    "run_published_packages_probe_mock_mode",
+]
 
-
-def _resolve_release_tag() -> str:
-    return os.getenv("NOTEBOOKLM_RELEASE_TAG") or f"v{notebookbridge.__version__}"
-
-
-def run_published_packages_probe_mock_mode(
-    repo: str = "markmaxey/notebookbridge",
-) -> dict[str, Any]:
-    """Execute and assert published packages verification probe in mock mode."""
-    release_tag = _resolve_release_tag()
-    res = verify_published_assets(
-        repo=repo,
-        tag=release_tag,
-        mock_mode=True,
-    )
-    assert res["status"] == "ok"
-    assert res["tag"] == release_tag
-    assert len(res["assets"]) >= 4
-    for asset in res["assets"]:
-        assert asset["available"] is True
-    return res
-
-
-def run_published_packages_probe_live(repo: str = "markmaxey/notebookbridge") -> dict[str, Any]:
-    """Execute and assert opt-in live probe verifying published GitHub release assets."""
-    if not os.getenv("NOTEBOOKLM_CHECK_PUBLISHED") and not os.getenv("NOTEBOOKLM_LIVE_SMOKE"):
-        pytest.skip(
-            "Opt-in live published package probe skipped. Set NOTEBOOKLM_CHECK_PUBLISHED=true."
-        )
-
-    release_tag = _resolve_release_tag()
-    res = verify_published_assets(
-        repo=repo,
-        tag=release_tag,
-        mock_mode=False,
-    )
-    assert res["status"] == "ok", f"Release metadata query failed: {res.get('error')}"
-    assert len(res["assets"]) > 0, f"No assets found in release {release_tag}"
-    return res
+FEATURE_FILE = "../../features/e2e/smoke_fixtures_and_package_probes.feature"
 
 
 @pytest.fixture

@@ -1,0 +1,40 @@
+# Gherkin Features: `setup_presets`
+
+First-run setup wizard, HelpLinker, storage configuration, bookmarks, presets, virality sharing, and universal GUI shell.
+
+## Table of Contents
+
+- [Traceability Diagram](#traceability-diagram)
+- [Feature & Step Binding Matrix](#feature--step-binding-matrix)
+
+## Traceability Diagram
+
+```mermaid
+flowchart LR
+    Dom["setup_presets"]
+    Dom --> F0["bookmark_wizard.feature"]
+    Dom --> F1["config_overrides_manager.feature"]
+    Dom --> F2["gui_6workspace_web_dashboard.feature"]
+    Dom --> F3["gui_help_linker.feature"]
+    Dom --> F4["gui_setup_presets_vault.feature"]
+    Dom --> F5["gui_state_pipeline.feature"]
+    Dom --> F6["gui_storage_config.feature"]
+    Dom --> F7["gui_wizard.feature"]
+    Dom --> F8["presets_virality.feature"]
+    Dom --> F9["universal_cross_platform_gui.feature"]
+```
+
+## Feature & Step Binding Matrix
+
+| Feature File | Feature Title | Scenarios | Capability / Feature | Bound Test Module(s) |
+| :--- | :--- | :---: | :--- | :--- |
+| [bookmark_wizard.feature](bookmark_wizard.feature) | Layer 11.4 Visual Bookmark Importer & Setup Wizard | 3 | Capability 11 (11.4), Capability 11 (11.4) | [test_bookmark_wizard.py](../../step_defs/setup_presets/test_bookmark_wizard.py) |
+| [config_overrides_manager.feature](config_overrides_manager.feature) | 24.3 Universal Configuration Manager & Default Overrides Editor | 2 | Capability 24 (24.3), Capability 24 (24.3) | [test_config_overrides_manager.py](../../step_defs/setup_presets/test_config_overrides_manager.py) |
+| [gui_6workspace_web_dashboard.feature](gui_6workspace_web_dashboard.feature) | 25.1 Universal GUI 6-Workspace Shell and Live WebDashboard UI | 5 | Capability 25 (25.1), Capability 25 (25.1) | [test_gui_6workspace_web_dashboard.py](../../step_defs/setup_presets/test_gui_6workspace_web_dashboard.py) |
+| [gui_help_linker.feature](gui_help_linker.feature) | GUI Documentation & Help Linker | 3 | Capability 2 (2.4), Capability 2 (2.4) | [test_gui_help_linker.py](../../step_defs/setup_presets/test_gui_help_linker.py) |
+| [gui_setup_presets_vault.feature](gui_setup_presets_vault.feature) | 25.2 Setup, Bookmarks, Presets, Encrypted Vault & Multi-Account GUI Workspace | 6 | Capability 25 (25.2), Capability 25 (25.2) | [test_gui_setup_presets_vault.py](../../step_defs/setup_presets/test_gui_setup_presets_vault.py) |
+| [gui_state_pipeline.feature](gui_state_pipeline.feature) | 25.1a Shared GUI State, Error Translation, PipelineCoordinator, and 6-Workspace Builders | 9 | Capability 25 (25.1a) | [test_gui_state_pipeline.py](../../step_defs/setup_presets/test_gui_state_pipeline.py) |
+| [gui_storage_config.feature](gui_storage_config.feature) | Desktop GUI Configurable Storage Workspace | 3 | Capability 15 (15.1), Capability 15 (15.1) | [test_gui_storage_config.py](../../step_defs/setup_presets/test_gui_storage_config.py) |
+| [gui_wizard.feature](gui_wizard.feature) | Desktop GUI First-Run Setup Wizard | 3 | Capability 2 (2.3), Capability 2 (2.3) | [test_gui_wizard.py](../../step_defs/setup_presets/test_gui_wizard.py) |
+| [presets_virality.feature](presets_virality.feature) | NotebookBridge Presets Library & Virality Share Engine | 6 | Capability 11 (11.8), Capability 11 (11.8) | [test_presets_virality.py](../../step_defs/setup_presets/test_presets_virality.py) |
+| [universal_cross_platform_gui.feature](universal_cross_platform_gui.feature) | 24.1 Flet Universal Cross-Platform App & Adaptive Navigation Shell | 13 | Capability 24 (24.1), Capability 24 (24.1) | [test_universal_cross_platform_gui.py](../../step_defs/setup_presets/test_universal_cross_platform_gui.py) |

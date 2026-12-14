@@ -1,0 +1,200 @@
+"""Shared Playwright Flet Web semantics helpers for GUI E2E tests."""
+
+from __future__ import annotations
+
+import os
+import re
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from playwright.sync_api import expect
+
+if TYPE_CHECKING:
+    from playwright.sync_api import Locator, Page
+
+_SAMPLE_SOURCES_DIR = str(Path(__file__).resolve().parents[2] / "fixtures" / "sample_sources")
+
+_WORKSPACE_SIGNATURES: dict[str, str] = {
+    "Setup & Presets": "Setup Wizard",
+    "Sources & Discovery": "Source Checklist",
+    "Process & Targets": "Clean, Prune & Cluster",
+    "Audio Studio": "Studio Generator",
+    "Monitor & Extract": "Live Monitor & Tray",
+    "State, Settings & Diagnostics": "State Inspector",
+}
+
+_FLET_BOOT_TIMEOUT_MS = 60_000
+_UI_ACTION_TIMEOUT_MS = 30_000
+
+
+def _enable_flet_accessibility(page: Page, url: str, *, width: int, height: int) -> None:
+    """Open a Flet web URL at the requested viewport and activate Flutter semantics DOM."""
+    page.set_viewport_size({"width": width, "height": height})
+    page.goto(url, wait_until="domcontentloaded")
+    placeholder = page.locator("flt-semantics-placeholder")
+    placeholder.wait_for(state="attached", timeout=_FLET_BOOT_TIMEOUT_MS)
+    placeholder.evaluate("el => el.click()")
+    page.locator("flt-semantics").first.wait_for(state="attached", timeout=_FLET_BOOT_TIMEOUT_MS)
+
+
+def _semantic_by_text(page: Page, text: str) -> Locator:
+    """Locate a Flutter Web semantic node matching aria-label or child text."""
+    css_escaped = text.replace("\\", "\\\\").replace('"', '\\"')
+    return page.locator(f'flt-semantics[aria-label*="{css_escaped}"]').or_(
+        page.locator("flt-semantics", has_text=text)
+    )
+
+
+def _wait_for_drawer_closed(page: Page) -> None:
+    """Wait until the NavigationDrawer Dismiss scrim finishes closing."""
+    dismiss = page.locator('flt-semantics[role="button"]', has_text=re.compile(r"^Dismiss$"))
+    expect(dismiss).to_have_count(0, timeout=_UI_ACTION_TIMEOUT_MS)
+
+
+def _click_open_navigation(page: Page) -> None:
+    """Click the AppBar navigation drawer toggle button in Flutter Web."""
+    _wait_for_drawer_closed(page)
+    dismiss = page.locator('flt-semantics[role="button"]', has_text=re.compile(r"^Dismiss$"))
+    named_btn = page.get_by_role("button", name=re.compile(r"Open Navigation"))
+    if named_btn.count() > 0:
+        named_btn.first.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
+        named_btn.first.click()
+        dismiss.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
+        return
+
+    buttons = page.locator('flt-semantics[role="button"]')
+    button_count = buttons.count()
+    for idx in range(button_count):
+        btn = buttons.nth(idx)
+        described_by = btn.get_attribute("aria-describedby") or ""
+        for tooltip_id in described_by.split():
+            tooltip_el = page.locator(f'[id="{tooltip_id}"]')
+            if tooltip_el.count() > 0 and "Open Navigation" in (
+                tooltip_el.first.inner_text() or ""
+            ):
+                btn.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
+                btn.click()
+                dismiss.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
+                return
+
+    for idx in range(button_count):
+        btn = buttons.nth(idx)
+        box = btn.bounding_box()
+        if box is not None and box["y"] < 64 and box["x"] < 64 and box["width"] <= 64:
+            btn.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
+            btn.click()
+            dismiss.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
+            return
+
+    buttons.first.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
+    buttons.first.click()
+    dismiss.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
+
+
+def _click_flet_button(page: Page, label: str) -> None:
+    """Click a Flet button control in the Flutter Web semantics tree."""
+    btn = page.get_by_role("button", name=re.compile(re.escape(label))).first
+    btn.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
+    btn.click()
+
+
+def _click_flet_tab(page: Page, label: str) -> None:
+    """Select a Flet TabBar tab in the Flutter Web semantics tree."""
+    tab = page.get_by_role("tab", name=re.compile(re.escape(label))).first
+    tab.wait_for(state="attached", timeout=_UI_ACTION_TIMEOUT_MS)
+    viewport = page.viewport_size or {"width": 1280, "height": 800}
+    box = tab.bounding_box()
+    in_viewport = (
+        box is not None
+        and box["width"] > 0
+        and box["height"] > 0
+        and 0 <= box["x"] + box["width"] / 2 <= viewport["width"]
+        and 0 <= box["y"] + box["height"] / 2 <= viewport["height"]
+    )
+    if in_viewport:
+        tab.click()
+    else:
+        tab.evaluate("el => el.click()")
+    expect(tab).to_have_attribute("aria-selected", "true", timeout=_UI_ACTION_TIMEOUT_MS)
+    page.wait_for_timeout(350)
+
+
+def _path_to_regex(val: str) -> re.Pattern[str]:
+    parts = [p for p in re.split(r"[/\\]+", val) if p]
+    escaped_parts = [re.escape(p) for p in parts]
+    pattern_str = r"[/\\]+".join(escaped_parts)
+    if val.startswith(("/", "\\")):
+        pattern_str = r"[/\\]+" + pattern_str
+    flags = re.IGNORECASE if os.name == "nt" else 0
+    return re.compile(f"^{pattern_str}$", flags)
+
+
+def _value_matches_expected(actual: str, expected: str) -> bool:
+    if "/" in expected or "\\" in expected:
+        return bool(_path_to_regex(expected).match(actual))
+    return actual == expected
+
+
+def _ws_frame_contains_value(frames: list[bytes], expected: str) -> bool:
+    if not expected:
+        return True
+    candidates = {expected.encode("utf-8")}
+    if "\\" in expected:
+        candidates.add(expected.replace("\\", "/").encode("utf-8"))
+    return any(needle in frame for frame in frames for needle in candidates)
+
+
+def _fill_flet_textfield(page: Page, label: str, value: str) -> None:
+    """Fill a Flet TextField via real Chromium input and wait for Flet WebSocket sync."""
+    field = page.get_by_label(re.compile(re.escape(label))).first
+    field.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
+    ws_sent: list[bytes] | None = getattr(page, "_flet_ws_sent_frames", None)
+
+    last_dom_value = ""
+    last_ws_count = 0
+    for _attempt in range(3):
+        field.click()
+        expect(field).to_be_focused(timeout=_UI_ACTION_TIMEOUT_MS)
+        page.evaluate(
+            "() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
+        )
+        page.wait_for_timeout(120)
+
+        page.keyboard.press("ControlOrMeta+a")
+        page.keyboard.press("Backspace")
+        page.wait_for_timeout(80)
+        if field.input_value():
+            field.evaluate("el => el.select()")
+            page.keyboard.press("Backspace")
+            page.wait_for_timeout(80)
+
+        start_idx = len(ws_sent) if ws_sent is not None else 0
+        if value:
+            page.keyboard.insert_text(value)
+
+        synced = False
+        for _ in range(50):
+            last_dom_value = field.input_value()
+            dom_ok = _value_matches_expected(last_dom_value, value)
+            if ws_sent is not None:
+                recent = ws_sent[start_idx:]
+                last_ws_count = len(recent)
+                ws_ok = _ws_frame_contains_value(recent, value)
+            else:
+                ws_ok = True
+            if dom_ok and ws_ok:
+                synced = True
+                break
+            page.wait_for_timeout(60)
+
+        if synced:
+            page.wait_for_timeout(150)
+            last_dom_value = field.input_value()
+            if _value_matches_expected(last_dom_value, value):
+                return
+
+    msg = (
+        f"Failed to sync Flet TextField {label!r} to {value!r} after 3 attempts; "
+        f"last_dom_value={last_dom_value!r}, recent_ws_frames={last_ws_count}"
+    )
+    raise AssertionError(msg)

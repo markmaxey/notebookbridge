@@ -1,0 +1,68 @@
+# Gherkin Features: `processing_targets`
+
+Boilerplate scrubbing, deduplication, bundling, pruning, compaction, clustering, Playwright gateway, and TargetProvider contracts.
+
+## Table of Contents
+
+- [Traceability Diagram](#traceability-diagram)
+- [Feature & Step Binding Matrix](#feature--step-binding-matrix)
+
+## Traceability Diagram
+
+```mermaid
+flowchart LR
+    Dom["processing_targets"]
+    Dom --> F0["boilerplate_filter.feature"]
+    Dom --> F1["bundle_optimizer.feature"]
+    Dom --> F2["consolidation_modes.feature"]
+    Dom --> F3["deduplication_service.feature"]
+    Dom --> F4["external_interface_insulation.feature"]
+    Dom --> F5["gateway_protocol.feature"]
+    Dom --> F6["gui_processing_targets.feature"]
+    Dom --> F7["local_notebook_source_extractor.feature"]
+    Dom --> F8["multi_backend_contracts.feature"]
+    Dom --> F9["non_notebooklm_contract_mocks.feature"]
+    Dom --> F10["notebook_compaction.feature"]
+    Dom --> F11["notebook_consolidation.feature"]
+    Dom --> F12["obsidian_exporter.feature"]
+    Dom --> F13["parallel_extraction_engine.feature"]
+    Dom --> F14["payload_cache_index.feature"]
+    Dom --> F15["playwright_gateway.feature"]
+    Dom --> F16["pruning_content_loss_guardrail.feature"]
+    Dom --> F17["pruning_service.feature"]
+    Dom --> F18["resource_metadata_retention.feature"]
+    Dom --> F19["resource_recommender.feature"]
+    Dom --> F20["semantic_clustering.feature"]
+    Dom --> F21["streaming_compaction_pipeline.feature"]
+    Dom --> F22["target_engine.feature"]
+    Dom --> F23["target_provider_domain.feature"]
+```
+
+## Feature & Step Binding Matrix
+
+| Feature File | Feature Title | Scenarios | Capability / Feature | Bound Test Module(s) |
+| :--- | :--- | :---: | :--- | :--- |
+| [boilerplate_filter.feature](boilerplate_filter.feature) | Automated Web Boilerplate & Noise Scrubber | 1 | Capability 9 (9.1), Capability 9 (9.1) | [test_boilerplate_filter.py](../../step_defs/processing_targets/test_boilerplate_filter.py) |
+| [bundle_optimizer.feature](bundle_optimizer.feature) | Smart Notebook Bundle & Capacity Optimizer | 3 | Capability 9 (9.3), Capability 9 (9.3) | [test_bundle_optimizer.py](../../step_defs/processing_targets/test_bundle_optimizer.py) |
+| [consolidation_modes.feature](consolidation_modes.feature) | Multi-Mode Consolidation Engine | 3 | Capability 11 (11.3), Capability 11 (11.3) | [test_consolidation_modes.py](../../step_defs/processing_targets/test_consolidation_modes.py) |
+| [deduplication_service.feature](deduplication_service.feature) | Cross-Run Source Content Deduplication | 3 | Capability 9 (9.2), Capability 9 (9.2) | [test_deduplication_service.py](../../step_defs/processing_targets/test_deduplication_service.py) |
+| [external_interface_insulation.feature](external_interface_insulation.feature) | 60.1 External Interface Insulation, Dynamic Fallback Selectors & Automated Probe Monitoring | 3 | Capability 20 (20.5), Capability 20 (20.5) | [test_external_interface_insulation.py](../../step_defs/processing_targets/test_external_interface_insulation.py) |
+| [gateway_protocol.feature](gateway_protocol.feature) | NotebookLM Gateway Protocol Definition | 1 | Capability 1 (1.2), Capability 1 (1.2) | [test_gateway_protocol.py](../../step_defs/processing_targets/test_gateway_protocol.py) |
+| [gui_processing_targets.feature](gui_processing_targets.feature) | 25.4 Processing, Consolidation, Compaction & Multi-Target GUI Workspace | 5 | Capability 25 (25.4), Capability 25 (25.4) | [test_gui_processing_targets.py](../../step_defs/processing_targets/test_gui_processing_targets.py) |
+| [local_notebook_source_extractor.feature](local_notebook_source_extractor.feature) | 58.1 Local Notebook Source Extractor & Offline Compaction Exporter | 3 | Capability 20 (20.3), Capability 20 (20.3) | [test_local_notebook_source_extractor.py](../../step_defs/processing_targets/test_local_notebook_source_extractor.py) |
+| [multi_backend_contracts.feature](multi_backend_contracts.feature) | Multi-Backend Gateway Offline Contract Test Suite | 3 | Capability 19 (19.2), Capability 19 (19.2) | [test_multi_backend_contracts.py](../../step_defs/processing_targets/test_multi_backend_contracts.py) |
+| [non_notebooklm_contract_mocks.feature](non_notebooklm_contract_mocks.feature) | 59.1 Non-NotebookLM Multi-Backend Test Suite & Contract Mock Engine | 3 | Capability 20 (20.4), Capability 20 (20.4) | [test_non_notebooklm_contract_mocks.py](../../step_defs/processing_targets/test_non_notebooklm_contract_mocks.py) |
+| [notebook_compaction.feature](notebook_compaction.feature) | 16.3 Single-Notebook Resource Compaction Engine | 4 | Capability 16 (16.3), Capability 16 (16.3) | [test_notebook_compaction.py](../../step_defs/processing_targets/test_notebook_compaction.py) |
+| [notebook_consolidation.feature](notebook_consolidation.feature) | 16.1 Multi-Notebook Consolidation & Compaction | 4 | Capability 16 (16.1), Capability 16 (16.1) | [test_notebook_consolidation.py](../../step_defs/processing_targets/test_notebook_consolidation.py) |
+| [obsidian_exporter.feature](obsidian_exporter.feature) | Obsidian Vault Compatible Exporter | 4 | Capability 2 (2.2), Capability 2 (2.2) | [test_obsidian_exporter.py](../../step_defs/processing_targets/test_obsidian_exporter.py) |
+| [parallel_extraction_engine.feature](parallel_extraction_engine.feature) | 21.1 Parallel Worker Pool & Async Extraction Engine | 3 | Capability 21 (21.1), Capability 21 (21.1) | [test_parallel_extraction_engine.py](../../step_defs/processing_targets/test_parallel_extraction_engine.py) |
+| [payload_cache_index.feature](payload_cache_index.feature) | 21.2 Content-Addressed Payload Cache & Fast In-Memory Digest Index | 4 | Capability 21 (21.2), Capability 21 (21.2) | [test_payload_cache_index.py](../../step_defs/processing_targets/test_payload_cache_index.py) |
+| [playwright_gateway.feature](playwright_gateway.feature) | Playwright NotebookLM Gateway Adapter | 3 | Capability 1 (1.2), Capability 1 (1.2) | [test_playwright_gateway.py](../../step_defs/processing_targets/test_playwright_gateway.py) |
+| [pruning_content_loss_guardrail.feature](pruning_content_loss_guardrail.feature) | 56.1 Pruning Content Loss Guardrail & Key Fact Preservation Engine | 3 | Capability 20 (20.1), Capability 20 (20.1) | [test_pruning_content_loss_guardrail.py](../../step_defs/processing_targets/test_pruning_content_loss_guardrail.py) |
+| [pruning_service.feature](pruning_service.feature) | 12.5 Source Pruning and Automatic Bundle Compaction Engine | 7 | Capability 12 (12.5), Capability 12 (12.5) | [test_pruning_service.py](../../step_defs/processing_targets/test_pruning_service.py) |
+| [resource_metadata_retention.feature](resource_metadata_retention.feature) | Enriched Resource Metadata Retention & Header Injection | 6 | Capability 15 (15.5), Capability 15 (15.5) | [test_resource_metadata_retention.py](../../step_defs/processing_targets/test_resource_metadata_retention.py) |
+| [resource_recommender.feature](resource_recommender.feature) | 16.2 Description & Context-Based Resource Recommender | 4 | Capability 16 (16.2), Capability 16 (16.2) | [test_resource_recommender.py](../../step_defs/processing_targets/test_resource_recommender.py) |
+| [semantic_clustering.feature](semantic_clustering.feature) | Semantic Topic Clustering Pipeline | 5 | Capability 12 (12.2), Capability 12 (12.2) | [test_semantic_clustering.py](../../step_defs/processing_targets/test_semantic_clustering.py) |
+| [streaming_compaction_pipeline.feature](streaming_compaction_pipeline.feature) | 21.3 Streaming Buffer & Zero-Copy Compaction Pipeline | 2 | Capability 21 (21.3), Capability 21 (21.3) | [test_streaming_compaction_pipeline.py](../../step_defs/processing_targets/test_streaming_compaction_pipeline.py) |
+| [target_engine.feature](target_engine.feature) | Target Engine and Registry | 4 | Capability 11 (11.1), Capability 11 (11.1) | [test_target_engine.py](../../step_defs/processing_targets/test_target_engine.py) |
+| [target_provider_domain.feature](target_provider_domain.feature) | TargetProvider Domain Protocol | 1 | Capability 11 (11.1), Capability 11 (11.1) | [test_target_provider_domain.py](../../step_defs/processing_targets/test_target_provider_domain.py) |

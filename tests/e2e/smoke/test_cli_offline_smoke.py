@@ -17,7 +17,7 @@ from notebookbridge.services.consolidation import ConsolidationService
 
 @pytest.mark.smoke
 @scenario(
-    "../../features/51_hybrid_smoke_suite.feature",
+    "../../features/e2e/hybrid_smoke_suite.feature",
     "Execute offline CLI smoke suite across nominal, edge, and exceptional input matrix",
 )
 def test_offline_cli_smoke_suite() -> None:
