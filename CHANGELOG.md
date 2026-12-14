@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.4.1] - 2026-12-14
+
+### Fixed & Added
+- **Nightly MacBook Pro / macOS CI, Cross-Platform Linux Parity & Deterministic E2E Hardening (Capability 28)**:
+  - **Nightly MacBook Pro / macOS CI & Release Arch Alignment (Feature 28.1):** Added `.github/workflows/ci_macos_nightly.yml` running daily at `07:00 UTC` (plus `workflow_dispatch`) across `[macos-latest, macos-15-intel]` with `fail-fast: false`, zero `continue-on-error`, failure diagnostics upload, strict `CISecurityGate`, and PyInstaller `--help` smoke verification; updated `.github/workflows/release.yml` (`build-macos-executable`) to emit `notebookbridge-macos-arm64` (`macos-latest`) and `notebookbridge-macos-x86_64` (`macos-15-intel`) cleanly via per-matrix artifact names.
+  - **Deterministic Flet Web Session Isolation & Wait Hardening (Feature 28.2):** Added `build_web_session_entrypoint()` in `src/notebookbridge/gui/universal_app.py` so `run_universal_app(web=True)` isolates `NotebookBridgeUniversalApp` and `PipelineCoordinator` per WebSocket client session; hardened `tests/e2e/gui/` (`conftest.py`, `test_80`, `test_82`) with condition-based Flutter TabBarView bounding-box settle waits and explicit active-tab activation; normalized `.resolve()` in `test_74a` and replaced fixed sleeps/timeouts with condition-based waits (`threading.Event`, `httpx.TransportError` shutdown checks) passing `-p randomly --count=5`.
+  - **Cross-Platform Linux Parity & Multi-Viewport Sweeps (Feature 28.3):** Added `mp_start_method` (`spawn`) validation and `mp_context` support to `ParallelExtractor`; normalized `.resolve()` across `test_75`, `test_77`, `test_79`, and `test_81`; added `/private/var` symlink parity simulation and mocked `darwin`/`win32` BDD coverage (`tests/features/92_cross_platform_linux_parity.feature`); and added desktop (`1280x800`, `1440x900`) and mobile (`375x667`, `390x844`, `412x915`) Playwright overflow-free viewport sweeps (`tests/e2e/gui/test_92_gui_viewport_sweep_e2e.py`).
+
 ## [3.4.0] - 2026-12-13
 
 ### Added
