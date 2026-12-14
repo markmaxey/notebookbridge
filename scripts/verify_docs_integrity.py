@@ -829,7 +829,7 @@ def main() -> int:
         )
     elif report.passed:
         print(
-            f"✅ Documentation & Gherkin integrity checks passed "
+            f"[OK] Documentation & Gherkin integrity checks passed "
             f"({report.checked_dirs} dirs, {report.checked_docs} docs, "
             f"{report.checked_features} features)."
         )
