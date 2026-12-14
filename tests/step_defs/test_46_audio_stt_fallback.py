@@ -150,6 +150,7 @@ def when_attempting_audio_download_fallback(context: dict[str, Any]) -> None:
         process_audio_fallback(
             media_url=context["media_url"],
             downloads_dir=context["downloads_dir"],
+            stt_engine=MockSTTEngine(),
             downloader=mock_downloader,
         )
     except MediaExtractionError as exc:

@@ -1,11 +1,13 @@
 import hashlib
+import importlib
+import inspect
 import logging
 import pathlib
 import urllib.parse
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol, runtime_checkable
 
 from notebookbridge.domain.audio_studio import (
     AudioDownloadArtifact,
@@ -33,6 +35,106 @@ class AudioFallbackResult:
 
     def __getitem__(self, item: str) -> object:
         return getattr(self, item)
+
+
+@runtime_checkable
+class STTEngineProtocol(Protocol):
+    """Protocol for pluggable local speech-to-text transcription engines."""
+
+    def transcribe(self, audio_path: str) -> str | dict[str, Any]: ...
+
+
+@runtime_checkable
+class MediaPassthroughGatewayProtocol(Protocol):
+    """Protocol for gateways supporting NotebookLM native media transcription passthrough."""
+
+    def upload_media_source(self, notebook_id: str, media_url: str, *, title: str = "") -> str: ...
+
+
+class _WhisperModelProtocol(Protocol):
+    """Structural protocol for faster-whisper WhisperModel instances."""
+
+    def transcribe(self, audio_path: str) -> tuple[Iterable[object], object] | Iterable[object]: ...
+
+
+class FasterWhisperSTTEngine:
+    """$0.00 local speech-to-text engine backed by lazy-loaded faster-whisper."""
+
+    def __init__(
+        self,
+        model_size: str = "base",
+        device: str = "cpu",
+        compute_type: str = "int8",
+        model_factory: Callable[..., Any] | None = None,
+    ) -> None:
+        self.model_size = model_size
+        self.device = device
+        self.compute_type = compute_type
+        self.model_factory = model_factory
+        self._model: _WhisperModelProtocol | None = None
+
+    def is_available(self) -> bool:
+        """Return True if a model factory is injected or faster_whisper can be imported."""
+        if self.model_factory is not None:
+            return True
+        try:
+            importlib.import_module("faster_whisper")
+        except ImportError:
+            return False
+        return True
+
+    def _get_model(self) -> _WhisperModelProtocol:
+        if self._model is not None:
+            return self._model
+        if self.model_factory is not None:
+            sig = inspect.signature(self.model_factory)
+            if not sig.parameters:
+                self._model = self.model_factory()
+            else:
+                self._model = self.model_factory(
+                    self.model_size,
+                    device=self.device,
+                    compute_type=self.compute_type,
+                )
+            return self._model
+
+        try:
+            module = importlib.import_module("faster_whisper")
+        except ImportError as exc:
+            msg = (
+                "Local STT requires optional 'faster-whisper'. "
+                "Install it with `uv sync --extra stt`."
+            )
+            raise MediaExtractionError(msg) from exc
+
+        whisper_cls = getattr(module, "WhisperModel", None)
+        if whisper_cls is None:
+            msg = "Imported 'faster_whisper' module does not expose WhisperModel."
+            raise MediaExtractionError(msg)
+
+        self._model = whisper_cls(
+            self.model_size,
+            device=self.device,
+            compute_type=self.compute_type,
+        )
+        return self._model
+
+    def transcribe(self, audio_path: str) -> str:
+        """Transcribe an audio file locally using faster-whisper segments."""
+        model = self._get_model()
+        result = model.transcribe(audio_path)
+        if isinstance(result, tuple):
+            if not result:
+                return ""
+            segments_obj = result[0]
+            if not isinstance(segments_obj, Iterable):
+                msg = "Whisper model returned non-iterable segments."
+                raise MediaExtractionError(msg)
+            segments: Iterable[object] = segments_obj
+        else:
+            segments = result
+        parts = [text for seg in segments if (text := str(getattr(seg, "text", seg)).strip())]
+        return " ".join(parts).strip()
 
 
 class AudioDownloadGatewayProtocol(Protocol):
@@ -124,36 +226,65 @@ class AudioSTTFallbackPipeline:
                 logger.exception(err_msg)
                 raise MediaExtractionError(err_msg) from exc
 
-    def _transcribe(self, audio_path: pathlib.Path, engine: object | None) -> str:
-        try:
-            if engine is not None:
-                if hasattr(engine, "transcribe") and callable(engine.transcribe):
-                    res = engine.transcribe(str(audio_path))
-                elif callable(engine):
-                    res = engine(str(audio_path))
-                else:
-                    res = f"[STT Transcript for {audio_path.name}]"
-            else:
-                res = f"[Local STT transcript for {audio_path.name}]"
+    def _resolve_stt_engine(self, stt_engine: object | None) -> object | None:
+        if stt_engine is not None:
+            return stt_engine
+        if self.stt_engine is not None:
+            return self.stt_engine
+        local_engine = FasterWhisperSTTEngine()
+        if local_engine.is_available():
+            return local_engine
+        return None
 
-            if isinstance(res, dict):
-                return str(res.get("text", res))
-            return str(res)
+    def _transcribe(self, audio_path: pathlib.Path, engine: object | None) -> str:
+        if engine is None:
+            msg = (
+                "No local STT engine (install 'faster-whisper') and no "
+                "NotebookLM passthrough gateway configured."
+            )
+            raise MediaExtractionError(msg)
+
+        transcribe_fn = getattr(engine, "transcribe", None)
+        if callable(transcribe_fn):
+            runner = transcribe_fn
+        elif callable(engine):
+            runner = engine
+        else:
+            msg = (
+                f"Provided STT engine {type(engine).__name__} is not callable "
+                "and does not implement transcribe()."
+            )
+            raise MediaExtractionError(msg)
+
+        try:
+            res = runner(str(audio_path))
+        except MediaExtractionError:
+            raise
         except Exception as exc:
             err_msg = f"STT transcription failed for audio '{audio_path}': {exc}"
             logger.exception(err_msg)
             raise MediaExtractionError(err_msg) from exc
 
-    def process_audio_fallback(
+        if isinstance(res, dict):
+            return str(res.get("text", res))
+        return str(res)
+
+    def process_audio_fallback(  # noqa: PLR0913
         self,
         media_url: str,
         downloads_dir: str | pathlib.Path,
         stt_engine: object | None = None,
+        *,
+        allow_local_stt: bool = True,
+        passthrough_gateway: MediaPassthroughGatewayProtocol | None = None,
+        notebook_id: str = "default",
     ) -> AudioFallbackResult:
-        """Download audio file to downloads_dir and generate transcript via local STT.
+        """Download audio to downloads_dir and generate transcript via local STT or passthrough.
 
         Reuses cached transcript if transcript file already exists in downloads_dir.
-        Logs failure details and raises MediaExtractionError if media is unaccessible.
+        Delegates to passthrough_gateway before downloading audio when local STT is disabled or
+        unavailable. Raises MediaExtractionError if media is unaccessible or neither local STT
+        nor NotebookLM passthrough is configured.
         """
         target_dir = pathlib.Path(downloads_dir).resolve()
         target_dir.mkdir(parents=True, exist_ok=True)
@@ -171,28 +302,68 @@ class AudioSTTFallbackPipeline:
                 status="success",
             )
 
-        self._download_audio(media_url, audio_path)
+        engine = self._resolve_stt_engine(stt_engine) if allow_local_stt else None
+        if engine is not None:
+            self._download_audio(media_url, audio_path)
 
-        engine = stt_engine if stt_engine is not None else self.stt_engine
-        transcript_text = self._transcribe(audio_path, engine)
-        transcript_path.write_text(transcript_text, encoding="utf-8")
-        logger.info("Generated STT transcript for %s at %s", media_url, transcript_path)
+            transcript_text = self._transcribe(audio_path, engine)
+            transcript_path.write_text(transcript_text, encoding="utf-8")
+            logger.info("Generated STT transcript for %s at %s", media_url, transcript_path)
 
-        return AudioFallbackResult(
-            audio_path=str(audio_path),
-            transcript_path=str(transcript_path),
-            transcript=transcript_text,
-            cached=False,
-            status="success",
+            return AudioFallbackResult(
+                audio_path=str(audio_path),
+                transcript_path=str(transcript_path),
+                transcript=transcript_text,
+                cached=False,
+                status="success",
+            )
+
+        upload_media_fn = getattr(passthrough_gateway, "upload_media_source", None)
+        if passthrough_gateway is not None and callable(upload_media_fn):
+            remote_id = str(upload_media_fn(notebook_id, media_url))
+            logger.info(
+                "Delegated %s to NotebookLM native media transcription (%s)",
+                media_url,
+                remote_id,
+            )
+            return AudioFallbackResult(
+                audio_path="",
+                transcript_path="",
+                transcript=(
+                    f"[Delegated to NotebookLM native media transcription ({remote_id}): "
+                    f"{media_url}]"
+                ),
+                cached=False,
+                status="passthrough_notebooklm",
+            )
+
+        msg = (
+            "No local STT engine (install 'faster-whisper') and no "
+            "NotebookLM passthrough gateway configured."
         )
+        raise MediaExtractionError(msg)
 
 
-def process_audio_fallback(
+def process_audio_fallback(  # noqa: PLR0913
     media_url: str,
     downloads_dir: str | pathlib.Path,
     stt_engine: object | None = None,
     downloader: Callable[[str, pathlib.Path], None] | None = None,
+    *,
+    allow_local_stt: bool = True,
+    passthrough_gateway: MediaPassthroughGatewayProtocol | None = None,
+    notebook_id: str = "default",
 ) -> AudioFallbackResult:
-    """Download audio to downloads_dir and generate transcript using local STT fallback."""
-    pipeline = AudioSTTFallbackPipeline(stt_engine=stt_engine, downloader=downloader)
-    return pipeline.process_audio_fallback(media_url, downloads_dir, stt_engine=stt_engine)
+    """Download audio to downloads_dir and generate transcript using local STT or passthrough."""
+    pipeline = AudioSTTFallbackPipeline(
+        stt_engine=stt_engine if allow_local_stt else None,
+        downloader=downloader,
+    )
+    return pipeline.process_audio_fallback(
+        media_url,
+        downloads_dir,
+        stt_engine=stt_engine,
+        allow_local_stt=allow_local_stt,
+        passthrough_gateway=passthrough_gateway,
+        notebook_id=notebook_id,
+    )

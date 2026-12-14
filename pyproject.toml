@@ -30,6 +30,9 @@ dependencies = [
     "websockets>=17.4",
 ]
 
+[project.optional-dependencies]
+stt = ["faster-whisper>=1.1.0"]
+
 [project.scripts]
 notebookbridge = "notebookbridge.cli:main"
 notebookbridge-gui = "notebookbridge.gui.universal_app:run_universal_app"

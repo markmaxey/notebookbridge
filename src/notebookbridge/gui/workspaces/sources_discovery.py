@@ -102,6 +102,7 @@ class _MediaParams:
     title_pattern: str | None
     stt_enabled: bool
     downloads_dir: Path
+    passthrough_enabled: bool = False
 
 
 @dataclass(frozen=True)
@@ -134,6 +135,7 @@ class _MediaForm:
     max_items: ft.TextField
     title_pattern: ft.TextField
     stt_enabled: ft.Checkbox
+    passthrough_enabled: ft.Checkbox
     status_text: ft.Text
 
 
@@ -173,6 +175,7 @@ class SourcesDiscoveryWorkspace(BaseWorkspace):
         self._max_media_items: str = "5"
         self._title_pattern: str = ""
         self._stt_enabled: bool = True
+        self._passthrough_enabled: bool = False
         self._topic_value: str = ""
         self._max_recs: str = "5"
         self._min_relevance: str = "0.6"
@@ -966,10 +969,15 @@ class SourcesDiscoveryWorkspace(BaseWorkspace):
         needs_stt = not resolved_transcript or resolved_transcript.startswith(
             ("[Transcript unavailable", "[Vimeo captions unavailable")
         )
-        if needs_stt and params.stt_enabled and media_url:
+        if (params.stt_enabled or params.passthrough_enabled) and needs_stt and media_url:
+            passthrough_gateway = (
+                getattr(self.app, "_target_gateway", None) if params.passthrough_enabled else None
+            )
             fallback_res = stt_pipeline.process_audio_fallback(
                 media_url,
                 params.downloads_dir,
+                allow_local_stt=params.stt_enabled,
+                passthrough_gateway=passthrough_gateway,
             )
             resolved_transcript = fallback_res.transcript
 
@@ -989,7 +997,7 @@ class SourcesDiscoveryWorkspace(BaseWorkspace):
             title_pattern=params.title_pattern,
         )
         stt_pipeline = AudioSTTFallbackPipeline(
-            stt_engine=getattr(self.app, "_stt_engine", None),
+            stt_engine=(getattr(self.app, "_stt_engine", None) if params.stt_enabled else None),
             downloader=getattr(self.app, "_audio_downloader", None),
         )
 
@@ -1117,6 +1125,7 @@ class SourcesDiscoveryWorkspace(BaseWorkspace):
             title_pattern=pattern_str,
             stt_enabled=bool(form.stt_enabled.value),
             downloads_dir=self.state.downloads_dir,
+            passthrough_enabled=bool(form.passthrough_enabled.value),
         )
 
         def _on_complete(docs: list[SourceDocument]) -> None:
@@ -1300,6 +1309,11 @@ class SourcesDiscoveryWorkspace(BaseWorkspace):
             value=self._stt_enabled,
             on_change=lambda e: setattr(self, "_stt_enabled", bool(e.control.value)),
         )
+        passthrough_checkbox = ft.Checkbox(
+            label="NotebookLM Native Media Passthrough",
+            value=self._passthrough_enabled,
+            on_change=lambda e: setattr(self, "_passthrough_enabled", bool(e.control.value)),
+        )
 
         topic_field = ft.TextField(
             label="Recommender Topic Prompt",
@@ -1323,6 +1337,7 @@ class SourcesDiscoveryWorkspace(BaseWorkspace):
             max_items=max_items_field,
             title_pattern=title_pattern_field,
             stt_enabled=stt_checkbox,
+            passthrough_enabled=passthrough_checkbox,
             status_text=media_status,
         )
 
@@ -1332,6 +1347,7 @@ class SourcesDiscoveryWorkspace(BaseWorkspace):
                 platform_dd,
                 ft.Row(controls=[max_items_field, title_pattern_field], spacing=10),
                 stt_checkbox,
+                passthrough_checkbox,
                 ft.FilledButton(
                     "Expand & Extract Media",
                     icon=ft.Icons.AUDIO_FILE,

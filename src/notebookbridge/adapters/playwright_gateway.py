@@ -69,6 +69,12 @@ SELECTOR_FALLBACKS: dict[str, tuple[str, ...]] = {
         "button[aria-label*='Download']",
         "button:has-text('Download')",
     ),
+    "upload_media": (
+        "input[placeholder*='YouTube']",
+        "input[aria-label*='Paste URL']",
+        "button:has-text('YouTube')",
+        "button:has-text('Website')",
+    ),
 }
 
 
@@ -248,6 +254,25 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway):
             self._resolve_selector(page, "upload_source")
         doc_hash = hashlib.sha256(document.id.encode("utf-8")).hexdigest()[:12]
         return f"src_{doc_hash}"
+
+    def upload_media_source(self, notebook_id: str, media_url: str, *, title: str = "") -> str:
+        """Delegate a media URL to NotebookLM native media transcription/ingestion."""
+        _ = title
+        page: Any = self._get_page()
+        if hasattr(page, "locator"):
+            selector, loc = self._resolve_selector(page, "upload_media")
+            if selector.startswith("button") and hasattr(loc, "click"):
+                loc.click()
+            elif hasattr(loc, "fill"):
+                try:
+                    loc.fill(media_url)
+                except AttributeError:
+                    if hasattr(loc, "click"):
+                        loc.click()
+            elif hasattr(loc, "click"):
+                loc.click()
+        media_hash = hashlib.sha256(f"{notebook_id}:{media_url}".encode()).hexdigest()[:12]
+        return f"media_{media_hash}"
 
     def delete_source(self, notebook_id: str, remote_source_id: str) -> bool:
         """Delete a remote source document from a notebook."""
