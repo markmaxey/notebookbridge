@@ -43,7 +43,7 @@ jobs:
       - name: Run Type Checker (ty)
         run: uv run ty check src
       - name: Run Pytest Test Suite
-        run: uv run pytest -v --tb=short -rA
+        run: uv run pytest -vv --tb=long -rA
       - name: Upload Test Results Artifact
         if: failure()
         uses: actions/upload-artifact@v4
