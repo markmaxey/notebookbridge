@@ -124,6 +124,8 @@ class FasterWhisperSTTEngine:
         model = self._get_model()
         result = model.transcribe(audio_path)
         if isinstance(result, tuple):
+            if not result:
+                return ""
             segments_obj = result[0]
             if not isinstance(segments_obj, Iterable):
                 msg = "Whisper model returned non-iterable segments."
@@ -131,11 +133,7 @@ class FasterWhisperSTTEngine:
             segments: Iterable[object] = segments_obj
         else:
             segments = result
-        parts = [
-            str(getattr(seg, "text", seg)).strip()
-            for seg in segments
-            if str(getattr(seg, "text", seg)).strip()
-        ]
+        parts = [text for seg in segments if (text := str(getattr(seg, "text", seg)).strip())]
         return " ".join(parts).strip()
 
 
@@ -271,21 +269,22 @@ class AudioSTTFallbackPipeline:
             return str(res.get("text", res))
         return str(res)
 
-    def process_audio_fallback(
+    def process_audio_fallback(  # noqa: PLR0913
         self,
         media_url: str,
         downloads_dir: str | pathlib.Path,
         stt_engine: object | None = None,
         *,
+        allow_local_stt: bool = True,
         passthrough_gateway: MediaPassthroughGatewayProtocol | None = None,
         notebook_id: str = "default",
     ) -> AudioFallbackResult:
         """Download audio to downloads_dir and generate transcript via local STT or passthrough.
 
         Reuses cached transcript if transcript file already exists in downloads_dir.
-        Delegates to passthrough_gateway before downloading audio when local STT is unavailable.
-        Raises MediaExtractionError if media is unaccessible or neither local STT nor
-        NotebookLM passthrough is configured.
+        Delegates to passthrough_gateway before downloading audio when local STT is disabled or
+        unavailable. Raises MediaExtractionError if media is unaccessible or neither local STT
+        nor NotebookLM passthrough is configured.
         """
         target_dir = pathlib.Path(downloads_dir).resolve()
         target_dir.mkdir(parents=True, exist_ok=True)
@@ -303,7 +302,7 @@ class AudioSTTFallbackPipeline:
                 status="success",
             )
 
-        engine = self._resolve_stt_engine(stt_engine)
+        engine = self._resolve_stt_engine(stt_engine) if allow_local_stt else None
         if engine is not None:
             self._download_audio(media_url, audio_path)
 
@@ -351,15 +350,20 @@ def process_audio_fallback(  # noqa: PLR0913
     stt_engine: object | None = None,
     downloader: Callable[[str, pathlib.Path], None] | None = None,
     *,
+    allow_local_stt: bool = True,
     passthrough_gateway: MediaPassthroughGatewayProtocol | None = None,
     notebook_id: str = "default",
 ) -> AudioFallbackResult:
     """Download audio to downloads_dir and generate transcript using local STT or passthrough."""
-    pipeline = AudioSTTFallbackPipeline(stt_engine=stt_engine, downloader=downloader)
+    pipeline = AudioSTTFallbackPipeline(
+        stt_engine=stt_engine if allow_local_stt else None,
+        downloader=downloader,
+    )
     return pipeline.process_audio_fallback(
         media_url,
         downloads_dir,
         stt_engine=stt_engine,
+        allow_local_stt=allow_local_stt,
         passthrough_gateway=passthrough_gateway,
         notebook_id=notebook_id,
     )

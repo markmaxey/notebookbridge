@@ -976,6 +976,7 @@ class SourcesDiscoveryWorkspace(BaseWorkspace):
             fallback_res = stt_pipeline.process_audio_fallback(
                 media_url,
                 params.downloads_dir,
+                allow_local_stt=params.stt_enabled,
                 passthrough_gateway=passthrough_gateway,
             )
             resolved_transcript = fallback_res.transcript
@@ -996,7 +997,7 @@ class SourcesDiscoveryWorkspace(BaseWorkspace):
             title_pattern=params.title_pattern,
         )
         stt_pipeline = AudioSTTFallbackPipeline(
-            stt_engine=getattr(self.app, "_stt_engine", None),
+            stt_engine=(getattr(self.app, "_stt_engine", None) if params.stt_enabled else None),
             downloader=getattr(self.app, "_audio_downloader", None),
         )
 

@@ -111,6 +111,8 @@ def given_audio_and_faster_whisper_engine(
     monkeypatch.setattr(importlib, "import_module", _missing_faster_whisper)
     unavailable_engine = FasterWhisperSTTEngine()
     assert unavailable_engine.is_available() is False
+    with pytest.raises(MediaExtractionError, match="faster-whisper"):
+        unavailable_engine.transcribe(str(tmp_path / "missing_whisper.mp3"))
 
     # Verify lazy import availability check returns True when faster_whisper module is importable.
     fake_module = SimpleNamespace(WhisperModel=_FakeWhisperModel)
@@ -207,6 +209,12 @@ def then_verify_local_faster_whisper_transcription(context: dict[str, Any]) -> N
     # Verify _transcribe never falls back to a bracketed placeholder string when engine is None.
     with pytest.raises(MediaExtractionError):
         auto_pipeline._transcribe(Path(result.audio_path), None)  # noqa: SLF001
+
+    # Verify empty tuple result from WhisperModel.transcribe() yields an empty string safely.
+    empty_tuple_engine = FasterWhisperSTTEngine(
+        model_factory=lambda: SimpleNamespace(transcribe=lambda _path: ()),
+    )
+    assert empty_tuple_engine.transcribe(result.audio_path) == ""
 
     # Verify pyproject.toml declares optional [project.optional-dependencies] stt group only.
     pyproject_data = tomllib.loads((_REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
@@ -497,7 +505,11 @@ def when_processing_media_with_passthrough(context: dict[str, Any]) -> None:
     "PlaywrightNotebookLMGateway.upload_media_source should delegate the media source "
     "to NotebookLM native transcription"
 )
-def then_verify_notebooklm_media_passthrough(context: dict[str, Any]) -> None:
+def then_verify_notebooklm_media_passthrough(
+    context: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
     media_url: str = context["media_url"]
     result: AudioFallbackResult = context["result"]
     top_result: AudioFallbackResult = context["top_result"]
@@ -556,6 +568,86 @@ def then_verify_notebooklm_media_passthrough(context: dict[str, Any]) -> None:
     assert len(docs) == 1
     assert "[Delegated to NotebookLM native media transcription (" in docs[0].content
     assert media_url in docs[0].content
+    assert list(app.workspace_state.downloads_dir.iterdir()) == []
+
+    # Verify stt_enabled=False + passthrough_enabled=True routes directly to passthrough_gateway
+    # even when FasterWhisperSTTEngine.is_available() is True and app._stt_engine is configured.
+    monkeypatch.undo()
+    real_import_module = importlib.import_module
+
+    class _FailIfWhisperRuns:
+        def __init__(self, *_args: Any, **_kwargs: Any) -> None:
+            msg = "faster-whisper must NOT be instantiated when allow_local_stt=False."
+            raise AssertionError(msg)
+
+    fake_faster_whisper = SimpleNamespace(WhisperModel=_FailIfWhisperRuns)
+
+    def _present_faster_whisper(name: str, package: str | None = None) -> Any:
+        if name == "faster_whisper":
+            return fake_faster_whisper
+        return real_import_module(name, package)
+
+    monkeypatch.setattr(importlib, "import_module", _present_faster_whisper)
+    assert FasterWhisperSTTEngine().is_available() is True
+
+    stt_calls: list[str] = []
+
+    def _spy_stt(audio_path: str) -> str:
+        stt_calls.append(audio_path)
+        msg = "Local STT engine must NOT run when allow_local_stt=False / stt_enabled=False."
+        raise AssertionError(msg)
+
+    gateway: PlaywrightNotebookLMGateway = context["gateway"]
+    override_url = "https://www.youtube.com/watch?v=passthrough_override_02"
+    override_pipeline = AudioSTTFallbackPipeline(
+        stt_engine=_spy_stt,
+        downloader=context["downloader"],
+    )
+    override_res = override_pipeline.process_audio_fallback(
+        media_url=override_url,
+        downloads_dir=tmp_path / "dl_override",
+        allow_local_stt=False,
+        passthrough_gateway=gateway,
+        notebook_id="nb_override",
+    )
+    assert override_res.status == "passthrough_notebooklm"
+    assert override_url in override_res.transcript
+
+    override_top_res = process_audio_fallback(
+        media_url=override_url,
+        downloads_dir=tmp_path / "dl_override_top",
+        stt_engine=_spy_stt,
+        downloader=context["downloader"],
+        allow_local_stt=False,
+        passthrough_gateway=gateway,
+        notebook_id="nb_override_top",
+    )
+    assert override_top_res.status == "passthrough_notebooklm"
+    assert override_url in override_top_res.transcript
+
+    with pytest.raises(MediaExtractionError, match="faster-whisper"):
+        override_pipeline.process_audio_fallback(
+            media_url=override_url,
+            downloads_dir=tmp_path / "dl_override_no_gw",
+            allow_local_stt=False,
+            passthrough_gateway=None,
+        )
+
+    setattr(app, "_stt_engine", _spy_stt)  # noqa: B010
+    page: ft.Page = context["page"]
+    _set_textfield(page, "Media / Playlist URL", override_url)
+    _select_dropdown(page, "Media Source Type", "youtube")
+    _set_checkbox(page, "Enable Local Audio STT Fallback", value=False)
+    _set_checkbox(page, "NotebookLM Native Media Passthrough", value=True)
+    _click_button(page, "Expand & Extract Media")
+
+    assert stt_calls == []
+    assert context["downloader_calls"] == []
+    assert override_url in context["filled_values"]
+    assert len(app.workspace_state.extracted_documents) == 2
+    latest_doc = app.workspace_state.extracted_documents[-1]
+    assert "[Delegated to NotebookLM native media transcription (" in latest_doc.content
+    assert override_url in latest_doc.content
     assert list(app.workspace_state.downloads_dir.iterdir()) == []
 
 
