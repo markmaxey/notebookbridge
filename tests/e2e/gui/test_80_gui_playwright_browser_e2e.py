@@ -105,8 +105,23 @@ def _click_flet_button(page: Page, label: str) -> None:
 def _click_flet_tab(page: Page, label: str) -> None:
     """Select a Flet TabBar tab in the Flutter Web semantics tree."""
     tab = page.get_by_role("tab", name=re.compile(re.escape(label))).first
-    tab.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
-    tab.click()
+    tab.wait_for(state="attached", timeout=_UI_ACTION_TIMEOUT_MS)
+    viewport = page.viewport_size or {"width": 1280, "height": 800}
+    box = tab.bounding_box()
+    in_viewport = (
+        box is not None
+        and box["width"] > 0
+        and box["height"] > 0
+        and 0 <= box["x"] + box["width"] / 2 <= viewport["width"]
+        and 0 <= box["y"] + box["height"] / 2 <= viewport["height"]
+    )
+    if in_viewport:
+        tab.click()
+    else:
+        # Scrollable Flutter TabBar tabs outside the viewport cannot be scrolled via DOM
+        # scrollIntoView; invoking click() on the flt-tappable semantics node activates the tab.
+        tab.evaluate("el => el.click()")
+    expect(tab).to_have_attribute("aria-selected", "true", timeout=_UI_ACTION_TIMEOUT_MS)
     page.wait_for_timeout(350)
 
 
