@@ -162,6 +162,7 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway):
         self._context = self._playwright.chromium.launch_persistent_context(
             user_data_dir=str(self.user_data_dir),
             headless=self.headless,
+            args=["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"],
         )
         pages = getattr(self._context, "pages", None)
         if isinstance(pages, list) and pages:

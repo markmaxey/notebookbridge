@@ -47,7 +47,10 @@ class DynamicWebScraper:
             return self._page
 
         self._playwright = sync_playwright().start()
-        self._browser = self._playwright.chromium.launch(headless=True)
+        self._browser = self._playwright.chromium.launch(
+            headless=True,
+            args=["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"],
+        )
         self._page = self._browser.new_page()
         return self._page
 
