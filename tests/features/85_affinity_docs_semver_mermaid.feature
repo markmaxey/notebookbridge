@@ -19,3 +19,8 @@ Feature: 26.5 Affinity Documentation, CLI/GUI Examples, SemVer 2.0.0 & Mermaid A
     Given scripts/sync_version.py and CHANGELOG.md
     When running SemVer 2.0.0 validation and historical changelog completeness checks
     Then sync_version.py should accept valid SemVer 2.0.0 strings, reject malformed versions, and verify all release milestones exist in CHANGELOG.md
+
+  Scenario: Validating Capability and Feature affinity Mermaid diagrams with validate-mermaid
+    Given docs/architecture/*.md including the Capability-to-Feature affinity Mermaid atlas
+    When running validate-mermaid across all architecture Markdown files
+    Then every Mermaid diagram should parse with zero syntax errors and zero legacy src/notebooklm references

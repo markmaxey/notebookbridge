@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import re
 import shutil
+import subprocess
 import tomllib
 from collections import Counter
 from pathlib import Path
@@ -63,6 +64,14 @@ def test_3rd_party_dependencies_and_consuming_tools_documented() -> None:
     "Enforcing SemVer 2.0.0 rules and CHANGELOG completeness in sync_version audit",
 )
 def test_semver_and_changelog_completeness_in_sync_version() -> None:
+    pass
+
+
+@scenario(
+    FEATURE_FILE,
+    "Validating Capability and Feature affinity Mermaid diagrams with validate-mermaid",
+)
+def test_capability_feature_mermaid_atlas_and_architecture_sync() -> None:
     pass
 
 
@@ -513,3 +522,125 @@ def then_verify_semver_and_changelog_audit(docs_context: dict[str, Any]) -> None
     assert any("nonexistent/file.md" in err for err in docs_context["broken_link_errors"]), (
         "Broken relative link in active doc must be flagged"
     )
+
+
+EXPECTED_ARCHITECTURE_FILES = (
+    "1_Project_Overview.md",
+    "2_Architecture_Overview.md",
+    "3_Workflow_Overview.md",
+    "4_Logical_View.md",
+    "5_Process_View.md",
+    "6_Development_View.md",
+    "7_Physical_View.md",
+    "8_Scenarios_View.md",
+)
+
+MERMAID_BLOCK_RE = re.compile(r"```mermaid\s*\n(.*?)```", re.DOTALL)
+
+
+@given("docs/architecture/*.md including the Capability-to-Feature affinity Mermaid atlas")
+def given_architecture_docs(docs_context: dict[str, Any]) -> None:
+    arch_dir = Path("docs/architecture")
+    arch_paths = sorted(arch_dir.glob("*.md"))
+    docs_context["arch_paths"] = arch_paths
+    docs_context["arch_contents"] = {
+        path.name: path.read_text(encoding="utf-8") for path in arch_paths
+    }
+
+
+@when("running validate-mermaid across all architecture Markdown files")
+def when_running_validate_mermaid(docs_context: dict[str, Any]) -> None:
+    arch_paths: list[Path] = docs_context["arch_paths"]
+    validate_bin = shutil.which("validate-mermaid")
+    docs_context["validate_mermaid_bin"] = validate_bin
+    if validate_bin is not None:
+        result = subprocess.run(  # noqa: S603
+            [validate_bin, *(str(p) for p in arch_paths)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        docs_context["validate_mermaid_returncode"] = result.returncode
+        docs_context["validate_mermaid_output"] = (result.stdout + "\n" + result.stderr).strip()
+
+
+def _assert_clean_architecture_content(filename: str, content: str) -> None:
+    lowered = content.lower()
+    assert "src/notebooklm" not in lowered, (
+        f"docs/architecture/{filename} still contains legacy 'src/notebooklm' path"
+    )
+    assert not re.search(r"\bnotebooklm\.(?!google\.com\b)[a-z_]+", lowered), (
+        f"docs/architecture/{filename} still contains legacy 'notebooklm.*' module reference"
+    )
+    assert not re.search(r"\bnotebooklm\s+(?:sync|test|gui|auth|ingest|doctor)\b", lowered), (
+        f"docs/architecture/{filename} still contains legacy 'notebooklm <cmd>' CLI string"
+    )
+    assert "opencv" not in lowered, (
+        f"docs/architecture/{filename} still contains stale OpenCV claim"
+    )
+    assert "cv2" not in lowered, f"docs/architecture/{filename} still contains stale cv2 claim"
+
+
+def _validate_mermaid_blocks(
+    filename: str,
+    content: str,
+    expected_workspaces: list[str],
+) -> bool:
+    atlas_found = False
+    for idx, block in enumerate(MERMAID_BLOCK_RE.findall(content), start=1):
+        assert block.strip(), f"Empty mermaid block #{idx} in docs/architecture/{filename}"
+        for edge_label in re.findall(r"--[.-]*>\|([^|]+)\|", block):
+            assert '"' not in edge_label, (
+                f"Quotes forbidden inside pipe-delimited edge label in {filename}: {edge_label!r}"
+            )
+        for subgraph_line in re.findall(r"^\s*subgraph\s+(.+)$", block, flags=re.MULTILINE):
+            sub_expr = subgraph_line.strip()
+            if any(ch in sub_expr for ch in (" ", "&", "/", ",")):
+                assert re.match(r'^[A-Za-z0-9_]+\s*\["[^"]+"\]$', sub_expr), (
+                    f"Multi-word/special subgraph in {filename} must use explicit ID and "
+                    f'quoted label (subgraph SubId["Label"]): {sub_expr!r}'
+                )
+        if all(ws in block for ws in expected_workspaces):
+            atlas_found = True
+    return atlas_found
+
+
+@then(
+    "every Mermaid diagram should parse with zero syntax errors and zero legacy "
+    "src/notebooklm references"
+)
+def then_verify_mermaid_and_architecture_sync(docs_context: dict[str, Any]) -> None:
+    arch_contents: dict[str, str] = docs_context["arch_contents"]
+
+    for expected_name in EXPECTED_ARCHITECTURE_FILES:
+        assert expected_name in arch_contents, (
+            f"Missing required architecture document: docs/architecture/{expected_name}"
+        )
+
+    if docs_context.get("validate_mermaid_bin") is not None:
+        assert docs_context["validate_mermaid_returncode"] == 0, (
+            f"validate-mermaid failed:\n{docs_context.get('validate_mermaid_output', '')}"
+        )
+
+    expected_workspaces = [ws.value for ws in WorkspaceName]
+    atlas_found = False
+    for filename, content in arch_contents.items():
+        _assert_clean_architecture_content(filename, content)
+        if _validate_mermaid_blocks(filename, content, expected_workspaces):
+            atlas_found = True
+
+    assert atlas_found, (
+        "Capability-to-Feature affinity Mermaid atlas covering all 6 WorkspaceName "
+        f"affinities ({expected_workspaces}) not found in docs/architecture/*.md"
+    )
+
+    overview = arch_contents["1_Project_Overview.md"]
+    for implemented_marker in ("auth", "targets.py", "sbom.py"):
+        assert implemented_marker in overview, (
+            f"1_Project_Overview.md missing '{implemented_marker}'"
+        )
+    for line in overview.splitlines():
+        if any(token in line for token in ("targets.py", "sbom.py", "auth ", "`auth`")):
+            assert "[Planned" not in line, (
+                f"1_Project_Overview.md still marks Wave 1 implemented item as [Planned]: {line}"
+            )

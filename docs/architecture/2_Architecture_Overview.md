@@ -22,24 +22,24 @@ graph TB
 
 ## Container Architecture (C4 Level 2)
 
-The Container diagram depicts the high-level boundary containers and execution environments within the software factory, including the 6-workspace Flet GUI shell, live `WebDashboard` server, and Capability 26 `[Planned]` production auth, `REMOTE_SERVER` dispatch, transitive SBOM, security scanning, and `$0.00` local STT containers.
+The Container diagram depicts the high-level boundary containers and execution environments within the software factory, including the 6-workspace Flet GUI shell, live `WebDashboard` server (`REMOTE_SERVER` dispatch), `notebookbridge auth`, transitive `uv.lock` SBOM, `pip-audit`/`bandit` security scanning, and `$0.00` local STT (`[Planned - Cap 26.6]`).
 
 ```mermaid
 graph TB
     subgraph ClientEnv["Client Environment (Desktop / Mobile / Localhost)"]
-        CLI["NotebookBridge CLI Dispatcher<br/>(cli/__init__.py + auth [Planned])"]
+        CLI["NotebookBridge CLI Dispatcher<br/>(cli/__init__.py + auth)"]
         FletGUI["Flet 1.1.4 6-Workspace Universal GUI<br/>(gui/universal_app.py + workspaces/)"]
-        WebDash["Live WebDashboard ASGI Server<br/>(gui/web_dashboard.py + /api/v1/jobs/ingest [Planned])"]
+        WebDash["Live WebDashboard ASGI Server<br/>(gui/web_dashboard.py + /api/v1/jobs/ingest)"]
         DomainCore["Core Ingestion, Compaction, STT & Studio Services<br/>(domain/ & services/)"]
         StateStore["AtomicJsonStateRepository<br/>(state.json)"]
-        Diagnostics["Diagnostic Exporter, Bug Reporter & Security/SBOM<br/>(diagnostics.py, ci_security_gate.py, sbom.py [Planned])"]
+        Diagnostics["Diagnostic Exporter, Bug Reporter & Security/SBOM<br/>(diagnostics.py, ci_security_gate.py, sbom.py)"]
     end
 
     subgraph AdaptersLayer["Adapters & Extractor Layer"]
         Scraper["Dynamic & Recursive Web Scrapers<br/>(dynamic_scraper.py / recursive_url_crawler.py)"]
         Parsers["Multi-Format & Media Extractors<br/>(extractors/parsers.py & media.py)"]
         OCR["Tesseract OCR & Pillow Engine<br/>(adapters/ocr_engine.py)"]
-        Gateway["TargetProvider & Playwright Gateways<br/>(targets.py [Planned] / playwright_gateway.py)"]
+        Gateway["TargetProvider & Playwright Gateways<br/>(targets.py / playwright_gateway.py)"]
         IMAP["Universal IMAP & Gmail Adapters<br/>(imap_adapter.py / gmail_scraper.py)"]
         CloudStorage["Cloud Storage Scrapers<br/>(adapters/cloud_storage.py)"]
         Scheduler["System Tray Scheduler<br/>(adapters/tray_scheduler.py)"]
@@ -50,7 +50,7 @@ graph TB
     CLI --> WebDash
     CLI --> DomainCore
     FletGUI --> DomainCore
-    FletGUI -->|In-process Server & REMOTE_SERVER HTTP/WS &#91;Planned&#93;| WebDash
+    FletGUI -->|In-process Server & REMOTE_SERVER HTTP/WS| WebDash
     FletGUI --> Diagnostics
     DomainCore --> StateStore
     DomainCore --> Parsers
@@ -64,14 +64,14 @@ graph TB
 
 ## Component Architecture (C4 Level 3)
 
-The Component diagram breaks down the module relationships within [src/notebookbridge/](../../src/notebookbridge/), including Capability 26 `[Planned]` modules and extensions.
+The Component diagram breaks down the module relationships within [src/notebookbridge/](../../src/notebookbridge/), including Capability 26 Wave 1 modules and `[Planned - Cap 26.6]` STT extensions.
 
 ```mermaid
 graph TB
     subgraph DomainLayer["Domain Layer (Zero External Runtime Imports)"]
         Models["models.py<br/>(Notebook, SourceDocument, ConsolidatedSource)"]
         State["state.py<br/>(IngestionState, StateRepository Protocol)"]
-        Protocols["protocols.py<br/>(NotebookLMGateway)"]
+        Protocols["protocols.py<br/>(NotebookLMGateway, AudioDownloadGatewayProtocol)"]
     end
 
     subgraph ServiceLayer["Service Layer"]
@@ -79,20 +79,20 @@ graph TB
         Validation["validation.py<br/>(PreflightValidator)"]
         Policy["policy.py<br/>(EthicalCrawlingPolicy)"]
         Checkpoint["checkpoint.py & session_recovery.py"]
-        AudioSTT["audio_downloader.py<br/>(FasterWhisperSTTEngine [Planned])"]
-        SecGate["ci_security_gate.py<br/>(CISecurityGate + pip-audit/bandit [Planned])"]
+        AudioSTT["audio_downloader.py<br/>(FasterWhisperSTTEngine [Planned - Cap 26.6])"]
+        SecGate["ci_security_gate.py<br/>(CISecurityGate + pip-audit/bandit)"]
     end
 
     subgraph AdapterGuiLayer["Infrastructure Adapters, Packaging & GUI Layer"]
         JsonState["atomic_json_state.py<br/>(AtomicJsonStateRepository)"]
-        PWGateway["playwright_gateway.py<br/>(PlaywrightNotebookLMGateway + Audio/Media [Planned])"]
+        PWGateway["playwright_gateway.py<br/>(PlaywrightNotebookLMGateway + Audio/Media)"]
         DynScraper["dynamic_scraper.py & html_cleaner.py"]
         IMAPAdapter["imap_adapter.py & gmail_scraper.py"]
         CloudStorage["cloud_storage.py"]
-        GuiShell["gui/universal_app.py & targets.py [Planned]<br/>(Default Gateways, Error Banner, FilePicker)"]
-        WebDashComp["gui/web_dashboard.py<br/>(POST /api/v1/jobs/ingest [Planned])"]
-        HelpLinker["gui/help_linker.py<br/>(Affinity Anchor Matcher [Planned])"]
-        SBOMGenerator["packaging/sbom.py<br/>(uv.lock Transitive SPDXSBOMGenerator [Planned])"]
+        GuiShell["gui/universal_app.py & targets.py<br/>(Default Gateways, Error Banner, FilePicker)"]
+        WebDashComp["gui/web_dashboard.py<br/>(POST /api/v1/jobs/ingest)"]
+        HelpLinker["gui/help_linker.py<br/>(Affinity Anchor Matcher)"]
+        SBOMGenerator["packaging/sbom.py<br/>(uv.lock Transitive SPDXSBOMGenerator)"]
         DistMatrix["packaging/distribution.py"]
         PresetsLib["presets/library.py, encrypted_vault.py & virality.py"]
     end
@@ -118,6 +118,6 @@ graph TB
 ## Key Design Decisions & ADR Traceability
 
 1. **Layered DDD Architecture ([ADR 0001](../adr/0001-notebooklm-ingestion-architecture.md) & [ADR 0013](../adr/0013-notebookbridge-rebranding-multi-target-distribution-and-zero-pii-acceptance-testing.md)):** Domain logic in [src/notebookbridge/domain/](../../src/notebookbridge/domain/) has zero third-party dependencies, making state tracking and document consolidation unit-testable in isolation.
-2. **Dependency-First WSJF Roadmap ([ADR 0009](../adr/0009-wsjf-feature-prioritization-matrix.md)):** Capabilities 0–25 are completed and tagged; Capability 26 (`[Planned]`) hardens production GUI parity, 100% Gherkin BDD compliance, real security/live probes, transitive `uv.lock` SBOMs, affinity documentation, and `$0.00` STT fallback.
-3. **Modern Python Toolchain Standard (`modern-python`):** Enforces `uv`, Python 3.11+, strict `uv run ty check` typing, `ruff` formatting/linting, `pytest-bdd` (>=80% coverage), and `Pillow` image preprocessing (`_Avoid_: OpenCV`).
-4. **Unified Flet GUI & Two-Tier E2E ([ADR 0014](../adr/0014-unified-flet-gui-and-e2e-verification-architecture.md)):** Six adaptive workspaces share synchronized `GuiWorkspaceState`, event-loop-safe `PipelineCoordinator`, and decoupled `src/notebookbridge/gui/targets.py` `[Planned]` target factories.
+2. **Dependency-First WSJF Roadmap ([ADR 0009](../adr/0009-wsjf-feature-prioritization-matrix.md)):** Capabilities 0–25 and Capability 26 Features 26.1, 26.3, 26.4, and 26.5 are implemented; Features 26.2 (`100% BDD & 3-OS CI`) and 26.6 (`$0.00` `faster-whisper` & passthrough wiring) complete Capability 26 (see the 6-affinity atlas in [8_Scenarios_View.md](8_Scenarios_View.md)).
+3. **Modern Python Toolchain Standard (`modern-python`):** Enforces `uv`, Python 3.11+, strict `uv run ty check` typing, `ruff` formatting/linting, `pytest-bdd` (>=80% coverage), and `Pillow` image preprocessing (`PIL`).
+4. **Unified Flet GUI & Two-Tier E2E ([ADR 0014](../adr/0014-unified-flet-gui-and-e2e-verification-architecture.md)):** Six adaptive workspaces (`WorkspaceName`) share synchronized `GuiWorkspaceState`, event-loop-safe `PipelineCoordinator`, and decoupled [src/notebookbridge/gui/targets.py](../../src/notebookbridge/gui/targets.py) target factories.
