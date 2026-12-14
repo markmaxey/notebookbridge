@@ -22,13 +22,36 @@ if TYPE_CHECKING:
 _DEFAULT_READY_TIMEOUT_SECONDS = 25.0
 _DEFAULT_TERMINATE_TIMEOUT_SECONDS = 5.0
 _POLL_INTERVAL_SECONDS = 0.2
+_ALLOCATED_PORTS: set[int] = set()
 
 
 def _allocate_free_port() -> int:
     """Bind an ephemeral localhost TCP socket and return the assigned port."""
+    worker_str = os.environ.get("PYTEST_XDIST_WORKER", "")
+    worker_offset = 0
+    if worker_str.startswith("gw"):
+        with contextlib.suppress(ValueError):
+            worker_offset = (int(worker_str.replace("gw", "")) + 1) * 100
+
+    start_port = 50000 + worker_offset
+    for offset in range(80):
+        candidate_port = start_port + offset
+        if candidate_port in _ALLOCATED_PORTS:
+            continue
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            try:
+                sock.bind(("127.0.0.1", candidate_port))
+            except OSError:
+                continue
+            else:
+                _ALLOCATED_PORTS.add(candidate_port)
+                return candidate_port
+
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
+        port = int(sock.getsockname()[1])
+        _ALLOCATED_PORTS.add(port)
+        return port
 
 
 def _read_log_tail(log_file: IO[str] | None, max_chars: int = 2000) -> str:
@@ -54,14 +77,16 @@ def _terminate_subprocess(
     if process.poll() is not None:
         return
 
+    getpgid_fn = getattr(os, "getpgid", None)
+    killpg_fn = getattr(os, "killpg", None)
     pgid: int | None = None
-    if hasattr(os, "getpgid") and hasattr(os, "killpg"):
+    if getpgid_fn is not None:
         with contextlib.suppress(OSError):
-            pgid = os.getpgid(process.pid)
+            pgid = getpgid_fn(process.pid)
 
-    if pgid is not None and hasattr(os, "killpg"):
+    if pgid is not None and killpg_fn is not None:
         with contextlib.suppress(ProcessLookupError, OSError):
-            os.killpg(pgid, signal.SIGTERM)
+            killpg_fn(pgid, signal.SIGTERM)
     else:
         with contextlib.suppress(OSError):
             process.terminate()
@@ -69,9 +94,9 @@ def _terminate_subprocess(
     try:
         process.wait(timeout=timeout)
     except subprocess.TimeoutExpired:
-        if pgid is not None and hasattr(os, "killpg"):
+        if pgid is not None and killpg_fn is not None:
             with contextlib.suppress(ProcessLookupError, OSError):
-                os.killpg(pgid, signal.SIGKILL)
+                killpg_fn(pgid, signal.SIGKILL)
         else:
             with contextlib.suppress(OSError):
                 process.kill()

@@ -409,6 +409,9 @@ def when_inspect_checkpoint_run_job_and_toggle_tray(context: dict[str, Any]) -> 
     context["icon_after_pause"] = adapter.current_status_icon
 
     _click_button(controls, "Trigger Now")
+    deadline = time.monotonic() + 2.0
+    while scheduler.sync_count == 0 and time.monotonic() < deadline:
+        time.sleep(0.01)
     context["sync_count_after_trigger"] = scheduler.sync_count
     context["tooltip_after_trigger"] = adapter.get_tooltip_text()
 
