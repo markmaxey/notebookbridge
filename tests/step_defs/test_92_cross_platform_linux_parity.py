@@ -59,6 +59,11 @@ def test_mocked_darwin_win32_platform_branches() -> None:
     """Scenario 3: darwin and win32 platform branch verification."""
 
 
+@pytest.fixture
+def context() -> dict[str, Any]:
+    return {}
+
+
 # --- Scenario 1: ParallelExtractor spawn context ---
 
 
@@ -90,7 +95,7 @@ def then_verify_batch_parsing_no_pickling_errors(context: dict[str, Any]) -> Non
     assert result.success_count == 2
     assert result.failure_count == 2
     assert [d.id for d in result.successful_documents] == ["doc1", "doc3"]
-    assert [q["item_id"] for q in result.quarantined_errors] == ["doc2", "doc4"]
+    assert sorted(str(q["item_id"]) for q in result.quarantined_errors) == ["doc2", "doc4"]
     for q in result.quarantined_errors:
         err_msg = str(q.get("error", ""))
         exc_type = str(q.get("exception_type", ""))

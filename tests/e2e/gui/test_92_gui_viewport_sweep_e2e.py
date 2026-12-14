@@ -49,6 +49,11 @@ def test_viewport_sweep_e2e() -> None:
     """Scenario 4: Multi-viewport rendering sweep across desktop and mobile."""
 
 
+@pytest.fixture
+def context() -> dict[str, Any]:
+    return {}
+
+
 @given("a live Flet web server running NotebookBridgeUniversalApp for viewport sweeps")
 def given_live_flet_server(
     flet_desktop_server_url: str,
