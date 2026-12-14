@@ -1,6 +1,6 @@
 # ADR 9 Archive: Completed Capabilities 0–26 WSJF & Gherkin Traceability
 
-This archive preserves the full Feature tables, Acceptance Criteria, Git tags, commit SHAs, and Gherkin Traceability Matrices for completed Capabilities **0–26** (moved out of [docs/adr/0009-wsjf-feature-prioritization-matrix.md](0009-wsjf-feature-prioritization-matrix.md) to keep the active roadmap lean).
+This archive preserves the full Feature tables, Acceptance Criteria, Git tags, commit SHAs, and Gherkin Traceability Matrices for completed Capabilities **0–26** (moved out of [docs/adr/0009-wsjf-feature-prioritization-matrix.md](../../adr/0009-wsjf-feature-prioritization-matrix.md) to keep the active roadmap lean).
 
 ---
 
