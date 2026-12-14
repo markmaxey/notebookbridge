@@ -435,6 +435,7 @@ def when_running_semver_and_changelog_checks(
         "LICENSE",
         "GLOSSARY.md",
         "pyproject.toml",
+        "uv.lock",
     ):
         src_path = Path(ro_entry).resolve()
         if src_path.exists():
