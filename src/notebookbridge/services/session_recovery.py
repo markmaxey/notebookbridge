@@ -37,7 +37,11 @@ class SessionRecoveryEngine:
         data = asdict(checkpoint)
         with tmp_path.open("w", encoding="utf-8") as f:
             json.dump(data, f, indent=2)
-        tmp_path.replace(self.file_path)
+        try:
+            tmp_path.replace(self.file_path)
+        except OSError:
+            time.sleep(0.05)
+            tmp_path.replace(self.file_path)
 
     def create_checkpoint(self, session_id: str, config_data: dict[str, Any]) -> SessionCheckpoint:
         cfg_hash = _compute_config_hash(config_data)

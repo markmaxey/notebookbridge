@@ -816,6 +816,7 @@ def when_resume_checkpoint_retry_state_and_export_diagnostics(context: dict[str,
     navigate_via_drawer_or_nav(page, WorkspaceName.MONITOR_EXTRACT.value)
     select_tab(page, "Live Monitor & Tray")
     _click_button(page, "Inspect Checkpoint")
+    page.update()
     assert any("sess_interrupted" in t for t in _all_text_values(page))
     _click_button(page, "Resume Session")
 
