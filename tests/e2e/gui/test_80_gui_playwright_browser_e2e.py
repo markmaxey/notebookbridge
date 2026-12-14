@@ -43,7 +43,8 @@ def _enable_flet_accessibility(page: Page, url: str, *, width: int, height: int)
 
 def _semantic_by_text(page: Page, text: str) -> Locator:
     """Locate a Flutter Web semantic node matching aria-label or child text."""
-    return page.locator(f'flt-semantics[aria-label*="{text}"]').or_(
+    css_escaped = text.replace("\\", "\\\\").replace('"', '\\"')
+    return page.locator(f'flt-semantics[aria-label*="{css_escaped}"]').or_(
         page.locator("flt-semantics", has_text=text)
     )
 
@@ -119,21 +120,77 @@ def _path_to_regex(val: str) -> re.Pattern[str]:
     return re.compile(f"^{pattern_str}$", flags)
 
 
+def _value_matches_expected(actual: str, expected: str) -> bool:
+    if "/" in expected or "\\" in expected:
+        return bool(_path_to_regex(expected).match(actual))
+    return actual == expected
+
+
+def _ws_frame_contains_value(frames: list[bytes], expected: str) -> bool:
+    if not expected:
+        return True
+    candidates = {expected.encode("utf-8")}
+    if "\\" in expected:
+        candidates.add(expected.replace("\\", "/").encode("utf-8"))
+    return any(needle in frame for frame in frames for needle in candidates)
+
+
 def _fill_flet_textfield(page: Page, label: str, value: str) -> None:
-    """Fill a Flet TextField input by its accessible label."""
+    """Fill a Flet TextField via real Chromium input and wait for Flet WebSocket sync."""
     field = page.get_by_label(re.compile(re.escape(label))).first
     field.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
-    # Flutter TabBarView transitions animate horizontally; let layout settle before focusing.
-    page.wait_for_timeout(350)
-    field.click(click_count=3)
-    expect(field).to_be_focused(timeout=_UI_ACTION_TIMEOUT_MS)
-    field.press("Backspace")
-    field.fill(value)
-    if "/" in value or "\\" in value:
-        expect(field).to_have_value(_path_to_regex(value), timeout=_UI_ACTION_TIMEOUT_MS)
-    else:
-        expect(field).to_have_value(value, timeout=_UI_ACTION_TIMEOUT_MS)
-    page.wait_for_timeout(150)
+    ws_sent: list[bytes] | None = getattr(page, "_flet_ws_sent_frames", None)
+
+    last_dom_value = ""
+    last_ws_count = 0
+    for _attempt in range(3):
+        field.click()
+        expect(field).to_be_focused(timeout=_UI_ACTION_TIMEOUT_MS)
+        # Let Flutter Web DomTextEditingStrategy attach and hydrate the focused input.
+        page.evaluate(
+            "() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
+        )
+        page.wait_for_timeout(120)
+
+        page.keyboard.press("ControlOrMeta+a")
+        page.keyboard.press("Backspace")
+        page.wait_for_timeout(80)
+        if field.input_value():
+            field.evaluate("el => el.select()")
+            page.keyboard.press("Backspace")
+            page.wait_for_timeout(80)
+
+        start_idx = len(ws_sent) if ws_sent is not None else 0
+        if value:
+            page.keyboard.insert_text(value)
+
+        synced = False
+        for _ in range(50):
+            last_dom_value = field.input_value()
+            dom_ok = _value_matches_expected(last_dom_value, value)
+            if ws_sent is not None:
+                recent = ws_sent[start_idx:]
+                last_ws_count = len(recent)
+                ws_ok = _ws_frame_contains_value(recent, value)
+            else:
+                ws_ok = True
+            if dom_ok and ws_ok:
+                synced = True
+                break
+            page.wait_for_timeout(60)
+
+        if synced:
+            # Verify Flutter did not snap the DOM input back to its prior value on re-render.
+            page.wait_for_timeout(150)
+            last_dom_value = field.input_value()
+            if _value_matches_expected(last_dom_value, value):
+                return
+
+    msg = (
+        f"Failed to sync Flet TextField {label!r} to {value!r} after 3 attempts; "
+        f"last_dom_value={last_dom_value!r}, recent_ws_frames={last_ws_count}"
+    )
+    raise AssertionError(msg)
 
 
 @pytest.fixture

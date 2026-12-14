@@ -275,9 +275,9 @@ class SetupPresetsWorkspace(BaseWorkspace):
                 self._pending_downloads_dir = None
                 self.state.sync_state_dir(new_state)
                 self.state.downloads_dir = new_dl
-                self._wizard_status_message = f"Synced workspace paths to {new_state}"
+                self._wizard_status_message = f"Synced workspace paths to {self.state.state_dir}"
                 status_text.value = self._wizard_status_message
-                self._sync_app_override("state_dir", str(new_state))
+                self._sync_app_override("state_dir", str(self.state.state_dir))
             except Exception as exc:  # noqa: BLE001
                 self._wizard.sync_base_step()
                 self.record_error(exc, status_text)

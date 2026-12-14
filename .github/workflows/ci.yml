@@ -5,6 +5,7 @@ on:
     branches: [ master, main ]
   pull_request:
     branches: [ master, main ]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -43,11 +44,16 @@ jobs:
       - name: Run Type Checker (ty)
         run: uv run ty check src
       - name: Run Pytest Test Suite
-        run: |
-          uv run pytest -v --tb=short 2>&1 | tee pytest.log || (
-            python3 -c "import re, pathlib; log = pathlib.Path('pytest.log').read_text(encoding='utf-8', errors='ignore'); [print(f'::error file={m[0]}::{m[1]} - {m[2]}') for m in re.findall(r'FAILED\s+([^\s:]+)::([^\s]+)\s+-\s+(.+)', log)]"
-            exit 1
-          )
+        run: uv run pytest -v --tb=short 2>&1 | tee pytest.log
+      - name: Upload Failure Diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-failure-diagnostics-${{ matrix.os }}
+          path: |
+            pytest.log
+            test-results/
+          if-no-files-found: ignore
       - name: Run CI Security Vulnerability Gate
         run: |
           uv run python -c "from notebookbridge.services.ci_security_gate import CISecurityGate; gate = CISecurityGate(); report = gate.run_project_security_scan(offline_cve_warn_only=False); print(report.metrics); (print(report.remediation_log) if (not report.passed or '[WARNING]' in report.remediation_log) else None); exit(report.exit_code)"

@@ -11,11 +11,12 @@ import subprocess
 import tempfile
 import time
 import urllib.parse
-from typing import IO, TYPE_CHECKING
+from pathlib import Path
+from typing import IO, TYPE_CHECKING, Any
 
 import httpx
 import pytest
-from playwright.sync_api import Browser, Page, sync_playwright
+from playwright.sync_api import Browser, Page, WebSocket, sync_playwright
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
@@ -255,14 +256,57 @@ def playwright_browser(chromium_e2e_ready: None) -> Generator[Browser, None, Non
             browser.close()
 
 
+@pytest.hookimpl(tryfirst=True, hookwrapper=True)
+def pytest_runtest_makereport(
+    item: pytest.Item,
+    call: pytest.CallInfo[Any],  # noqa: ARG001
+) -> Generator[None, Any, None]:
+    """Attach phase execution report to test item so fixtures detect failures."""
+    outcome = yield
+    rep = outcome.get_result()
+    setattr(item, f"rep_{rep.when}", rep)
+
+
 @pytest.fixture
-def browser_page(playwright_browser: Browser) -> Generator[Page, None, None]:
-    """Provide an isolated Playwright Page per scenario."""
+def browser_page(
+    playwright_browser: Browser,
+    request: pytest.FixtureRequest,
+) -> Generator[Page, None, None]:
+    """Provide an isolated Playwright Page with WebSocket frame tracking and failure artifacts."""
     context = playwright_browser.new_context()
+    trace_enabled = _is_ci_environment()
+    if trace_enabled:
+        context.tracing.start(screenshots=True, snapshots=True)
     page = context.new_page()
+    ws_sent: list[bytes] = []
+
+    def _on_websocket(ws: WebSocket) -> None:
+        ws.on(
+            "framesent",
+            lambda payload: ws_sent.append(
+                payload if isinstance(payload, bytes) else str(payload).encode("utf-8")
+            ),
+        )
+
+    page.on("websocket", _on_websocket)
+    page._flet_ws_sent_frames = ws_sent  # type: ignore[attr-defined]  # noqa: SLF001
     try:
         yield page
     finally:
+        rep_call = getattr(request.node, "rep_call", None)
+        failed = bool(rep_call is not None and rep_call.failed)
+        if failed:
+            out_dir = Path("test-results")
+            out_dir.mkdir(parents=True, exist_ok=True)
+            safe_name = re.sub(r"[^A-Za-z0-9_.-]+", "_", request.node.name)[:100]
+            with contextlib.suppress(Exception):
+                page.screenshot(path=str(out_dir / f"{safe_name}.png"), full_page=True)
+            if trace_enabled:
+                with contextlib.suppress(Exception):
+                    context.tracing.stop(path=str(out_dir / f"{safe_name}-trace.zip"))
+        elif trace_enabled:
+            with contextlib.suppress(Exception):
+                context.tracing.stop()
         context.close()
 
 

@@ -24,3 +24,8 @@ Feature: Pre-Flight Health & PII Validator
     Given an invalid minimum disk space threshold -1.0 GB
     When PreflightValidator is initialized with the invalid threshold
     Then a ValidationError should be raised for invalid disk space
+
+  Scenario: Passing environment health check when target directory does not exist yet
+    Given a not-yet-created target state directory path
+    When PreflightValidator checks environment health for the target directory
+    Then the validation result should be successful

@@ -17,3 +17,8 @@ Feature: Audio Downloading and Local Speech-to-Text Fallback Engine
     Given an unaccessible audio media URL
     When attempting audio download and transcription fallback
     Then it should report an extraction error and log failure details
+
+  Scenario: Downloading audio cleanly from localhost URL when ephemeral port contains 404
+    Given a localhost podcast episode URL on ephemeral port 34043
+    When processing the media item through the audio fallback pipeline
+    Then it should download the audio file to downloads directory and generate a text transcript via local STT
