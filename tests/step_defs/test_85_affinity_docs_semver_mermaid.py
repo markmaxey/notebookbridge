@@ -246,6 +246,11 @@ def then_verify_help_topics_and_hardening(docs_context: dict[str, Any]) -> None:
             f"HelpTopic {topic} did not match any section in docs/USER_GUIDE.md"
         )
         assert len(md.splitlines()) >= 3, f"Section too short for {topic}: {md}"
+        assert not re.search(
+            r"""<a\s+[^>]*id\s*=\s*["'][^"']+["'][^>]*>\s*</a>\s*$""",
+            md,
+            re.IGNORECASE,
+        ), f"HelpTopic {topic} ends with trailing next-section anchor tag:\n{md}"
 
     synthetic_results: dict[str, str] = docs_context["synthetic_results"]
     state_md = synthetic_results["state"]
@@ -396,8 +401,6 @@ def when_running_semver_and_changelog_checks(
 ) -> None:
     sync_mod = docs_context["sync_mod"]
     docs_context["has_validate_semver"] = hasattr(sync_mod, "validate_semver")
-    if not docs_context["has_validate_semver"]:
-        return
 
     validate_semver = sync_mod.validate_semver
     docs_context["valid_semver_results"] = {
@@ -405,7 +408,8 @@ def when_running_semver_and_changelog_checks(
         for v in ("3.4.0", "3.4.0-rc.1+build.42", "0.1.0", "2.0.0+20130313144700")
     }
     docs_context["invalid_semver_results"] = {
-        v: validate_semver(v) for v in ("v3.4.0", "3.4", "03.4.0", "3.4.0.1", "3.4.0-01", "")
+        v: validate_semver(v)
+        for v in ("v3.4.0", "3.4", "03.4.0", "3.4.0.1", "3.4.0-01", "\u0663.\u0664.\u0660", "")
     }
 
     canonical_version = sync_mod.get_canonical_version()
@@ -486,6 +490,14 @@ def when_running_semver_and_changelog_checks(
         canonical_version, apply_fixes=False
     )
 
+    # 5. Broken relative link with back-ticked inline-code label in active doc flagged
+    (sandbox / "docs" / "USER_GUIDE.md").write_text(
+        original_guide + "\nSee [`BrokenSymbol`](docs/missing.md).\n", encoding="utf-8"
+    )
+    docs_context["broken_inline_code_link_errors"] = sync_mod.audit_or_sync_versions(
+        canonical_version, apply_fixes=False
+    )
+
 
 @then(
     "sync_version.py should accept valid SemVer 2.0.0 strings, reject malformed versions, "
@@ -522,6 +534,9 @@ def then_verify_semver_and_changelog_audit(docs_context: dict[str, Any]) -> None
     assert any("nonexistent/file.md" in err for err in docs_context["broken_link_errors"]), (
         "Broken relative link in active doc must be flagged"
     )
+    assert any(
+        "docs/missing.md" in err for err in docs_context["broken_inline_code_link_errors"]
+    ), "Broken relative link with inline-code label in active doc must be flagged"
 
 
 EXPECTED_ARCHITECTURE_FILES = (

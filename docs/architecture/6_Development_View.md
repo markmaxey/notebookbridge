@@ -17,12 +17,12 @@ flowchart TD
         VALIDATION["services.validation & policy"]
         RESILIENCE["services.resilience, checkpoint & session_recovery"]
         SECURITY["services.ci_security_gate, cve_audit & ast_security"]
-        AUDIO["services.audio_studio & audio_downloader [faster-whisper Planned - Cap 26.6]"]
+        AUDIO["services.audio_studio & audio_downloader [faster-whisper & passthrough Planned - Cap 26.6]"]
     end
 
     subgraph Adapters ["Infrastructure Adapters Layer (adapters/)"]
         JSON_STATE["adapters.atomic_json_state & json_state"]
-        PLAYWRIGHT_GW["adapters.playwright_gateway (Auth, Audio & Media)"]
+        PLAYWRIGHT_GW["adapters.playwright_gateway (Auth & Audio; upload_media_source [Planned - Cap 26.6])"]
         SCRAPER["adapters.dynamic_scraper, cloud_storage & imap_adapter"]
         OCR_ENG["adapters.ocr_engine (Tesseract + Pillow)"]
         TRAY_SCHED["adapters.tray_scheduler, cloud_sync & webhook_relay"]

@@ -87,7 +87,7 @@ All package modules live under [../src/notebookbridge/](../src/notebookbridge/):
 4. **Presentation & Interface (`notebookbridge.gui`, `notebookbridge.cli`)**:
    - Universal 6-Workspace Flet GUI ([universal_app.py](../src/notebookbridge/gui/universal_app.py)), Help Linker ([help_linker.py](../src/notebookbridge/gui/help_linker.py)), and CLI Dispatcher ([__init__.py](../src/notebookbridge/cli/__init__.py)).
 
-Detailed C4 diagrams and 4+1 View Models are maintained in [docs/architecture/](architecture/1_Project_Overview.md).
+Detailed C4 diagrams and 4+1 View Models are maintained in [C4 & 4+1 Architecture Docs](architecture/1_Project_Overview.md).
 
 ---
 

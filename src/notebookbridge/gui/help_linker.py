@@ -10,6 +10,10 @@ from typing import ClassVar
 
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
+_STANDALONE_ANCHOR_RE = re.compile(
+    r"""^\s*<a\s+[^>]*id\s*=\s*["'][^"']+["'][^>]*>\s*</a>\s*$""",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -195,6 +199,11 @@ class HelpLinker:
             if heading is not None and heading.level <= matched_level:
                 break
             extracted.append(lines[idx])
+
+        while len(extracted) > 1 and (
+            not extracted[-1].strip() or _STANDALONE_ANCHOR_RE.match(extracted[-1])
+        ):
+            extracted.pop()
 
         return "\n".join(extracted).rstrip()
 

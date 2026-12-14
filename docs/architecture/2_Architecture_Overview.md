@@ -22,7 +22,7 @@ graph TB
 
 ## Container Architecture (C4 Level 2)
 
-The Container diagram depicts the high-level boundary containers and execution environments within the software factory, including the 6-workspace Flet GUI shell, live `WebDashboard` server (`REMOTE_SERVER` dispatch), `notebookbridge auth`, transitive `uv.lock` SBOM, `pip-audit`/`bandit` security scanning, and `$0.00` local STT (`[Planned - Cap 26.6]`).
+The Container diagram depicts the high-level boundary containers and execution environments within the software factory, including the 6-workspace Flet GUI shell, live `WebDashboard` server (`REMOTE_SERVER` dispatch), `notebookbridge auth`, transitive `uv.lock` SBOM, `pip-audit`/`bandit` security scanning, and `$0.00` local STT / media passthrough (`[Planned - Cap 26.6]`).
 
 ```mermaid
 graph TB
@@ -64,7 +64,7 @@ graph TB
 
 ## Component Architecture (C4 Level 3)
 
-The Component diagram breaks down the module relationships within [src/notebookbridge/](../../src/notebookbridge/), including Capability 26 Wave 1 modules and `[Planned - Cap 26.6]` STT extensions.
+The Component diagram breaks down the module relationships within [src/notebookbridge/](../../src/notebookbridge/), including Capability 26 Wave 1 modules and `[Planned - Cap 26.6]` STT & media passthrough extensions.
 
 ```mermaid
 graph TB
@@ -85,7 +85,7 @@ graph TB
 
     subgraph AdapterGuiLayer["Infrastructure Adapters, Packaging & GUI Layer"]
         JsonState["atomic_json_state.py<br/>(AtomicJsonStateRepository)"]
-        PWGateway["playwright_gateway.py<br/>(PlaywrightNotebookLMGateway + Audio/Media)"]
+        PWGateway["playwright_gateway.py<br/>(PlaywrightNotebookLMGateway + Audio; Media [Planned - Cap 26.6])"]
         DynScraper["dynamic_scraper.py & html_cleaner.py"]
         IMAPAdapter["imap_adapter.py & gmail_scraper.py"]
         CloudStorage["cloud_storage.py"]
