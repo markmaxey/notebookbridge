@@ -432,6 +432,7 @@ def when_running_semver_and_changelog_checks(
         "tests",
         "scripts",
         "packaging",
+        "AGENTS.md",
         "LICENSE",
         "GLOSSARY.md",
         "pyproject.toml",

@@ -2,6 +2,7 @@
 """Automated version synchronization, SemVer 2.0.0 audit, and active docs verification tool."""
 
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -112,7 +113,7 @@ def _audit_active_docs() -> list[str]:
             path_part = target_stripped.split("#", 1)[0].strip()
             if not path_part:
                 continue
-            resolved = (doc_path.parent / Path(path_part)).resolve()
+            resolved = Path(os.path.normpath(doc_path.parent / path_part))
             if not resolved.exists():
                 errors.append(f"Broken relative file hyperlink in {rel_doc}: '{target_stripped}'")
 
