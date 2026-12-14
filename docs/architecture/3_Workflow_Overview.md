@@ -42,18 +42,18 @@ This sequence diagram illustrates how the 6-workspace Flet GUI executes end-user
 ```mermaid
 sequenceDiagram
     autonumber
-    actor User as GUI User (Desktop / Mobile)
-    participant UI as Flet 6-Workspace Shell
+    actor User as GUI User
+    participant UI as Flet Six Workspace Shell
     participant Coord as PipelineCoordinator
     participant Hub as HardenedEventHub
-    participant Web as WebDashboard (POST /api/v1/jobs/ingest)
+    participant Web as WebDashboard
     participant Backend as Parsers / Pruning / Consolidation / TargetProvider
 
     User->>UI: Click Execute Ingestion Job
     alt LOCAL_ENGINE Mode
         UI->>Coord: run_background_task(run_ingestion)
         Coord->>Hub: publish_sync(stage_progress, 20%)
-        Hub-->>Web: call_soon_threadsafe -> WS JSON frame
+        Hub-->>Web: call_soon_threadsafe to WS JSON frame
         Coord->>Backend: Parse, Scrub, Prune, Cluster & Consolidate
         Backend-->>Coord: ConsolidatedSource bundles
         Coord->>Backend: Upload via wired TargetProvider & save state.json
@@ -102,6 +102,32 @@ sequenceDiagram
             STT-->>User: Raise MediaExtractionError (actionable guidance)
         end
     end
+```
+
+---
+
+### Capability 29 Pre-Implementation Docs-Only GitHub PR Review Gate `[Planned]`
+
+This workflow details the Stage C documentation review loop introduced by [ADR 0015](../adr/0015-docs-navigation-gherkin-taxonomy-and-pr-review-gate.md) so humans review rendered specs, C4+4+1 Mermaid diagrams, plans, and planned `.feature` scenarios on GitHub before Stage D coding starts.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Human as Human Reviewer
+    participant Agent as OpenCode Coordinator
+    participant Goldfish as Zero Context Goldfish Reviewer
+    participant GitHub as GitHub PR / CI Gate
+
+    Human->>Agent: Propose new Capability or Feature
+    Agent-->>Human: Run interview and register WSJF ADR 0009
+    Agent->>Goldfish: Audit EGM Spec via Pre Mortem and Review
+    Goldfish-->>Agent: Findings resolved
+    Agent->>Agent: Update diagrams, Planned Gherkin files, and Plan
+    Agent->>GitHub: Push review branch and open Docs Review PR
+    GitHub-->>Human: Run offline CI checks and render Mermaid diffs
+    Human->>GitHub: Review diffs, comment, Approve and Merge PR
+    GitHub-->>Agent: Docs PR merged to master
+    Agent->>Agent: Execute Stage D TDD implementation
 ```
 
 ---
