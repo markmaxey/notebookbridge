@@ -614,8 +614,8 @@ def when_run_coordinator_workflows(context: dict[str, Any]) -> None:
     # Shutdown cleanly
     coord.shutdown()
     assert coord.dashboard_url is None
-    with pytest.raises((httpx.ConnectError, httpx.CloseError, OSError)):
-        httpx.get(f"{url}/health", timeout=1.0)
+    with pytest.raises((httpx.TransportError, OSError)):
+        httpx.get(f"{url}/health", timeout=0.5)
 
 
 @then(

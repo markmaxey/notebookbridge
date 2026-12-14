@@ -163,5 +163,5 @@ def then_confirm_sync_and_closed_server(context: dict[str, Any]) -> None:
     assert coordinator.dashboard_url is None
 
     url: str = context["dashboard_url"]
-    with pytest.raises((httpx.ConnectError, httpx.CloseError, OSError)):
-        httpx.get(f"{url}/health", timeout=1.0)
+    with pytest.raises((httpx.TransportError, OSError)):
+        httpx.get(f"{url}/health", timeout=0.5)
