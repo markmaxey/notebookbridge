@@ -1,38 +1,7 @@
 # ADR 9: Dependency-First WSJF Capability & Feature Prioritization Matrix
 
-## Context and Problem Statement
-To execute development cleanly during EGM architecture and SuperPowers TDD, system capabilities and features must be prioritized strictly by **Prerequisite Dependency Capabilities** (so foundational components are built before dependent features), and then ranked by **Weighted Shortest Job First (WSJF)** within each capability.
-
-## Requirements Hierarchy Alignment
-Following [~/.config/opencode/AGENTS.md](../../AGENTS.md), work is structured in a strict three-tier hierarchy:
-- **Capability (Top-Level Phase):** Major functional outcome defining explicit **Capability Acceptance Criteria (AC)**.
-- **Feature (Work Toward a Capability):** Cohesive deliverable with explicit **Feature AC**, Gherkin Feature file mapping, and executable **Gherkin Scenarios**.
-- **User Story (Story):** Atomic TDD slice verifying the parent Feature's Gherkin scenarios.
-
-### Two-Tier WSJF & Gherkin Verification Schema
-1. **Compact WSJF Roadmap Table**: High-level WSJF prioritization metrics, Feature AC, and target Gherkin `.feature` file paths.
-2. **Gherkin Traceability Matrix**: Detailed bulleted scenario verification lists following each Capability table.
-## Dependency-First WSJF Formula
-$$\text{WSJF} = \frac{\text{Cost of Delay}}{\text{Job Size (Implementation Complexity)}}$$
-Where:
-- $\text{Cost of Delay} = \text{User Value} + \text{Time Criticality} + \text{Risk Reduction / Opportunity Enablement}$
-- **Gemini API Token Cost**: **$0.00** (Local execution + web automation; zero token charges on user Google account).
-
----
-
-## Dependency-First Prioritized Roadmap
-
-## Completed Capabilities Archive (0–26)
-
-Full Feature tables, Git tags, commit SHAs, and Gherkin Traceability Matrices for completed Capabilities 0–26 are archived in [docs/archive/wsjf/completed-capabilities.md](../archive/wsjf/completed-capabilities.md).
-
-| Capabilities | Release | Outcome | Archive Reference |
-| :---: | :---: | :--- | :--- |
-| **0–3** | `v1.0.0` | Core Domain Models, Playwright Gateway, Multi-Format Parsers, OCR, IMAP, Tray & CI | [docs/archive/wsjf/completed-capabilities.md](../archive/wsjf/completed-capabilities.md#capability-0-core-domain-models--validation-v100-completed) |
-| **4–10** | `v1.1.0`–`v1.4.0` | FastAPI WebDashboard, Hardened Event Hub, Atomic State, Boilerplate/Dedup/Bundle & RAG Purge | [docs/archive/wsjf/completed-capabilities.md](../archive/wsjf/completed-capabilities.md#capability-5-asynchronous-fastapi-web-dashboard--real-time-event-hub-v110-completed) |
-| **11–17** | `v2.0.0`–`v2.6.0` | Multi-Target Providers, Cloud Scrapers, Clustering, Vault, Audio Studio, Compaction & Smoke Suite | [docs/archive/wsjf/completed-capabilities.md](../archive/wsjf/completed-capabilities.md#capability-11-notebookbridge-multi-target-engine-non-tech-desktop-ux--package-matrix-v200-completed) |
-| **18–25** | `v2.7.0`–`v3.3.0` | Live Monitor, Risk Suite, Selector Guard, Acceleration, CVE/AST Gates & 6-Workspace Flet GUI + E2E | [docs/archive/wsjf/completed-capabilities.md](../archive/wsjf/completed-capabilities.md#capability-18-desktop-gui-non-technical-wizard--system-tray-live-monitor-v270-completed) |
-| **26** | `v3.4.0` | Production GUI Parity (`auth`, `REMOTE_SERVER`, UX), 100% BDD + 3-OS CI, Security Gates, Transitive SBOM, Affinity Docs & `$0.00` STT/Passthrough | [docs/archive/wsjf/completed-capabilities.md](../archive/wsjf/completed-capabilities.md#capability-26-production-gui-parity-full-bddsecurity-hardening-transitive-sbom--affinity-documentation-v340-completed) |
+## Context, Taxonomy & WSJF Formula
+Work is prioritized by **Prerequisite Dependency Capabilities** then **WSJF** ($\frac{\text{Cost of Delay}}{\text{Job Size}}$, where $\text{CoD} = \text{User Value} + \text{Time Criticality} + \text{Risk Reduction}$; Gemini API token cost = **$0.00**), structured as **Capability** (with Capability AC) -> **Feature** (with Feature AC + Gherkin scenarios) -> **User Story** (TDD slice). Completed Capabilities 0–26 and 28 are archived in [docs/archive/wsjf/completed-capabilities.md](../archive/wsjf/completed-capabilities.md) (`v1.0.0`–`v3.4.1`).
 
 ---
 

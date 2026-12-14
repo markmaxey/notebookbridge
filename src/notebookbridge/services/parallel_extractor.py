@@ -2,6 +2,7 @@
 
 import asyncio
 import concurrent.futures
+import multiprocessing
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -85,13 +86,23 @@ class ParallelExtractor:
         policy: EthicalCrawlingPolicy | None = None,
         *,
         use_process_pool: bool = True,
+        mp_start_method: str | None = None,
     ) -> None:
         if max_workers <= 0:
             msg = f"max_workers must be greater than 0, got {max_workers}"
             raise ValidationError(msg)
+        if mp_start_method is not None:
+            valid_methods = multiprocessing.get_all_start_methods()
+            if mp_start_method not in valid_methods:
+                msg = (
+                    f"Unsupported mp_start_method: {mp_start_method!r}. "
+                    f"Expected one of {valid_methods}"
+                )
+                raise ValidationError(msg)
         self.max_workers = max_workers
         self.policy = policy or EthicalCrawlingPolicy()
         self.use_process_pool = use_process_pool
+        self.mp_start_method = mp_start_method
 
     def process_batch(
         self,
@@ -107,13 +118,19 @@ class ParallelExtractor:
         successful_docs: list[SourceDocument] = []
         quarantined: list[dict[str, Any]] = []
 
-        executor_cls: type[concurrent.futures.Executor] = (
-            concurrent.futures.ProcessPoolExecutor
-            if self.use_process_pool
-            else concurrent.futures.ThreadPoolExecutor
-        )
+        executor: concurrent.futures.Executor
+        if self.use_process_pool:
+            if self.mp_start_method is not None:
+                ctx = multiprocessing.get_context(self.mp_start_method)
+                executor = concurrent.futures.ProcessPoolExecutor(
+                    max_workers=self.max_workers, mp_context=ctx
+                )
+            else:
+                executor = concurrent.futures.ProcessPoolExecutor(max_workers=self.max_workers)
+        else:
+            executor = concurrent.futures.ThreadPoolExecutor(max_workers=self.max_workers)
 
-        with executor_cls(max_workers=self.max_workers) as executor:
+        with executor:
             future_to_payload = {executor.submit(parser, payload): payload for payload in payloads}
             for future in concurrent.futures.as_completed(future_to_payload):
                 payload = future_to_payload[future]

@@ -48,9 +48,17 @@ jobs:
           path: release_assets/*
 
   build-macos-executable:
-    name: Build Standalone Binary (macos-latest, Best-Effort)
+    name: Build Standalone Binary (${{ matrix.os }}, Best-Effort)
     continue-on-error: true
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            asset_name: notebookbridge-macos-arm64
+          - os: macos-15-intel
+            asset_name: notebookbridge-macos-x86_64
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - name: Install uv
@@ -67,11 +75,11 @@ jobs:
         shell: bash
         run: |
           mkdir -p release_assets
-          cp dist/notebookbridge release_assets/notebookbridge-macos-x86_64
+          cp dist/notebookbridge release_assets/${{ matrix.asset_name }}
       - name: Upload Executable Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: binary-macos-latest
+          name: binary-${{ matrix.os }}
           path: release_assets/*
 
   build-package:

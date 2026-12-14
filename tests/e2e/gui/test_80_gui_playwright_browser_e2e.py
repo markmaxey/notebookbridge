@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 from pathlib import Path
@@ -122,7 +123,7 @@ def _click_flet_tab(page: Page, label: str) -> None:
         # scrollIntoView; invoking click() on the flt-tappable semantics node activates the tab.
         tab.evaluate("el => el.click()")
     expect(tab).to_have_attribute("aria-selected", "true", timeout=_UI_ACTION_TIMEOUT_MS)
-    page.wait_for_timeout(350)
+    page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
 
 
 def _path_to_regex(val: str) -> re.Pattern[str]:
@@ -150,6 +151,84 @@ def _ws_frame_contains_value(frames: list[bytes], expected: str) -> bool:
     return any(needle in frame for frame in frames for needle in candidates)
 
 
+def _wait_for_locator_settled(
+    locator: Locator,
+    *,
+    timeout_ms: int = _UI_ACTION_TIMEOUT_MS,
+) -> None:
+    """Wait until a Flutter Web element's bounding box stops animating and is in-viewport."""
+    locator.wait_for(state="visible", timeout=timeout_ms)
+    with contextlib.suppress(Exception):
+        locator.scroll_into_view_if_needed(timeout=timeout_ms)
+    locator.evaluate(
+        """(el, timeoutMs) => new Promise((resolve) => {
+            const deadline = performance.now() + timeoutMs;
+            let prev = null;
+            let stableFrames = 0;
+            function step() {
+                const r = el.getBoundingClientRect();
+                const inView = (
+                    r.width > 0 && r.height > 0 &&
+                    r.left >= 0 && r.right <= window.innerWidth &&
+                    r.top >= 0 && r.bottom <= window.innerHeight
+                );
+                if (
+                    inView && prev !== null &&
+                    Math.abs(r.left - prev.left) < 0.5 &&
+                    Math.abs(r.top - prev.top) < 0.5 &&
+                    Math.abs(r.width - prev.width) < 0.5 &&
+                    Math.abs(r.height - prev.height) < 0.5
+                ) {
+                    stableFrames += 1;
+                    if (stableFrames >= 3) {
+                        resolve(true);
+                        return;
+                    }
+                } else {
+                    stableFrames = 0;
+                }
+                prev = { left: r.left, top: r.top, width: r.width, height: r.height };
+                if (performance.now() >= deadline) {
+                    resolve(false);
+                    return;
+                }
+                requestAnimationFrame(step);
+            }
+            requestAnimationFrame(step);
+        })""",
+        timeout_ms,
+    )
+
+
+def _focus_and_clear_flet_textfield(
+    page: Page,
+    field: Locator,
+    *,
+    is_last_attempt: bool,
+) -> bool:
+    """Focus a settled Flet TextField and clear its existing text."""
+    _wait_for_locator_settled(field)
+    field.click()
+    try:
+        expect(field).to_be_focused(timeout=5_000)
+    except AssertionError:
+        if is_last_attempt:
+            raise
+        return False
+    # Let Flutter Web DomTextEditingStrategy attach and hydrate the focused input.
+    page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+    page.wait_for_function("() => document.activeElement !== null")
+
+    page.keyboard.press("ControlOrMeta+a")
+    page.keyboard.press("Backspace")
+    if field.input_value():
+        field.evaluate("el => el.select()")
+        page.keyboard.press("Backspace")
+    with contextlib.suppress(Exception):
+        expect(field).to_have_value("", timeout=2000)
+    return True
+
+
 def _fill_flet_textfield(page: Page, label: str, value: str) -> None:
     """Fill a Flet TextField via real Chromium input and wait for Flet WebSocket sync."""
     field = page.get_by_label(re.compile(re.escape(label))).first
@@ -158,22 +237,9 @@ def _fill_flet_textfield(page: Page, label: str, value: str) -> None:
 
     last_dom_value = ""
     last_ws_count = 0
-    for _attempt in range(3):
-        field.click()
-        expect(field).to_be_focused(timeout=_UI_ACTION_TIMEOUT_MS)
-        # Let Flutter Web DomTextEditingStrategy attach and hydrate the focused input.
-        page.evaluate(
-            "() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
-        )
-        page.wait_for_timeout(120)
-
-        page.keyboard.press("ControlOrMeta+a")
-        page.keyboard.press("Backspace")
-        page.wait_for_timeout(80)
-        if field.input_value():
-            field.evaluate("el => el.select()")
-            page.keyboard.press("Backspace")
-            page.wait_for_timeout(80)
+    for attempt in range(3):
+        if not _focus_and_clear_flet_textfield(page, field, is_last_attempt=attempt == 2):
+            continue
 
         start_idx = len(ws_sent) if ws_sent is not None else 0
         if value:
@@ -192,11 +258,15 @@ def _fill_flet_textfield(page: Page, label: str, value: str) -> None:
             if dom_ok and ws_ok:
                 synced = True
                 break
-            page.wait_for_timeout(60)
+            page.evaluate(
+                "() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
+            )
 
         if synced:
             # Verify Flutter did not snap the DOM input back to its prior value on re-render.
-            page.wait_for_timeout(150)
+            page.evaluate(
+                "() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
+            )
             last_dom_value = field.input_value()
             if _value_matches_expected(last_dom_value, value):
                 return
