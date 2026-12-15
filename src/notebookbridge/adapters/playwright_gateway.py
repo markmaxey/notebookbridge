@@ -3,8 +3,11 @@
 import contextlib
 import hashlib
 import json
+import logging
 import os
-from collections.abc import Callable
+import re
+import sys
+from collections.abc import Callable, Mapping
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -126,6 +129,65 @@ def _parse_transcript_segments(raw_segments: Any) -> list[TranscriptSegment]:  #
     return parsed
 
 
+logger = logging.getLogger(__name__)
+
+
+def resolve_default_playwright_profile_dir(
+    platform_name: str | None = None,
+    env: Mapping[str, str] | None = None,
+    home_dir: Path | None = None,
+) -> Path:
+    """Resolve the OS-native Playwright user profile directory with legacy fallback."""
+    if platform_name is None:
+        platform_name = sys.platform
+    if env is None:
+        env = os.environ
+    if home_dir is None:
+        home_dir = Path.home()
+
+    legacy_dir = home_dir / ".config" / "notebooklm" / "playwright"
+
+    if platform_name == "win32":
+        local_app_data = env.get("LOCALAPPDATA")
+        if local_app_data:
+            native_dir = Path(local_app_data) / "notebooklm" / "playwright"
+        else:
+            native_dir = home_dir / "AppData" / "Local" / "notebooklm" / "playwright"
+        if legacy_dir.exists() and not native_dir.exists():
+            return legacy_dir
+        return native_dir
+
+    if platform_name == "darwin":
+        native_dir = home_dir / "Library" / "Application Support" / "notebooklm" / "playwright"
+        if legacy_dir.exists() and not native_dir.exists():
+            return legacy_dir
+        return native_dir
+
+    # Linux and other POSIX
+    return legacy_dir
+
+
+def validate_wsl_profile_path(
+    profile_dir: Path | str,
+    env: Mapping[str, str] | None = None,
+) -> None:
+    """Validate that Playwright profile directory in WSL is not on a DrvFs Windows mount."""
+    if env is None:
+        env = os.environ
+    is_wsl = bool(env.get("WSL_DISTRO_NAME") or env.get("WSL_INTEROP"))
+    if not is_wsl:
+        return
+    norm_path = str(profile_dir).replace("\\", "/")
+    if norm_path.startswith("/mnt/") or re.match(r"^/mnt/[a-zA-Z](/.*)?$", norm_path):
+        msg = (
+            f"WSL Playwright profile path '{profile_dir}' cannot be stored on a DrvFs Windows "
+            "mount (/mnt/...) due to Chromium file locking and SQLite corruption risks. "
+            "Use a native Linux filesystem directory (e.g. ~/.config/notebooklm/playwright)."
+        )
+        logger.warning(msg)
+        raise ValidationError(msg)
+
+
 class PlaywrightNotebookLMGateway(NotebookLMGateway, SummarizationGatewayProtocol):
     """Adapter for interacting with Google NotebookLM via Playwright browser automation."""
 
@@ -136,12 +198,12 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway, SummarizationGatewayProtoco
         headless: bool = True,
         page_factory: Callable[[], Any] | None = None,
     ) -> None:
-        resolved_dir = (
-            user_data_dir
-            or os.getenv("NOTEBOOKLM_USER_DATA_DIR")
-            or "~/.config/notebooklm/playwright"
-        )
-        self.user_data_dir = Path(resolved_dir).expanduser()
+        resolved_dir = user_data_dir or os.getenv("NOTEBOOKLM_USER_DATA_DIR")
+        if resolved_dir is None:
+            self.user_data_dir = resolve_default_playwright_profile_dir()
+        else:
+            self.user_data_dir = Path(resolved_dir).expanduser()
+        validate_wsl_profile_path(self.user_data_dir)
         self.headless = headless
         self.page_factory = page_factory
         self._playwright: Any = None

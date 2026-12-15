@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import os
+import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Protocol
 
@@ -12,7 +13,7 @@ import flet as ft
 import flet.app as ft_app
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
 from notebookbridge.adapters.ocr_engine import OCREngineAdapter, OCRError
 from notebookbridge.adapters.playwright_gateway import PlaywrightNotebookLMGateway
@@ -1067,13 +1068,38 @@ def build_web_session_entrypoint(
     return _session_main
 
 
-def run_universal_app(
+def should_fallback_to_web_gui(
+    env: Mapping[str, str] | None = None,
+    platform_name: str | None = None,
+    force_desktop: bool = False,  # noqa: FBT001, FBT002
+) -> bool:
+    """Determine if GUI should automatically fall back to web mode on WSL or headless displays."""
+    if force_desktop:
+        return False
+    if env is None:
+        env = os.environ
+    if platform_name is None:
+        platform_name = sys.platform
+    if not platform_name.startswith("linux"):
+        return False
+
+    is_wsl = bool(env.get("WSL_DISTRO_NAME") or env.get("WSL_INTEROP"))
+    display = env.get("DISPLAY")
+    wayland = env.get("WAYLAND_DISPLAY")
+
+    if is_wsl and not display:
+        return True
+    return not (display or wayland)
+
+
+def run_universal_app(  # noqa: PLR0913
     desktop: bool = True,  # noqa: FBT001, FBT002
     *,
     web: bool = False,
     host: str = "127.0.0.1",
     port: int = 8550,
     open_browser: bool = True,
+    force_desktop: bool = False,
 ) -> None:
     """Dispatch and launch the NotebookBridge universal application.
 
@@ -1083,7 +1109,14 @@ def run_universal_app(
         host: Host address to bind in web mode.
         port: TCP port to bind in web mode.
         open_browser: When web=True, open the user's browser automatically if True.
+        force_desktop: When True, suppress automatic headless/WSL web fallback.
     """
+    if not web and should_fallback_to_web_gui(force_desktop=force_desktop):
+        web = True
+        logger.info(
+            "Headless display or WSL environment detected; falling back to web browser GUI mode."
+        )
+
     form_factor = "DESKTOP" if desktop else "MOBILE"
     app: NotebookBridgeUniversalApp | None = None
     try:
