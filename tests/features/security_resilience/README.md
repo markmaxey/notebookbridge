@@ -20,6 +20,7 @@ flowchart LR
     Dom --> F5["resilience.feature"]
     Dom --> F6["session_recovery.feature"]
     Dom --> F7["subprocess_guard.feature"]
+    Dom --> F8["cross_os_wsl_hardening.feature"]
 ```
 
 ## Feature & Step Binding Matrix
@@ -34,3 +35,4 @@ flowchart LR
 | [resilience.feature](resilience.feature) | Resilient Execution Engine with Retries | 2 | Capability 1 (1.1), Capability 1 (1.1) | [test_resilience.py](../../step_defs/security_resilience/test_resilience.py) |
 | [session_recovery.feature](session_recovery.feature) | Resumable Session Checkpoint & Run Recovery | 3 | Capability 12 (12.6), Capability 12 (12.6) | [test_session_recovery.py](../../step_defs/security_resilience/test_session_recovery.py) |
 | [subprocess_guard.feature](subprocess_guard.feature) | Subprocess Execution Guard | 9 | Capability 8 (8.2), Capability 8 (8.2) | [test_subprocess_guard.py](../../step_defs/security_resilience/test_subprocess_guard.py) |
+| [cross_os_wsl_hardening.feature](cross_os_wsl_hardening.feature) | 30.3 Cross-Platform, WSL and Windows Resilience Hardening | 4 | Capability 30 (30.3) — Planned | `Planned` |

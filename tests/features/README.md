@@ -6,38 +6,38 @@ Master traceability hub linking every Capability (`0`–`29`) and Feature in [AD
 
 - [Domain Architecture & Traceability Flow](#domain-architecture--traceability-flow)
 - [9 Canonical Test Domains](#9-canonical-test-domains)
-- [Capability-to-Feature-to-Gherkin Matrix (Cap 0–29)](#capability-to-feature-to-gherkin-matrix-cap-029)
+- [Capability-to-Feature-to-Gherkin Matrix (Cap 0–31)](#capability-to-feature-to-gherkin-matrix-cap-031)
 
 ## Domain Architecture & Traceability Flow
 
 ```mermaid
 flowchart LR
-    WSJF["ADR 0009 & Archive WSJF"] --> Core["core_domain/ (9)"]
-    WSJF --> Setup["setup_presets/ (10)"]
+    WSJF["ADR 0009 & Archive WSJF"] --> Core["core_domain/ (11)"]
+    WSJF --> Setup["setup_presets/ (11)"]
     WSJF --> Sources["sources_discovery/ (20)"]
-    WSJF --> Proc["processing_targets/ (26)"]
+    WSJF --> Proc["processing_targets/ (28)"]
     WSJF --> Audio["audio_studio/ (6)"]
-    WSJF --> Mon["monitoring_diagnostics/ (16)"]
-    WSJF --> Sec["security_resilience/ (8)"]
+    WSJF --> Mon["monitoring_diagnostics/ (17)"]
+    WSJF --> Sec["security_resilience/ (9)"]
     WSJF --> E2E["e2e/ (12)"]
-    WSJF --> Pkg["packaging_ci/ (13)"]
+    WSJF --> Pkg["packaging_ci/ (14)"]
 ```
 
 ## 9 Canonical Test Domains
 
 | Domain Folder | Features | Step Defs Folder | Focus Area |
 | :--- | :---: | :--- | :--- |
-| [core_domain/README.md](core_domain/README.md) | 9 | [step_defs/core_domain/](../step_defs/core_domain/README.md) | Core domain models, state aggregates, consolidation, validation, crawl policy, CLI dispatcher, and atomic state store. |
-| [setup_presets/README.md](setup_presets/README.md) | 10 | [step_defs/setup_presets/](../step_defs/setup_presets/README.md) | First-run setup wizard, HelpLinker, storage configuration, bookmarks, presets, virality sharing, and universal GUI shell. |
+| [core_domain/README.md](core_domain/README.md) | 11 | [step_defs/core_domain/](../step_defs/core_domain/README.md) | Core domain models, state aggregates, consolidation, validation, crawl policy, CLI dispatcher, and atomic state store. |
+| [setup_presets/README.md](setup_presets/README.md) | 11 | [step_defs/setup_presets/](../step_defs/setup_presets/README.md) | First-run setup wizard, HelpLinker, storage configuration, bookmarks, presets, virality sharing, and universal GUI shell. |
 | [sources_discovery/README.md](sources_discovery/README.md) | 20 | [step_defs/sources_discovery/](../step_defs/sources_discovery/README.md) | Multi-format parsers, HTML cleaning, dynamic web scraping, OCR, IMAP/Gmail, cloud scrapers, media playlists, and web discovery. |
-| [processing_targets/README.md](processing_targets/README.md) | 26 | [step_defs/processing_targets/](../step_defs/processing_targets/README.md) | Boilerplate scrubbing, deduplication, bundling, pruning, compaction, clustering, [Playwright](https://playwright.dev) gateway, and TargetProvider contracts. |
+| [processing_targets/README.md](processing_targets/README.md) | 28 | [step_defs/processing_targets/](../step_defs/processing_targets/README.md) | Boilerplate scrubbing, deduplication, bundling, pruning, compaction, clustering, [Playwright](https://playwright.dev) gateway, and TargetProvider contracts. |
 | [audio_studio/README.md](audio_studio/README.md) | 6 | [step_defs/audio_studio/](../step_defs/audio_studio/README.md) | Audio overview generation, local [faster-whisper](https://github.com/SYSTRAN/faster-whisper) STT fallback, Google passthrough, audio downloading, and citation lineage. |
-| [monitoring_diagnostics/README.md](monitoring_diagnostics/README.md) | 16 | [step_defs/monitoring_diagnostics/](../step_defs/monitoring_diagnostics/README.md) | WebDashboard, WebSockets, system metrics, tray scheduler, source inspector, diagnostics, bug reporter, and webhooks. |
-| [security_resilience/README.md](security_resilience/README.md) | 8 | [step_defs/security_resilience/](../step_defs/security_resilience/README.md) | Retries, batch checkpoints, session recovery, subprocess guard, CVE audit, AST security gates, and RBAC encrypted vault. |
+| [monitoring_diagnostics/README.md](monitoring_diagnostics/README.md) | 17 | [step_defs/monitoring_diagnostics/](../step_defs/monitoring_diagnostics/README.md) | WebDashboard, WebSockets, system metrics, tray scheduler, OS background scheduling, source inspector, diagnostics, bug reporter, and webhooks. |
+| [security_resilience/README.md](security_resilience/README.md) | 9 | [step_defs/security_resilience/](../step_defs/security_resilience/README.md) | Retries, batch checkpoints, session recovery, subprocess guard, CVE audit, AST security gates, and RBAC encrypted vault. |
 | [e2e/README.md](e2e/README.md) | 12 | [step_defs/e2e/](../step_defs/e2e/README.md) | End-to-end system integration, batch scale, benchmarks, Playwright browser E2E, control-tree matrix, hybrid smoke, and live acceptance. |
-| [packaging_ci/README.md](packaging_ci/README.md) | 13 | [step_defs/packaging_ci/](../step_defs/packaging_ci/README.md) | [PyInstaller](https://pyinstaller.org) packaging, desktop installers, SBOM generation, SemVer sync, 100% BDD compliance, doc governance, and PR review gates. |
+| [packaging_ci/README.md](packaging_ci/README.md) | 14 | [step_defs/packaging_ci/](../step_defs/packaging_ci/README.md) | [PyInstaller](https://pyinstaller.org) packaging, desktop installers, SBOM generation, SemVer sync, 100% BDD compliance, doc governance, and PR review gates. |
 
-## Capability-to-Feature-to-Gherkin Matrix (Cap 0–29)
+## Capability-to-Feature-to-Gherkin Matrix (Cap 0–31)
 
 | Capability | Feature | Status | Gherkin `.feature` File(s) | Bound Step / E2E Module(s) |
 | :--- | :--- | :--- | :--- | :--- |
@@ -157,3 +157,11 @@ flowchart LR
 | Capability 6 | **6.x** Table Extractor | Completed | [table_extractor.feature](sources_discovery/table_extractor.feature) | [test_table_extractor.py](../step_defs/sources_discovery/test_table_extractor.py) |
 | Capability 25 | **25.1a** Gui State Pipeline | Completed | [gui_state_pipeline.feature](setup_presets/gui_state_pipeline.feature) | [test_gui_state_pipeline.py](../step_defs/setup_presets/test_gui_state_pipeline.py) |
 | Capability 25 | **25.7a** Gui E2E Harness Preflight | Completed | [gui_e2e_harness_preflight.feature](e2e/gui_e2e_harness_preflight.feature) | [test_gui_e2e_harness_preflight.py](../step_defs/e2e/test_gui_e2e_harness_preflight.py) |
+| Capability 30 | **30.1** Logical Idempotency, Versioned Replacement & `StateEntry.url` Persistence | Planned | [logical_idempotency_and_versioning.feature](core_domain/logical_idempotency_and_versioning.feature) | `Planned` |
+| Capability 30 | **30.2** Mutation-Triggered Source Compaction & Capacity Re-Packing | Planned | [mutation_triggered_compaction.feature](processing_targets/mutation_triggered_compaction.feature) | `Planned` |
+| Capability 30 | **30.3** Cross-Platform, WSL & Windows Resilience Hardening | Planned | [cross_os_wsl_hardening.feature](security_resilience/cross_os_wsl_hardening.feature) | `Planned` |
+| Capability 30 | **30.4** Extractor, Zero-PII Wizard & `TrayScheduler` Hardening | Planned | [tech_debt_extractor_wizard_tray_fixes.feature](core_domain/tech_debt_extractor_wizard_tray_fixes.feature) | `Planned` |
+| Capability 31 | **31.1** Live NotebookLM Discovery, Single-Target Update & Multi-Notebook Merge | Planned | [live_notebooklm_sync_and_merge.feature](processing_targets/live_notebooklm_sync_and_merge.feature) | `Planned` |
+| Capability 31 | **31.2** CLI-to-GUI Parity, Quick Ingest & Dry-Run Diff Preview | Planned | [gui_cli_parity_and_quick_ingest.feature](setup_presets/gui_cli_parity_and_quick_ingest.feature) | `Planned` |
+| Capability 31 | **31.3** User-First `README.md`, GUI/CLI Quick Starts & LLOC Telemetry | Planned | [quickstart_docs_and_lloc_telemetry.feature](packaging_ci/quickstart_docs_and_lloc_telemetry.feature) | `Planned` |
+| Capability 31 | **31.4** Cross-Platform OS Background Scheduling & GUI Schedule Controls | Planned | [os_scheduled_background_sync.feature](monitoring_diagnostics/os_scheduled_background_sync.feature) | `Planned` |

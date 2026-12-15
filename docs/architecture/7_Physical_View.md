@@ -25,7 +25,7 @@ flowchart LR
             STATE_FILE["state.json & session_checkpoint.json"]
             TMP_FILE["state.json.tmp.uuid<br/>(Atomic Temporary Write File)"]
             INPUT_DOCS["Local Docs, Obsidian Vault & Downloads"]
-            PW_PROFILE["Persistent Chromium Profile<br/>(~/.config/notebooklm/playwright)"]
+            PW_PROFILE["Persistent Chromium Profile<br/>(OS-Native AppData / ~/.config [Planned])"]
             LOGS["errors.log, diagnostics.zip & sbom.spdx.json"]
         end
 
@@ -35,7 +35,7 @@ flowchart LR
 
         subgraph DesktopUI["Universal GUI & Live WebDashboard Subsystem"]
             TRAY_PROC["System Tray Daemon<br/>(pystray / TrayScheduler)"]
-            FLET_UI["Flet 1.1.4 6-Workspace GUI<br/>(Desktop / Mobile / FLET_APP_WEB)"]
+            FLET_UI["Flet 1.1.4 6-Workspace GUI<br/>(Desktop / Mobile / WSL --web Fallback [Planned])"]
             WEB_DASH["WebDashboard ASGI Server<br/>(uvicorn + WS + /api/v1/jobs/ingest)"]
         end
     end

@@ -13,6 +13,7 @@ The Process View captures the dynamic runtime behavior of the [src/notebookbridg
 - [7. Event-Loop-Safe Flet GUI Execution, Global Error Sync & `REMOTE_SERVER` Dispatch (Cap 25 & 26)](#7-event-loop-safe-flet-gui-execution-global-error-sync--remote_server-dispatch-cap-25--26)
 - [8. Per-Session Flet Web Isolation & Spawn Parity (Capability 28)](#8-per-session-flet-web-isolation--spawn-parity-capability-28)
 - [9. Watchlist Conditional Change-Detection & Summarization Flow (Capability 27)](#9-watchlist-conditional-change-detection--summarization-flow-capability-27)
+- [10. Logical Idempotency, Version Replacement & Two-Phase Mutation Compaction [Planned] (Cap 30–31)](#10-logical-idempotency-version-replacement--two-phase-mutation-compaction-planned-cap-3031)
 
 ## 1. Document Ingestion & Synchronization State Transitions
 
@@ -306,5 +307,39 @@ sequenceDiagram
         Mon->>GW: upload_source(nb_id, delta_doc) & summarize_changes(nb_id, delta_docs)
         Mon->>Store: save_summary_markdown() & update_baseline()
         Mon->>Alert: notify() & dispatch_event(summary_generated)
+    end
+```
+
+---
+
+## 10. Logical Idempotency, Version Replacement & Two-Phase Mutation Compaction [Planned] (Cap 30–31)
+
+When any source is added, version-upgraded, or deleted, `DeduplicationService` computes `Logical Content Hash` values and `DocumentVersionInfo` (strictly skipping annual/quarterly reports), and `SingleNotebookCompactionEngine` executes a pre-mutation backup followed by two-phase upload-then-prune across under-capacity bundles.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Operator as GUI / CLI Operator
+    participant Dedup as DeduplicationService
+    participant Compact as SingleNotebookCompactionEngine
+    participant Target as TargetProvider
+    participant Repo as AtomicJsonStateRepository
+
+    Operator->>Dedup: classify_source_change(doc, state)
+    alt Whitespace/CRLF-only edit matching logical_hash
+        Dedup-->>Operator: UNCHANGED (skip upload)
+    else Annual/Quarterly periodic report
+        Dedup-->>Operator: NEW or MODIFIED (preserve all periods)
+    else Non-periodic newer version or mutation
+        Dedup-->>Operator: VERSION_UPGRADE / ADD / DELETE
+        Operator->>Compact: apply_source_mutations(notebook, mutations)
+        Compact->>Compact: create_local_backup() & bin-pack under-capacity bundles
+        Compact->>Target: Phase 1 upload_document(bundle) -> remote_source_id
+        alt All Phase 1 uploads succeed
+            Compact->>Target: Phase 2 delete_source(notebook_id, obsolete_id)
+            Compact->>Repo: save(state with logical_hash, url, remote_source_id)
+        else Any Phase 1 upload fails
+            Compact-->>Operator: Abort safely (existing remote bundles untouched)
+        end
     end
 ```

@@ -38,6 +38,8 @@ flowchart LR
     Dom --> F23["streaming_compaction_pipeline.feature"]
     Dom --> F24["target_engine.feature"]
     Dom --> F25["target_provider_domain.feature"]
+    Dom --> F26["mutation_triggered_compaction.feature"]
+    Dom --> F27["live_notebooklm_sync_and_merge.feature"]
 ```
 
 ## Feature & Step Binding Matrix
@@ -70,3 +72,5 @@ flowchart LR
 | [streaming_compaction_pipeline.feature](streaming_compaction_pipeline.feature) | 21.3 Streaming Buffer & Zero-Copy Compaction Pipeline | 2 | Capability 21 (21.3), Capability 21 (21.3) | [test_streaming_compaction_pipeline.py](../../step_defs/processing_targets/test_streaming_compaction_pipeline.py) |
 | [target_engine.feature](target_engine.feature) | Target Engine and Registry | 4 | Capability 11 (11.1), Capability 11 (11.1) | [test_target_engine.py](../../step_defs/processing_targets/test_target_engine.py) |
 | [target_provider_domain.feature](target_provider_domain.feature) | TargetProvider Domain Protocol | 1 | Capability 11 (11.1), Capability 11 (11.1) | [test_target_provider_domain.py](../../step_defs/processing_targets/test_target_provider_domain.py) |
+| [mutation_triggered_compaction.feature](mutation_triggered_compaction.feature) | 30.2 Mutation-Triggered Source Compaction and Capacity Re-Packing | 3 | Capability 30 (30.2) — Planned | `Planned` |
+| [live_notebooklm_sync_and_merge.feature](live_notebooklm_sync_and_merge.feature) | 31.1 Live NotebookLM Discovery, Single-Target Update and Multi-Notebook Merge | 4 | Capability 31 (31.1) — Planned | `Planned` |
