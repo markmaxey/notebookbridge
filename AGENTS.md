@@ -24,11 +24,11 @@
 
 ### Issue tracker
 
-Issues and specs are tracked locally as markdown files under `.scratch/`. See [docs/agents/issue-tracker.md](docs/agents/issue-tracker.md).
+External bugs and feature intake are tracked canonically in GitHub Issues (`markmaxey/notebookbridge`) via `github-pr-issue-loop` (`~/.config/opencode/skills/github-pr-issue-loop/SKILL.md`), with internal agent sub-tickets and handoffs under `.scratch/`. See [docs/agents/issue-tracker.md](docs/agents/issue-tracker.md).
 
 ### Triage labels
 
-Triage uses the canonical label vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See [docs/agents/triage-labels.md](docs/agents/triage-labels.md).
+Triage uses the canonical GitHub label vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `awaiting-verification`, `wontfix`, `bug`, `enhancement`, `duplicate`). See [docs/agents/triage-labels.md](docs/agents/triage-labels.md).
 
 ### Domain docs
 
@@ -64,8 +64,9 @@ Always load and follow `ci-verify-and-repair` (`~/.config/opencode/skills/ci-ver
 
 ## Git Hygiene, Context Handoffs & Execution Modes
 
-Follow `~/.config/opencode/docs/git-hygiene-and-release.md` and `~/.config/opencode/docs/session-handoff-and-modes.md`:
-- **Startup & Pre-Handoff Audit:** Automatically check `git status --short --branch`, `git worktree list`, `master` vs `origin/master`, uncommitted/unpushed branch changes, and missing `feat/*` / `vX.Y.Z` tags. Fast-forward clean `master` and prune clean already-merged worktrees automatically; ask before touching prior-session dirty state, merging to `master`, or cutting `vX.Y.Z` releases.
+Follow `~/.config/opencode/docs/git-hygiene-and-release.md`, `~/.config/opencode/docs/session-handoff-and-modes.md`, and `~/.config/opencode/docs/github-pr-issue-workflow.md`:
+- **Startup & Pre-Handoff Audit:** Automatically check `git status --short --branch`, `git worktree list`, `master` vs `origin/master`, uncommitted/unpushed branch changes, missing `feat/*` / `vX.Y.Z` tags, and open GitHub PR review threads/comments or `needs-triage` / `awaiting-verification` issues. Fast-forward clean `master` and prune clean already-merged worktrees automatically; ask before touching prior-session dirty state, merging to `master`, or cutting `vX.Y.Z` releases.
+- **PR Comments & GitHub Issues (`github-pr-issue-loop`):** Load `~/.config/opencode/skills/github-pr-issue-loop/SKILL.md` whenever processing PR feedback or GitHub issues. Enforce the two-tier trust gate, `<!-- opencode-agent-reply -->` idempotency marker, BDD reproducing test first (`tests/features/<domain>/<topic>.feature` + `tests/step_defs/<domain>/test_<topic>.py`, or explicit issue **Testability Explanation** if OS-locked), `Refs #N` PR linking + `awaiting-verification` handoff, and in-thread replies resolving only verified fixed PR threads.
 - **Commit -> Rebase -> Final Test -> Push:** On working branches (`feat/*`, `fix/*`, `docs/*`), commit completed work, run `git fetch origin && git rebase origin/master` (preserving both branches' functionality and tests), run [scripts/validate_all.sh](scripts/validate_all.sh) *after* rebasing, and push (`--force-with-lease` on rebased working branches only; never force-push `master`).
 - **Kickoff Choices & Context Telemetry:** Before executing broken-down work, offer **Interactive** vs. **Overnight / Unattended** mode and **New Top-Level Session (default)** vs. safe post-phase **Self-Compaction**. At natural workflow breaks, query `opencode api get "/api/experimental/session/${OPENCODE_SESSION_ID}/context/usage"` (threshold `~150k` tokens or non-trivial prior phase) and hand off via `.scratch/handoff-<slug>.md` (printing Title, Session ID, Handoff Path, and `opencode -s <id>`).
 
