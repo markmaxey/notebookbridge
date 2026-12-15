@@ -432,54 +432,31 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway, SummarizationGatewayProtoco
             selector, _ = self._resolve_selector(page, "list_notebooks")
             loc = page.locator(selector)
 
-        custom_data = getattr(page, "_mock_notebooks", None)
-        if isinstance(custom_data, list):
-            return custom_data
-
         items: list[dict[str, str]] = []
         if loc is not None and hasattr(loc, "all") and callable(loc.all):
-            with contextlib.suppress(Exception):
-                elements = loc.all()
-                if isinstance(elements, list):
-                    items.extend(
-                        _parse_notebook_element(idx, el) for idx, el in enumerate(elements)
-                    )
+            elements = loc.all()
+            if isinstance(elements, list):
+                items.extend(_parse_notebook_element(idx, el) for idx, el in enumerate(elements))
 
-        return items or [{"id": "nb_default", "title": "Default Notebook", "source_count": "0"}]
+        return items
 
     def list_sources(self, notebook_id: str) -> list[dict[str, str]]:
         """List remote sources for the specified notebook."""
-        _ = notebook_id
         page: Any = self._get_page()
+        if hasattr(page, "goto"):
+            page.goto(f"{NOTEBOOKLM_BASE_URL.rstrip('/')}/notebook/{notebook_id}")
         loc = None
         if hasattr(page, "locator"):
             selector, _ = self._resolve_selector(page, "list_sources")
             loc = page.locator(selector)
 
-        custom_sources = getattr(page, "_mock_sources", None)
-        if isinstance(custom_sources, dict):
-            res_dict = custom_sources.get(notebook_id, [])
-            if isinstance(res_dict, list):
-                return res_dict
-        elif isinstance(custom_sources, list):
-            return custom_sources
-
         items: list[dict[str, str]] = []
         if loc is not None and hasattr(loc, "all") and callable(loc.all):
-            with contextlib.suppress(Exception):
-                elements = loc.all()
-                if isinstance(elements, list):
-                    items.extend(_parse_source_element(idx, el) for idx, el in enumerate(elements))
+            elements = loc.all()
+            if isinstance(elements, list):
+                items.extend(_parse_source_element(idx, el) for idx, el in enumerate(elements))
 
-        return items or [
-            {
-                "id": f"src_{notebook_id}_1",
-                "title": "Default Source",
-                "kind": "text",
-                "extractable": "true",
-                "content": "",
-            }
-        ]
+        return items
 
     def trigger_audio_overview(
         self, notebook_id: str, host_profile: PodcastHostProfile

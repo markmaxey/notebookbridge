@@ -159,6 +159,10 @@ def _build_mock_localrag_client() -> httpx.Client:
                     ]
                 },
             )
+        if request.url.path == "/api/v1/rag/collections/missing-404/documents":
+            return httpx.Response(404, json={"error": "collection not found"})
+        if request.url.path == "/api/v1/rag/collections/error-500/documents":
+            return httpx.Response(500, json={"error": "internal vector db fault"})
         if (
             request.url.path == "/api/v1/rag/collections/col-1/documents/rag-doc-1"
             and request.method == "DELETE"
@@ -201,7 +205,10 @@ def given_authenticated_gateway_returning_notebooks(tmp_path: Path) -> dict[str,
     (nb1_dir / "note2.txt").write_text("Text note content", encoding="utf-8")
     nb2_dir = vault_dir / "research_vault"
     nb2_dir.mkdir(parents=True)
+    (nb2_dir / "a_delete_me.txt").write_text("Delete me temporary file", encoding="utf-8")
     (nb2_dir / "paper.md").write_text("# Research Paper\nAbstract content", encoding="utf-8")
+    (nb2_dir / "diagram.png").write_bytes(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\xff\xfe\xfd")
+    (nb2_dir / "manual.pdf").write_bytes(b"%PDF-1.4\n\xff\xfe\xfd\xfc")
 
     obsidian_provider = ObsidianTargetProvider(vault_dir=vault_dir)
 
@@ -286,11 +293,53 @@ def then_all_existing_notebooks_appear(sync_context: dict[str, Any]) -> None:
     assert len(gw_notebooks) == 2
     assert expected_nb_keys.issubset(gw_notebooks[0].keys())
 
+    mock_page: MagicMock = sync_context["mock_page"]
+    mock_page.goto.reset_mock()
     gw_sources = pw_gateway.list_sources("nb-alpha")
     assert len(gw_sources) == 2
     assert expected_src_keys.issubset(gw_sources[0].keys())
+    mock_page.goto.assert_called_with("https://notebooklm.google.com/notebook/nb-alpha")
 
-    # 4. Test InterfaceDriftError when no fallback selector matches
+    # Verify empty extraction does not fabricate phantom fallbacks
+    empty_loc_page = MagicMock()
+    empty_loc_page.locator.return_value.count.return_value = 1
+    empty_loc_page.locator.return_value.all.return_value = []
+    empty_pw_gw = PlaywrightNotebookLMGateway(
+        user_data_dir=tmp_path / "empty_profile",
+        page_factory=lambda: empty_loc_page,
+    )
+    assert empty_pw_gw.list_notebooks() == []
+    assert empty_pw_gw.list_sources("nb-empty") == []
+
+    # 4. Test ObsidianTargetProvider path traversal and binary non-extractable detection
+    obs_provider: ObsidianTargetProvider = sync_context["obsidian_provider"]
+    with pytest.raises(ValidationError, match="Path traversal detected"):
+        obs_provider.list_sources("../outside_vault")
+
+    with pytest.raises(ValidationError, match="Path traversal detected"):
+        obs_provider.delete_source("research_vault", "../../outside.txt")
+
+    with pytest.raises(ValidationError, match="Path traversal detected"):
+        obs_provider.delete_source("research_vault", "/etc/forbidden.txt")
+
+    research_sources = {s["title"]: s for s in obs_provider.list_sources("research_vault")}
+    assert "diagram" in research_sources
+    assert research_sources["diagram"]["extractable"] == "false"
+    assert research_sources["diagram"]["kind"] == "png"
+    assert research_sources["diagram"]["content"] == ""
+
+    assert "manual" in research_sources
+    assert research_sources["manual"]["extractable"] == "false"
+    assert research_sources["manual"]["kind"] == "pdf"
+    assert research_sources["manual"]["content"] == ""
+
+    # 5. Test LocalRAGProvider error propagation (404 empty collection vs 500 error)
+    rag_provider: LocalRAGProvider = sync_context["localrag_provider"]
+    assert rag_provider.list_sources("missing-404") == []
+    with pytest.raises(httpx.HTTPStatusError):
+        rag_provider.list_sources("error-500")
+
+    # 6. Test InterfaceDriftError when no fallback selector matches
     drift_page = MagicMock()
     drift_page.locator.return_value.count.return_value = 0
     drift_page.content.return_value = "<html><body>Drifted NotebookLM</body></html>"
@@ -304,7 +353,7 @@ def then_all_existing_notebooks_appear(sync_context: dict[str, Any]) -> None:
     with pytest.raises(InterfaceDriftError):
         drift_gw.list_sources("nb-1")
 
-    # 5. Test unauthenticated session error when user_data_dir has no cookies and no page_factory
+    # 7. Test unauthenticated session error when user_data_dir has no cookies and no page_factory
     unauth_gw = PlaywrightNotebookLMGateway(
         user_data_dir=tmp_path / "empty_unauth_profile",
         page_factory=None,

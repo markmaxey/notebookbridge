@@ -9,6 +9,8 @@ from notebookbridge.domain.models import SourceDocument
 from notebookbridge.domain.protocols import NotebookLMGateway
 from notebookbridge.domain.target import TargetProvider
 
+_HTTP_NOT_FOUND = 404
+
 
 class NotebookLMTargetProvider(TargetProvider):
     """TargetProvider implementation wrapping NotebookLMGateway for Google NotebookLM."""
@@ -221,8 +223,9 @@ class LocalRAGProvider(TargetProvider):
     def list_sources(self, notebook_id: str) -> list[dict[str, str]]:
         """List documents in a Local RAG vector collection."""
         res = self.client.get(f"/api/v1/rag/collections/{notebook_id}/documents")
-        if not res.is_success:
+        if res.status_code == _HTTP_NOT_FOUND:
             return []
+        res.raise_for_status()
         data = res.json()
         docs = data.get("documents", [])
         return [
