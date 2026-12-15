@@ -480,12 +480,12 @@ def when_invoking_run_universal_app_modes(context: dict[str, Any]) -> None:
 
     calls: list[dict[str, Any]] = []
     with patch("flet.app.run", side_effect=_fake_flet_run) as mock_flet_run:
-        run_universal_app(desktop=True)
+        run_universal_app(desktop=True, force_desktop=True)
         calls.append(
             {"count": mock_flet_run.call_count, "kwargs": dict(mock_flet_run.call_args.kwargs)}
         )
 
-        run_universal_app(desktop=False)
+        run_universal_app(desktop=False, force_desktop=True)
         calls.append(
             {"count": mock_flet_run.call_count, "kwargs": dict(mock_flet_run.call_args.kwargs)}
         )
