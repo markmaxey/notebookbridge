@@ -1,16 +1,44 @@
 # NotebookBridge: Universal Knowledge Ingestion Software Factory
 
-[![Release](https://img.shields.io/badge/version-3.6.0-blue.svg)](CHANGELOG.md)
+[![Release](https://img.shields.io/badge/version-3.7.0-blue.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Build Status](https://img.shields.io/github/actions/workflow/status/markmaxey/notebookbridge/ci.yml)](https://github.com/markmaxey/notebookbridge/actions)
 
 An automated, fault-tolerant, idempotent software factory for ingesting local directories, browser bookmark HTML files, dynamic JavaScript web pages, universal IMAP emails (Gmail, AOL, Outlook, Yahoo), YouTube/podcast media transcripts, cloud storage ([Google Drive](https://drive.google.com), OneDrive, [Dropbox](https://www.dropbox.com)), and multi-format documents (PDF, DOCX, PPTX, XLSX, HTML, images) into **[Google NotebookLM](https://notebooklm.google.com)**, **[AnythingLLM](https://anythingllm.com)**, **LocalRAG** vector stores, and **[Obsidian](https://obsidian.md) / [Logseq](https://logseq.com)** Markdown vaults.
 
+> **🚀 Choose Your Quick Start:**
+>
+> - **Desktop & Visual Users:** Jump straight to the **[GUI Quick Start Guide](docs/QUICKSTART_GUI.md)** for native installers (Windows `.exe`, macOS `.dmg`, Linux `.deb`/`.rpm`/binary, WSL `--web` fallback) and a 5-minute visual walkthrough.
+> - **Developers & Automation:** Follow the **[CLI Quick Start Guide](docs/QUICKSTART_CLI.md)** for single-command `uv` setup, headless pipelines, cron automation, and subcommands.
+
+**The Problem NotebookBridge Solves**
+
+Knowledge workers, researchers, developers, and teams drown in fragmented knowledge across local disks (PDFs, slide decks, spreadsheets), web bookmarks, dynamic JavaScript pages, emails, cloud storage ([Google Drive](https://drive.google.com), OneDrive, [Dropbox](https://www.dropbox.com)), and media files. Feeding these into AI research notebooks like **[Google NotebookLM](https://notebooklm.google.com)** or tools like **[AnythingLLM](https://anythingllm.com)**, **LocalRAG**, and **[Obsidian](https://obsidian.md) / [Logseq](https://logseq.com)** typically requires tedious manual uploads, fragile copy-pasting, token limits, and expensive cloud LLM APIs.
+
+NotebookBridge eliminates this friction with an automated, idempotent, zero-token-cost local pipeline that cleans, deduplicates, clusters, compacts, and delivers multi-source content directly to your target destinations.
+
+**Real-World Use Cases**
+
+- **Academic & Industry Researchers**: Ingest hundreds of scientific PDFs, web articles, and conference slide decks with automatic boilerplate stripping, deduplication, and compaction into clean, citation-ready research vaults.
+- **Software Engineers & DevOps**: Monitor technical documentation, GitHub repos, and release feeds via background watchers (`notebookbridge watch`), consolidating changes and syncing directly to personal knowledge vaults or AI notebooks.
+- **Content Creators & Podcasters**: Generate programmatic NotebookLM Audio Overviews with tailored host focus prompts, and download MP3/WAV audio plus citation lineage locally.
+- **Privacy-Conscious Teams & Enterprise**: Ingest documents into local vector stores or Markdown vaults with $0.00 cloud token costs, local OCR (`pytesseract` + `Pillow`), and strict PII-scrubbed diagnostics.
+
+**Capability Overview**
+
+NotebookBridge organizes every GUI workflow and CLI automation entrypoint around six functional affinities:
+1. **Setup & Presets**: Guided setup wizard, browser bookmark import, preset library sharing, encrypted credential vault, and interactive session authentication (`notebookbridge auth`).
+2. **Sources & Discovery**: Local document scanning, cloud scrapers, dynamic web crawlers, universal IMAP email sync, local OCR, and $0.00 media transcription.
+3. **Process & Targets**: Boilerplate removal, semantic clustering, content-loss-guarded compaction (`notebookbridge consolidate`), and multi-target delivery.
+4. **Audio Studio**: Programmatic NotebookLM Audio Overview generation with host focus prompts, local MP3/WAV + transcript downloads, and citation lineage tracking.
+5. **Monitor & Extract**: Real-time progress monitoring, FastAPI WebDashboard (`notebookbridge web-dashboard`), checkpoint recovery, system tray scheduler, and local Obsidian Markdown export (`notebookbridge extract-notebook`).
+6. **State, Settings & Diagnostics**: Idempotent state tracking (`state.json`, `notebookbridge sync-state`), preflight health checks (`notebookbridge test-health`), PII-scrubbed diagnostics, and 1-click bug reporting (`notebookbridge bug-report`).
+
 ---
 
 ## Table of Contents
 
-- [Key Features (v3.6.0)](#-key-features-v360)
+- [Key Features (v3.7.0)](#-key-features-v370)
 - [Architecture Overview](#-architecture-overview)
 - [Documentation Quick Links](#-documentation-quick-links)
 - [Repository Navigation](#-repository-navigation)
@@ -18,12 +46,12 @@ An automated, fault-tolerant, idempotent software factory for ingesting local di
 - [Workflows by Functional Affinity (GUI & CLI)](#-workflows-by-functional-affinity-gui--cli)
 - [3rd-Party Dependencies & Consuming Target Tools](#-3rd-party-dependencies--consuming-target-tools)
 - [Support & Troubleshooting](#-support--troubleshooting)
-- [Changelog (v3.6.0)](#-changelog-v360)
+- [Changelog (v3.7.0)](#-changelog-v370)
 - [License](#-license)
 
 ---
 
-## ⚡ Key Features (v3.6.0)
+## ⚡ Key Features (v3.7.0)
 
 NotebookBridge organizes every GUI workflow and CLI automation entrypoint around six functional affinities matching [`WorkspaceName`](src/notebookbridge/gui/state.py):
 
@@ -78,9 +106,11 @@ Detailed architectural documentation, C4 diagrams, and 4+1 View Models live unde
 
 ## 📖 Documentation Quick Links
 
+- [GUI Quick Start Guide (Desktop Executables & WSL)](docs/QUICKSTART_GUI.md)
+- [CLI Quick Start Guide (uv & Headless Automation)](docs/QUICKSTART_CLI.md)
 - [User Guide & Setup Manual](docs/USER_GUIDE.md)
 - [Acceptance Testing Scope & Execution Guide](docs/ACCEPTANCE_TESTING.md)
-- [Changelog (v3.6.0)](CHANGELOG.md)
+- [Changelog (v3.7.0)](CHANGELOG.md)
 - [Domain Glossary & Concepts](GLOSSARY.md)
 - [C4 & 4+1 Architectural Views](docs/architecture/1_Project_Overview.md)
 - [Architectural Decision Records (ADRs)](docs/adr/0009-wsjf-feature-prioritization-matrix.md)
@@ -108,9 +138,9 @@ Choose your preferred installation method:
 
 | Platform / Method | Package Type | Quick Installation Command |
 | :--- | :--- | :--- |
-| **APT (Debian / Ubuntu)** | `.deb` Package | `sudo apt install ./notebookbridge_3.6.0-1_all.deb` |
-| **YUM / DNF (RHEL / Fedora / Rocky)** | `.rpm` Package | `sudo dnf localinstall notebookbridge-3.6.0-1.x86_64.rpm` (or `sudo yum localinstall ...`) |
-| **Pip Wheel (Python PyPI)** | `.whl` Wheel | `pip install notebookbridge-3.6.0-py3-none-any.whl` (or `pipx install ...`) |
+| **APT (Debian / Ubuntu)** | `.deb` Package | `sudo apt install ./notebookbridge_3.7.0-1_all.deb` |
+| **YUM / DNF (RHEL / Fedora / Rocky)** | `.rpm` Package | `sudo dnf localinstall notebookbridge-3.7.0-1.x86_64.rpm` (or `sudo yum localinstall ...`) |
+| **Pip Wheel (Python PyPI)** | `.whl` Wheel | `pip install notebookbridge-3.7.0-py3-none-any.whl` (or `pipx install ...`) |
 | **Docker Container** | OCI Container | `docker run --rm -it ghcr.io/markmaxey/notebookbridge:latest --help` |
 | **Podman Container** | OCI Container | `podman run --rm -it ghcr.io/markmaxey/notebookbridge:latest --help` |
 
@@ -120,25 +150,25 @@ Choose your preferred installation method:
 Download the `.deb` release package from [GitHub Releases](https://github.com/markmaxey/notebookbridge/releases) and install via `apt`:
 ```bash
 sudo apt update
-sudo apt install ./notebookbridge_3.6.0-1_all.deb
+sudo apt install ./notebookbridge_3.7.0-1_all.deb
 ```
 
 ##### B. Installing via YUM / DNF (RHEL, Fedora, Rocky Linux, AlmaLinux)
 Download the `.rpm` release package from [GitHub Releases](https://github.com/markmaxey/notebookbridge/releases) and install via `dnf` or `yum`:
 ```bash
-sudo dnf localinstall notebookbridge-3.6.0-1.x86_64.rpm
+sudo dnf localinstall notebookbridge-3.7.0-1.x86_64.rpm
 # Or on older YUM systems:
-# sudo yum localinstall notebookbridge-3.6.0-1.x86_64.rpm
+# sudo yum localinstall notebookbridge-3.7.0-1.x86_64.rpm
 ```
 
 ##### C. Installing Python Wheel via Pip or Pipx
 Download the Python `.whl` wheel file from [GitHub Releases](https://github.com/markmaxey/notebookbridge/releases) or build with `uv build`:
 ```bash
 # Direct pip installation into active Python environment:
-pip install notebookbridge-3.6.0-py3-none-any.whl
+pip install notebookbridge-3.7.0-py3-none-any.whl
 
 # Or isolated application installation via pipx:
-pipx install notebookbridge-3.6.0-py3-none-any.whl
+pipx install notebookbridge-3.7.0-py3-none-any.whl
 ```
 
 ##### D. Running via Docker or Podman
@@ -158,11 +188,11 @@ Verify published package assets (`.deb`, `.rpm`, `.whl`, binaries, Docker image)
 NOTEBOOKLM_CHECK_PUBLISHED=true uv run pytest tests/e2e/smoke/test_published_packages_probe.py -v --no-cov
 
 # Or run standalone CLI probe script:
-uv run python scripts/verify_published_packages.py --tag v3.6.0
+uv run python scripts/verify_published_packages.py --tag v3.7.0
 ```
 
 ### Standalone Executables & Packages (Non-Technical Users)
-Download the latest v3.6.0 executable or package for your OS from [GitHub Releases](https://github.com/markmaxey/notebookbridge/releases):
+Download the latest v3.7.0 executable or package for your OS from [GitHub Releases](https://github.com/markmaxey/notebookbridge/releases):
 - **Windows**: `notebookbridge-windows-x64.exe`
 - **macOS**: `notebookbridge-macos.dmg`
 - **Linux**: `notebookbridge-linux-x64` / `.deb` / `.rpm`
@@ -342,7 +372,7 @@ If you encounter issues:
 
 ---
 
-## 📋 Changelog (v3.6.0)
+## 📋 Changelog (v3.7.0)
 
 See [CHANGELOG.md](CHANGELOG.md) for full release history and milestone notes across all releases.
 

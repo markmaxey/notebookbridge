@@ -63,11 +63,82 @@ class ObsidianTargetProvider(TargetProvider):
         """List available notebook folders in the Obsidian vault directory."""
         if not self.vault_dir.exists():
             return []
-        return [
-            {"id": entry.name, "title": entry.name}
-            for entry in sorted(self.vault_dir.iterdir())
-            if entry.is_dir()
-        ]
+        items: list[dict[str, str]] = []
+        for entry in sorted(self.vault_dir.iterdir()):
+            if entry.is_dir():
+                count = sum(
+                    1 for f in entry.iterdir() if f.is_file() and not f.name.startswith(".")
+                )
+                items.append(
+                    {
+                        "id": entry.name,
+                        "title": entry.name,
+                        "source_count": str(count),
+                    }
+                )
+        return items
+
+    def _resolve_notebook_dir(self, notebook_id: str) -> Path:
+        """Resolve and validate containment of notebook folder within vault_dir."""
+        vault_root = self.vault_dir.resolve()
+        if not notebook_id:
+            return vault_root
+        target_dir = (self.vault_dir / notebook_id).resolve()
+        if not target_dir.is_relative_to(vault_root):
+            msg = f"Path traversal detected in notebook identifier '{notebook_id}'."
+            raise ValidationError(msg)
+        return target_dir
+
+    def list_sources(self, notebook_id: str) -> list[dict[str, str]]:
+        """List note files in the specified vault folder."""
+        target_dir = self._resolve_notebook_dir(notebook_id)
+        if not target_dir.exists() or not target_dir.is_dir():
+            return []
+        sources: list[dict[str, str]] = []
+        for file_path in sorted(target_dir.iterdir()):
+            if file_path.is_file() and not file_path.name.startswith("."):
+                try:
+                    content = file_path.read_text(encoding="utf-8")
+                    kind = "markdown" if file_path.suffix.lower() == ".md" else "text"
+                    extractable = "true"
+                except UnicodeDecodeError:
+                    content = ""
+                    kind = file_path.suffix.lstrip(".").lower() or "binary"
+                    extractable = "false"
+                except OSError:
+                    continue
+
+                sources.append(
+                    {
+                        "id": file_path.name,
+                        "title": file_path.stem,
+                        "kind": kind,
+                        "extractable": extractable,
+                        "content": content,
+                    }
+                )
+        return sources
+
+    def delete_source(self, notebook_id: str, remote_source_id: str) -> bool:
+        """Delete a note file from the specified vault folder."""
+        target_dir = self._resolve_notebook_dir(notebook_id)
+        remote_path = Path(remote_source_id)
+        file_path = (
+            remote_path.resolve()
+            if remote_path.is_absolute()
+            else (target_dir / remote_source_id).resolve()
+        )
+        if not file_path.is_relative_to(target_dir):
+            msg = f"Path traversal detected in remote source identifier '{remote_source_id}'."
+            raise ValidationError(msg)
+        if file_path.exists() and file_path.is_file():
+            try:
+                file_path.unlink()
+            except OSError:
+                return False
+            else:
+                return True
+        return False
 
 
 def build_target_provider(

@@ -2,12 +2,49 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any
 
 from notebookbridge.domain.exceptions import ConsolidationError
 from notebookbridge.domain.models import ConsolidatedSource, Notebook, SourceDocument
 from notebookbridge.services.consolidation import ConsolidationService
 from notebookbridge.services.redundancy_pruning import RedundancyPruningService
+
+
+def validate_merge_destination_name(
+    dest_name: str,
+    selected_source_titles: Sequence[str],
+    existing_titles: Sequence[str],
+    *,
+    allow_overwrite: bool = False,
+) -> tuple[bool, str]:
+    """Validate merge destination notebook name against collisions with source and existing titles.
+
+    Args:
+        dest_name: Proposed destination notebook title.
+        selected_source_titles: Titles of notebooks selected for merging.
+        existing_titles: Titles of all existing notebooks.
+        allow_overwrite: If True, bypass collision guard and allow overwrite.
+
+    Returns:
+        A tuple of (is_valid, final_or_suggested_name). If a collision occurs and allow_overwrite
+        is False, returns (False, f"{dest_name} (Merged YYYY-MM-DD)").
+    """
+    cleaned_dest = dest_name.strip()
+    if allow_overwrite:
+        return True, cleaned_dest
+
+    dest_lower = cleaned_dest.lower()
+    collision_set = {t.strip().lower() for t in selected_source_titles if t.strip()} | {
+        t.strip().lower() for t in existing_titles if t.strip()
+    }
+
+    if dest_lower in collision_set:
+        today_str = datetime.now(UTC).strftime("%Y-%m-%d")
+        suggested = f"{cleaned_dest} (Merged {today_str})"
+        return False, suggested
+
+    return True, cleaned_dest
 
 
 @dataclass

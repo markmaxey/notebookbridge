@@ -3,9 +3,10 @@
 import logging
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from notebookbridge.domain.exceptions import ValidationError
 from notebookbridge.domain.models import (
@@ -60,16 +61,19 @@ class CompactionResult:
             else 0.0
         )
         lines = [
-            f"Notebook: {self.notebook_name}",
+            f"Notebook: {self.notebook_name} (dry_run={not self.remote_synced}):",
             (
                 f"Original Words: {self.original_word_count} | "
                 f"Compacted Words: {self.compacted_word_count} | "
-                f"Saved: {self.word_count_savings} ({savings_pct}%)"
+                f"Saved: {self.word_count_savings} ({savings_pct}%) | "
+                f"savings={self.word_count_savings}w"
             ),
             (
                 f"Original Sources: {self.original_source_count} | "
                 f"Compacted Bundles: {self.compacted_bundle_count} | "
-                f"Reduction: {self.bundle_count_reduction}"
+                f"Reduction: {self.bundle_count_reduction} | "
+                f"bundle_reduction={self.bundle_count_reduction} | "
+                f"remote_synced={self.remote_synced}"
             ),
             (
                 f"Mutations: added={self.mutation_metrics.added_count}, "
@@ -595,6 +599,8 @@ class SingleNotebookCompactionEngine:
         max_words: int | None = None,
         dry_run: bool = False,  # noqa: FBT001, FBT002
         obsolete_remote_ids: Sequence[str] = (),
+        force_compaction: bool = False,  # noqa: FBT001, FBT002
+        target_notebook_id: str | None = None,
     ) -> CompactionResult:
         """Apply source mutations and re-compact bundles under capacity limits.
 
@@ -639,7 +645,8 @@ class SingleNotebookCompactionEngine:
         original_source_count = len(before_source_metrics)
 
         if (
-            mutation_metrics.added_count == 0
+            not force_compaction
+            and mutation_metrics.added_count == 0
             and mutation_metrics.updated_count == 0
             and mutation_metrics.deleted_count == 0
         ):
@@ -687,6 +694,38 @@ class SingleNotebookCompactionEngine:
         word_count_savings = max(0, original_word_count - compacted_word_count)
         bundle_count_reduction = max(0, original_source_count - compacted_bundle_count)
 
+        has_content_changes = any(
+            doc.content.strip() != deduped.content.strip()
+            for doc, deduped in zip(active_docs, deduped_docs, strict=False)
+        )
+        changes_needed = (
+            has_content_changes
+            or word_count_savings > 0
+            or bundle_count_reduction > 0
+            or mutation_metrics.added_count > 0
+            or mutation_metrics.updated_count > 0
+            or mutation_metrics.deleted_count > 0
+        )
+
+        if not changes_needed:
+            return CompactionResult(
+                notebook_name=notebook_name,
+                original_word_count=original_word_count,
+                compacted_word_count=compacted_word_count,
+                word_count_savings=0,
+                original_source_count=original_source_count,
+                compacted_bundle_count=compacted_bundle_count,
+                bundle_count_reduction=0,
+                changes_needed=False,
+                is_optimal=True,
+                consolidated_sources=consolidated_bundles,
+                remote_synced=False,
+                state_updated=False,
+                before_source_metrics=before_source_metrics,
+                after_bundle_metrics=after_bundle_metrics,
+                mutation_metrics=mutation_metrics,
+            )
+
         if dry_run:
             return CompactionResult(
                 notebook_name=notebook_name,
@@ -715,9 +754,10 @@ class SingleNotebookCompactionEngine:
         # Phase 1: Upload newly compacted bundles to target provider
         uploaded_remote_ids: dict[str, str] = {}
         remote_synced = False
-        notebook_id = ""
+        notebook_id = target_notebook_id or ""
         if target_provider:
-            notebook_id = target_provider.ensure_notebook_exists(notebook_name)
+            if not notebook_id:
+                notebook_id = target_provider.ensure_notebook_exists(notebook_name)
             for bundle in consolidated_bundles:
                 bundle_doc = SourceDocument(
                     id=bundle.id,
@@ -770,6 +810,69 @@ class SingleNotebookCompactionEngine:
             after_bundle_metrics=after_bundle_metrics,
             mutation_metrics=mutation_metrics,
         )
+
+    def compact_live_notebook(  # noqa: PLR0913
+        self,
+        notebook_id: str,
+        notebook_name: str,
+        target_provider: TargetProvider,
+        new_sources: Sequence[SourceDocument] = (),
+        max_words: int | None = None,
+        archive_dir: Path | str | None = None,
+        dry_run: bool = False,  # noqa: FBT001, FBT002
+        removed_source_ids: Sequence[str] = (),
+    ) -> CompactionResult:
+        """Fetch remote sources, preserve unextractable items, and compact live notebook.
+
+        1. Fetches remote sources via target_provider.list_sources(notebook_id).
+        2. Partitions unextractable items into skipped_unextractable.
+        3. Converts extractable items to SourceDocuments and combines with new_sources.
+        4. Applies source mutations with obsolete remote IDs of extractable items.
+        5. Preserves unextractable remote items untouched and attaches metrics.
+        """
+        raw_sources = target_provider.list_sources(notebook_id)
+        extractable_items: list[dict[str, Any]] = []
+        skipped_unextractable: list[str] = []
+
+        for item in raw_sources:
+            ext_val = str(item.get("extractable", "true")).strip().lower()
+            content_str = str(item.get("content", "")).strip()
+            if ext_val == "false" or not content_str:
+                name = str(item.get("title") or item.get("id") or "unextractable")
+                skipped_unextractable.append(name)
+            else:
+                extractable_items.append(item)
+
+        extractable_docs = [
+            SourceDocument(
+                id=str(item.get("id", "")),
+                title=str(item.get("title") or item.get("id", "")),
+                content=str(item.get("content", "")),
+            )
+            for item in extractable_items
+        ]
+
+        obsolete_ids = [str(item["id"]) for item in extractable_items if item.get("id")]
+
+        result = self.apply_source_mutations(
+            notebook_name=notebook_name,
+            added_or_updated=new_sources,
+            removed_source_ids=removed_source_ids,
+            existing_sources=extractable_docs,
+            target_provider=target_provider,
+            archive_dir=archive_dir,
+            max_words=max_words,
+            dry_run=dry_run,
+            obsolete_remote_ids=obsolete_ids,
+            force_compaction=True,
+            target_notebook_id=notebook_id,
+        )
+
+        result.skipped_unextractable = skipped_unextractable
+        result.mutation_metrics = replace(
+            result.mutation_metrics, unextractable_preserved_count=len(skipped_unextractable)
+        )
+        return result
 
 
 class LocalNotebookExporter:

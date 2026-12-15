@@ -160,6 +160,27 @@ class _RecordingTargetProvider(TargetProvider):
     def list_notebooks(self) -> list[dict[str, str]]:
         return [{"id": k, "title": k} for k in self.notebooks]
 
+    def list_sources(self, notebook_id: str) -> list[dict[str, str]]:
+        sources = self.notebooks.get(notebook_id, [])
+        return [
+            {
+                "id": s.id,
+                "title": s.title,
+                "kind": "text",
+                "extractable": "true",
+                "content": s.content,
+            }
+            for s in sources
+        ]
+
+    def delete_source(self, notebook_id: str, remote_source_id: str) -> bool:
+        if notebook_id in self.notebooks:
+            self.notebooks[notebook_id] = [
+                s for s in self.notebooks[notebook_id] if s.id != remote_source_id
+            ]
+            return True
+        return False
+
     def get_notebook_sources(self, notebook_name: str) -> list[SourceDocument]:
         return list(self.notebooks.get(notebook_name, []))
 
@@ -184,6 +205,13 @@ class _RecordingNotebookLMGateway:
 
     def delete_source(self, notebook_id: str, remote_source_id: str) -> bool:
         return bool(notebook_id and remote_source_id)
+
+    def list_notebooks(self) -> list[dict[str, str]]:
+        return [{"id": nb, "title": nb, "source_count": "0"} for nb in self.selected]
+
+    def list_sources(self, notebook_id: str) -> list[dict[str, str]]:
+        _ = notebook_id
+        return []
 
 
 def _mount_process_targets(

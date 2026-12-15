@@ -62,7 +62,7 @@ flowchart TB
         F273["27.3 NLM Summarization & Alerts"]
         F301["30.1 Logical Hash, Versioning & url"]
         F302["30.2 Mutation Compaction"]
-        F311["31.1 Live NotebookLM List & Merge [Planned]"]
+        F311["31.1 Live NotebookLM List & Merge"]
     end
 
     subgraph AffinityStudio ["4. Audio Studio"]
@@ -79,7 +79,7 @@ flowchart TB
         F51["5.1-7.2 WebDashboard & Metrics"]
         F244["24.4 Dual-Mode Progress"]
         F251["25.1 & 25.5 Monitor Workspace"]
-        F314["31.4 OS Background Scheduling [Planned]"]
+        F314["31.4 OS Background Scheduling"]
     end
 
     subgraph AffinityDiagnostics ["6. State, Settings & Diagnostics"]
@@ -105,8 +105,8 @@ flowchart TB
         F294["29.4 Docs-Only PR Review Gate"]
         F303["30.3 Cross-OS & WSL Hardening"]
         F304["30.4 TD-001/002/003/021 Fixes"]
-        F312["31.2 CLI-GUI Parity & Quick Ingest [Planned]"]
-        F313["31.3 User-First Docs & LLOC [Planned]"]
+        F312["31.2 CLI-GUI Parity & Quick Ingest"]
+        F313["31.3 User-First Docs & LLOC"]
     end
 
     AffinitySetup --> AffinitySources

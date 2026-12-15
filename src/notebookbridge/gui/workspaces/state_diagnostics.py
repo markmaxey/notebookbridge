@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib
 import json
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -12,6 +13,7 @@ import flet as ft
 from flet.controls.context import _context_page
 
 from notebookbridge.adapters.atomic_json_state import AtomicJsonStateRepository
+from notebookbridge.adapters.playwright_gateway import resolve_default_playwright_profile_dir
 from notebookbridge.cli.bug_reporter import GitHubBugReporter
 from notebookbridge.domain.models import ConsolidatedSource, ContextMetadata, SourceDocument
 from notebookbridge.gui.dashboard import SourceInspectorDashboard
@@ -26,6 +28,8 @@ from notebookbridge.utils.diagnostics import DiagnosticExporter, sanitize_pii
 if TYPE_CHECKING:
     from collections.abc import Callable
     from contextvars import ContextVar
+
+    from notebookbridge.domain.state import StateEntry
 
 
 @dataclass
@@ -71,6 +75,7 @@ class StateDiagnosticsWorkspace(BaseWorkspace):
         super().__init__(app)
         self._settings_status_message: str = "Settings synchronized."
         self._inspector_status_message: str = "State repository synchronized."
+        self._active_inspector: SourceInspectorDashboard | None = None
 
     def build(self) -> ft.Control:
         """Build the Flet 1.1.4 control tree for State, Settings & Diagnostics."""
@@ -381,7 +386,7 @@ class StateDiagnosticsWorkspace(BaseWorkspace):
             status_text.value = summary_body
             self.update_page()
 
-    def _build_state_inspector_tab(self) -> ft.Control:
+    def _build_state_inspector_tab(self) -> ft.Control:  # noqa: PLR0915
         state_file = self.state.state_dir / "state.json"
         state_repo = AtomicJsonStateRepository(state_file)
         if state_file.exists() and not self.state.ingestion_state.entries:
@@ -393,6 +398,7 @@ class StateDiagnosticsWorkspace(BaseWorkspace):
             retry_handler=self._build_retry_handler(snapshot_ref),
             state_repo=state_repo,
         )
+        self._active_inspector = inspector
         for doc in self.state.extracted_documents:
             file_fmt = (
                 doc.metadata.file_format.lstrip(".")
@@ -468,6 +474,41 @@ class StateDiagnosticsWorkspace(BaseWorkspace):
             inspector, state_repo, controls, _refresh_view, on_retry_failed
         )
 
+        upsert_sid_field = ft.TextField(label="Source ID", expand=True)
+        upsert_hash_field = ft.TextField(label="Content Hash", expand=True)
+        upsert_nlmid_field = ft.TextField(label="NotebookLM ID", expand=True)
+        upsert_url_field = ft.TextField(label="Source URL (optional)", expand=True)
+        upsert_status = ft.Text("", italic=True)
+
+        def _on_upsert_entry(_e: Any) -> None:  # noqa: ANN401
+            sid = (upsert_sid_field.value or "").strip()
+            chash = (upsert_hash_field.value or "").strip()
+            nlmid = (upsert_nlmid_field.value or "").strip()
+            surl = (upsert_url_field.value or "").strip()
+            if not sid or not chash or not nlmid:
+                upsert_status.value = "Source ID, Content Hash, and NotebookLM ID are required."
+                self.update_page()
+                return
+            try:
+                self.upsert_state_entry(
+                    source_id=sid,
+                    content_hash=chash,
+                    notebooklm_id=nlmid,
+                    url=surl,
+                )
+                inspector.load_state(self.state.ingestion_state)
+                upsert_status.value = f"Upserted state entry: {sid}"
+                _refresh_view()
+            except Exception as exc:  # noqa: BLE001
+                upsert_status.value = f"Failed to upsert entry: {exc}"
+            self.update_page()
+
+        upsert_btn = ft.FilledButton(
+            "Upsert State Entry",
+            icon=ft.Icons.ADD_TASK,
+            on_click=_on_upsert_entry,
+        )
+
         return ft.Column(
             controls=[
                 controls.summary_text,
@@ -492,12 +533,36 @@ class StateDiagnosticsWorkspace(BaseWorkspace):
                 actions_row,
                 controls.inspector_status,
                 ft.Divider(),
+                ft.Text("Manual State Entry Registration", weight=ft.FontWeight.BOLD),
+                ft.Row(controls=[upsert_sid_field, upsert_hash_field], spacing=8),
+                ft.Row(controls=[upsert_nlmid_field, upsert_url_field], spacing=8),
+                ft.Row(controls=[upsert_btn], spacing=8),
+                upsert_status,
+                ft.Divider(),
                 controls.entries_column,
             ],
             scroll=ft.ScrollMode.AUTO,
             spacing=12,
             expand=True,
         )
+
+    def upsert_state_entry(
+        self,
+        source_id: str,
+        content_hash: str,
+        notebooklm_id: str,
+        url: str = "",
+    ) -> StateEntry:
+        """Upsert a state entry directly into state.json and update state inspector."""
+        entry = self.state.upsert_state_entry(
+            source_id=source_id,
+            content_hash=content_hash,
+            notebooklm_id=notebooklm_id,
+            url=url,
+        )
+        if self._active_inspector is not None:
+            self._active_inspector.load_state(self.state.ingestion_state)
+        return entry
 
     def _get_config_val(self, key: str, default: Any) -> Any:  # noqa: ANN401
         if hasattr(self.app, "get_config_value"):
@@ -895,7 +960,15 @@ class StateDiagnosticsWorkspace(BaseWorkspace):
         session_health_text: ft.Text,
         diag_status: ft.Text,
     ) -> None:
-        raw_dir = (user_dir_field.value or "").strip() or "~/.config/notebooklm/playwright"
+        configured_profile = getattr(self.state, "auth_profile_dir", "").strip()
+        raw_dir = (user_dir_field.value or "").strip() or configured_profile
+        if not raw_dir:
+            raw_dir = str(resolve_default_playwright_profile_dir())
+
+        headless = bool(getattr(self.state, "auth_headless", False))
+        timeout_seconds = int(getattr(self.state, "auth_timeout_seconds", 300))
+        timeout_ms = timeout_seconds * 1000
+
         page = getattr(self.app, "_page", None)
         if self.coordinator.is_page_loop_running(page):
             diag_status.value = "Launching NotebookLM authentication browser..."
@@ -905,10 +978,10 @@ class StateDiagnosticsWorkspace(BaseWorkspace):
             gateway_mod = importlib.import_module("notebookbridge.adapters.playwright_gateway")
             gateway = gateway_mod.PlaywrightNotebookLMGateway(
                 user_data_dir=raw_dir,
-                headless=False,
+                headless=headless,
             )
             try:
-                return bool(gateway.authenticate())
+                return bool(gateway.authenticate(timeout_ms=timeout_ms))
             finally:
                 close_fn = getattr(gateway, "close", None)
                 if callable(close_fn):
@@ -998,7 +1071,7 @@ class StateDiagnosticsWorkspace(BaseWorkspace):
         )
         return topic_dropdown, buttons
 
-    def _build_preflight_diagnostics_tab(self) -> ft.Control:
+    def _build_preflight_diagnostics_tab(self) -> ft.Control:  # noqa: C901
         self._ensure_url_launcher(getattr(self.app, "_page", None))
 
         err = self.state.last_error
@@ -1015,8 +1088,33 @@ class StateDiagnosticsWorkspace(BaseWorkspace):
         )
         session_dir_field = ft.TextField(
             label="Playwright User Data Dir",
-            value="~/.config/notebooklm/playwright",
+            value=self.state.auth_profile_dir,
+            hint_text=str(resolve_default_playwright_profile_dir()),
+            expand=True,
         )
+        auth_timeout_field = ft.TextField(
+            label="Auth Timeout Seconds",
+            value=str(self.state.auth_timeout_seconds),
+        )
+        auth_headless_chk = ft.Checkbox(
+            label="Headless Authentication",
+            value=self.state.auth_headless,
+        )
+
+        def _on_auth_timeout_change(e: Any) -> None:  # noqa: ANN401
+            with suppress(ValueError):
+                self.state.auth_timeout_seconds = int(e.control.value or "300")
+
+        def _on_auth_headless_change(e: Any) -> None:  # noqa: ANN401
+            self.state.auth_headless = bool(e.control.value)
+
+        def _on_session_dir_change(e: Any) -> None:  # noqa: ANN401
+            self.state.auth_profile_dir = (e.control.value or "").strip()
+
+        auth_timeout_field.on_change = _on_auth_timeout_change
+        auth_headless_chk.on_change = _on_auth_headless_change
+        session_dir_field.on_change = _on_session_dir_change
+
         session_health_text = ft.Text("Session health: Not checked yet.", italic=True)
         bug_report_preview = ft.Text("", selectable=True)
         topic_dropdown, help_buttons = self._build_help_controls(diag_status)
@@ -1077,7 +1175,10 @@ class StateDiagnosticsWorkspace(BaseWorkspace):
                 error_banner_text,
                 ft.Divider(),
                 session_endpoint_field,
-                session_dir_field,
+                ft.Row(
+                    controls=[session_dir_field, auth_timeout_field, auth_headless_chk],
+                    wrap=True,
+                ),
                 ft.Row(
                     controls=[
                         ft.FilledButton(

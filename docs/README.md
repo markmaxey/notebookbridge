@@ -4,7 +4,7 @@ Central documentation directory covering user guides, acceptance testing, Archit
 
 ```mermaid
 flowchart TB
-    Docs["docs/README.md"] --> User["USER_GUIDE.md & ACCEPTANCE_TESTING.md"]
+    Docs["docs/README.md"] --> User["USER_GUIDE.md, Quick Starts & ACCEPTANCE_TESTING.md"]
     Docs --> ADR["adr/README.md (Decisions & WSJF)"]
     Docs --> Arch["architecture/README.md (C4 + 4+1 Views)"]
     Docs --> Agents["agents/README.md (Repo Agent Standards)"]
@@ -20,7 +20,7 @@ flowchart TB
 | [adr/README.md](adr/README.md) | Architectural Decision Records (`0001`–`0015`) and WSJF Capability/Feature matrix |
 | [agents/README.md](agents/README.md) | Repository-local agent conventions for issue tracking, triage labels, and domain docs |
 | [architecture/README.md](architecture/README.md) | C4 (`1`–`3`) and Kruchten 4+1 (`4`–`8`) architecture documentation and [Mermaid](https://mermaid.js.org) views |
-| [archive/README.md](archive/README.md) | Archived WSJF Capabilities (`0`–`26`), completed specs, and completed plans |
+| [archive/README.md](archive/README.md) | Archived WSJF Capabilities (`0`–`31`), completed specs, and completed plans |
 | [backlog/README.md](backlog/README.md) | Deferred non-blocking technical debt register (`TD-xxx`) |
 | [superpowers/README.md](superpowers/README.md) | Active pre-code design specs and implementation plans |
 
@@ -28,5 +28,7 @@ flowchart TB
 
 | File | Description |
 | :--- | :--- |
+| [QUICKSTART_GUI.md](QUICKSTART_GUI.md) | 5-minute visual walkthrough for desktop executables (.exe, .dmg, .deb, .rpm) and WSL |
+| [QUICKSTART_CLI.md](QUICKSTART_CLI.md) | Quick start guide for developers, [uv](https://docs.astral.sh/uv/) environment setup, and CLI automation subcommands |
 | [USER_GUIDE.md](USER_GUIDE.md) | End-user installation, CLI subcommands, and 6-workspace GUI setup manual |
 | [ACCEPTANCE_TESTING.md](ACCEPTANCE_TESTING.md) | Zero-PII acceptance testing scope, hybrid smoke suite, and execution guide |

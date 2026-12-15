@@ -28,6 +28,13 @@ class DummyGateway:
         _ = (notebook_id, remote_source_id)
         return True
 
+    def list_notebooks(self) -> list[dict[str, str]]:
+        return []
+
+    def list_sources(self, notebook_id: str) -> list[dict[str, str]]:
+        _ = notebook_id
+        return []
+
 
 @given("a mock gateway class implementing NotebookLMGateway", target_fixture="context")
 def given_mock_gateway_class() -> dict[str, Any]:

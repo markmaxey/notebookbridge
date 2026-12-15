@@ -16,8 +16,10 @@ Boilerplate scrubbing, deduplication, bundling, pruning, compaction, clustering,
 | [test_external_interface_insulation.py](test_external_interface_insulation.py) | [external_interface_insulation.feature](../../features/processing_targets/external_interface_insulation.feature) |
 | [test_gateway_protocol.py](test_gateway_protocol.py) | [gateway_protocol.feature](../../features/processing_targets/gateway_protocol.feature) |
 | [test_gui_processing_targets.py](test_gui_processing_targets.py) | [gui_processing_targets.feature](../../features/processing_targets/gui_processing_targets.feature) |
+| [test_live_notebooklm_sync_and_merge.py](test_live_notebooklm_sync_and_merge.py) | [live_notebooklm_sync_and_merge.feature](../../features/processing_targets/live_notebooklm_sync_and_merge.feature) |
 | [test_local_notebook_source_extractor.py](test_local_notebook_source_extractor.py) | [local_notebook_source_extractor.feature](../../features/processing_targets/local_notebook_source_extractor.feature) |
 | [test_multi_backend_contracts.py](test_multi_backend_contracts.py) | [multi_backend_contracts.feature](../../features/processing_targets/multi_backend_contracts.feature) |
+| [test_mutation_triggered_compaction.py](test_mutation_triggered_compaction.py) | [mutation_triggered_compaction.feature](../../features/processing_targets/mutation_triggered_compaction.feature) |
 | [test_non_notebooklm_contract_mocks.py](test_non_notebooklm_contract_mocks.py) | [non_notebooklm_contract_mocks.feature](../../features/processing_targets/non_notebooklm_contract_mocks.feature) |
 | [test_notebook_compaction.py](test_notebook_compaction.py) | [notebook_compaction.feature](../../features/processing_targets/notebook_compaction.feature) |
 | [test_notebook_consolidation.py](test_notebook_consolidation.py) | [notebook_consolidation.feature](../../features/processing_targets/notebook_consolidation.feature) |

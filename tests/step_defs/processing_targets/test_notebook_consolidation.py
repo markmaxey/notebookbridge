@@ -47,6 +47,14 @@ class MockTargetProvider:
     def list_notebooks(self) -> list[dict[str, str]]:
         return [{"id": nid, "title": title} for title, nid in self.notebooks.items()]
 
+    def list_sources(self, notebook_id: str) -> list[dict[str, str]]:
+        _ = notebook_id
+        return []
+
+    def delete_source(self, notebook_id: str, remote_source_id: str) -> bool:
+        _ = (notebook_id, remote_source_id)
+        return True
+
 
 @pytest.fixture
 def context() -> dict[str, Any]:

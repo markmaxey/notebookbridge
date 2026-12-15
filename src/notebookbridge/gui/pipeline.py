@@ -111,6 +111,14 @@ class UnconfiguredAudioDownloadGateway:
         raise ValidationError(msg)
 
 
+def _flag_auth_required_if_unauthenticated(exc: BaseException, state: object | None) -> None:
+    msg = str(exc).lower()
+    if ("not authenticated" in msg or "notebookbridge auth" in msg) and hasattr(
+        state, "auth_required"
+    ):
+        setattr(state, "auth_required", True)  # noqa: B010
+
+
 class PipelineCoordinator:
     """Event-loop-safe coordinator for background GUI tasks, ingestion, and WebDashboard."""
 
@@ -118,6 +126,8 @@ class PipelineCoordinator:
         self,
         event_hub: HardenedEventHub | None = None,
         metrics_collector: SystemMetricsCollector | None = None,
+        *,
+        workspace_state: GuiWorkspaceState | None = None,
     ) -> None:
         self.event_hub: HardenedEventHub = (
             event_hub if event_hub is not None else HardenedEventHub()
@@ -125,6 +135,7 @@ class PipelineCoordinator:
         self.metrics_collector: SystemMetricsCollector = (
             metrics_collector if metrics_collector is not None else SystemMetricsCollector()
         )
+        self.workspace_state: GuiWorkspaceState | None = workspace_state
         self.dashboard_url: str | None = None
         self._dashboard_server: uvicorn.Server | None = None
         self._dashboard_thread: threading.Thread | None = None
@@ -195,17 +206,24 @@ class PipelineCoordinator:
         page: ft.Page | None = None,
         on_complete: Callable[[T], None] | None = None,
         on_error: Callable[[BaseException], None] | None = None,
+        workspace_state: object | None = None,
         **kwargs: Any,  # noqa: ANN401
     ) -> T | None:
         """Execute fn off the Flet UI loop when live, or inline deterministically when headless."""
+        target_ws_state = workspace_state if workspace_state is not None else self.workspace_state
+
+        def _handle_error(exc: BaseException) -> None:
+            _flag_auth_required_if_unauthenticated(exc, target_ws_state)
+            if on_error is not None:
+                on_error(exc)
+
         if page is not None and self._page_has_running_loop(page):
 
             async def _run_on_page_loop() -> None:
                 try:
                     result = await self._invoke_async(fn, *args, **kwargs)
                 except BaseException as exc:  # noqa: BLE001
-                    if on_error is not None:
-                        on_error(exc)
+                    _handle_error(exc)
                     return
                 if on_complete is not None:
                     on_complete(result)
@@ -213,10 +231,17 @@ class PipelineCoordinator:
             page.run_task(_run_on_page_loop)
             return None
 
+        def _handle_sync() -> T:
+            try:
+                return self._invoke_callable(fn, *args, **kwargs)
+            except BaseException as exc:
+                _flag_auth_required_if_unauthenticated(exc, target_ws_state)
+                raise
+
         return self._run_sync_with_callbacks(
-            lambda: self._invoke_callable(fn, *args, **kwargs),
+            _handle_sync,
             on_complete,
-            on_error,
+            _handle_error if on_error is not None else None,
         )
 
     def run_ingestion(
@@ -227,7 +252,25 @@ class PipelineCoordinator:
         progress_callback: Callable[[int, str], None] | None = None,
     ) -> dict[str, Any]:
         """Run preflight, checkpointing, consolidation, target upload, and atomic state save."""
+        try:
+            return self._run_ingestion_inner(
+                workspace_state,
+                target_gateway=target_gateway,
+                progress_callback=progress_callback,
+            )
+        except BaseException as exc:
+            msg = str(exc).lower()
+            if "not authenticated" in msg or "notebookbridge auth" in msg:
+                workspace_state.auth_required = True
+            raise
 
+    def _run_ingestion_inner(
+        self,
+        workspace_state: GuiWorkspaceState,
+        *,
+        target_gateway: NotebookLMGateway | None = None,
+        progress_callback: Callable[[int, str], None] | None = None,
+    ) -> dict[str, Any]:
         def _emit(
             progress: int,
             stage: str,
@@ -285,7 +328,10 @@ class PipelineCoordinator:
 
         _emit(50, "Consolidating source bundles")
         consolidation = ConsolidationService(default_max_words=workspace_state.max_words)
-        notebook_title = f"NotebookBridge {workspace_state.target_backend}"
+        notebook_title = (
+            workspace_state.active_notebook.strip()
+            or f"NotebookBridge {workspace_state.target_backend}"
+        )
         bundles = consolidation.consolidate(
             documents,
             notebook_name=notebook_title,
@@ -378,7 +424,9 @@ class PipelineCoordinator:
                 vault_dir=workspace_state.downloads_dir / "obsidian_vault",
             )
 
-        title = notebook_name or f"NotebookBridge {workspace_state.target_backend}"
+        title = (
+            notebook_name or workspace_state.active_notebook or ""
+        ).strip() or f"NotebookBridge {workspace_state.target_backend}"
         return engine.apply_source_mutations(
             notebook_name=title,
             added_or_updated=added_or_updated,

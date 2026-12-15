@@ -55,6 +55,9 @@ class BaseWorkspace:
 
     def record_error(self, exc: BaseException, feedback_control: ft.Text | None = None) -> None:
         """Translate exception via FriendlyErrorTranslator, store on state, and update feedback."""
+        msg = str(exc).lower()
+        if "not authenticated" in msg or "notebookbridge auth" in msg:
+            self.state.auth_required = True
         report = FriendlyErrorTranslator.translate(exc)
         self.state.last_error = report
         if feedback_control is not None:

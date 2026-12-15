@@ -464,8 +464,12 @@ def when_running_semver_and_changelog_checks(
         "docs/README.md",
         "docs/USER_GUIDE.md",
         "docs/ACCEPTANCE_TESTING.md",
+        "docs/QUICKSTART_GUI.md",
+        "docs/QUICKSTART_CLI.md",
     ):
-        shutil.copy2(Path(mutable_rel), sandbox / mutable_rel)
+        p = Path(mutable_rel)
+        if p.exists():
+            shutil.copy2(p, sandbox / mutable_rel)
 
     monkeypatch.setattr(sync_mod, "ROOT_DIR", sandbox)
 

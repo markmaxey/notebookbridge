@@ -1,0 +1,193 @@
+# NotebookBridge CLI: Developer & Automation Quick Start Guide
+
+Welcome to the command-line interface (CLI) for **NotebookBridge**. This guide is designed for developers, system administrators, and automation pipelines looking to run headless, scriptable knowledge ingestion into **[Google NotebookLM](https://notebooklm.google.com)**, **[AnythingLLM](https://anythingllm.com)**, **LocalRAG**, and **[Obsidian](https://obsidian.md) / [Logseq](https://logseq.com)**.
+
+---
+
+## Table of Contents
+
+- [1. Installation & Environment Setup (uv)](#1-installation--environment-setup-uv)
+- [2. One-Time Browser Session Authentication (auth)](#2-one-time-browser-session-authentication-auth)
+- [3. CLI Subcommand Reference](#3-cli-subcommand-reference)
+- [4. Automated Watchlist Monitoring & Diff Summaries (watch)](#4-automated-watchlist-monitoring--diff-summaries-watch)
+- [5. Headless Automation & Cron Pipeline Example](#5-headless-automation--cron-pipeline-example)
+- [6. Next Steps & Detailed Documentation](#6-next-steps--detailed-documentation)
+
+---
+
+## 1. Installation & Environment Setup (uv)
+
+NotebookBridge uses **[uv](https://docs.astral.sh/uv/)** for fast, deterministic dependency resolution defined in [../pyproject.toml](../pyproject.toml):
+
+```bash
+# Clone the repository
+git clone https://github.com/markmaxey/notebookbridge.git
+cd notebookbridge
+
+# Synchronize all dependency groups (dev, test, lint, audit)
+uv sync --all-groups
+
+# Optional: install local speech-to-text fallback with faster-whisper
+uv sync --all-groups --extra stt
+
+# Install Playwright browser engine for NotebookLM automation
+uv run playwright install chromium
+
+# Verify local health and environment readiness
+uv run notebookbridge test-health --path . --min-disk-gb 1.0
+```
+
+---
+
+## 2. One-Time Browser Session Authentication (auth)
+
+Google NotebookLM requires authenticated Google Account credentials. NotebookBridge manages this via automated **[Playwright](https://playwright.dev)** browser sessions without storing plaintext Google passwords:
+
+```bash
+# Launch interactive browser to authenticate with Google NotebookLM
+uv run notebookbridge auth --timeout 120
+```
+
+After logging in through the interactive browser window, your authenticated session tokens are preserved in your local user data directory for subsequent unattended, headless CLI runs.
+
+---
+
+## 3. CLI Subcommand Reference
+
+NotebookBridge provides 9 CLI subcommands implemented in [../src/notebookbridge/cli/\_\_init\_\_.py](../src/notebookbridge/cli/__init__.py):
+
+### A. Preflight Health Verification (`test-health`)
+Verify disk capacity, environment readiness, and necessary binaries before initiating batch jobs:
+```bash
+uv run notebookbridge test-health --path . --min-disk-gb 1.0
+```
+
+### B. Document Consolidation & Compaction (`consolidate`)
+Consolidate raw document JSON payloads into word-capped bundles to respect target notebook capacities:
+```bash
+uv run notebookbridge consolidate \
+  --notebook-name research_vault \
+  --max-words 500000 \
+  --source-file sources_batch.json
+```
+
+### C. Markdown Vault Extraction (`extract-notebook`)
+Extract ingested notebooks into structured local Markdown files formatted with front matter and wikilinks:
+```bash
+uv run notebookbridge extract-notebook \
+  --notebook research_vault \
+  --output-dir ./extracted_sources \
+  --compact \
+  --max-words 500000
+```
+
+### D. Idempotent State Management (`sync-state`)
+Inspect or update mutation checkpoints in `state.json`:
+```bash
+# Display summary of tracked state entries
+uv run notebookbridge sync-state --state-file state.json
+
+# Record or verify an ingested document mutation
+uv run notebookbridge sync-state \
+  --state-file state.json \
+  --source-id doc-001 \
+  --content-hash e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 \
+  --notebooklm-id nlm_doc_001
+```
+
+### E. Telemetry Server (`web-dashboard`)
+Launch the standalone **[FastAPI](https://fastapi.tiangolo.com)** WebDashboard and REST ingestion service:
+```bash
+uv run notebookbridge web-dashboard --host 127.0.0.1 --port 8000
+```
+
+### F. Desktop GUI Dispatch (`gui`)
+Launch the desktop application or serve the web GUI:
+```bash
+# Desktop GUI
+uv run notebookbridge gui
+
+# Headless web server preview
+uv run notebookbridge gui --web --no-browser --host 127.0.0.1 --port 8550
+```
+
+### G. Diagnostics & Bug Reporting (`bug-report`)
+Generate a PII-scrubbed diagnostic Markdown report and pre-filled GitHub issue URL:
+```bash
+uv run notebookbridge bug-report \
+  --message "Ingestion timed out during large PDF upload" \
+  --out bug_report.md
+```
+
+---
+
+## 4. Automated Watchlist Monitoring & Diff Summaries (watch)
+
+The `watch` subcommand monitors web documentation, RSS feeds, and dynamic URLs for content changes, analyzes diffs, and pushes What's New change summaries into your notebooks:
+
+```bash
+# Register a target URL into the watchlist
+uv run notebookbridge watch \
+  --add https://example.com/docs \
+  --title "Product Documentation" \
+  --interval 3600 \
+  --notebook research_vault
+
+# List all configured watchlist sources
+uv run notebookbridge watch --list
+
+# Run an immediate monitoring cycle and generate What's New summaries
+uv run notebookbridge watch --run-once --summarize
+
+# Install an operating system background sync schedule (crontab / launchd / schtasks)
+uv run notebookbridge watch --install-schedule --schedule-frequency daily
+
+# Check status of the background OS schedule
+uv run notebookbridge watch --schedule-status
+
+# Remove a background schedule
+uv run notebookbridge watch --uninstall-schedule
+```
+
+---
+
+## 5. Headless Automation & Cron Pipeline Example
+
+Below is a complete bash script demonstrating an unattended daily ingestion and monitoring pipeline:
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd /opt/notebookbridge
+
+# 1. Run preflight health check
+uv run notebookbridge test-health --path . --min-disk-gb 2.0
+
+# 2. Check for updates on monitored documentation sources
+uv run notebookbridge watch --run-once --summarize
+
+# 3. Consolidate freshly parsed documents
+if [ -f "./sources_batch.json" ]; then
+  uv run notebookbridge consolidate \
+    --notebook-name production_knowledge \
+    --max-words 500000 \
+    --source-file ./sources_batch.json
+fi
+
+# 4. Extract archive for backup
+uv run notebookbridge extract-notebook \
+  --notebook production_knowledge \
+  --output-dir /var/backups/notebook_markdown \
+  --compact
+```
+
+---
+
+## 6. Next Steps & Detailed Documentation
+
+- **[QUICKSTART_GUI.md](QUICKSTART_GUI.md)**: Visual walkthrough for desktop application users.
+- **[USER_GUIDE.md](USER_GUIDE.md)**: Complete manual covering all CLI flags, GUI workspaces, and configuration options.
+- **[ACCEPTANCE_TESTING.md](ACCEPTANCE_TESTING.md)**: Zero-PII acceptance testing scope and validation instructions.
+- **[../README.md](../README.md)**: Main architecture overview and repository navigation.
+- **[../CHANGELOG.md](../CHANGELOG.md)**: Release notes and version history.

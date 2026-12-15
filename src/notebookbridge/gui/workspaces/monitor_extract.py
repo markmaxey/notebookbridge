@@ -4,18 +4,21 @@ from __future__ import annotations
 
 import inspect
 import threading
+from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import flet as ft
 
+from notebookbridge.adapters.os_scheduler import OSSchedulerAdapter, ScheduleFrequency
 from notebookbridge.adapters.tray_scheduler import (
     SystemTrayAdapter,
     TrayScheduler,
     TraySchedulerStatus,
 )
 from notebookbridge.adapters.watchlist_store import AtomicWatchlistRepository
+from notebookbridge.adapters.webhook_relay import RetryPolicy, WebhookRelayHub
 from notebookbridge.domain.state import IngestionState
 from notebookbridge.domain.watchlist import WatchlistEntry, WatchlistSourceKind
 from notebookbridge.gui.state import FriendlyErrorTranslator, GuiWorkspaceState, WorkspaceName
@@ -39,6 +42,9 @@ class MonitorExtractWorkspace(BaseWorkspace):
 
     def __init__(self, app: Any) -> None:  # noqa: ANN401
         super().__init__(app)
+        self.webhook_hub: WebhookRelayHub = WebhookRelayHub(
+            retry_policy=RetryPolicy(max_retries=1, backoff_factor=0.0)
+        )
         self._hub_listener: Any = None
         self._checkpoint_status_message: str = "Checkpoint: Not inspected"
         self._tray_snapshot_lock = threading.Lock()
@@ -46,6 +52,37 @@ class MonitorExtractWorkspace(BaseWorkspace):
         self._export_dir_value: str | None = None
         self._summary_status_text: str = "Ready to refresh change summaries."
         self._latest_summary_text: str = "What's New: None"
+        self._os_scheduler = OSSchedulerAdapter()
+        self._os_schedule_freq_dropdown = ft.Dropdown(
+            label="Schedule Frequency",
+            value="Daily",
+            options=[
+                ft.dropdown.Option("Hourly"),
+                ft.dropdown.Option("Daily"),
+                ft.dropdown.Option("Weekly"),
+            ],
+        )
+        initial_nb = getattr(self.state, "active_notebook", "").strip() or "default"
+        self._os_schedule_notebook_field = ft.TextField(
+            label="Schedule Target Notebook",
+            value=initial_nb,
+        )
+        self._wl_notebook_field = ft.TextField(label="Notebook Name", value=initial_nb)
+        self._os_schedule_toggle_btn = ft.FilledButton(
+            "Enable OS Schedule",
+            icon=ft.Icons.SCHEDULE,
+            on_click=self._on_toggle_os_schedule,
+        )
+        self._os_schedule_status_text = ft.Text(
+            "Schedule Status: Disabled",
+            italic=True,
+        )
+        self._os_schedule_warning_text = ft.Text(
+            "",
+            italic=True,
+            color=ft.Colors.ORANGE_400,
+        )
+        self._sync_os_schedule_ui_state()
 
     def build(self) -> ft.Control:
         """Build the Flet 1.1.4 control tree for Monitor & Extract."""
@@ -320,7 +357,7 @@ class MonitorExtractWorkspace(BaseWorkspace):
         )
         return tray_status_text, row
 
-    def _build_live_monitor_tab(self) -> ft.Control:
+    def _build_live_monitor_tab(self) -> ft.Control:  # noqa: PLR0915
         runtime_mode = str(
             self.app.get_runtime_mode() if hasattr(self.app, "get_runtime_mode") else "LOCAL_ENGINE"
         )
@@ -401,6 +438,61 @@ class MonitorExtractWorkspace(BaseWorkspace):
             on_click=lambda _e: self._on_launch_dashboard(dashboard_status),
         )
 
+        wl_uri_field = ft.TextField(label="Target URI / Path", expand=True)
+        wl_title_field = ft.TextField(label="Title (optional)")
+        wl_notebook_field = self._wl_notebook_field
+        wl_kind_dropdown = ft.Dropdown(
+            label="Source Kind",
+            value=WatchlistSourceKind.WEB_PAGE.value,
+            options=[ft.dropdown.Option(k.value) for k in WatchlistSourceKind],
+        )
+        wl_interval_field = ft.TextField(label="Interval Seconds", value="3600")
+        wl_webhook_url_field = ft.TextField(label="Webhook URL")
+        wl_webhook_secret_field = ft.TextField(label="Webhook Secret", password=True)
+        wl_crud_status = ft.Text("", italic=True)
+        wl_remove_id_field = ft.TextField(label="Entry ID to Remove")
+
+        def _on_add_watchlist_entry(_e: Any) -> None:  # noqa: ANN401
+            uri = (wl_uri_field.value or "").strip()
+            if not uri:
+                wl_crud_status.value = "Target URI is required."
+                self.update_page()
+                return
+            try:
+                interval = int(wl_interval_field.value or "3600")
+                if interval <= 0:
+                    wl_crud_status.value = "Interval must be greater than zero."
+                    self.update_page()
+                    return
+            except ValueError:
+                wl_crud_status.value = "Interval must be an integer."
+                self.update_page()
+                return
+            try:
+                entry = self.add_watchlist_entry(
+                    target_uri=uri,
+                    interval_seconds=interval,
+                    title=(wl_title_field.value or "").strip(),
+                    notebook_name=(wl_notebook_field.value or "default").strip(),
+                    source_kind=wl_kind_dropdown.value or "WEB_PAGE",
+                    webhook_url=(wl_webhook_url_field.value or "").strip(),
+                    webhook_secret=(wl_webhook_secret_field.value or "").strip(),
+                )
+                wl_crud_status.value = f"Registered watchlist entry: {entry['entry_id']}"
+            except Exception as exc:  # noqa: BLE001
+                wl_crud_status.value = f"Failed to register entry: {exc}"
+            self.update_page()
+
+        def _on_remove_watchlist_entry(_e: Any) -> None:  # noqa: ANN401
+            eid = (wl_remove_id_field.value or "").strip()
+            if not eid:
+                wl_crud_status.value = "Entry ID is required to remove."
+                self.update_page()
+                return
+            removed = self.remove_watchlist_entry(eid)
+            wl_crud_status.value = f"Removed entry {eid}: {removed}"
+            self.update_page()
+
         return ft.Column(
             controls=[
                 mode_dropdown,
@@ -411,6 +503,33 @@ class MonitorExtractWorkspace(BaseWorkspace):
                 status_text,
                 ft.Row(controls=[execute_btn, launch_dashboard_btn], spacing=10),
                 dashboard_status,
+                ft.Divider(),
+                ft.Text("Watchlist Management (CRUD)", weight=ft.FontWeight.BOLD),
+                ft.Row(controls=[wl_uri_field, wl_title_field, wl_notebook_field], wrap=True),
+                ft.Row(controls=[wl_kind_dropdown, wl_interval_field], wrap=True),
+                ft.Row(controls=[wl_webhook_url_field, wl_webhook_secret_field], wrap=True),
+                ft.Row(
+                    controls=[
+                        ft.FilledButton(
+                            "Add Watchlist Entry",
+                            icon=ft.Icons.ADD,
+                            on_click=_on_add_watchlist_entry,
+                        ),
+                    ],
+                    spacing=8,
+                ),
+                ft.Row(
+                    controls=[
+                        wl_remove_id_field,
+                        ft.OutlinedButton(
+                            "Remove Watchlist Entry",
+                            icon=ft.Icons.DELETE_OUTLINE,
+                            on_click=_on_remove_watchlist_entry,
+                        ),
+                    ],
+                    spacing=8,
+                ),
+                wl_crud_status,
                 ft.Divider(),
                 ft.Text("Session Recovery Checkpoint", weight=ft.FontWeight.BOLD),
                 checkpoint_row,
@@ -439,6 +558,18 @@ class MonitorExtractWorkspace(BaseWorkspace):
                 ft.Text(self._summary_status_text, italic=True),
                 ft.Text(self._latest_summary_text, size=12),
                 ft.Divider(),
+                ft.Text("Background OS Schedule", weight=ft.FontWeight.BOLD),
+                ft.Row(
+                    controls=[
+                        self._os_schedule_freq_dropdown,
+                        self._os_schedule_notebook_field,
+                    ],
+                    wrap=True,
+                ),
+                ft.Row(controls=[self._os_schedule_toggle_btn], spacing=8),
+                self._os_schedule_status_text,
+                self._os_schedule_warning_text,
+                ft.Divider(),
                 ft.Text("Live HardenedEventHub Feed", weight=ft.FontWeight.BOLD),
                 event_feed_col,
             ],
@@ -446,6 +577,59 @@ class MonitorExtractWorkspace(BaseWorkspace):
             spacing=12,
             expand=True,
         )
+
+    def _sync_os_schedule_ui_state(self) -> None:
+        """Synchronize OS scheduler UI controls with current system schedule state."""
+        try:
+            status = self._os_scheduler.get_status()
+            if status.installed:
+                self._os_schedule_status_text.value = (
+                    f"Schedule Status: Active ({status.frequency}) on {status.backend}"
+                )
+                self._os_schedule_toggle_btn.content = "Disable OS Schedule"
+                self._os_schedule_warning_text.value = status.warning or ""
+            else:
+                self._os_schedule_status_text.value = "Schedule Status: Disabled"
+                self._os_schedule_toggle_btn.content = "Enable OS Schedule"
+                self._os_schedule_warning_text.value = status.warning or ""
+        except Exception:  # noqa: BLE001
+            self._os_schedule_status_text.value = "Schedule Status: Disabled"
+            self._os_schedule_toggle_btn.content = "Enable OS Schedule"
+            self._os_schedule_warning_text.value = ""
+
+    def _on_toggle_os_schedule(self, _e: Any = None) -> None:  # noqa: ANN401
+        try:
+            status = self._os_scheduler.get_status()
+            if status.installed:
+                uninstalled = self._os_scheduler.uninstall_schedule()
+                self._os_schedule_status_text.value = (
+                    f"Schedule Status: Disabled ({uninstalled.backend})"
+                )
+                self._os_schedule_toggle_btn.content = "Enable OS Schedule"
+                self._os_schedule_warning_text.value = ""
+            else:
+                freq_str = str(self._os_schedule_freq_dropdown.value or "Daily").upper()
+                freq_map = {
+                    "HOURLY": ScheduleFrequency.HOURLY,
+                    "DAILY": ScheduleFrequency.DAILY,
+                    "WEEKLY": ScheduleFrequency.WEEKLY,
+                }
+                frequency = freq_map.get(freq_str, ScheduleFrequency.DAILY)
+                notebook = (self._os_schedule_notebook_field.value or "").strip() or "default"
+                installed = self._os_scheduler.install_schedule(
+                    frequency=frequency,
+                    notebook=notebook,
+                )
+                self._os_schedule_status_text.value = (
+                    f"Schedule Status: Active ({installed.frequency}) on {installed.backend}"
+                )
+                self._os_schedule_toggle_btn.content = "Disable OS Schedule"
+                self._os_schedule_warning_text.value = installed.warning or ""
+        except Exception as exc:  # noqa: BLE001
+            report = FriendlyErrorTranslator.translate(exc)
+            self.state.last_error = report
+            self._os_schedule_warning_text.value = f"Schedule error: {report.title}"
+        self.update_page()
 
     def _on_watchlist_action(self) -> None:
         self._summary_status_text = "Checking watchlist sources..."
@@ -467,6 +651,48 @@ class MonitorExtractWorkspace(BaseWorkspace):
             on_error=_on_error,
         )
 
+    def add_watchlist_entry(  # noqa: PLR0913
+        self,
+        target_uri: str,
+        *,
+        interval_seconds: int = 3600,
+        title: str = "",
+        entry_id: str | None = None,
+        source_kind: str = "WEB_PAGE",
+        notebook_name: str = "default",
+        webhook_url: str = "",
+        webhook_secret: str = "",
+    ) -> dict[str, Any]:
+        """Register a watchlist entry in GUI state and persist to repository."""
+        entry = self.state.register_watchlist_entry(
+            target_uri,
+            interval_seconds=interval_seconds,
+            title=title,
+            entry_id=entry_id,
+            source_kind=source_kind,
+            notebook_name=notebook_name,
+            webhook_url=webhook_url,
+            webhook_secret=webhook_secret,
+        )
+        if webhook_url:
+            self.webhook_hub.add_endpoint(webhook_url, secret=webhook_secret or None)
+        return entry
+
+    def remove_watchlist_entry(self, entry_id: str) -> bool:
+        """Remove a watchlist entry by entry_id and clean up unused webhook endpoints."""
+        wh_url = ""
+        for entry in self.state.watchlist_entries:
+            if entry.get("entry_id") == entry_id:
+                wh_url = str(entry.get("webhook_url", "")).strip()
+                break
+
+        removed = self.state.remove_watchlist_entry(entry_id)
+        if wh_url and not any(
+            str(e.get("webhook_url", "")).strip() == wh_url for e in self.state.watchlist_entries
+        ):
+            self.webhook_hub.remove_endpoint(wh_url)
+        return removed
+
     def _sync_watchlist_repository(self) -> tuple[AtomicWatchlistRepository, list[WatchlistEntry]]:
         watchlist_path = self.state.state_dir / "watchlist.json"
         repo = AtomicWatchlistRepository(file_path=watchlist_path)
@@ -479,6 +705,7 @@ class MonitorExtractWorkspace(BaseWorkspace):
                         entry_id=e_id,
                         target_uri=uri,
                         title=str(item.get("title") or uri),
+                        notebook_name=str(item.get("notebook_name", "default")),
                         source_kind=WatchlistSourceKind(str(item.get("source_kind", "WEB_PAGE"))),
                         interval_seconds=int(item.get("interval_seconds", 3600)),
                         enabled=bool(item.get("enabled", True)),
@@ -561,6 +788,25 @@ class MonitorExtractWorkspace(BaseWorkspace):
             if active_summaries
             else "What's New: None"
         )
+
+        for item in self.state.watchlist_entries:
+            wh_url = str(item.get("webhook_url", "")).strip()
+            if wh_url and not any(ep.url == wh_url for ep in self.webhook_hub.get_endpoints()):
+                self.webhook_hub.add_endpoint(
+                    wh_url, secret=str(item.get("webhook_secret", "")) or None
+                )
+
+        if self.webhook_hub.get_endpoints():
+            event = self.webhook_hub.create_event(
+                event_type="watchlist.change_summary",
+                payload={
+                    "summaries_count": len(active_summaries),
+                    "watchlist_count": len(persisted_entries),
+                },
+            )
+            with suppress(Exception):
+                self.webhook_hub.dispatch_event(event)
+
         return active_summaries
 
     def _on_runtime_mode_change(self, mode: str, endpoint: str) -> None:

@@ -17,6 +17,7 @@
 | [test_macos_nightly_ci_workflow.py](test_macos_nightly_ci_workflow.py) | [macos_nightly_ci_workflow.feature](../../features/packaging_ci/macos_nightly_ci_workflow.feature) |
 | [test_package_matrix_sbom.py](test_package_matrix_sbom.py) | [package_matrix_sbom.feature](../../features/packaging_ci/package_matrix_sbom.feature) |
 | [test_packaging_ci_version_bdd.py](test_packaging_ci_version_bdd.py) | [packaging_ci_version_bdd.feature](../../features/packaging_ci/packaging_ci_version_bdd.feature) |
+| [test_quickstart_docs_and_lloc_telemetry.py](test_quickstart_docs_and_lloc_telemetry.py) | [quickstart_docs_and_lloc_telemetry.feature](../../features/packaging_ci/quickstart_docs_and_lloc_telemetry.feature) |
 | [test_requirements_gherkin_traceability.py](test_requirements_gherkin_traceability.py) | [requirements_gherkin_traceability.feature](../../features/packaging_ci/requirements_gherkin_traceability.feature) |
 | [test_transitive_sbom_generator.py](test_transitive_sbom_generator.py) | [transitive_sbom_generator.feature](../../features/packaging_ci/transitive_sbom_generator.feature) |
 | [test_validate_all_security_live_gates.py](test_validate_all_security_live_gates.py) | [validate_all_security_live_gates.feature](../../features/packaging_ci/validate_all_security_live_gates.feature) |
