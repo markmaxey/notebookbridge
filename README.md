@@ -6,6 +6,34 @@
 
 An automated, fault-tolerant, idempotent software factory for ingesting local directories, browser bookmark HTML files, dynamic JavaScript web pages, universal IMAP emails (Gmail, AOL, Outlook, Yahoo), YouTube/podcast media transcripts, cloud storage ([Google Drive](https://drive.google.com), OneDrive, [Dropbox](https://www.dropbox.com)), and multi-format documents (PDF, DOCX, PPTX, XLSX, HTML, images) into **[Google NotebookLM](https://notebooklm.google.com)**, **[AnythingLLM](https://anythingllm.com)**, **LocalRAG** vector stores, and **[Obsidian](https://obsidian.md) / [Logseq](https://logseq.com)** Markdown vaults.
 
+> ### 🚀 Choose Your Quick Start:
+>
+> - **Desktop & Visual Users:** Jump straight to the **[GUI Quick Start Guide](docs/QUICKSTART_GUI.md)** for native installers (Windows `.exe`, macOS `.dmg`, Linux `.deb`/`.rpm`/binary, WSL `--web` fallback) and a 5-minute visual walkthrough.
+> - **Developers & Automation:** Follow the **[CLI Quick Start Guide](docs/QUICKSTART_CLI.md)** for single-command `uv` setup, headless pipelines, cron automation, and subcommands.
+
+### The Problem NotebookBridge Solves
+
+Knowledge workers, researchers, developers, and teams drown in fragmented knowledge across local disks (PDFs, slide decks, spreadsheets), web bookmarks, dynamic JavaScript pages, emails, cloud storage ([Google Drive](https://drive.google.com), OneDrive, [Dropbox](https://www.dropbox.com)), and media files. Feeding these into AI research notebooks like **[Google NotebookLM](https://notebooklm.google.com)** or tools like **[AnythingLLM](https://anythingllm.com)**, **LocalRAG**, and **[Obsidian](https://obsidian.md) / [Logseq](https://logseq.com)** typically requires tedious manual uploads, fragile copy-pasting, token limits, and expensive cloud LLM APIs.
+
+NotebookBridge eliminates this friction with an automated, idempotent, zero-token-cost local pipeline that cleans, deduplicates, clusters, compacts, and delivers multi-source content directly to your target destinations.
+
+### Real-World Use Cases
+
+- **Academic & Industry Researchers**: Ingest hundreds of scientific PDFs, web articles, and conference slide decks with automatic boilerplate stripping, deduplication, and compaction into clean, citation-ready research vaults.
+- **Software Engineers & DevOps**: Monitor technical documentation, GitHub repos, and release feeds via background watchers (`notebookbridge watch`), consolidating changes and syncing directly to personal knowledge vaults or AI notebooks.
+- **Content Creators & Podcasters**: Generate programmatic NotebookLM Audio Overviews with tailored host focus prompts, and download MP3/WAV audio plus citation lineage locally.
+- **Privacy-Conscious Teams & Enterprise**: Ingest documents into local vector stores or Markdown vaults with $0.00 cloud token costs, local OCR (`pytesseract` + `Pillow`), and strict PII-scrubbed diagnostics.
+
+### Capability Overview
+
+NotebookBridge organizes every GUI workflow and CLI automation entrypoint around six functional affinities:
+1. **Setup & Presets**: Guided setup wizard, browser bookmark import, preset library sharing, encrypted credential vault, and interactive session authentication (`notebookbridge auth`).
+2. **Sources & Discovery**: Local document scanning, cloud scrapers, dynamic web crawlers, universal IMAP email sync, local OCR, and $0.00 media transcription.
+3. **Process & Targets**: Boilerplate removal, semantic clustering, content-loss-guarded compaction (`notebookbridge consolidate`), and multi-target delivery.
+4. **Audio Studio**: Programmatic NotebookLM Audio Overview generation with host focus prompts, local MP3/WAV + transcript downloads, and citation lineage tracking.
+5. **Monitor & Extract**: Real-time progress monitoring, FastAPI WebDashboard (`notebookbridge web-dashboard`), checkpoint recovery, system tray scheduler, and local Obsidian Markdown export (`notebookbridge extract-notebook`).
+6. **State, Settings & Diagnostics**: Idempotent state tracking (`state.json`, `notebookbridge sync-state`), preflight health checks (`notebookbridge test-health`), PII-scrubbed diagnostics, and 1-click bug reporting (`notebookbridge bug-report`).
+
 ---
 
 ## Table of Contents
@@ -78,6 +106,8 @@ Detailed architectural documentation, C4 diagrams, and 4+1 View Models live unde
 
 ## 📖 Documentation Quick Links
 
+- [GUI Quick Start Guide (Desktop Executables & WSL)](docs/QUICKSTART_GUI.md)
+- [CLI Quick Start Guide (uv & Headless Automation)](docs/QUICKSTART_CLI.md)
 - [User Guide & Setup Manual](docs/USER_GUIDE.md)
 - [Acceptance Testing Scope & Execution Guide](docs/ACCEPTANCE_TESTING.md)
 - [Changelog (v3.6.0)](CHANGELOG.md)

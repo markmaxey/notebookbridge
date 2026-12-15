@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -15,6 +16,7 @@ from scripts.measure_lloc import (
     measure_repo_lloc,
     update_docs,
 )
+from scripts.sync_version import PHANTOM_CLI_COMMANDS
 
 FEATURE_FILE = "../../features/packaging_ci/quickstart_docs_and_lloc_telemetry.feature"
 
@@ -304,3 +306,115 @@ def then_reports_separate_lloc_totals(lloc_context: dict[str, Any]) -> None:
     drift_valid, drift_msg = check_docs(tmp_dev_view, repo_metrics)
     assert not drift_valid
     assert "Production Source" in drift_msg
+
+
+@scenario(
+    FEATURE_FILE,
+    "Verifying user-first README, GUI Quick Start, CLI Quick Start, and LLOC metrics integrity",
+)
+def test_user_first_docs_and_lloc_metrics_integrity() -> None:
+    """Scenario 2: Verifying user-first docs, quickstarts, and LLOC telemetry."""
+
+
+@given(
+    "the updated README.md, QUICKSTART_GUI.md, QUICKSTART_CLI.md, and 6_Development_View.md",
+    target_fixture="docs_eval_context",
+)
+def given_updated_docs_and_quickstarts() -> dict[str, Any]:
+    """Verify presence of updated user docs, quickstarts, and development view."""
+    repo_root = Path(__file__).resolve().parents[3]
+    readme_path = repo_root / "README.md"
+    gui_quickstart_path = repo_root / "docs" / "QUICKSTART_GUI.md"
+    cli_quickstart_path = repo_root / "docs" / "QUICKSTART_CLI.md"
+    dev_view_path = repo_root / "docs" / "architecture" / "6_Development_View.md"
+
+    assert readme_path.exists(), "README.md must exist"
+    assert gui_quickstart_path.exists(), "docs/QUICKSTART_GUI.md must exist"
+    assert cli_quickstart_path.exists(), "docs/QUICKSTART_CLI.md must exist"
+    assert dev_view_path.exists(), "docs/architecture/6_Development_View.md must exist"
+
+    readme_text = readme_path.read_text(encoding="utf-8")
+    gui_text = gui_quickstart_path.read_text(encoding="utf-8")
+    cli_text = cli_quickstart_path.read_text(encoding="utf-8")
+    dev_view_text = dev_view_path.read_text(encoding="utf-8")
+
+    # README must prominently link to QUICKSTART_GUI.md and QUICKSTART_CLI.md
+    assert "docs/QUICKSTART_GUI.md" in readme_text
+    assert "docs/QUICKSTART_CLI.md" in readme_text
+
+    # QUICKSTART_GUI.md must cover Windows .exe, macOS .dmg, Linux .deb/.rpm/binary, and WSL --web
+    assert ".exe" in gui_text
+    assert ".dmg" in gui_text
+    assert ".deb" in gui_text
+    assert ".rpm" in gui_text
+    assert "--web" in gui_text
+
+    # QUICKSTART_CLI.md must cover uv and subcommands
+    assert "uv" in cli_text
+    assert "notebookbridge" in cli_text
+
+    # No phantom commands in quickstarts
+    for phantom in PHANTOM_CLI_COMMANDS:
+        assert phantom not in gui_text.lower(), f"Phantom command '{phantom}' in QUICKSTART_GUI.md"
+        assert phantom not in cli_text.lower(), f"Phantom command '{phantom}' in QUICKSTART_CLI.md"
+
+    return {
+        "repo_root": repo_root,
+        "readme_text": readme_text,
+        "gui_text": gui_text,
+        "cli_text": cli_text,
+        "dev_view_text": dev_view_text,
+    }
+
+
+@when("verify_docs_integrity.py and measure_lloc.py --check-docs run")
+def when_run_verification_tools(docs_eval_context: dict[str, Any]) -> None:
+    """Execute docs integrity and LLOC check scripts."""
+    repo_root: Path = docs_eval_context["repo_root"]
+    script_integrity = repo_root / "scripts" / "verify_docs_integrity.py"
+    script_lloc = repo_root / "scripts" / "measure_lloc.py"
+
+    proc_integrity = subprocess.run(  # noqa: S603
+        [sys.executable, str(script_integrity)],
+        cwd=str(repo_root),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    proc_lloc = subprocess.run(  # noqa: S603
+        [sys.executable, str(script_lloc), "--check-docs"],
+        cwd=str(repo_root),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    docs_eval_context["proc_integrity"] = proc_integrity
+    docs_eval_context["proc_lloc"] = proc_lloc
+
+
+@then(
+    "all TOCs, relative links, third-party homepage links, and LLOC metric tables validate cleanly"
+)
+def then_all_validate_cleanly(docs_eval_context: dict[str, Any]) -> None:
+    """Verify clean exit codes, 0 errors, and no remaining [Planned] markers in Section 6."""
+    proc_integrity = docs_eval_context["proc_integrity"]
+    proc_lloc = docs_eval_context["proc_lloc"]
+
+    assert proc_integrity.returncode == 0, (
+        f"verify_docs_integrity.py failed:\n{proc_integrity.stderr or proc_integrity.stdout}"
+    )
+    assert "[OK]" in proc_integrity.stdout
+
+    assert proc_lloc.returncode == 0, (
+        f"measure_lloc.py --check-docs failed:\n{proc_lloc.stderr or proc_lloc.stdout}"
+    )
+
+    dev_view_path = (
+        docs_eval_context["repo_root"] / "docs" / "architecture" / "6_Development_View.md"
+    )
+    dev_view_text = dev_view_path.read_text(encoding="utf-8")
+    sec6_match = re.search(r"## 6\..*", dev_view_text, re.DOTALL)
+    assert sec6_match is not None, "Section 6 not found in 6_Development_View.md"
+    assert "[Planned]" not in sec6_match.group(0), (
+        "6_Development_View.md should no longer contain [Planned] in Section 6"
+    )
