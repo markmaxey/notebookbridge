@@ -11,10 +11,16 @@ import pytest
 from pytest_bdd import given, scenario, then, when
 
 from notebookbridge.adapters.atomic_json_state import AtomicJsonStateRepository
-from notebookbridge.adapters.playwright_gateway import resolve_default_playwright_profile_dir
+from notebookbridge.adapters.playwright_gateway import (
+    _UNAUTHENTICATED_SESSION_MSG,
+    resolve_default_playwright_profile_dir,
+)
 from notebookbridge.adapters.watchlist_store import AtomicWatchlistRepository
+from notebookbridge.domain.exceptions import ValidationError
+from notebookbridge.domain.models import ContentHash, SourceDocument
 from notebookbridge.gui.pipeline import PipelineCoordinator
-from notebookbridge.gui.state import GuiWorkspaceState
+from notebookbridge.gui.state import GuiWorkspaceState, WorkspaceName
+from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
 from notebookbridge.gui.workspaces.monitor_extract import MonitorExtractWorkspace
 from notebookbridge.gui.workspaces.process_targets import ProcessTargetsWorkspace
 from notebookbridge.gui.workspaces.state_diagnostics import StateDiagnosticsWorkspace
@@ -60,6 +66,14 @@ def test_importing_json_payloads_and_upserting_state_entries() -> None:
 )
 def test_managing_watchlist_entries_and_auth_settings() -> None:
     """Test watchlist CRUD and authentication options in GUI."""
+
+
+@scenario(
+    FEATURE_FILE,
+    "Running Quick Ingest with shared active-notebook context and dry-run diff preview",
+)
+def test_quick_ingest_shared_context_and_diff_preview() -> None:
+    """Test shared active notebook context, Quick Ingest diff preview, and 1-click re-auth."""
 
 
 @pytest.fixture
@@ -392,3 +406,126 @@ def then_watchlist_store_and_auth_invocations(context: dict[str, Any]) -> None:
     dispatched_event = mock_dispatch.call_args[0][0]
     assert dispatched_event.event_type == "watchlist.change_summary"
     assert "summaries_count" in dispatched_event.payload
+
+
+@given("a user selecting an active notebook in the shared context bar")
+def given_user_selecting_active_notebook(tmp_path: Path, context: dict[str, Any]) -> None:
+    """Initialize app with persistent state, pre-existing records, and active notebook selection."""
+    state_dir = tmp_path / "gui_quick_state"
+    state_dir.mkdir(parents=True, exist_ok=True)
+    downloads_dir = tmp_path / "downloads"
+    downloads_dir.mkdir(parents=True, exist_ok=True)
+
+    app = NotebookBridgeUniversalApp(headless=True)
+    app.workspace_state.state_dir = state_dir
+    app.workspace_state.downloads_dir = downloads_dir
+
+    # Register pre-existing records in state for diff classification
+    # 1. Unchanged target: source_id="doc_unchanged", content="Stable unchanging document body"
+    app.workspace_state.upsert_state_entry(
+        source_id="doc_unchanged",
+        content_hash=ContentHash.from_payload("Stable unchanging document body"),
+        notebooklm_id="nlm_unchanged_1",
+    )
+    # 2. Version family target: source_id="Specification_v1.0.0"
+    app.workspace_state.upsert_state_entry(
+        source_id="Specification_v1.0.0",
+        content_hash=ContentHash.from_payload("Spec v1 payload content"),
+        notebooklm_id="nlm_spec_v1",
+    )
+    # 3. Modified target: source_id="doc_modified", original content
+    app.workspace_state.upsert_state_entry(
+        source_id="doc_modified",
+        content_hash=ContentHash.from_payload("Original document content prior to edits"),
+        notebooklm_id="nlm_modified_1",
+    )
+
+    # User selects active notebook in shared context bar
+    target_notebook = "Project Alpha Deep Dive"
+    app.set_active_notebook(target_notebook)
+
+    context["app"] = app
+    context["target_notebook"] = target_notebook
+
+
+@when("they stage sources in Quick Ingest and request a dry-run diff preview")
+def when_stage_sources_and_request_preview(context: dict[str, Any]) -> None:
+    """Stage 5 test documents representing each status and run quick ingest preview."""
+    app: NotebookBridgeUniversalApp = context["app"]
+
+    test_docs = [
+        # 1. UNCHANGED
+        SourceDocument(
+            id="doc_unchanged",
+            title="Stable Doc",
+            content="Stable unchanging document body",
+        ),
+        # 2. VERSION_UPGRADE (v2.0.0 > v1.0.0)
+        SourceDocument(
+            id="Specification_v2.0.0",
+            title="Specification v2.0.0",
+            content="Spec v2 payload content",
+        ),
+        # 3. NEW
+        SourceDocument(
+            id="doc_completely_new",
+            title="Brand New Document",
+            content="Fresh content never ingested before",
+        ),
+        # 4. MODIFIED
+        SourceDocument(
+            id="doc_modified",
+            title="Modified Doc",
+            content="Altered document content with new revisions",
+        ),
+        # 5. SUPERSEDED_OLDER (v0.9.0 < v1.0.0)
+        SourceDocument(
+            id="Specification_v0.9.0",
+            title="Specification v0.9.0",
+            content="Spec v0.9 legacy payload content",
+        ),
+    ]
+
+    preview_counts = app.run_quick_ingest_preview(test_docs)
+    context["preview_counts"] = preview_counts
+
+    # Also verify unauthenticated session error detection and 1-Click Re-Auth exposure
+    mock_gateway = MagicMock()
+    mock_gateway.authenticate.return_value = True
+    app._target_gateway = mock_gateway  # noqa: SLF001
+
+    # Simulate unauthenticated ValidationError
+    app._report_error(ValidationError(_UNAUTHENTICATED_SESSION_MSG))  # noqa: SLF001
+    context["mock_gateway"] = mock_gateway
+
+
+@then(
+    "all workspaces reflect the active notebook and display logical skip and version"
+    " replacement counts before sync"
+)
+def then_workspaces_reflect_active_notebook_and_diff_counts(context: dict[str, Any]) -> None:
+    """Verify shared active notebook, preview counts, and 1-click re-auth."""
+    app: NotebookBridgeUniversalApp = context["app"]
+    target_notebook: str = context["target_notebook"]
+    preview_counts: dict[str, int] = context["preview_counts"]
+    mock_gateway: MagicMock = context["mock_gateway"]
+
+    # 1. Active notebook is reflected in state and across workspaces
+    assert app.workspace_state.active_notebook == target_notebook
+    process_ws = app._workspaces[WorkspaceName.PROCESS_TARGETS.value]  # noqa: SLF001
+    assert getattr(process_ws, "_compaction_notebook_title", None) == target_notebook
+
+    # 2. Diff preview counts for all statuses
+    assert preview_counts["UNCHANGED"] == 1
+    assert preview_counts["VERSION_UPGRADE"] == 1
+    assert preview_counts["NEW"] == 1
+    assert preview_counts["MODIFIED"] == 1
+    assert preview_counts["SUPERSEDED_OLDER"] == 1
+
+    # 3. 1-Click Re-Auth exposure & recovery
+    assert app.workspace_state.auth_required is True
+
+    # Trigger re-auth click
+    app._on_reauth_click()  # noqa: SLF001
+    assert app.workspace_state.auth_required is False
+    mock_gateway.authenticate.assert_called_once()

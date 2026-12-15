@@ -13,7 +13,7 @@ import flet as ft
 import flet.app as ft_app
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Mapping, Sequence
 
 from notebookbridge.adapters.ocr_engine import OCREngineAdapter, OCRError
 from notebookbridge.adapters.playwright_gateway import PlaywrightNotebookLMGateway
@@ -126,7 +126,9 @@ class NotebookBridgeUniversalApp:
         self.headless: bool = headless
 
         self.workspace_state: GuiWorkspaceState = GuiWorkspaceState()
-        self.coordinator: PipelineCoordinator = PipelineCoordinator()
+        self.coordinator: PipelineCoordinator = PipelineCoordinator(
+            workspace_state=self.workspace_state
+        )
 
         default_gateway: PlaywrightNotebookLMGateway | None = None
         if any(gw is _UNSET for gw in (target_gateway, audio_gateway, audio_download_gateway)):
@@ -144,6 +146,20 @@ class NotebookBridgeUniversalApp:
         self._page: ft.Page | None = None
         self._error_banner_container: ft.Container | None = None
         self._content_container: ft.Container | None = None
+        self._workspace_area_container: ft.Container | None = None
+
+        # Persistent top context bar, Quick Ingest drawer, and 1-Click Re-Auth banner
+        self._reauth_banner_container: ft.Container = ft.Container(visible=False)
+        self._context_bar_container: ft.Container = ft.Container()
+        self._quick_ingest_container: ft.Container = ft.Container(visible=False)
+        self._quick_ingest_expanded: bool = False
+        self._active_notebook_field: ft.TextField | None = None
+        self._quick_ingest_source_field: ft.TextField | None = None
+        self._quick_ingest_notebook_field: ft.TextField | None = None
+        self._quick_ingest_diff_text: ft.Text | None = None
+        self._quick_ingest_status_text: ft.Text | None = None
+        self._build_context_bar()
+        self._build_quick_ingest_drawer()
 
         # Source discovery & checklist filter state (Feature 24.2)
         self._active_category_filter: str = "All"
@@ -168,6 +184,260 @@ class NotebookBridgeUniversalApp:
             WorkspaceName.MONITOR_EXTRACT.value: MonitorExtractWorkspace(self),
             WorkspaceName.STATE_SETTINGS_DIAGNOSTICS.value: StateDiagnosticsWorkspace(self),
         }
+
+    def set_active_notebook(self, notebook_name: str) -> None:
+        """Update active notebook across workspace state and synchronize workspaces."""
+        resolved = (notebook_name or "").strip() or "NotebookBridge Sync"
+        self.workspace_state.active_notebook = resolved
+
+        if self._active_notebook_field is not None:
+            self._active_notebook_field.value = resolved
+        if self._quick_ingest_notebook_field is not None:
+            self._quick_ingest_notebook_field.value = resolved
+
+        # Synchronize ProcessTargetsWorkspace
+        process_ws: Any = self._workspaces.get(WorkspaceName.PROCESS_TARGETS.value)
+        if process_ws is not None:
+            if hasattr(process_ws, "_compaction_notebook_title"):
+                process_ws._compaction_notebook_title = resolved  # noqa: SLF001
+            target_field = getattr(process_ws, "_target_notebook_field", None)
+            if target_field is not None:
+                target_field.value = resolved
+
+        # Synchronize MonitorExtractWorkspace
+        monitor_ws: Any = self._workspaces.get(WorkspaceName.MONITOR_EXTRACT.value)
+        if monitor_ws is not None and hasattr(monitor_ws, "_active_notebook"):
+            monitor_ws._active_notebook = resolved  # noqa: SLF001
+
+        if self._page is not None:
+            self._page.update()
+
+    def run_quick_ingest_preview(self, docs: Sequence[SourceDocument]) -> dict[str, int]:
+        """Compute dry-run diff preview counts without executing upload."""
+        return self.workspace_state.preview_diff(docs)
+
+    def _report_error(self, exc: BaseException) -> None:
+        """Translate and record error, setting auth_required if unauthenticated session detected."""
+        msg = str(exc).lower()
+        if "not authenticated" in msg or "notebookbridge auth" in msg:
+            self.workspace_state.auth_required = True
+        report = FriendlyErrorTranslator.translate(exc)
+        self.workspace_state.last_error = report
+        self._sync_error_banner()
+        self._sync_reauth_banner()
+
+    def _sync_reauth_banner(self) -> None:
+        """Update the persistent 1-Click Re-Auth banner."""
+        if getattr(self, "_reauth_banner_container", None) is not None:
+            if not self.workspace_state.auth_required:
+                self._reauth_banner_container.visible = False
+                self._reauth_banner_container.content = None
+            else:
+                self._reauth_banner_container.visible = True
+                self._reauth_banner_container.bgcolor = ft.Colors.AMBER_100
+                self._reauth_banner_container.padding = ft.Padding.symmetric(
+                    horizontal=16, vertical=10
+                )
+                self._reauth_banner_container.content = ft.Row(
+                    controls=[
+                        ft.Icon(ft.Icons.LOCK_RESET, color=ft.Colors.AMBER_900),
+                        ft.Column(
+                            controls=[
+                                ft.Text(
+                                    "NotebookLM Session Authentication Required",
+                                    weight=ft.FontWeight.BOLD,
+                                    color=ft.Colors.AMBER_900,
+                                ),
+                                ft.Text(
+                                    "Your target session is unauthenticated. "
+                                    "Click 1-Click Re-Auth to reconnect.",
+                                    color=ft.Colors.AMBER_900,
+                                ),
+                            ],
+                            spacing=2,
+                            expand=True,
+                        ),
+                        ft.FilledButton(
+                            "1-Click Re-Auth",
+                            icon=ft.Icons.REFRESH,
+                            on_click=self._on_reauth_click,
+                        ),
+                    ],
+                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                )
+        if self._page is not None:
+            self._page.update()
+
+    def _on_reauth_click(self, _e: Any = None) -> None:  # noqa: ANN401
+        """Execute 1-Click Re-Auth via target gateway in background task."""
+
+        def _auth_task() -> bool:
+            gw = self._target_gateway
+            if gw is not None and hasattr(gw, "authenticate"):
+                timeout = getattr(self.workspace_state, "auth_timeout_seconds", 300) * 1000
+                try:
+                    return bool(gw.authenticate(timeout_ms=timeout))
+                except TypeError:
+                    return bool(gw.authenticate())
+            return True
+
+        def _on_auth_complete(success: bool) -> None:  # noqa: FBT001
+            if success:
+                self.workspace_state.auth_required = False
+                self.workspace_state.last_error = None
+            else:
+                self.workspace_state.auth_required = True
+            self._sync_reauth_banner()
+            self._sync_error_banner()
+
+        def _on_auth_error(exc: BaseException) -> None:
+            self.workspace_state.auth_required = True
+            self._report_error(exc)
+
+        self.coordinator.run_background_task(
+            _auth_task,
+            page=self._page,
+            on_complete=_on_auth_complete,
+            on_error=_on_auth_error,
+            workspace_state=self.workspace_state,
+        )
+
+    def _build_context_bar(self) -> ft.Container:
+        self._active_notebook_field = ft.TextField(
+            value=self.workspace_state.active_notebook,
+            label="Active Notebook",
+            dense=True,
+            width=280,
+            on_change=lambda e: self.set_active_notebook(e.control.value),
+        )
+        bar_row = ft.Row(
+            controls=[
+                ft.Icon(ft.Icons.BOOKMARK_BORDER, color=ft.Colors.PRIMARY),
+                self._active_notebook_field,
+                ft.FilledButton(
+                    "Quick Ingest",
+                    icon=ft.Icons.BOLT,
+                    on_click=self._toggle_quick_ingest,
+                ),
+            ],
+            alignment=ft.MainAxisAlignment.START,
+            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            spacing=12,
+        )
+        self._context_bar_container = ft.Container(
+            content=bar_row,
+            padding=ft.Padding.symmetric(horizontal=12, vertical=6),
+            bgcolor=ft.Colors.SURFACE_CONTAINER_LOW,
+            border_radius=6,
+        )
+        return self._context_bar_container
+
+    def _toggle_quick_ingest(self, _e: Any = None) -> None:  # noqa: ANN401
+        self._quick_ingest_expanded = not self._quick_ingest_expanded
+        if self._quick_ingest_container is not None:
+            self._quick_ingest_container.visible = self._quick_ingest_expanded
+        if self._page is not None:
+            self._page.update()
+
+    def _build_quick_ingest_drawer(self) -> ft.Container:
+        self._quick_ingest_source_field = ft.TextField(
+            label="Source Path or URL",
+            hint_text="Enter file path, directory, or URL",
+            expand=True,
+            dense=True,
+        )
+        self._quick_ingest_notebook_field = ft.TextField(
+            value=self.workspace_state.active_notebook,
+            label="Target Notebook",
+            read_only=True,
+            width=240,
+            dense=True,
+        )
+        self._quick_ingest_diff_text = ft.Text("", size=12, color=ft.Colors.ON_SURFACE_VARIANT)
+        self._quick_ingest_status_text = ft.Text("", size=12, color=ft.Colors.PRIMARY)
+
+        drawer_content = ft.Column(
+            controls=[
+                ft.Row(
+                    controls=[
+                        ft.Icon(ft.Icons.BOLT, color=ft.Colors.AMBER_600),
+                        ft.Text("Quick Ingest & Sync", weight=ft.FontWeight.BOLD, size=15),
+                    ],
+                    spacing=8,
+                ),
+                ft.Row(
+                    controls=[
+                        self._quick_ingest_source_field,
+                        self._quick_ingest_notebook_field,
+                    ],
+                    spacing=12,
+                ),
+                ft.Row(
+                    controls=[
+                        ft.FilledButton(
+                            "Preview Diff",
+                            icon=ft.Icons.DIFFERENCE,
+                            on_click=self._on_quick_ingest_preview_click,
+                        ),
+                        ft.FilledButton(
+                            "Run Sync",
+                            icon=ft.Icons.SYNC,
+                            on_click=self._on_quick_ingest_sync_click,
+                        ),
+                        self._quick_ingest_status_text,
+                    ],
+                    spacing=12,
+                ),
+                self._quick_ingest_diff_text,
+            ],
+            spacing=8,
+        )
+        self._quick_ingest_container = ft.Container(
+            content=drawer_content,
+            visible=self._quick_ingest_expanded,
+            padding=ft.Padding.symmetric(horizontal=16, vertical=12),
+            bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
+            border_radius=8,
+            margin=ft.Margin.only(bottom=8),
+        )
+        return self._quick_ingest_container
+
+    def _on_quick_ingest_preview_click(self, _e: Any = None) -> None:  # noqa: ANN401
+        source_val = (
+            self._quick_ingest_source_field.value.strip()
+            if self._quick_ingest_source_field and self._quick_ingest_source_field.value
+            else ""
+        )
+        if source_val:
+            self.load_candidate_sources_from_path(source_val, update_ui=False)
+
+        docs = self.workspace_state.extracted_documents
+        counts = self.run_quick_ingest_preview(docs)
+        summary = (
+            f"Diff Preview: Unchanged={counts.get('UNCHANGED', 0)}, "
+            f"Upgrades={counts.get('VERSION_UPGRADE', 0)}, "
+            f"New={counts.get('NEW', 0)}, "
+            f"Modified={counts.get('MODIFIED', 0)}, "
+            f"Superseded Older={counts.get('SUPERSEDED_OLDER', 0)}"
+        )
+        if self._quick_ingest_diff_text is not None:
+            self._quick_ingest_diff_text.value = summary
+        if self._page is not None:
+            self._page.update()
+
+    def _on_quick_ingest_sync_click(self, _e: Any = None) -> None:  # noqa: ANN401
+        if self._quick_ingest_status_text is not None:
+            self._quick_ingest_status_text.value = "Starting quick sync..."
+        if self._page is not None:
+            self._page.update()
+
+        def _on_update(progress: int, stage: str) -> None:
+            if self._quick_ingest_status_text is not None:
+                self._quick_ingest_status_text.value = f"[{progress}%] {stage}"
+            if self._page is not None:
+                self._page.update()
+
+        self.execute_ingestion_job_async(on_update=_on_update)
 
     @property
     def _candidate_sources(self) -> list[dict[str, Any]]:
@@ -338,9 +608,7 @@ class NotebookBridgeUniversalApp:
         """
         path = Path(source_path).expanduser()
         if not path.exists():
-            self.workspace_state.last_error = FriendlyErrorTranslator.translate(
-                ValidationError(f"Source path does not exist: {source_path}")
-            )
+            self._report_error(ValidationError(f"Source path does not exist: {source_path}"))
             if update_ui:
                 self._update_ui()
             return
@@ -365,7 +633,7 @@ class NotebookBridgeUniversalApp:
                 enriched_doc = self._parse_local_source_file(file_path, parser, ocr_adapter)
             except (ParserError, OCRError, OSError, ValidationError) as exc:
                 logger.warning("Skipping unreadable source %s: %s", file_path, exc)
-                self.workspace_state.last_error = FriendlyErrorTranslator.translate(exc)
+                self._report_error(exc)
                 continue
 
             self._upsert_extracted_document(enriched_doc)
@@ -753,8 +1021,8 @@ class NotebookBridgeUniversalApp:
             self._emit_ingestion_update(on_update, 100, "Ingestion complete")
 
         def _on_error(exc: BaseException) -> None:
-            report = FriendlyErrorTranslator.translate(exc)
-            self.workspace_state.last_error = report
+            self._report_error(exc)
+            report = self.workspace_state.last_error or FriendlyErrorTranslator.translate(exc)
             self._emit_ingestion_update(on_update, self._job_progress, f"Error: {report.title}")
 
         self.coordinator.run_background_task(
@@ -762,6 +1030,7 @@ class NotebookBridgeUniversalApp:
             page=self._page,
             on_complete=_on_complete,
             on_error=_on_error,
+            workspace_state=self.workspace_state,
         )
 
     def get_job_progress(self) -> int:
@@ -955,13 +1224,26 @@ class NotebookBridgeUniversalApp:
 
         content = self._build_active_view_content()
 
+        self._workspace_area_container = ft.Container(
+            content=content,
+            expand=True,
+        )
         self._error_banner_container = ft.Container(visible=False)
         self._content_container = ft.Container(
-            content=content,
+            content=ft.Column(
+                [
+                    self._reauth_banner_container,
+                    self._context_bar_container,
+                    self._quick_ingest_container,
+                    self._workspace_area_container,
+                ],
+                expand=True,
+            ),
             padding=20,
             expand=True,
         )
         page.add(ft.Column([self._error_banner_container, self._content_container], expand=True))
+        self._sync_reauth_banner()
         self._sync_error_banner()
 
     def _on_drawer_change(self, e: Any = None) -> None:  # noqa: ANN401
@@ -1036,8 +1318,11 @@ class NotebookBridgeUniversalApp:
 
     def _update_ui(self) -> None:
         if self._page is not None:
-            if self._content_container is not None:
+            if self._workspace_area_container is not None:
+                self._workspace_area_container.content = self._build_active_view_content()
+            elif self._content_container is not None:
                 self._content_container.content = self._build_active_view_content()
+            self._sync_reauth_banner()
             self._sync_error_banner()
 
     def run(self) -> None:

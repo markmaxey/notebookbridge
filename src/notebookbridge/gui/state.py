@@ -13,11 +13,18 @@ from notebookbridge.adapters.atomic_json_state import AtomicJsonStateRepository
 from notebookbridge.adapters.watchlist_store import AtomicWatchlistRepository
 from notebookbridge.domain.exceptions import DomainError
 from notebookbridge.domain.state import IngestionState, StateEntry
-from notebookbridge.domain.watchlist import WatchlistEntry, WatchlistSourceKind
+from notebookbridge.domain.watchlist import (
+    SourceChangeStatus,
+    WatchlistEntry,
+    WatchlistSourceKind,
+)
 from notebookbridge.services.consolidation import ConsolidationMode
+from notebookbridge.services.deduplication_service import DeduplicationService
 from notebookbridge.utils.diagnostics import sanitize_pii
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from notebookbridge.domain.audio_studio import AudioDownloadArtifact
     from notebookbridge.domain.models import (
         ConsolidatedSource,
@@ -183,6 +190,9 @@ class GuiWorkspaceState:
     auth_timeout_seconds: int = 300
     auth_headless: bool = False
     auth_profile_dir: str = ""
+    active_notebook: str = "NotebookBridge Sync"
+    live_notebooks: list[dict[str, str]] = field(default_factory=list)
+    auth_required: bool = False
     last_error: FriendlyErrorReport | None = None
     active_subtabs: dict[str, int] = field(default_factory=_default_subtabs)
 
@@ -300,6 +310,24 @@ class GuiWorkspaceState:
         repo.save(loaded_state)
         self.ingestion_state = loaded_state
         return entry
+
+    def preview_diff(self, docs: Sequence[SourceDocument]) -> dict[str, int]:
+        """Classify change status for staged documents and return counts keyed by status name."""
+        dedup = DeduplicationService()
+        counts: dict[str, int] = {
+            SourceChangeStatus.UNCHANGED.name: 0,
+            SourceChangeStatus.VERSION_UPGRADE.name: 0,
+            SourceChangeStatus.NEW.name: 0,
+            SourceChangeStatus.MODIFIED.name: 0,
+            SourceChangeStatus.SUPERSEDED_OLDER.name: 0,
+        }
+        for doc in docs:
+            result = dedup.classify_change_detailed(doc, self.ingestion_state)
+            status_name = (
+                result.status.name if hasattr(result.status, "name") else str(result.status)
+            )
+            counts[status_name] = counts.get(status_name, 0) + 1
+        return counts
 
     def merge_candidates(self, items: list[dict[str, Any]]) -> int:
         """Merge candidate source items into candidate_sources without URI/ID duplicates."""
