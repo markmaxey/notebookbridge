@@ -18,6 +18,8 @@ from scripts.measure_lloc import (
 )
 from scripts.sync_version import PHANTOM_CLI_COMMANDS
 
+from notebookbridge.cli import COMMAND_HANDLERS
+
 FEATURE_FILE = "../../features/packaging_ci/quickstart_docs_and_lloc_telemetry.feature"
 
 
@@ -333,37 +335,12 @@ def given_updated_docs_and_quickstarts() -> dict[str, Any]:
     assert cli_quickstart_path.exists(), "docs/QUICKSTART_CLI.md must exist"
     assert dev_view_path.exists(), "docs/architecture/6_Development_View.md must exist"
 
-    readme_text = readme_path.read_text(encoding="utf-8")
-    gui_text = gui_quickstart_path.read_text(encoding="utf-8")
-    cli_text = cli_quickstart_path.read_text(encoding="utf-8")
-    dev_view_text = dev_view_path.read_text(encoding="utf-8")
-
-    # README must prominently link to QUICKSTART_GUI.md and QUICKSTART_CLI.md
-    assert "docs/QUICKSTART_GUI.md" in readme_text
-    assert "docs/QUICKSTART_CLI.md" in readme_text
-
-    # QUICKSTART_GUI.md must cover Windows .exe, macOS .dmg, Linux .deb/.rpm/binary, and WSL --web
-    assert ".exe" in gui_text
-    assert ".dmg" in gui_text
-    assert ".deb" in gui_text
-    assert ".rpm" in gui_text
-    assert "--web" in gui_text
-
-    # QUICKSTART_CLI.md must cover uv and subcommands
-    assert "uv" in cli_text
-    assert "notebookbridge" in cli_text
-
-    # No phantom commands in quickstarts
-    for phantom in PHANTOM_CLI_COMMANDS:
-        assert phantom not in gui_text.lower(), f"Phantom command '{phantom}' in QUICKSTART_GUI.md"
-        assert phantom not in cli_text.lower(), f"Phantom command '{phantom}' in QUICKSTART_CLI.md"
-
     return {
         "repo_root": repo_root,
-        "readme_text": readme_text,
-        "gui_text": gui_text,
-        "cli_text": cli_text,
-        "dev_view_text": dev_view_text,
+        "readme_text": readme_path.read_text(encoding="utf-8"),
+        "gui_text": gui_quickstart_path.read_text(encoding="utf-8"),
+        "cli_text": cli_quickstart_path.read_text(encoding="utf-8"),
+        "dev_view_text": dev_view_path.read_text(encoding="utf-8"),
     }
 
 
@@ -396,7 +373,7 @@ def when_run_verification_tools(docs_eval_context: dict[str, Any]) -> None:
     "all TOCs, relative links, third-party homepage links, and LLOC metric tables validate cleanly"
 )
 def then_all_validate_cleanly(docs_eval_context: dict[str, Any]) -> None:
-    """Verify clean exit codes, 0 errors, and no remaining [Planned] markers in Section 6."""
+    """Verify clean exit codes, 0 errors, full coverage, and no remaining [Planned] markers."""
     proc_integrity = docs_eval_context["proc_integrity"]
     proc_lloc = docs_eval_context["proc_lloc"]
 
@@ -409,12 +386,45 @@ def then_all_validate_cleanly(docs_eval_context: dict[str, Any]) -> None:
         f"measure_lloc.py --check-docs failed:\n{proc_lloc.stderr or proc_lloc.stdout}"
     )
 
-    dev_view_path = (
-        docs_eval_context["repo_root"] / "docs" / "architecture" / "6_Development_View.md"
+    readme_text: str = docs_eval_context["readme_text"]
+    gui_text: str = docs_eval_context["gui_text"]
+    cli_text: str = docs_eval_context["cli_text"]
+    dev_view_text: str = docs_eval_context["dev_view_text"]
+
+    # README must prominently link to QUICKSTART_GUI.md and QUICKSTART_CLI.md
+    assert "docs/QUICKSTART_GUI.md" in readme_text
+    assert "docs/QUICKSTART_CLI.md" in readme_text
+
+    # QUICKSTART_GUI.md coverage: .exe, .dmg, .deb, .rpm, standalone linux binary, and WSL --web
+    assert ".exe" in gui_text
+    assert ".dmg" in gui_text
+    assert ".deb" in gui_text
+    assert ".rpm" in gui_text
+    assert "notebookbridge-linux" in gui_text
+    assert "WSL" in gui_text or "wsl" in gui_text.lower()
+    assert "--web" in gui_text
+
+    # QUICKSTART_CLI.md coverage: uv sync, uv run, and all subcommands in COMMAND_HANDLERS
+    assert "uv sync" in cli_text
+    assert "uv run" in cli_text
+    for cmd in COMMAND_HANDLERS:
+        assert f"notebookbridge {cmd}" in cli_text
+
+    # Zero phantom commands in quickstarts
+    for phantom in PHANTOM_CLI_COMMANDS:
+        assert phantom not in gui_text.lower(), f"Phantom command '{phantom}' in QUICKSTART_GUI.md"
+        assert phantom not in cli_text.lower(), f"Phantom command '{phantom}' in QUICKSTART_CLI.md"
+
+    # Section 6 TOC entry and Section 6 body must not contain [Planned]
+    toc_entry_match = re.search(r"-\s+\[6\..*?\]\(.*?\)", dev_view_text)
+    assert toc_entry_match is not None, "Section 6 TOC entry missing in 6_Development_View.md"
+    assert "[Planned]" not in toc_entry_match.group(0), (
+        "Section 6 TOC entry in 6_Development_View.md must not contain [Planned]"
     )
-    dev_view_text = dev_view_path.read_text(encoding="utf-8")
+
     sec6_match = re.search(r"## 6\..*", dev_view_text, re.DOTALL)
     assert sec6_match is not None, "Section 6 not found in 6_Development_View.md"
     assert "[Planned]" not in sec6_match.group(0), (
         "6_Development_View.md should no longer contain [Planned] in Section 6"
     )
+    assert "[scripts/measure_lloc.py](../../scripts/measure_lloc.py)" in dev_view_text

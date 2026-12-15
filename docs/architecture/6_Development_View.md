@@ -151,10 +151,10 @@ Per [AGENTS.md](../../AGENTS.md) and [ADR 0015](../adr/0015-docs-navigation-gher
 
 ## 6. Codebase Logical Lines of Code (LLOC) Telemetry (Cap 31.3)
 
-To monitor codebase size independently of whitespace, comments, docstrings, and formatting style, `scripts/measure_lloc.py` uses Python's standard `tokenize` module (`NEWLINE` statement tokens) to track LLOC separately across production source, test suites, and automation scripts. It integrates into [scripts/validate_all.sh](../../scripts/validate_all.sh) (informational mode) and refreshes the table below at every capability milestone:
+To monitor codebase size independently of whitespace, comments, docstrings, and formatting style, [scripts/measure_lloc.py](../../scripts/measure_lloc.py) uses Python's standard `tokenize` module (`NEWLINE` statement tokens) to track LLOC separately across production source, test suites, and automation scripts. It integrates into [scripts/validate_all.sh](../../scripts/validate_all.sh) (informational mode) and refreshes the table below at every capability milestone:
 
 | Scope | Path | Logical Lines of Code (LLOC) | Notes |
 | :--- | :--- | :---: | :--- |
 | **Production Source** | [src/notebookbridge/](../../src/notebookbridge/) | 13,891 | Excludes blank lines, comments, formatting, and docstrings |
-| **Test Suites** | [tests/](../../tests/) | 18,652 | BDD step definitions, fixtures, and E2E suites |
+| **Test Suites** | [tests/](../../tests/) | 18,659 | BDD step definitions, fixtures, and E2E suites |
 | **Automation Scripts** | [scripts/](../../scripts/) | 924 | Build, docs integrity, and CI helper utilities |

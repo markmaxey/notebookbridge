@@ -83,6 +83,8 @@ def _audit_active_docs() -> list[str]:
     errors: list[str] = []
     active_docs = [
         ROOT_DIR / "README.md",
+        ROOT_DIR / "docs" / "QUICKSTART_GUI.md",
+        ROOT_DIR / "docs" / "QUICKSTART_CLI.md",
         ROOT_DIR / "docs" / "USER_GUIDE.md",
         ROOT_DIR / "docs" / "ACCEPTANCE_TESTING.md",
     ]
@@ -329,6 +331,16 @@ def audit_or_sync_versions(version: str, apply_fixes: bool = False) -> list[str]
             ROOT_DIR / "docs" / "ACCEPTANCE_TESTING.md",
             rf"--tag v{SEMVER_INLINE_PATTERN}",
             f"--tag v{version}",
+        ),
+        (
+            ROOT_DIR / "docs" / "QUICKSTART_GUI.md",
+            rf"notebookbridge_{SEMVER_INLINE_PATTERN}-1_all\.deb",
+            f"notebookbridge_{version}-1_all.deb",
+        ),
+        (
+            ROOT_DIR / "docs" / "QUICKSTART_GUI.md",
+            rf"notebookbridge-{SEMVER_INLINE_PATTERN}-1\.x86_64\.rpm",
+            f"notebookbridge-{version}-1.x86_64.rpm",
         ),
     ]
 
