@@ -15,7 +15,11 @@ from notebookbridge.adapters.webhook_relay import (
     WebhookRelayError,
     WebhookRelayHub,
 )
-from notebookbridge.domain.exceptions import ContentLossBlockedError, ValidationError
+from notebookbridge.domain.exceptions import (
+    ContentLossBlockedError,
+    InterfaceDriftError,
+    ValidationError,
+)
 from notebookbridge.domain.models import ContentHash, ContextMetadata, SourceDocument, TopicCluster
 from notebookbridge.domain.state import IngestionState
 from notebookbridge.extractors.boilerplate_filter import BoilerplateFilter
@@ -32,6 +36,7 @@ from notebookbridge.services.notebook_compaction import (
 from notebookbridge.services.notebook_consolidation import (
     MultiNotebookConsolidationEngine,
     MultiNotebookConsolidationResult,
+    validate_merge_destination_name,
 )
 from notebookbridge.services.pruning_service import ContentLossGuardrail, SourcePruningEngine
 from notebookbridge.services.redundancy_pruning import RedundancyPruningService
@@ -131,6 +136,17 @@ class ProcessTargetsWorkspace(BaseWorkspace):
         self._merge_source_notebooks: str = ""
         self._merge_dest_notebook: str = "Merged Notebook"
         self._merge_status: str = "Multi-notebook consolidation ready."
+
+        # Live notebook inventory state
+        self.live_notebooks: list[dict[str, str]] = []
+        self.selected_notebook_id: str | None = None
+        self.selected_merge_notebook_ids: set[str] = set()
+        self._drift_fallback_active: bool = False
+        self._drift_fallback_message: str = ""
+        self._live_inventory_status: str = "Live notebook inventory ready."
+        self._live_inventory_column: ft.Column | None = None
+        self._target_notebook_field: ft.TextField | None = None
+        self._source_notebooks_field: ft.TextField | None = None
 
         # Tab 3 persisted UI state
         self._obsidian_vault_dir_override: Path | None = None
@@ -764,12 +780,305 @@ class ProcessTargetsWorkspace(BaseWorkspace):
 
     # --- Tab 2: Compact & Merge ---
 
+    @property
+    def live_inventory_status(self) -> str:
+        """Current status message for live notebook inventory."""
+        return self._live_inventory_status
+
+    @property
+    def drift_fallback_active(self) -> bool:
+        """Whether manual fallback banner is active due to interface drift."""
+        return self._drift_fallback_active
+
+    @property
+    def drift_fallback_message(self) -> str:
+        """Manual fallback message when interface drift occurs."""
+        return self._drift_fallback_message
+
+    @property
+    def compaction_status(self) -> str:
+        """Current status message for compaction & merge actions."""
+        return self._compaction_status
+
+    @property
+    def compaction_notebook_title(self) -> str:
+        """Active target notebook title for compaction."""
+        return self._compaction_notebook_title
+
+    def refresh_live_notebooks(self, status_text: ft.Text | None = None) -> list[dict[str, str]]:
+        """Fetch remote notebooks from active TargetProvider, handling interface drift cleanly."""
+        provider = self.target_provider or self._resolve_provider_for_compaction(dry_run=False)
+        if provider is None:
+            msg = "No target provider available to refresh notebooks."
+            self._live_inventory_status = msg
+            if status_text is not None:
+                status_text.value = msg
+            self.update_page()
+            return []
+
+        try:
+            notebooks = provider.list_notebooks()
+        except InterfaceDriftError:
+            self._drift_fallback_active = True
+            msg = "Interface drift detected. Use manual notebook entry."
+            self._drift_fallback_message = msg
+            self._live_inventory_status = msg
+            if status_text is not None:
+                status_text.value = msg
+            self._render_inventory_controls()
+            self.update_page()
+            return []
+        except Exception as exc:  # noqa: BLE001
+            self.record_error(exc, status_text)
+            self._live_inventory_status = (status_text.value if status_text else str(exc)) or ""
+            self._render_inventory_controls()
+            self.update_page()
+            return []
+
+        self._drift_fallback_active = False
+        self._drift_fallback_message = ""
+        self.live_notebooks = list(notebooks)
+        msg = f"Loaded {len(notebooks)} live notebook(s)."
+        self._live_inventory_status = msg
+        if status_text is not None:
+            status_text.value = msg
+        self._render_inventory_controls()
+        self.update_page()
+        return self.live_notebooks
+
+    def select_live_notebook(self, notebook_id: str) -> None:
+        """Select a notebook from live inventory as target for compaction/updates."""
+        self.selected_notebook_id = notebook_id
+        for nb in self.live_notebooks:
+            if nb.get("id") == notebook_id:
+                title = nb.get("title", "")
+                self._compaction_notebook_title = title
+                if self._target_notebook_field is not None:
+                    self._target_notebook_field.value = title
+                break
+        self._render_inventory_controls()
+        self.update_page()
+
+    def select_merge_notebook(self, notebook_id: str) -> None:
+        """Toggle notebook selection in multi-notebook merge list."""
+        if notebook_id in self.selected_merge_notebook_ids:
+            self.selected_merge_notebook_ids.remove(notebook_id)
+        else:
+            self.selected_merge_notebook_ids.add(notebook_id)
+
+        selected_titles = [
+            nb.get("title", "")
+            for nb in self.live_notebooks
+            if nb.get("id") in self.selected_merge_notebook_ids
+        ]
+        self._merge_source_notebooks = ", ".join(selected_titles)
+        if self._source_notebooks_field is not None:
+            self._source_notebooks_field.value = self._merge_source_notebooks
+        self._render_inventory_controls()
+        self.update_page()
+
+    def _render_inventory_controls(self) -> None:
+        """Render controls inside the live inventory column."""
+        if self._live_inventory_column is None:
+            return
+
+        items: list[ft.Control] = []
+        if self._drift_fallback_active:
+            items.append(
+                ft.Container(
+                    content=ft.Text(self._drift_fallback_message, color=ft.Colors.AMBER_900),
+                    bgcolor=ft.Colors.AMBER_50,
+                    padding=8,
+                    border_radius=4,
+                )
+            )
+
+        for nb in self.live_notebooks:
+            nb_id = nb.get("id", "")
+            nb_title = nb.get("title", "")
+            source_count = nb.get("source_count", "0")
+            is_targeted = nb_id == self.selected_notebook_id
+            is_merged = nb_id in self.selected_merge_notebook_ids
+
+            items.append(
+                ft.Row(
+                    controls=[
+                        ft.Text(
+                            f"{nb_title} ({source_count} sources)",
+                            weight=ft.FontWeight.BOLD if is_targeted else ft.FontWeight.NORMAL,
+                        ),
+                        ft.OutlinedButton(
+                            "Target",
+                            icon=ft.Icons.CHECK_CIRCLE
+                            if is_targeted
+                            else ft.Icons.RADIO_BUTTON_UNCHECKED,
+                            on_click=lambda _e, nid=nb_id: self.select_live_notebook(nid),
+                        ),
+                        ft.Checkbox(
+                            label="Merge",
+                            value=is_merged,
+                            on_change=lambda _e, nid=nb_id: self.select_merge_notebook(nid),
+                        ),
+                    ],
+                    spacing=8,
+                )
+            )
+
+        self._live_inventory_column.controls = items
+
+    def sync_or_compact_selected_notebook(
+        self,
+        new_sources: Sequence[SourceDocument] = (),
+        removed_source_ids: Sequence[str] = (),
+        *,
+        dry_run: bool = False,
+        status_text: ft.Text | None = None,
+    ) -> CompactionResult:
+        """Execute single-notebook compaction on currently selected notebook with live metrics."""
+        nb_id = self.selected_notebook_id or ""
+        nb_title = self._compaction_notebook_title or "NotebookBridge Default"
+        provider = self.target_provider or self._resolve_provider_for_compaction(dry_run=dry_run)
+        backups_dir = self.state.downloads_dir / "backups"
+        max_words = self.state.max_words
+
+        if provider is not None and nb_id and hasattr(provider, "list_sources"):
+            result = self.compaction_engine.compact_live_notebook(
+                notebook_id=nb_id,
+                notebook_name=nb_title,
+                target_provider=provider,
+                new_sources=new_sources,
+                max_words=max_words,
+                archive_dir=backups_dir,
+                dry_run=dry_run,
+                removed_source_ids=removed_source_ids,
+            )
+        else:
+            result = self.compaction_engine.apply_source_mutations(
+                notebook_name=nb_title,
+                added_or_updated=new_sources,
+                removed_source_ids=removed_source_ids,
+                target_provider=provider,
+                archive_dir=backups_dir,
+                max_words=max_words,
+                dry_run=dry_run,
+                force_compaction=True,
+            )
+
+        self.last_compaction_result = result
+        summary = result.format_metrics_summary()
+        self._compaction_status = summary
+        if status_text is not None:
+            status_text.value = summary
+        self.update_page()
+        return result
+
+    def _collect_merge_source_groups(
+        self,
+        provider: TargetProvider | None,
+        selected_titles: Sequence[str],
+    ) -> list[dict[str, Any]]:
+        source_groups: list[dict[str, Any]] = []
+        if provider is not None and hasattr(provider, "list_sources"):
+            for nb in self.live_notebooks:
+                if (
+                    nb.get("id") in self.selected_merge_notebook_ids
+                    or nb.get("title") in selected_titles
+                ):
+                    raw_sources = provider.list_sources(nb["id"])
+                    docs = [
+                        SourceDocument(
+                            id=str(s.get("id", "")),
+                            title=str(s.get("title") or s.get("id", "")),
+                            content=str(s.get("content", "")),
+                        )
+                        for s in raw_sources
+                        if str(s.get("extractable", "true")).strip().lower() != "false"
+                    ]
+                    source_groups.append({"name": nb.get("title", ""), "documents": docs})
+        if not source_groups:
+            source_groups = [
+                {"name": name, "documents": self._resolve_notebook_sources(name)}
+                for name in selected_titles
+            ]
+        return source_groups
+
+    def merge_selected_notebooks(
+        self,
+        dest_notebook_title: str | None = None,
+        *,
+        allow_overwrite: bool = False,
+        dry_run: bool = False,
+        status_text: ft.Text | None = None,
+    ) -> MultiNotebookConsolidationResult | None:
+        """Merge selected notebooks into destination notebook, guarding against collisions."""
+        dest_title = (dest_notebook_title or self._merge_dest_notebook).strip() or "Merged Notebook"
+        self._merge_dest_notebook = dest_title
+
+        selected_titles = [
+            nb.get("title", "")
+            for nb in self.live_notebooks
+            if nb.get("id") in self.selected_merge_notebook_ids
+        ]
+        if not selected_titles and self._merge_source_notebooks:
+            selected_titles = [
+                s.strip() for s in self._merge_source_notebooks.split(",") if s.strip()
+            ]
+
+        existing_titles = [nb.get("title", "") for nb in self.live_notebooks]
+        for name in self._notebook_groups:
+            if name not in existing_titles:
+                existing_titles.append(name)
+
+        is_valid, suggested = validate_merge_destination_name(
+            dest_title, selected_titles, existing_titles, allow_overwrite=allow_overwrite
+        )
+        if not is_valid:
+            msg = f"Destination collision: '{dest_title}' exists. Suggested: '{suggested}'"
+            self._merge_status = msg
+            if status_text is not None:
+                status_text.value = msg
+            self.update_page()
+            return None
+
+        provider = self.target_provider or self._resolve_provider_for_compaction(dry_run=dry_run)
+        source_groups = self._collect_merge_source_groups(provider, selected_titles)
+
+        engine = MultiNotebookConsolidationEngine()
+        result = engine.consolidate_multi_notebooks(
+            source_notebooks=source_groups,
+            target_notebook_name=dest_title,
+            target_provider=provider,
+            dry_run=dry_run,
+        )
+
+        self.last_merge_result = result
+        if not dry_run and result.bundles:
+            self.state.consolidated_bundles = result.bundles
+        msg = (
+            f"Multi-notebook merge -> '{result.target_notebook_name}' "
+            f"(dry_run={result.dry_run}): bundles={len(result.bundles)}, "
+            f"savings={result.word_count_savings}w, "
+            f"bundle_reduction={result.bundle_count_reduction}, "
+            f"uploaded={len(result.uploaded_doc_ids)}."
+        )
+        self._merge_status = msg
+        if status_text is not None:
+            status_text.value = msg
+        self.update_page()
+        return result
+
     def _build_compact_merge_tab(self) -> ft.Control:
+        inventory_status = ft.Text(self._live_inventory_status, italic=True)
+        self._live_inventory_column = ft.Column(spacing=6)
+        self._render_inventory_controls()
+
         notebook_field = ft.TextField(
             label="Target Notebook Title",
             value=self._compaction_notebook_title,
             on_change=lambda e: setattr(self, "_compaction_notebook_title", e.control.value or ""),
         )
+        self._target_notebook_field = notebook_field
+
         dry_run_chk = ft.Checkbox(
             label="Dry-Run Preview Only",
             value=self._compaction_dry_run,
@@ -782,6 +1091,8 @@ class ProcessTargetsWorkspace(BaseWorkspace):
             value=self._merge_source_notebooks,
             on_change=lambda e: setattr(self, "_merge_source_notebooks", e.control.value or ""),
         )
+        self._source_notebooks_field = source_notebooks_field
+
         dest_notebook_field = ft.TextField(
             label="Destination Notebook Title",
             value=self._merge_dest_notebook,
@@ -791,6 +1102,19 @@ class ProcessTargetsWorkspace(BaseWorkspace):
 
         return ft.Column(
             controls=[
+                ft.Text("Live Notebook Inventory", weight=ft.FontWeight.BOLD),
+                ft.Row(
+                    controls=[
+                        ft.FilledButton(
+                            "Refresh Notebooks",
+                            icon=ft.Icons.REFRESH,
+                            on_click=lambda _e: self.refresh_live_notebooks(inventory_status),
+                        ),
+                    ],
+                ),
+                inventory_status,
+                self._live_inventory_column,
+                ft.Divider(),
                 ft.Text("Single-Notebook Compaction", weight=ft.FontWeight.BOLD),
                 notebook_field,
                 dry_run_chk,
@@ -895,14 +1219,29 @@ class ProcessTargetsWorkspace(BaseWorkspace):
         def _task() -> tuple[CompactionResult, IngestionState | None]:
             repo = None if dry_run else AtomicJsonStateRepository(state_file)
             engine = SingleNotebookCompactionEngine(state_repository=repo)
-            result = engine.compact_notebook(
-                notebook_name=resolved_title,
-                target_provider=provider,
-                dry_run=dry_run,
-                archive_dir=backups_dir,
-                sources=sources,
-                max_words=max_words,
+            use_live = (
+                bool(self.selected_notebook_id)
+                and provider is not None
+                and hasattr(provider, "list_sources")
             )
+            if use_live and self.selected_notebook_id and provider is not None:
+                result = engine.compact_live_notebook(
+                    notebook_id=self.selected_notebook_id,
+                    notebook_name=resolved_title,
+                    target_provider=provider,
+                    max_words=max_words,
+                    archive_dir=backups_dir,
+                    dry_run=dry_run,
+                )
+            else:
+                result = engine.compact_notebook(
+                    notebook_name=resolved_title,
+                    target_provider=provider,
+                    dry_run=dry_run,
+                    archive_dir=backups_dir,
+                    sources=sources,
+                    max_words=max_words,
+                )
             synced_state = repo.load() if repo is not None and result.state_updated else None
             return result, synced_state
 
@@ -911,15 +1250,7 @@ class ProcessTargetsWorkspace(BaseWorkspace):
             self.last_compaction_result = result
             if synced_state is not None:
                 self.state.ingestion_state = synced_state
-            backup_note = f", backup={result.backup_path}" if result.backup_path else ""
-            msg = (
-                f"Compaction '{result.notebook_name}' (dry_run={dry_run}): "
-                f"original={result.original_word_count}w, "
-                f"compacted={result.compacted_word_count}w, "
-                f"savings={result.word_count_savings}w, bundles={result.compacted_bundle_count}, "
-                f"bundle_reduction={result.bundle_count_reduction}, "
-                f"remote_synced={result.remote_synced}{backup_note}."
-            )
+            msg = result.format_metrics_summary()
             self._compaction_status = msg
             status_text.value = msg
             self.update_page()
@@ -935,7 +1266,7 @@ class ProcessTargetsWorkspace(BaseWorkspace):
             on_error=_on_error,
         )
 
-    def _on_merge_notebooks(
+    def _on_merge_notebooks(  # noqa: C901
         self,
         source_notebooks_csv: str,
         dest_notebook: str,
@@ -954,6 +1285,22 @@ class ProcessTargetsWorkspace(BaseWorkspace):
             self.record_error(
                 ValidationError(
                     "Provide at least 2 comma-separated source notebooks for consolidation."
+                ),
+                status_text,
+            )
+            self._merge_status = status_text.value or ""
+            return
+
+        existing_titles = [nb.get("title", "") for nb in self.live_notebooks]
+        for name in self._notebook_groups:
+            if name not in existing_titles:
+                existing_titles.append(name)
+
+        is_valid, suggested = validate_merge_destination_name(dest_title, names, existing_titles)
+        if not is_valid:
+            self.record_error(
+                ValidationError(
+                    f"Destination collision: '{dest_title}' exists. Suggested: '{suggested}'"
                 ),
                 status_text,
             )

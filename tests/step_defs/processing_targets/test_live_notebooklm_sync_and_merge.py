@@ -1,5 +1,8 @@
 """BDD step definitions for live NotebookLM discovery and TargetProvider extensions."""
 
+import io
+import json
+import sys
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
@@ -16,10 +19,16 @@ from notebookbridge.adapters.target_provider import (
     LocalRAGProvider,
     NotebookLMTargetProvider,
 )
+from notebookbridge.cli import main
 from notebookbridge.domain.exceptions import InterfaceDriftError, ValidationError
+from notebookbridge.domain.models import SourceDocument
 from notebookbridge.domain.protocols import NotebookLMGateway
 from notebookbridge.domain.target import TargetProvider
 from notebookbridge.gui.targets import ObsidianTargetProvider
+from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
+from notebookbridge.gui.workspaces.process_targets import ProcessTargetsWorkspace
+from notebookbridge.services.notebook_compaction import SingleNotebookCompactionEngine
+from notebookbridge.services.notebook_consolidation import validate_merge_destination_name
 
 _FEATURE = "../../features/processing_targets/live_notebooklm_sync_and_merge.feature"
 
@@ -27,6 +36,31 @@ _FEATURE = "../../features/processing_targets/live_notebooklm_sync_and_merge.fea
 @scenario(_FEATURE, "Refreshing and listing all existing NotebookLM notebooks in the GUI")
 def test_refresh_and_list_existing_notebooks() -> None:
     """Scenario 1: Refreshing and listing all existing NotebookLM notebooks in the GUI."""
+
+
+@scenario(
+    _FEATURE,
+    "Targeting a single existing notebook for source additions and compaction with metrics "
+    "feedback",
+)
+def test_targeting_single_notebook_compaction_metrics() -> None:
+    """Scenario 2: Targeting single notebook for source additions and compaction with metrics."""
+
+
+@scenario(
+    _FEATURE,
+    "Merging multiple selected notebooks with compaction into a unique new notebook",
+)
+def test_merging_multiple_selected_notebooks_unique() -> None:
+    """Scenario 3: Merging multiple selected notebooks into a unique new notebook."""
+
+
+@scenario(
+    _FEATURE,
+    "Preserving unextractable remote sources untouched during live compaction",
+)
+def test_preserving_unextractable_sources_untouched() -> None:
+    """Scenario 4: Preserving unextractable remote sources untouched during live compaction."""
 
 
 @pytest.fixture
@@ -363,3 +397,368 @@ def then_all_existing_notebooks_appear(sync_context: dict[str, Any]) -> None:
 
     with pytest.raises(ValidationError, match="not authenticated"):
         unauth_gw.list_sources("nb-1")
+
+
+# --- Scenario 2: Targeting a single existing notebook for compaction with metrics feedback ---
+
+
+@given(
+    "a live notebook selected from the GUI inventory or CLI consolidate workflow",
+    target_fixture="sync_context",
+)
+def given_live_notebook_selected(tmp_path: Path) -> dict[str, Any]:
+    mock_provider = MagicMock(spec=TargetProvider)
+    mock_provider.list_notebooks.return_value = [
+        {"id": "nb-alpha", "title": "Alpha Project", "source_count": "1"},
+        {"id": "nb-beta", "title": "Beta Research", "source_count": "2"},
+    ]
+    mock_provider.list_sources.return_value = [
+        {
+            "id": "src-1",
+            "title": "Doc One",
+            "kind": "text",
+            "extractable": "true",
+            "content": "Alpha initial content words and facts.",
+        }
+    ]
+    mock_provider.ensure_notebook_exists.return_value = "nb-alpha"
+    mock_provider.upload_document.return_value = "remote-up-1"
+    mock_provider.delete_source.return_value = True
+
+    app = NotebookBridgeUniversalApp(form_factor="DESKTOP")
+    app.workspace_state.sync_state_dir(tmp_path / "state")
+    app.workspace_state.downloads_dir = tmp_path / "downloads"
+    app.workspace_state.downloads_dir.mkdir(parents=True, exist_ok=True)
+    ws = ProcessTargetsWorkspace(app)
+    ws.attach_target_provider(mock_provider)
+    ws.build()
+    notebooks = ws.refresh_live_notebooks()
+    assert len(notebooks) == 2
+    assert len(ws.live_notebooks) == 2
+
+    ws.select_live_notebook("nb-alpha")
+    assert ws.selected_notebook_id == "nb-alpha"
+    assert ws.compaction_notebook_title == "Alpha Project"
+
+    return {
+        "tmp_path": tmp_path,
+        "mock_provider": mock_provider,
+        "app": app,
+        "ws": ws,
+    }
+
+
+@when("the user adds, updates, or deletes sources and triggers compaction on that notebook")
+def when_user_triggers_compaction_on_notebook(sync_context: dict[str, Any]) -> None:
+    tmp_path: Path = sync_context["tmp_path"]
+    mock_provider = sync_context["mock_provider"]
+    ws: ProcessTargetsWorkspace = sync_context["ws"]
+
+    engine = SingleNotebookCompactionEngine()
+    new_doc = SourceDocument(
+        id="new-doc-1",
+        title="New Study Doc",
+        content="New study content words expanding knowledge.",
+    )
+    result = engine.compact_live_notebook(
+        notebook_id="nb-alpha",
+        notebook_name="Alpha Project",
+        target_provider=mock_provider,
+        new_sources=[new_doc],
+        max_words=500_000,
+        archive_dir=tmp_path / "backups",
+    )
+    sync_context["compaction_result"] = result
+
+    # GUI compaction trigger
+    ws.sync_or_compact_selected_notebook(new_sources=[new_doc])
+    sync_context["gui_compaction_result"] = ws.last_compaction_result
+
+    # CLI consolidate with --compact
+    cli_doc_file = tmp_path / "cli_sources.json"
+    cli_doc_file.write_text(
+        json.dumps([{"id": "c1", "title": "CLI Source", "content": "CLI words for compaction."}]),
+        encoding="utf-8",
+    )
+    buf = io.StringIO()
+    old_stdout = sys.stdout
+    try:
+        sys.stdout = buf
+        exit_code = main(
+            [
+                "consolidate",
+                "--compact",
+                "--source-file",
+                str(cli_doc_file),
+                "--notebook-name",
+                "Alpha Project",
+            ]
+        )
+    finally:
+        sys.stdout = old_stdout
+    assert exit_code == 0
+    sync_context["cli_stdout"] = buf.getvalue()
+
+
+@then(
+    "existing extractable sources and new sources are compacted and synced to that target notebook "
+    "while CLI and GUI report before/after compaction totals, add/update/delete counts, and each "
+    "source's size and capacity usage"
+)
+def then_compacted_and_synced_with_metrics(sync_context: dict[str, Any]) -> None:
+    result = sync_context["compaction_result"]
+    ws: ProcessTargetsWorkspace = sync_context["ws"]
+    cli_out: str = sync_context["cli_stdout"]
+
+    assert result.original_word_count > 0
+    assert result.compacted_word_count > 0
+    assert result.mutation_metrics.added_count == 1
+    assert result.remote_synced is True
+    assert result.deleted_remote_ids == ["src-1"]
+
+    assert len(result.before_source_metrics) >= 1
+    for m in result.before_source_metrics:
+        assert m.word_count > 0
+        assert m.byte_size > 0
+        assert isinstance(m.capacity_used_pct, float)
+        assert m.remaining_capacity_words > 0
+
+    assert len(result.after_bundle_metrics) >= 1
+    for m in result.after_bundle_metrics:
+        assert m.word_count > 0
+        assert m.byte_size > 0
+        assert isinstance(m.capacity_used_pct, float)
+        assert m.remaining_capacity_words > 0
+
+    # GUI metrics verification
+    assert ws.last_compaction_result is not None
+    gui_status = ws.compaction_status
+    assert "Alpha Project" in gui_status
+    assert "Original Words:" in gui_status
+    assert "Compacted Words:" in gui_status
+    assert "Mutations: added=1" in gui_status
+    assert "capacity used:" in gui_status
+
+    # CLI metrics verification
+    assert "Notebook: Alpha Project" in cli_out
+    assert "Original Words:" in cli_out
+    assert "Compacted Words:" in cli_out
+    assert "Mutations: added=1" in cli_out
+    assert "capacity used:" in cli_out
+
+
+# --- Scenario 3: Merging multiple selected notebooks with compaction into a unique new notebook ---
+
+
+@given(
+    "two existing notebooks selected in the GUI merge list",
+    target_fixture="sync_context",
+)
+def given_two_existing_notebooks_selected(tmp_path: Path) -> dict[str, Any]:
+    mock_provider = MagicMock(spec=TargetProvider)
+    mock_provider.list_notebooks.return_value = [
+        {"id": "nb-1", "title": "Alpha Project", "source_count": "1"},
+        {"id": "nb-2", "title": "Beta Research", "source_count": "1"},
+    ]
+    mock_provider.list_sources.side_effect = lambda nb_id: (
+        [
+            {
+                "id": "s1",
+                "title": "Doc A",
+                "kind": "text",
+                "extractable": "true",
+                "content": "Alpha content words.",
+            }
+        ]
+        if nb_id == "nb-1"
+        else [
+            {
+                "id": "s2",
+                "title": "Doc B",
+                "kind": "text",
+                "extractable": "true",
+                "content": "Beta content words.",
+            }
+        ]
+    )
+    mock_provider.ensure_notebook_exists.return_value = "nb-merged"
+    mock_provider.upload_document.return_value = "up-merged-1"
+    mock_provider.delete_source = MagicMock(return_value=True)
+
+    app = NotebookBridgeUniversalApp(form_factor="DESKTOP")
+    app.workspace_state.sync_state_dir(tmp_path / "state")
+    app.workspace_state.downloads_dir = tmp_path / "downloads"
+    app.workspace_state.downloads_dir.mkdir(parents=True, exist_ok=True)
+    ws = ProcessTargetsWorkspace(app)
+    ws.attach_target_provider(mock_provider)
+    ws.build()
+    ws.refresh_live_notebooks()
+    ws.select_merge_notebook("nb-1")
+    ws.select_merge_notebook("nb-2")
+    assert ws.selected_merge_notebook_ids == {"nb-1", "nb-2"}
+
+    return {
+        "tmp_path": tmp_path,
+        "mock_provider": mock_provider,
+        "app": app,
+        "ws": ws,
+    }
+
+
+@when("the user merges them into a new destination notebook name")
+def when_user_merges_notebooks(sync_context: dict[str, Any]) -> None:
+    ws: ProcessTargetsWorkspace = sync_context["ws"]
+    mock_provider = sync_context["mock_provider"]
+
+    dest_name = "Merged Study"
+    collision_valid, collision_suggestion = validate_merge_destination_name(
+        dest_name="Alpha Project",
+        selected_source_titles=["Alpha Project", "Beta Research"],
+        existing_titles=["Alpha Project", "Beta Research"],
+        allow_overwrite=False,
+    )
+    collision_overwrite, _ = validate_merge_destination_name(
+        dest_name="Alpha Project",
+        selected_source_titles=["Alpha Project", "Beta Research"],
+        existing_titles=["Alpha Project", "Beta Research"],
+        allow_overwrite=True,
+    )
+    valid_name, valid_suggestion = validate_merge_destination_name(
+        dest_name=dest_name,
+        selected_source_titles=["Alpha Project", "Beta Research"],
+        existing_titles=["Alpha Project", "Beta Research"],
+        allow_overwrite=False,
+    )
+
+    merge_res = ws.merge_selected_notebooks(dest_notebook_title=dest_name)
+    sync_context.update(
+        {
+            "collision_valid": collision_valid,
+            "collision_suggestion": collision_suggestion,
+            "collision_overwrite": collision_overwrite,
+            "valid_name": valid_name,
+            "valid_suggestion": valid_suggestion,
+            "merge_res": merge_res,
+            "mock_provider": mock_provider,
+        }
+    )
+
+
+@then(
+    "their extractable sources are compacted into the new notebook while source notebooks stay "
+    "intact and name collisions are guarded"
+)
+def then_extractable_sources_compacted_source_intact(sync_context: dict[str, Any]) -> None:
+    assert sync_context["collision_valid"] is False
+    assert sync_context["collision_suggestion"].startswith("Alpha Project (Merged ")
+    assert sync_context["collision_overwrite"] is True
+    assert sync_context["valid_name"] is True
+    assert sync_context["valid_suggestion"] == "Merged Study"
+
+    merge_res = sync_context["merge_res"]
+    assert merge_res is not None
+    assert merge_res.target_notebook_name == "Merged Study"
+    assert len(merge_res.bundles) >= 1
+
+    # Source notebooks stay intact: delete_source was NEVER called for either source notebook
+    mock_provider = sync_context["mock_provider"]
+    assert mock_provider.delete_source.call_count == 0
+
+
+# --- Scenario 4: Preserving unextractable remote sources untouched during live compaction ---
+
+
+@given(
+    "a live notebook containing both text sources and an unextractable PDF or media source",
+    target_fixture="sync_context",
+)
+def given_live_notebook_with_unextractable(tmp_path: Path) -> dict[str, Any]:
+    mock_provider = MagicMock(spec=TargetProvider)
+    mock_provider.list_sources.return_value = [
+        {
+            "id": "txt-1",
+            "title": "Doc Text 1",
+            "kind": "text",
+            "extractable": "true",
+            "content": "Important research findings words repeated text " * 15,
+        },
+        {
+            "id": "txt-2",
+            "title": "Doc Text 2",
+            "kind": "text",
+            "extractable": "true",
+            "content": "Important research findings words repeated text " * 15,
+        },
+        {
+            "id": "pdf-unextractable",
+            "title": "Manual PDF",
+            "kind": "pdf",
+            "extractable": "false",
+            "content": "",
+        },
+    ]
+    mock_provider.ensure_notebook_exists.return_value = "nb-preservation"
+    mock_provider.upload_document.return_value = "up-bundle-1"
+    mock_provider.delete_source = MagicMock(return_value=True)
+
+    return {
+        "tmp_path": tmp_path,
+        "mock_provider": mock_provider,
+        "nb_id": "nb-preservation",
+    }
+
+
+@when("live compaction executes")
+def when_live_compaction_executes(sync_context: dict[str, Any]) -> None:
+    tmp_path: Path = sync_context["tmp_path"]
+    mock_provider = sync_context["mock_provider"]
+    nb_id: str = sync_context["nb_id"]
+
+    engine = SingleNotebookCompactionEngine()
+    res = engine.compact_live_notebook(
+        notebook_id=nb_id,
+        notebook_name="Preservation Notebook",
+        target_provider=mock_provider,
+        new_sources=(),
+        archive_dir=tmp_path / "backups",
+    )
+    sync_context["compaction_result"] = res
+
+
+@then("the unextractable source is preserved untouched and reported as skipped_unextractable")
+def then_unextractable_preserved_and_reported(sync_context: dict[str, Any]) -> None:
+    res = sync_context["compaction_result"]
+    mock_provider = sync_context["mock_provider"]
+    tmp_path: Path = sync_context["tmp_path"]
+
+    # 1. Assert unextractable source was preserved untouched remotely (never deleted)
+    for call in mock_provider.delete_source.call_args_list:
+        assert "pdf-unextractable" not in call[0]
+        assert "Manual PDF" not in call[0]
+
+    # 2. Assert recorded in result.skipped_unextractable and mutation_metrics
+    assert (
+        "Manual PDF" in res.skipped_unextractable
+        or "pdf-unextractable" in res.skipped_unextractable
+    )
+    assert res.mutation_metrics.unextractable_preserved_count == 1
+
+    # 3. Assert InterfaceDriftError on refresh sets manual-entry fallback status cleanly
+    drift_provider = MagicMock(spec=TargetProvider)
+    drift_provider.list_notebooks.side_effect = InterfaceDriftError(
+        action_key="list_notebooks",
+        attempted_selectors=[".notebook-card", "[data-notebook-id]"],
+        dom_snapshot="<html><body>Drifted DOM</body></html>",
+    )
+    app = NotebookBridgeUniversalApp(form_factor="DESKTOP")
+    app.workspace_state.sync_state_dir(tmp_path / "state_drift")
+    app.workspace_state.downloads_dir = tmp_path / "downloads_drift"
+    app.workspace_state.downloads_dir.mkdir(parents=True, exist_ok=True)
+    ws = ProcessTargetsWorkspace(app)
+    ws.attach_target_provider(drift_provider)
+    ws.build()
+    drift_res = ws.refresh_live_notebooks()
+    assert drift_res == []
+    assert ws.drift_fallback_active is True
+    assert "Interface drift detected" in ws.drift_fallback_message
+    assert "manual" in ws.live_inventory_status.lower()

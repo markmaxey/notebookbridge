@@ -9,6 +9,7 @@ import json
 import sys
 import threading
 import webbrowser
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -20,10 +21,14 @@ from notebookbridge.adapters.watchlist_store import AtomicWatchlistRepository
 from notebookbridge.adapters.webhook_relay import WebhookRelayHub
 from notebookbridge.cli.bug_reporter import GitHubBugReporter, create_bug_report
 from notebookbridge.domain.exceptions import DomainError, StateError, ValidationError
-from notebookbridge.domain.models import SourceDocument
+from notebookbridge.domain.models import MutationMetrics, SourceCapacityMetric, SourceDocument
 from notebookbridge.domain.watchlist import WatchlistSourceKind
 from notebookbridge.services.consolidation import ConsolidationService
-from notebookbridge.services.notebook_compaction import LocalNotebookExporter
+from notebookbridge.services.notebook_compaction import (
+    CompactionResult,
+    LocalNotebookExporter,
+    SingleNotebookCompactionEngine,
+)
 from notebookbridge.services.validation import PreflightValidator
 from notebookbridge.services.watchlist_monitor import WatchlistMonitorService
 
@@ -133,6 +138,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     consolidate_parser.add_argument(
         "--source-file", help="JSON file containing source document payloads"
+    )
+    consolidate_parser.add_argument(
+        "--compact",
+        action="store_true",
+        help="Execute single-notebook compaction pipeline",
     )
 
     # sync-state subcommand
@@ -285,13 +295,51 @@ def handle_consolidate(args: argparse.Namespace) -> int:
                         if isinstance(item, dict)
                     )
 
-    service = ConsolidationService(default_max_words=args.max_words)
-    bundles = service.consolidate(
-        documents=documents,
-        notebook_name=args.notebook_name,
-        max_words=args.max_words,
-    )
-    print(f"Consolidated {len(documents)} document(s) into {len(bundles)} bundle(s).")
+    is_compact = getattr(args, "compact", False)
+    if is_compact:
+        engine = SingleNotebookCompactionEngine()
+        result = engine.compact_notebook(
+            notebook_name=args.notebook_name,
+            sources=documents,
+            max_words=args.max_words,
+            dry_run=True,
+        )
+        result.mutation_metrics = replace(result.mutation_metrics, added_count=len(documents))
+        print(
+            f"Consolidated {len(documents)} document(s) into "
+            f"{len(result.consolidated_sources)} bundle(s)."
+        )
+        print(result.format_metrics_summary())
+    else:
+        service = ConsolidationService(default_max_words=args.max_words)
+        bundles = service.consolidate(
+            documents=documents,
+            notebook_name=args.notebook_name,
+            max_words=args.max_words,
+        )
+        before_metrics = [SourceCapacityMetric.from_document(d, args.max_words) for d in documents]
+        after_metrics = [SourceCapacityMetric.from_document(b, args.max_words) for b in bundles]
+        orig_words = sum(m.word_count for m in before_metrics)
+        comp_words = sum(m.word_count for m in after_metrics)
+        savings = max(0, orig_words - comp_words)
+        bundle_red = max(0, len(documents) - len(bundles))
+        result = CompactionResult(
+            notebook_name=args.notebook_name,
+            original_word_count=orig_words,
+            compacted_word_count=comp_words,
+            word_count_savings=savings,
+            original_source_count=len(documents),
+            compacted_bundle_count=len(bundles),
+            bundle_count_reduction=bundle_red,
+            changes_needed=bool(savings or bundle_red),
+            is_optimal=not bool(savings or bundle_red),
+            consolidated_sources=bundles,
+            before_source_metrics=before_metrics,
+            after_bundle_metrics=after_metrics,
+            mutation_metrics=MutationMetrics(added_count=len(documents)),
+        )
+        print(f"Consolidated {len(documents)} document(s) into {len(bundles)} bundle(s).")
+        print(result.format_metrics_summary())
     return 0
 
 
