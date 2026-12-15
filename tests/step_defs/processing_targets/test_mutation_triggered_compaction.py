@@ -189,6 +189,18 @@ def then_added_source_compacted_with_metrics(scenario_context: dict[str, Any]) -
     assert bundle_entry.notebooklm_id.startswith("remote_doc_")
     assert bundle_entry.notebooklm_id != scenario_context["notebook_name"]
 
+    # Active SourceDocument entry is persisted with logical_hash and bundle remote ID
+    doc_entry = saved_state.get_entry("doc_new")
+    assert doc_entry is not None
+    assert doc_entry.notebooklm_id.startswith("remote_doc_")
+    assert doc_entry.logical_hash is not None
+
+    # Pre-mutation backup in Phase 0 preserves base sources
+    assert result.backup_path is not None
+    assert result.backup_path.exists()
+    backup_files = [f.name for f in result.backup_path.glob("*.md")]
+    assert "bundle_existing.md" in backup_files
+
     # 3. before_source_metrics / after_bundle_metrics record metrics
     assert len(result.before_source_metrics) >= 2
     for m in result.before_source_metrics:
@@ -349,12 +361,29 @@ def then_remaining_sources_recompacted(scenario_context: dict[str, Any]) -> None
     # Uploads Phase 1 and deletes obsolete remote IDs in Phase 2
     assert len(provider.uploaded_docs) >= 1
     deleted_remote_ids = [rem_id for _nb_id, rem_id in provider.deleted_sources]
-    assert "remote_doc_deleted" in deleted_remote_ids or "remote_doc_v1" in deleted_remote_ids
+    assert "remote_doc_deleted" in deleted_remote_ids
+    assert "remote_doc_v1" in deleted_remote_ids
 
-    # Check state persistence
+    # Check state persistence including URL and logical_hash on active documents
     saved_state = state_repo.load()
     assert not saved_state.has_source("doc_deleted")
     assert not saved_state.has_source("doc_v1")
+    v2_entry = saved_state.get_entry("doc_v2")
+    assert v2_entry is not None
+    assert v2_entry.url == "https://example.com/docs/guide_v1"
+    assert v2_entry.logical_hash is not None
+    assert v2_entry.notebooklm_id.startswith("remote_doc_")
+    keep_entry = saved_state.get_entry("doc_keep")
+    assert keep_entry is not None
+    assert keep_entry.logical_hash is not None
+
+    # Pre-mutation backup in Phase 0 preserves all base sources (including deleted/superseded)
+    assert result.backup_path is not None
+    assert result.backup_path.exists()
+    backup_files = [f.name for f in result.backup_path.glob("*.md")]
+    assert "doc_v1.md" in backup_files
+    assert "doc_deleted.md" in backup_files
+    assert "doc_keep.md" in backup_files
 
 
 # -----------------------------------------------------------------------------

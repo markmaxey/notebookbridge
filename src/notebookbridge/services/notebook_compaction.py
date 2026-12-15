@@ -465,6 +465,11 @@ class SingleNotebookCompactionEngine:
 
             if matched_superseded_key is not None:
                 superseded_keys.add(matched_superseded_key)
+                if self.state_repository:
+                    state = self.state_repository.load()
+                    entry = state.get_entry(matched_superseded_key)
+                    if entry and entry.notebooklm_id and entry.notebooklm_id not in obsolete_ids:
+                        obsolete_ids.append(entry.notebooklm_id)
                 for k in list(working_sources.keys()):
                     if normalize_source_id_key(k) == normalize_source_id_key(
                         matched_superseded_key
@@ -485,6 +490,58 @@ class SingleNotebookCompactionEngine:
             unextractable_preserved_count=unextractable_preserved_count,
         )
         return working_sources, obsolete_ids, superseded_keys, metrics
+
+    def _persist_mutation_state(  # noqa: PLR0913
+        self,
+        removed_source_ids: Sequence[str],
+        superseded_keys: set[str],
+        active_docs: Sequence[SourceDocument],
+        consolidated_bundles: Sequence[ConsolidatedSource],
+        uploaded_remote_ids: dict[str, str],
+        notebook_name: str,
+    ) -> bool:
+        if not self.state_repository:
+            return False
+        state = self.state_repository.load()
+        for s_id in removed_source_ids:
+            state.entries.pop(normalize_source_id_key(s_id), None)
+        for s_key in superseded_keys:
+            state.entries.pop(normalize_source_id_key(s_key), None)
+
+        doc_to_remote_id: dict[str, str] = {}
+        for bundle in consolidated_bundles:
+            bundle_remote_id = uploaded_remote_ids.get(bundle.id, notebook_name)
+            for s_id in bundle.source_ids:
+                doc_to_remote_id[normalize_source_id_key(s_id)] = bundle_remote_id
+
+        first_remote_id = next(iter(uploaded_remote_ids.values()), notebook_name)
+        for doc in active_docs:
+            doc_id = doc.id or doc.source_id
+            norm_doc_key = normalize_source_id_key(doc_id)
+            doc_remote_id = doc_to_remote_id.get(norm_doc_key, first_remote_id)
+            doc_url = (doc.url or (doc.metadata.source_url if doc.metadata else "")).strip()
+            doc_hash = doc.content_hash or ContentHash.from_payload(doc.content)
+            doc_logical_h = ContentHash.from_logical_payload(doc.content)
+            state.register_source(
+                source_id=doc_id,
+                content_hash=doc_hash,
+                notebooklm_id=doc_remote_id,
+                url=doc_url,
+                logical_hash=doc_logical_h,
+            )
+
+        for bundle in consolidated_bundles:
+            hash_val = bundle.composite_hash.hash_value if bundle.composite_hash else bundle.content
+            logical_h = bundle.composite_hash or ContentHash.from_logical_payload(bundle.content)
+            remote_id = uploaded_remote_ids.get(bundle.id, notebook_name)
+            state.register_source(
+                source_id=bundle.id,
+                content_hash=hash_val,
+                notebooklm_id=remote_id,
+                logical_hash=logical_h,
+            )
+        self.state_repository.save(state)
+        return True
 
     @staticmethod
     def _prune_remote_sources(
@@ -508,7 +565,7 @@ class SingleNotebookCompactionEngine:
                 seen.add(r_id)
         return deleted
 
-    def apply_source_mutations(  # noqa: C901, PLR0913
+    def apply_source_mutations(  # noqa: PLR0913
         self,
         notebook_name: str,
         added_or_updated: Sequence[SourceDocument] = (),
@@ -610,7 +667,9 @@ class SingleNotebookCompactionEngine:
 
         # Phase 0: Create local backup prior to any remote mutation
         target_archive_dir = archive_dir or Path("archives")
-        backup_path = self.create_local_backup(notebook_name, active_docs, target_archive_dir)
+        backup_path = self.create_local_backup(
+            notebook_name, base_sources or active_docs, target_archive_dir
+        )
 
         # Phase 1: Upload newly compacted bundles to target provider
         uploaded_remote_ids: dict[str, str] = {}
@@ -639,29 +698,14 @@ class SingleNotebookCompactionEngine:
             )
 
         # Persist updated IngestionState
-        state_updated = False
-        if self.state_repository:
-            state = self.state_repository.load()
-            for s_id in removed_source_ids:
-                state.entries.pop(normalize_source_id_key(s_id), None)
-            for s_key in superseded_keys:
-                state.entries.pop(normalize_source_id_key(s_key), None)
-            for bundle in consolidated_bundles:
-                hash_val = (
-                    bundle.composite_hash.hash_value if bundle.composite_hash else bundle.content
-                )
-                logical_h = bundle.composite_hash or ContentHash.from_logical_payload(
-                    bundle.content
-                )
-                remote_id = uploaded_remote_ids.get(bundle.id, notebook_name)
-                state.register_source(
-                    source_id=bundle.id,
-                    content_hash=hash_val,
-                    notebooklm_id=remote_id,
-                    logical_hash=logical_h,
-                )
-            self.state_repository.save(state)
-            state_updated = True
+        state_updated = self._persist_mutation_state(
+            removed_source_ids=removed_source_ids,
+            superseded_keys=superseded_keys,
+            active_docs=active_docs,
+            consolidated_bundles=consolidated_bundles,
+            uploaded_remote_ids=uploaded_remote_ids,
+            notebook_name=notebook_name,
+        )
 
         self._notebooks[notebook_name] = active_docs
 
