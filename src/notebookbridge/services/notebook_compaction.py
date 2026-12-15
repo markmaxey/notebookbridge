@@ -61,7 +61,7 @@ class CompactionResult:
             else 0.0
         )
         lines = [
-            f"Notebook: {self.notebook_name} (dry_run={not self.remote_synced})",
+            f"Notebook: {self.notebook_name} (dry_run={not self.remote_synced}):",
             (
                 f"Original Words: {self.original_word_count} | "
                 f"Compacted Words: {self.compacted_word_count} | "
