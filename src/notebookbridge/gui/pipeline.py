@@ -124,25 +124,18 @@ class PipelineCoordinator:
 
     def __init__(
         self,
-        event_hub: HardenedEventHub | object | None = None,
+        event_hub: HardenedEventHub | None = None,
         metrics_collector: SystemMetricsCollector | None = None,
         *,
         workspace_state: GuiWorkspaceState | None = None,
     ) -> None:
-        actual_hub: HardenedEventHub | None = None
-        actual_state: object | None = workspace_state
-        if isinstance(event_hub, HardenedEventHub):
-            actual_hub = event_hub
-        elif event_hub is not None and hasattr(event_hub, "active_notebook"):
-            actual_state = event_hub
-
         self.event_hub: HardenedEventHub = (
-            actual_hub if actual_hub is not None else HardenedEventHub()
+            event_hub if event_hub is not None else HardenedEventHub()
         )
         self.metrics_collector: SystemMetricsCollector = (
             metrics_collector if metrics_collector is not None else SystemMetricsCollector()
         )
-        self.workspace_state: object | None = actual_state
+        self.workspace_state: GuiWorkspaceState | None = workspace_state
         self.dashboard_url: str | None = None
         self._dashboard_server: uvicorn.Server | None = None
         self._dashboard_thread: threading.Thread | None = None
@@ -335,7 +328,10 @@ class PipelineCoordinator:
 
         _emit(50, "Consolidating source bundles")
         consolidation = ConsolidationService(default_max_words=workspace_state.max_words)
-        notebook_title = f"NotebookBridge {workspace_state.target_backend}"
+        notebook_title = (
+            workspace_state.active_notebook.strip()
+            or f"NotebookBridge {workspace_state.target_backend}"
+        )
         bundles = consolidation.consolidate(
             documents,
             notebook_name=notebook_title,

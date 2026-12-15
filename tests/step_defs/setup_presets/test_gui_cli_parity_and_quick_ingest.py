@@ -36,7 +36,7 @@ class _HostAppStub:
 
     def __init__(self, state: GuiWorkspaceState) -> None:
         self.workspace_state = state
-        self.coordinator = PipelineCoordinator(state)
+        self.coordinator = PipelineCoordinator(workspace_state=state)
         self._page: ft.Page | None = None
         self._runtime_mode = "LOCAL_ENGINE"
         self._server_endpoint = "http://localhost:8000"
@@ -440,6 +440,10 @@ def given_user_selecting_active_notebook(tmp_path: Path, context: dict[str, Any]
         notebooklm_id="nlm_modified_1",
     )
 
+    # Verify typing with spaces does not swallow trailing spaces while typing
+    app.set_active_notebook("Project Alpha ", _sync_field=False)
+    assert app.workspace_state.active_notebook == "Project Alpha "
+
     # User selects active notebook in shared context bar
     target_notebook = "Project Alpha Deep Dive"
     app.set_active_notebook(target_notebook)
@@ -486,16 +490,36 @@ def when_stage_sources_and_request_preview(context: dict[str, Any]) -> None:
         ),
     ]
 
+    mock_gateway = MagicMock()
+    mock_gateway.authenticate.return_value = True
+    mock_gateway.upload_document.return_value = "remote-doc-123"
+    app._target_gateway = mock_gateway  # noqa: SLF001
+
+    # Stage URL in Quick Ingest drawer and verify URL staging without path error
+    assert app._quick_ingest_source_field is not None  # noqa: SLF001
+    app._quick_ingest_source_field.value = "https://example.com/quick-web-doc"  # noqa: SLF001
+    app._on_quick_ingest_preview_click()  # noqa: SLF001
+    assert any(
+        d.url == "https://example.com/quick-web-doc"
+        for d in app.workspace_state.extracted_documents
+    )
+
     preview_counts = app.run_quick_ingest_preview(test_docs)
     context["preview_counts"] = preview_counts
 
-    # Also verify unauthenticated session error detection and 1-Click Re-Auth exposure
-    mock_gateway = MagicMock()
-    mock_gateway.authenticate.return_value = True
-    app._target_gateway = mock_gateway  # noqa: SLF001
+    # Assert run_quick_ingest_preview executed zero uploads
+    assert mock_gateway.upload_document.call_count == 0
 
-    # Simulate unauthenticated ValidationError
-    app._report_error(ValidationError(_UNAUTHENTICATED_SESSION_MSG))  # noqa: SLF001
+    # Trigger unauthenticated ValidationError via coordinator background task
+    def _unauthed_action() -> None:
+        raise ValidationError(_UNAUTHENTICATED_SESSION_MSG)
+
+    app.coordinator.run_background_task(
+        _unauthed_action,
+        on_error=lambda _exc: None,
+        workspace_state=app.workspace_state,
+    )
+    app._sync_error_banner()  # noqa: SLF001
     context["mock_gateway"] = mock_gateway
 
 
@@ -524,8 +548,28 @@ def then_workspaces_reflect_active_notebook_and_diff_counts(context: dict[str, A
 
     # 3. 1-Click Re-Auth exposure & recovery
     assert app.workspace_state.auth_required is True
+    assert app._reauth_banner_container.visible is True  # noqa: SLF001
+    assert isinstance(app._reauth_banner_container.content, ft.Row)  # noqa: SLF001
 
-    # Trigger re-auth click
-    app._on_reauth_click()  # noqa: SLF001
+    reauth_btn = next(
+        (
+            c
+            for c in app._reauth_banner_container.content.controls  # noqa: SLF001
+            if isinstance(c, ft.FilledButton) and getattr(c, "content", None) == "1-Click Re-Auth"
+        ),
+        None,
+    )
+    assert reauth_btn is not None
+    assert reauth_btn.on_click is not None
+
+    # Invoke re-auth button click
+    reauth_btn.on_click(None)
     assert app.workspace_state.auth_required is False
+    assert app._reauth_banner_container.visible is False  # noqa: SLF001
     mock_gateway.authenticate.assert_called_once()
+
+    # Verify that without an authenticating gateway, auth_required is not falsely cleared
+    app.workspace_state.auth_required = True
+    app._target_gateway = None  # noqa: SLF001
+    app._on_reauth_click()  # noqa: SLF001
+    assert app.workspace_state.auth_required is True

@@ -61,16 +61,19 @@ class CompactionResult:
             else 0.0
         )
         lines = [
-            f"Notebook: {self.notebook_name}",
+            f"Notebook: {self.notebook_name} (dry_run={not self.remote_synced})",
             (
                 f"Original Words: {self.original_word_count} | "
                 f"Compacted Words: {self.compacted_word_count} | "
-                f"Saved: {self.word_count_savings} ({savings_pct}%)"
+                f"Saved: {self.word_count_savings} ({savings_pct}%) | "
+                f"savings={self.word_count_savings}w"
             ),
             (
                 f"Original Sources: {self.original_source_count} | "
                 f"Compacted Bundles: {self.compacted_bundle_count} | "
-                f"Reduction: {self.bundle_count_reduction}"
+                f"Reduction: {self.bundle_count_reduction} | "
+                f"bundle_reduction={self.bundle_count_reduction} | "
+                f"remote_synced={self.remote_synced}"
             ),
             (
                 f"Mutations: added={self.mutation_metrics.added_count}, "

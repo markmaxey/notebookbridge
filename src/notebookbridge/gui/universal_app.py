@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import logging
 import os
 import sys
@@ -18,7 +19,7 @@ if TYPE_CHECKING:
 from notebookbridge.adapters.ocr_engine import OCREngineAdapter, OCRError
 from notebookbridge.adapters.playwright_gateway import PlaywrightNotebookLMGateway
 from notebookbridge.domain.exceptions import ValidationError
-from notebookbridge.domain.models import ContextMetadata, SourceDocument
+from notebookbridge.domain.models import ContentHash, ContextMetadata, SourceDocument
 from notebookbridge.extractors.parsers import CompositeDocumentParser, ParserError
 from notebookbridge.gui.pipeline import PipelineCoordinator
 from notebookbridge.gui.state import (
@@ -185,12 +186,21 @@ class NotebookBridgeUniversalApp:
             WorkspaceName.STATE_SETTINGS_DIAGNOSTICS.value: StateDiagnosticsWorkspace(self),
         }
 
-    def set_active_notebook(self, notebook_name: str) -> None:
+    def set_active_notebook(
+        self,
+        notebook_name: str,
+        *,
+        _sync_field: bool = True,
+    ) -> None:
         """Update active notebook across workspace state and synchronize workspaces."""
-        resolved = (notebook_name or "").strip() or "NotebookBridge Sync"
+        resolved = (
+            notebook_name
+            if not _sync_field
+            else ((notebook_name or "").strip() or "NotebookBridge Sync")
+        )
         self.workspace_state.active_notebook = resolved
 
-        if self._active_notebook_field is not None:
+        if _sync_field and self._active_notebook_field is not None:
             self._active_notebook_field.value = resolved
         if self._quick_ingest_notebook_field is not None:
             self._quick_ingest_notebook_field.value = resolved
@@ -204,12 +214,7 @@ class NotebookBridgeUniversalApp:
             if target_field is not None:
                 target_field.value = resolved
 
-        # Synchronize MonitorExtractWorkspace
-        monitor_ws: Any = self._workspaces.get(WorkspaceName.MONITOR_EXTRACT.value)
-        if monitor_ws is not None and hasattr(monitor_ws, "_active_notebook"):
-            monitor_ws._active_notebook = resolved  # noqa: SLF001
-
-        if self._page is not None:
+        if _sync_field and self._page is not None:
             self._page.update()
 
     def run_quick_ingest_preview(self, docs: Sequence[SourceDocument]) -> dict[str, int]:
@@ -279,7 +284,7 @@ class NotebookBridgeUniversalApp:
                     return bool(gw.authenticate(timeout_ms=timeout))
                 except TypeError:
                     return bool(gw.authenticate())
-            return True
+            return False
 
         def _on_auth_complete(success: bool) -> None:  # noqa: FBT001
             if success:
@@ -308,7 +313,9 @@ class NotebookBridgeUniversalApp:
             label="Active Notebook",
             dense=True,
             width=280,
-            on_change=lambda e: self.set_active_notebook(e.control.value),
+            on_change=lambda e: self.set_active_notebook(e.control.value, _sync_field=False),
+            on_blur=lambda e: self.set_active_notebook(e.control.value, _sync_field=True),
+            on_submit=lambda e: self.set_active_notebook(e.control.value, _sync_field=True),
         )
         bar_row = ft.Row(
             controls=[
@@ -402,6 +409,44 @@ class NotebookBridgeUniversalApp:
         )
         return self._quick_ingest_container
 
+    def _stage_quick_ingest_source(self, raw_source: str) -> None:
+        """Stage raw path or URL into candidate sources and extracted documents."""
+        source_val = raw_source.strip()
+        if not source_val:
+            return
+
+        if source_val.startswith(("http://", "https://")):
+            url_hash = hashlib.sha256(source_val.encode("utf-8")).hexdigest()[:12]
+            content = f"Extracted web content from {source_val}"
+            doc = SourceDocument(
+                id=f"url_{url_hash}",
+                title=source_val,
+                content=content,
+                metadata=ContextMetadata(
+                    source_url=source_val,
+                    title=source_val,
+                    is_local=False,
+                    resource_location=source_val,
+                ),
+                content_hash=ContentHash.from_payload(content),
+                url=source_val,
+            )
+            self._upsert_extracted_document(doc)
+            self._merge_local_candidates(
+                [
+                    {
+                        "id": doc.id,
+                        "title": doc.title,
+                        "path_or_url": source_val,
+                        "url": source_val,
+                        "selected": True,
+                        "category": "Web",
+                    }
+                ]
+            )
+        else:
+            self.load_candidate_sources_from_path(source_val, update_ui=False)
+
     def _on_quick_ingest_preview_click(self, _e: Any = None) -> None:  # noqa: ANN401
         source_val = (
             self._quick_ingest_source_field.value.strip()
@@ -409,7 +454,7 @@ class NotebookBridgeUniversalApp:
             else ""
         )
         if source_val:
-            self.load_candidate_sources_from_path(source_val, update_ui=False)
+            self._stage_quick_ingest_source(source_val)
 
         docs = self.workspace_state.extracted_documents
         counts = self.run_quick_ingest_preview(docs)
@@ -426,6 +471,14 @@ class NotebookBridgeUniversalApp:
             self._page.update()
 
     def _on_quick_ingest_sync_click(self, _e: Any = None) -> None:  # noqa: ANN401
+        source_val = (
+            self._quick_ingest_source_field.value.strip()
+            if self._quick_ingest_source_field and self._quick_ingest_source_field.value
+            else ""
+        )
+        if source_val:
+            self._stage_quick_ingest_source(source_val)
+
         if self._quick_ingest_status_text is not None:
             self._quick_ingest_status_text.value = "Starting quick sync..."
         if self._page is not None:
@@ -1276,6 +1329,7 @@ class NotebookBridgeUniversalApp:
 
     def _sync_error_banner(self) -> None:
         """Update the persistent global error banner without rebuilding _content_container."""
+        self._sync_reauth_banner()
         if self._error_banner_container is not None:
             err = self.workspace_state.last_error
             if err is None:

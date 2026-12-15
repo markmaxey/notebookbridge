@@ -1168,13 +1168,7 @@ class ProcessTargetsWorkspace(BaseWorkspace):
             )
 
         self.last_compaction_result = result
-        summary = (
-            f"Compacted '{result.notebook_name}' (dry_run={dry_run}): "
-            f"savings={result.word_count_savings}w, "
-            f"bundle_reduction={result.bundle_count_reduction}, "
-            f"remote_synced={result.remote_synced} | "
-            f"{result.format_metrics_summary()}"
-        )
+        summary = result.format_metrics_summary()
         self._compaction_status = summary
         if status_text is not None:
             status_text.value = summary
@@ -1446,13 +1440,7 @@ class ProcessTargetsWorkspace(BaseWorkspace):
 
         def _on_complete(result: CompactionResult) -> None:
             self.last_compaction_result = result
-            msg = (
-                f"Compacted '{result.notebook_name}' (dry_run={dry_run}): "
-                f"savings={result.word_count_savings}w, "
-                f"bundle_reduction={result.bundle_count_reduction}, "
-                f"remote_synced={result.remote_synced} | "
-                f"{result.format_metrics_summary()}"
-            )
+            msg = result.format_metrics_summary()
             self._compaction_status = msg
             status_text.value = msg
             self.update_page()
