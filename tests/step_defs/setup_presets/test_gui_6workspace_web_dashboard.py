@@ -576,10 +576,15 @@ def then_verify_desktop_app_excluded(context: dict[str, Any]) -> None:
             f"{label} still contains legacy notebooklm path or executable name"
         )
         assert 'name="notebookbridge"' in spec_text, f"{label} missing name='notebookbridge'"
+        assert 'collect_data_files("flet")' in spec_text, (
+            f"{label} missing collect_data_files('flet')"
+        )
         assert 'collect_data_files("flet_web")' in spec_text, (
             f"{label} missing collect_data_files('flet_web')"
         )
-        assert "datas=flet_web_datas" in spec_text, f"{label} missing datas=flet_web_datas"
+        assert "datas=flet_datas + flet_web_datas" in spec_text, (
+            f"{label} missing datas=flet_datas + flet_web_datas"
+        )
 
 
 @then(

@@ -85,10 +85,14 @@ jobs:
         run: uv run pyinstaller packaging/notebookbridge.spec --noconfirm --clean
       - name: Execute Startup Smoke Probe (POSIX)
         if: runner.os != 'Windows'
-        run: ./dist/notebookbridge --help
+        run: |
+          ./dist/notebookbridge --help
+          ./dist/notebookbridge gui --smoke-check
       - name: Execute Startup Smoke Probe (Windows)
         if: runner.os == 'Windows'
-        run: ./dist/notebookbridge.exe --help
+        run: |
+          ./dist/notebookbridge.exe --help
+          ./dist/notebookbridge.exe gui --smoke-check
 
   macos-ci:
     name: On-Demand macOS Quality Gates & Package Smoke
@@ -132,4 +136,6 @@ jobs:
       - name: Build PyInstaller Standalone Binary
         run: uv run pyinstaller packaging/notebookbridge.spec --noconfirm --clean
       - name: Execute Startup Smoke Probe (macOS)
-        run: ./dist/notebookbridge --help
+        run: |
+          ./dist/notebookbridge --help
+          ./dist/notebookbridge gui --smoke-check
