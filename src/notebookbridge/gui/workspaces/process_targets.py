@@ -247,7 +247,7 @@ class ProcessTargetsWorkspace(BaseWorkspace):
 
         return self._resolve_working_documents()
 
-    def load_source_json_payload(  # noqa: PLR0912
+    def load_source_json_payload(  # noqa: C901, PLR0912
         self, payload_or_path: str | Path
     ) -> list[SourceDocument]:
         """Load and parse JSON payload or file path matching CLI schema into extracted_documents."""
@@ -256,8 +256,15 @@ class ProcessTargetsWorkspace(BaseWorkspace):
                 data = json.load(f)
         else:
             raw_str = str(payload_or_path).strip()
-            candidate_path = Path(raw_str).expanduser()
-            if candidate_path.is_file():
+            candidate_path: Path | None = None
+            if not raw_str.startswith(("{", "[")):
+                try:
+                    candidate = Path(raw_str).expanduser()
+                    if candidate.is_file():
+                        candidate_path = candidate
+                except OSError:
+                    candidate_path = None
+            if candidate_path is not None:
                 with candidate_path.open(encoding="utf-8") as f:
                     data = json.load(f)
             else:
@@ -298,10 +305,13 @@ class ProcessTargetsWorkspace(BaseWorkspace):
             new_docs.append(doc)
 
         for doc in new_docs:
-            for idx, existing in enumerate(self.state.extracted_documents):
-                if existing.id == doc.id:
-                    self.state.extracted_documents[idx] = doc
-                    break
+            if doc.id:
+                for idx, existing in enumerate(self.state.extracted_documents):
+                    if existing.id == doc.id:
+                        self.state.extracted_documents[idx] = doc
+                        break
+                else:
+                    self.state.extracted_documents.append(doc)
             else:
                 self.state.extracted_documents.append(doc)
 

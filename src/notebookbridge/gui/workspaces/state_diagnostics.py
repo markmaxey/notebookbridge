@@ -75,6 +75,7 @@ class StateDiagnosticsWorkspace(BaseWorkspace):
         super().__init__(app)
         self._settings_status_message: str = "Settings synchronized."
         self._inspector_status_message: str = "State repository synchronized."
+        self._active_inspector: SourceInspectorDashboard | None = None
 
     def build(self) -> ft.Control:
         """Build the Flet 1.1.4 control tree for State, Settings & Diagnostics."""
@@ -385,7 +386,7 @@ class StateDiagnosticsWorkspace(BaseWorkspace):
             status_text.value = summary_body
             self.update_page()
 
-    def _build_state_inspector_tab(self) -> ft.Control:
+    def _build_state_inspector_tab(self) -> ft.Control:  # noqa: PLR0915
         state_file = self.state.state_dir / "state.json"
         state_repo = AtomicJsonStateRepository(state_file)
         if state_file.exists() and not self.state.ingestion_state.entries:
@@ -397,6 +398,7 @@ class StateDiagnosticsWorkspace(BaseWorkspace):
             retry_handler=self._build_retry_handler(snapshot_ref),
             state_repo=state_repo,
         )
+        self._active_inspector = inspector
         for doc in self.state.extracted_documents:
             file_fmt = (
                 doc.metadata.file_format.lstrip(".")
@@ -494,6 +496,7 @@ class StateDiagnosticsWorkspace(BaseWorkspace):
                     notebooklm_id=nlmid,
                     url=surl,
                 )
+                inspector.load_state(self.state.ingestion_state)
                 upsert_status.value = f"Upserted state entry: {sid}"
                 _refresh_view()
             except Exception as exc:  # noqa: BLE001
@@ -551,12 +554,15 @@ class StateDiagnosticsWorkspace(BaseWorkspace):
         url: str = "",
     ) -> StateEntry:
         """Upsert a state entry directly into state.json and update state inspector."""
-        return self.state.upsert_state_entry(
+        entry = self.state.upsert_state_entry(
             source_id=source_id,
             content_hash=content_hash,
             notebooklm_id=notebooklm_id,
             url=url,
         )
+        if self._active_inspector is not None:
+            self._active_inspector.load_state(self.state.ingestion_state)
+        return entry
 
     def _get_config_val(self, key: str, default: Any) -> Any:  # noqa: ANN401
         if hasattr(self.app, "get_config_value"):
@@ -1082,7 +1088,8 @@ class StateDiagnosticsWorkspace(BaseWorkspace):
         )
         session_dir_field = ft.TextField(
             label="Playwright User Data Dir",
-            value=self.state.auth_profile_dir or "~/.config/notebooklm/playwright",
+            value=self.state.auth_profile_dir,
+            hint_text=str(resolve_default_playwright_profile_dir()),
             expand=True,
         )
         auth_timeout_field = ft.TextField(

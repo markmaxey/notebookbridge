@@ -11,6 +11,7 @@ import pytest
 from pytest_bdd import given, scenario, then, when
 
 from notebookbridge.adapters.atomic_json_state import AtomicJsonStateRepository
+from notebookbridge.adapters.playwright_gateway import resolve_default_playwright_profile_dir
 from notebookbridge.adapters.watchlist_store import AtomicWatchlistRepository
 from notebookbridge.gui.pipeline import PipelineCoordinator
 from notebookbridge.gui.state import GuiWorkspaceState
@@ -95,6 +96,7 @@ def given_valid_json_payload_and_state_fields(tmp_path: Path, context: dict[str,
     host = _HostAppStub(state)
     process_workspace = ProcessTargetsWorkspace(host)
     state_workspace = StateDiagnosticsWorkspace(host)
+    state_workspace.build()
 
     context["state_dir"] = state_dir
     context["json_path"] = json_path
@@ -136,6 +138,38 @@ def when_load_json_and_upsert_state(context: dict[str, Any]) -> None:
     )
     assert len(single_dict_docs) == 1
 
+    # Verify large raw JSON payload (>255 bytes) does not crash Path.is_file
+    large_payload = json.dumps(
+        [
+            {
+                "id": "doc-json-large",
+                "title": "Large Payload Document",
+                "content": "A" * 400,
+                "url": "https://example.com/large",
+            }
+        ]
+    )
+    assert len(large_payload) > 255
+    large_docs = process_workspace.load_source_json_payload(large_payload)
+    assert len(large_docs) == 1
+
+    # Verify ID-less documents append without colliding or overwriting each other
+    no_id_docs = process_workspace.load_source_json_payload(
+        json.dumps(
+            [
+                {"title": "Doc No ID 1", "content": "Content 1"},
+                {"title": "Doc No ID 2", "content": "Content 2"},
+            ]
+        )
+    )
+    assert len(no_id_docs) == 2
+
+    # Verify inspector starts without manual entry
+    assert state_workspace._active_inspector is not None  # noqa: SLF001
+    assert (
+        manual["source_id"] not in state_workspace._active_inspector.state.entries  # noqa: SLF001
+    )
+
     upserted = state_workspace.upsert_state_entry(
         source_id=manual["source_id"],
         content_hash=manual["content_hash"],
@@ -151,17 +185,26 @@ def then_docs_staged_and_state_persisted(context: dict[str, Any]) -> None:
     state: GuiWorkspaceState = context["state"]
     state_dir: Path = context["state_dir"]
     manual: dict[str, str] = context["manual_entry"]
+    state_workspace: StateDiagnosticsWorkspace = context["state_workspace"]
 
-    assert len(state.extracted_documents) == 4
-    doc_ids = {d.id for d in state.extracted_documents}
-    assert doc_ids == {"doc-json-1", "doc-json-2", "doc-json-3", "doc-json-4"}
+    # 2 from file + 1 from dict sources + 1 from single dict + 1 from large + 2 without id = 7
+    assert len(state.extracted_documents) == 7
+    doc_ids = {d.id for d in state.extracted_documents if d.id}
+    assert {
+        "doc-json-1",
+        "doc-json-2",
+        "doc-json-3",
+        "doc-json-4",
+        "doc-json-large",
+    }.issubset(doc_ids)
 
     doc_urls = {d.url for d in state.extracted_documents if d.url}
-    assert doc_urls == {
+    assert {
         "https://example.com/doc-1",
         "https://example.com/doc-2",
         "https://example.com/doc-3",
-    }
+        "https://example.com/large",
+    }.issubset(doc_urls)
 
     state_file = state_dir / "state.json"
     assert state_file.exists(), f"Expected {state_file} to exist"
@@ -175,6 +218,14 @@ def then_docs_staged_and_state_persisted(context: dict[str, Any]) -> None:
     assert saved_entry.notebooklm_id == manual["notebooklm_id"]
     assert saved_entry.url == manual["url"]
     assert str(saved_entry.content_hash).lower() == manual["content_hash"].lower()
+
+    # Verify state inspector was refreshed with the newly upserted entry
+    assert state_workspace._active_inspector is not None  # noqa: SLF001
+    assert (
+        manual["source_id"] in state_workspace._active_inspector.state.entries  # noqa: SLF001
+    )
+    stats = state_workspace._active_inspector.get_stats()  # noqa: SLF001
+    assert stats.total_sources >= 1
 
 
 @given("the Monitor & Extract and Preflight & Diagnostics GUI panels")
@@ -224,9 +275,23 @@ def when_user_manages_watchlist_and_auth(context: dict[str, Any]) -> None:
     )
     entry2_id = entry2["entry_id"]
 
+    # Test webhook endpoint registration and cleanup upon removal
+    entry_temp = monitor_workspace.add_watchlist_entry(
+        target_uri="https://example.com/temp-wh",
+        interval_seconds=1200,
+        webhook_url="https://example.com/temp-webhook",
+    )
+    endpoints_before = [ep.url for ep in monitor_workspace.webhook_hub.get_endpoints()]
+    assert "https://example.com/temp-webhook" in endpoints_before
+
+    monitor_workspace.remove_watchlist_entry(entry_temp["entry_id"])
+    endpoints_after = [ep.url for ep in monitor_workspace.webhook_hub.get_endpoints()]
+    assert "https://example.com/temp-webhook" not in endpoints_after
+
     removed_ok = monitor_workspace.remove_watchlist_entry(entry2_id)
     assert removed_ok is True
 
+    # Test custom auth options
     state.auth_timeout_seconds = 420
     state.auth_headless = True
     state.auth_profile_dir = custom_profile
@@ -251,6 +316,24 @@ def when_user_manages_watchlist_and_auth(context: dict[str, Any]) -> None:
         context["mock_gateway_cls"] = mock_gateway_cls
         context["mock_gateway_instance"] = mock_instance
 
+    # Test fallback to resolve_default_playwright_profile_dir when auth_profile_dir is empty
+    state.auth_profile_dir = ""
+    empty_dir_field = ft.TextField(value="")
+    with patch(
+        "notebookbridge.adapters.playwright_gateway.PlaywrightNotebookLMGateway"
+    ) as mock_default_gateway_cls:
+        mock_def_instance = MagicMock()
+        mock_def_instance.authenticate.return_value = True
+        mock_default_gateway_cls.return_value = mock_def_instance
+
+        state_workspace._run_authenticate_action(  # noqa: SLF001
+            user_dir_field=empty_dir_field,
+            session_health_text=session_health_text,
+            diag_status=diag_status,
+        )
+        context["mock_default_gateway_cls"] = mock_default_gateway_cls
+        context["mock_default_instance"] = mock_def_instance
+
     with patch.object(monitor_workspace.webhook_hub, "dispatch_event") as mock_dispatch:
         monitor_workspace.refresh_change_summaries()
         context["mock_dispatch"] = mock_dispatch
@@ -267,6 +350,7 @@ def then_watchlist_store_and_auth_invocations(context: dict[str, Any]) -> None:
     custom_profile: str = context["custom_profile_dir"]
     mock_gateway_cls = context["mock_gateway_cls"]
     mock_instance = context["mock_gateway_instance"]
+    mock_default_gateway_cls = context["mock_default_gateway_cls"]
 
     watchlist_file = state_dir / "watchlist.json"
     assert watchlist_file.exists()
@@ -296,6 +380,15 @@ def then_watchlist_store_and_auth_invocations(context: dict[str, Any]) -> None:
     )
     mock_instance.authenticate.assert_called_once_with(timeout_ms=420_000)
 
+    # Verify fallback called with resolve_default_playwright_profile_dir()
+    mock_default_gateway_cls.assert_called_once_with(
+        user_data_dir=str(resolve_default_playwright_profile_dir()),
+        headless=True,
+    )
+
     mock_dispatch = context.get("mock_dispatch")
     assert mock_dispatch is not None
     assert mock_dispatch.called
+    dispatched_event = mock_dispatch.call_args[0][0]
+    assert dispatched_event.event_type == "watchlist.change_summary"
+    assert "summaries_count" in dispatched_event.payload

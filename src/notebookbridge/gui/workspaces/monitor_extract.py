@@ -428,20 +428,27 @@ class MonitorExtractWorkspace(BaseWorkspace):
                 return
             try:
                 interval = int(wl_interval_field.value or "3600")
+                if interval <= 0:
+                    wl_crud_status.value = "Interval must be greater than zero."
+                    self.update_page()
+                    return
             except ValueError:
                 wl_crud_status.value = "Interval must be an integer."
                 self.update_page()
                 return
-            entry = self.add_watchlist_entry(
-                target_uri=uri,
-                interval_seconds=interval,
-                title=(wl_title_field.value or "").strip(),
-                notebook_name=(wl_notebook_field.value or "default").strip(),
-                source_kind=wl_kind_dropdown.value or "WEB_PAGE",
-                webhook_url=(wl_webhook_url_field.value or "").strip(),
-                webhook_secret=(wl_webhook_secret_field.value or "").strip(),
-            )
-            wl_crud_status.value = f"Registered watchlist entry: {entry['entry_id']}"
+            try:
+                entry = self.add_watchlist_entry(
+                    target_uri=uri,
+                    interval_seconds=interval,
+                    title=(wl_title_field.value or "").strip(),
+                    notebook_name=(wl_notebook_field.value or "default").strip(),
+                    source_kind=wl_kind_dropdown.value or "WEB_PAGE",
+                    webhook_url=(wl_webhook_url_field.value or "").strip(),
+                    webhook_secret=(wl_webhook_secret_field.value or "").strip(),
+                )
+                wl_crud_status.value = f"Registered watchlist entry: {entry['entry_id']}"
+            except Exception as exc:  # noqa: BLE001
+                wl_crud_status.value = f"Failed to register entry: {exc}"
             self.update_page()
 
         def _on_remove_watchlist_entry(_e: Any) -> None:  # noqa: ANN401
@@ -575,8 +582,19 @@ class MonitorExtractWorkspace(BaseWorkspace):
         return entry
 
     def remove_watchlist_entry(self, entry_id: str) -> bool:
-        """Remove a watchlist entry by entry_id."""
-        return self.state.remove_watchlist_entry(entry_id)
+        """Remove a watchlist entry by entry_id and clean up unused webhook endpoints."""
+        wh_url = ""
+        for entry in self.state.watchlist_entries:
+            if entry.get("entry_id") == entry_id:
+                wh_url = str(entry.get("webhook_url", "")).strip()
+                break
+
+        removed = self.state.remove_watchlist_entry(entry_id)
+        if wh_url and not any(
+            str(e.get("webhook_url", "")).strip() == wh_url for e in self.state.watchlist_entries
+        ):
+            self.webhook_hub.remove_endpoint(wh_url)
+        return removed
 
     def _sync_watchlist_repository(self) -> tuple[AtomicWatchlistRepository, list[WatchlistEntry]]:
         watchlist_path = self.state.state_dir / "watchlist.json"
