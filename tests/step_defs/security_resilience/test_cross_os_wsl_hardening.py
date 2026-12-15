@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
-import time
+import threading
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -249,6 +249,7 @@ def when_universal_gui_invoked(context: dict[str, Any]) -> None:
 
     # Simulate run_universal_app(desktop=True) switching to web mode when headless
     with (
+        patch("notebookbridge.gui.universal_app.sys.platform", "linux"),
         patch.dict(os.environ, {"WSL_DISTRO_NAME": "Ubuntu"}, clear=True),
         patch("flet.app.run") as mock_flet_run,
     ):
@@ -370,7 +371,7 @@ def then_verify_process_tree_killed(context: dict[str, Any]) -> None:
             for _ in range(20):
                 try:
                     os.kill(grandchild_pid, 0)
-                    time.sleep(0.05)
+                    threading.Event().wait(0.05)
                 except OSError:
                     terminated = True
                     break

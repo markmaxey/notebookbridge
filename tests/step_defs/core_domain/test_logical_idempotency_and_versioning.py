@@ -1,7 +1,6 @@
 """Step definitions for logical idempotency, versioning, and state URL persistence."""
 
 import json
-import time
 import unicodedata
 from pathlib import Path
 from typing import Any
@@ -136,13 +135,19 @@ def when_load_and_resave_state(context: dict[str, Any]) -> None:
             raise PermissionError(lock_err)
         real_replace(self, target)
 
-    start_time = time.monotonic()
-    with patch.object(Path, "replace", autospec=True, side_effect=mock_replace):
+    recorded_delays: list[float] = []
+    with (
+        patch.object(Path, "replace", autospec=True, side_effect=mock_replace),
+        patch(
+            "notebookbridge.adapters.atomic_json_state.time.sleep",
+            side_effect=recorded_delays.append,
+        ),
+    ):
         repo.save(loaded_state)
-    elapsed = time.monotonic() - start_time
 
     assert call_count == 3
-    assert elapsed <= 0.50
+    assert len(recorded_delays) == 2
+    assert sum(recorded_delays) <= 0.50
 
     context["saved_new_logical_hash"] = new_logical_hash
     context["saved_new_content_hash"] = new_content_hash
@@ -198,7 +203,13 @@ def then_survives_round_trip(context: dict[str, Any]) -> None:
     nfc_text = unicodedata.normalize("NFC", "café")
     assert ContentHash.from_logical_payload(nfd_text) == ContentHash.from_logical_payload(nfc_text)
 
-    # 3+ blank lines collapse outside code fences
+    # Monotonic blank-line collapsing outside code fences (1 == 2 == 3+ blank lines)
+    assert (
+        ContentHash.from_logical_payload("a\n\nb")
+        == ContentHash.from_logical_payload("a\n\n\nb")
+        == ContentHash.from_logical_payload("a\n\n\n\nb")
+    )
+    assert ContentHash.from_logical_payload("a\nb") != ContentHash.from_logical_payload("a\n\nb")
     multi_blank = "line 1\n\n\n\n\nline 2"
     single_blank = "line 1\n\nline 2"
     assert ContentHash.from_logical_payload(multi_blank) == ContentHash.from_logical_payload(
@@ -393,6 +404,48 @@ def then_marks_version_upgrade(context: dict[str, Any]) -> None:
     assert res_older.status == SourceChangeStatus.SUPERSEDED_OLDER
     assert res_older.superseded_entry is not None
     assert res_older.superseded_entry.source_id == "Architecture_Spec_v2.md"
+
+    # Extensionless dotted semver titles must preserve numeric minor/patch suffixes
+    v1_1 = parse_document_version("Architecture Spec v1.1")
+    v1_2 = parse_document_version("Architecture Spec v1.2")
+    assert v1_1 is not None
+    assert v1_2 is not None
+    assert v1_1.doc_family == v1_2.doc_family == "architecture_spec"
+    assert v1_2.version_key > v1_1.version_key
+
+    v1_2_3 = parse_document_version("Spec v1.2.3")
+    v1_2_4 = parse_document_version("Spec v1.2.4")
+    assert v1_2_3 is not None
+    assert v1_2_4 is not None
+    assert v1_2_3.doc_family == v1_2_4.doc_family == "spec"
+    assert v1_2_4.version_key > v1_2_3.version_key
+
+    service = DeduplicationService()
+    semver_state = IngestionState()
+    semver_state.register_source(
+        source_id="Architecture Spec v1.1",
+        content_hash=ContentHash.from_payload("spec v1.1"),
+        notebooklm_id="remote-v1-1",
+    )
+    upgrade_res = service.classify_change_detailed(
+        SourceDocument(id="Architecture Spec v1.2", title="Architecture Spec v1.2", content="v1.2"),
+        semver_state,
+    )
+    assert upgrade_res.status == SourceChangeStatus.VERSION_UPGRADE
+    assert upgrade_res.superseded_entry is not None
+    assert upgrade_res.superseded_entry.source_id == "Architecture Spec v1.1"
+
+    semver_state_newer = IngestionState()
+    semver_state_newer.register_source(
+        source_id="Architecture Spec v1.2",
+        content_hash=ContentHash.from_payload("spec v1.2"),
+        notebooklm_id="remote-v1-2",
+    )
+    older_semver_res = service.classify_change_detailed(
+        SourceDocument(id="Architecture Spec v1.1", title="Architecture Spec v1.1", content="v1.1"),
+        semver_state_newer,
+    )
+    assert older_semver_res.status == SourceChangeStatus.SUPERSEDED_OLDER
 
 
 # --- Scenario 4: Periodic Report Exemption ---

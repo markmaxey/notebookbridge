@@ -14,13 +14,12 @@ EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 HASH_HEX_REGEX = re.compile(r"^[0-9a-f]{64}$")
 
 
-MIN_BLANK_LINES_COLLAPSE = 3
 FENCE_START_REGEX = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})(.*)$")
 
 
 def _flush_blank_lines(result: list[str], count: int) -> None:
     if count > 0:
-        result.extend([""] * (1 if count >= MIN_BLANK_LINES_COLLAPSE else count))
+        result.append("")
 
 
 def _parse_fence_start(line: str) -> tuple[str, int] | None:
@@ -206,6 +205,7 @@ _COPY_MARKER_RE = re.compile(r"(?:^|[\s_.-])?\((\d+)\)$")
 _VERSION_MARKER_RE = re.compile(r"(?:^|[\s_.-])v(\d+(?:\.\d+)*)$", re.IGNORECASE)
 _REV_MARKER_RE = re.compile(r"(?:^|[\s_.-])(?:rev[-_.]?|r)(\d+(?:\.\d+)*)$", re.IGNORECASE)
 _DRAFT_MARKER_RE = re.compile(r"(?:^|[\s_.-])draft[-_.]?(\d+(?:\.\d+)*)$", re.IGNORECASE)
+_FILE_EXT_RE = re.compile(r"\.[A-Za-z][A-Za-z0-9]{0,7}$")
 
 
 def _pad_semver_parts(raw_parts: str) -> tuple[int, ...]:
@@ -257,7 +257,10 @@ def parse_document_version(title_or_id: str) -> DocumentVersionInfo | None:
     clean = title_or_id.split("?", 1)[0].split("#", 1)[0].strip()
     norm = clean.replace("\\", "/")
     file_name = PurePosixPath(norm).name or norm
-    stem = PurePosixPath(file_name).stem if "." in file_name else file_name
+    if _FILE_EXT_RE.search(file_name) and not _VERSION_MARKER_RE.search(file_name):
+        stem = _FILE_EXT_RE.sub("", file_name)
+    else:
+        stem = file_name
     extracted = _extract_version_marker(stem.strip())
     if extracted is None:
         return None

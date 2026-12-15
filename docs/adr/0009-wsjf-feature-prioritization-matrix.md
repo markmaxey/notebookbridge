@@ -76,4 +76,4 @@ Work is prioritized by **Prerequisite Dependency Capabilities** then **WSJF** ($
   - `Scenario: Generating OS-native schedules on Windows schtasks, macOS launchd, and WSL`
 
 ## Status
-Accepted Stage A Intake (Capabilities `30`–`31` registered; pending Stage B Pre-Mortem, Stage C EGM/Goldfish review, `smart-docs`, and Docs-Only PR `docs/cap30-cap31-review`).
+Capability `30` **Done** (`v3.6.0`); Capability `31` **Planned** (`v3.7.0`).

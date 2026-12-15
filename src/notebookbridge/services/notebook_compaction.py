@@ -364,12 +364,15 @@ class SingleNotebookCompactionEngine:
         added_or_updated: Sequence[SourceDocument],
         removed_source_ids: Sequence[str],
         obsolete_remote_ids: Sequence[str],
+        notebook_name: str = "",
     ) -> tuple[dict[str, SourceDocument], list[str], set[str], MutationMetrics]:
         working_sources: dict[str, SourceDocument] = {
             (doc.id or doc.source_id): doc for doc in base_sources
         }
         obsolete_ids: list[str] = list(obsolete_remote_ids)
         superseded_keys: set[str] = set()
+        state = self.state_repository.load() if self.state_repository else None
+        dedup = DeduplicationService()
 
         added_count = 0
         updated_count = 0
@@ -386,14 +389,14 @@ class SingleNotebookCompactionEngine:
                 if normalize_source_id_key(k) == norm_key:
                     target_key = k
                     break
+            existed_in_working = target_key is not None
             if target_key is not None:
                 del working_sources[target_key]
-            deleted_count += 1
-            if self.state_repository:
-                state = self.state_repository.load()
-                entry = state.get_entry(rem_id)
-                if entry and entry.notebooklm_id:
-                    obsolete_ids.append(entry.notebooklm_id)
+            entry = state.get_entry(rem_id) if state is not None else None
+            if entry and entry.notebooklm_id and entry.notebooklm_id not in obsolete_ids:
+                obsolete_ids.append(entry.notebooklm_id)
+            if existed_in_working or entry is not None:
+                deleted_count += 1
 
         # Handle additions / updates
         for doc in added_or_updated:
@@ -407,35 +410,40 @@ class SingleNotebookCompactionEngine:
                     direct_match_key = k
                     break
 
-            if direct_match_key is not None:
-                working_sources[direct_match_key] = doc
-                updated_count += 1
-                if self.state_repository:
-                    state = self.state_repository.load()
-                    entry = state.get_entry(direct_match_key)
-                    if entry and entry.notebooklm_id:
-                        obsolete_ids.append(entry.notebooklm_id)
-                continue
-
             matched_superseded_key: str | None = None
-            if self.state_repository:
-                state = self.state_repository.load()
-                dedup = DeduplicationService()
+            if state is not None:
                 result = dedup.classify_change_detailed(doc, state)
+                if result.status == SourceChangeStatus.UNCHANGED:
+                    unchanged_skipped_count += 1
+                    continue
+                if result.status == SourceChangeStatus.SUPERSEDED_OLDER:
+                    superseded_skipped_count += 1
+                    continue
                 if (
                     result.status
                     in (SourceChangeStatus.VERSION_UPGRADE, SourceChangeStatus.MODIFIED)
                     and result.superseded_entry
                 ):
                     matched_superseded_key = result.superseded_entry.source_id
-                    if result.superseded_entry.notebooklm_id:
+                    if (
+                        result.superseded_entry.notebooklm_id
+                        and result.superseded_entry.notebooklm_id not in obsolete_ids
+                    ):
                         obsolete_ids.append(result.superseded_entry.notebooklm_id)
-                elif result.status == SourceChangeStatus.UNCHANGED:
-                    unchanged_skipped_count += 1
-                    continue
-                elif result.status == SourceChangeStatus.SUPERSEDED_OLDER:
-                    superseded_skipped_count += 1
-                    continue
+            elif direct_match_key is not None and ContentHash.from_logical_payload(
+                doc.content
+            ) == ContentHash.from_logical_payload(working_sources[direct_match_key].content):
+                unchanged_skipped_count += 1
+                continue
+
+            if direct_match_key is not None:
+                working_sources[direct_match_key] = doc
+                updated_count += 1
+                if state is not None:
+                    entry = state.get_entry(direct_match_key)
+                    if entry and entry.notebooklm_id and entry.notebooklm_id not in obsolete_ids:
+                        obsolete_ids.append(entry.notebooklm_id)
+                continue
 
             if not matched_superseded_key:
                 new_ver = parse_document_version(doc.title or doc_id) or parse_document_version(
@@ -465,8 +473,7 @@ class SingleNotebookCompactionEngine:
 
             if matched_superseded_key is not None:
                 superseded_keys.add(matched_superseded_key)
-                if self.state_repository:
-                    state = self.state_repository.load()
+                if state is not None:
                     entry = state.get_entry(matched_superseded_key)
                     if entry and entry.notebooklm_id and entry.notebooklm_id not in obsolete_ids:
                         obsolete_ids.append(entry.notebooklm_id)
@@ -480,6 +487,18 @@ class SingleNotebookCompactionEngine:
             else:
                 working_sources[doc_id] = doc
                 added_count += 1
+
+        if state is not None and (added_count > 0 or updated_count > 0 or deleted_count > 0):
+            for base_doc in base_sources:
+                base_id = base_doc.id or base_doc.source_id
+                base_entry = state.get_entry(base_id)
+                if (
+                    base_entry
+                    and base_entry.notebooklm_id
+                    and base_entry.notebooklm_id != notebook_name
+                    and base_entry.notebooklm_id not in obsolete_ids
+                ):
+                    obsolete_ids.append(base_entry.notebooklm_id)
 
         metrics = MutationMetrics(
             added_count=added_count,
@@ -600,6 +619,7 @@ class SingleNotebookCompactionEngine:
             added_or_updated=added_or_updated,
             removed_source_ids=removed_source_ids,
             obsolete_remote_ids=obsolete_remote_ids,
+            notebook_name=notebook_name,
         )
 
         effective_max_words = max_words or self.consolidation_service.default_max_words
@@ -617,6 +637,27 @@ class SingleNotebookCompactionEngine:
         ]
         original_word_count = sum(m.word_count for m in before_source_metrics)
         original_source_count = len(before_source_metrics)
+
+        if (
+            mutation_metrics.added_count == 0
+            and mutation_metrics.updated_count == 0
+            and mutation_metrics.deleted_count == 0
+        ):
+            return CompactionResult(
+                notebook_name=notebook_name,
+                original_word_count=original_word_count,
+                compacted_word_count=original_word_count,
+                word_count_savings=0,
+                original_source_count=original_source_count,
+                compacted_bundle_count=len(base_sources),
+                bundle_count_reduction=0,
+                changes_needed=False,
+                is_optimal=True,
+                remote_synced=False,
+                state_updated=False,
+                before_source_metrics=before_source_metrics,
+                mutation_metrics=mutation_metrics,
+            )
 
         # Clean boilerplate and deduplicate active working set
         active_docs = list(working_sources.values())

@@ -235,6 +235,35 @@ def then_added_source_compacted_with_metrics(scenario_context: dict[str, Any]) -
     assert "Before Sources:" in summary
     assert "After Bundles:" in summary
 
+    # 6. Pre-existing remote ID of re-packed base_sources is pruned in Phase 2
+    provider = scenario_context["target_provider"]
+    deleted_remote_ids = [rem_id for _nb_id, rem_id in provider.deleted_sources]
+    assert "remote_bundle_existing" in deleted_remote_ids
+
+    # 7. Re-ingesting a tracked source with whitespace/CRLF drift short-circuits as no-op
+    engine: SingleNotebookCompactionEngine = scenario_context["engine"]
+    uploads_before = len(provider.uploaded_docs)
+    deletes_before = len(provider.deleted_sources)
+    drifted_doc = SourceDocument(
+        id="doc_new",
+        title="New Source Doc",
+        content=scenario_context["new_doc"].content.replace("\n", "\r\n").replace(" ", "  ")
+        + "   ",
+    )
+    noop_result = engine.apply_source_mutations(
+        notebook_name=scenario_context["notebook_name"],
+        added_or_updated=[drifted_doc],
+        target_provider=provider,
+        archive_dir=scenario_context["archive_dir"],
+        max_words=1000,
+    )
+    assert noop_result.mutation_metrics.unchanged_skipped_count == 1
+    assert noop_result.changes_needed is False
+    assert noop_result.is_optimal is True
+    assert noop_result.remote_synced is False
+    assert len(provider.uploaded_docs) == uploads_before
+    assert len(provider.deleted_sources) == deletes_before
+
 
 # -----------------------------------------------------------------------------
 # Scenario 2
@@ -358,11 +387,29 @@ def then_remaining_sources_recompacted(scenario_context: dict[str, Any]) -> None
     assert len(result.before_source_metrics) >= 3
     assert len(result.after_bundle_metrics) >= 1
 
-    # Uploads Phase 1 and deletes obsolete remote IDs in Phase 2
+    # Uploads Phase 1 and deletes obsolete remote IDs (including re-packed base_sources) in Phase 2
     assert len(provider.uploaded_docs) >= 1
     deleted_remote_ids = [rem_id for _nb_id, rem_id in provider.deleted_sources]
     assert "remote_doc_deleted" in deleted_remote_ids
     assert "remote_doc_v1" in deleted_remote_ids
+    assert "remote_doc_keep" in deleted_remote_ids
+
+    # Removing a nonexistent source ID does not increment deleted_count and short-circuits
+    engine: SingleNotebookCompactionEngine = scenario_context["engine"]
+    uploads_before = len(provider.uploaded_docs)
+    deletes_before = len(provider.deleted_sources)
+    missing_rem_res = engine.apply_source_mutations(
+        notebook_name=scenario_context["notebook_name"],
+        removed_source_ids=["nonexistent_source_id"],
+        target_provider=provider,
+        archive_dir=scenario_context["archive_dir"],
+        max_words=2000,
+    )
+    assert missing_rem_res.mutation_metrics.deleted_count == 0
+    assert missing_rem_res.changes_needed is False
+    assert missing_rem_res.is_optimal is True
+    assert len(provider.uploaded_docs) == uploads_before
+    assert len(provider.deleted_sources) == deletes_before
 
     # Check state persistence including URL and logical_hash on active documents
     saved_state = state_repo.load()
