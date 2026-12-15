@@ -39,6 +39,9 @@ fi
 echo "=== 8. Verifying Release Assets Probe (Mock Mode) ==="
 uv run python scripts/verify_published_packages.py --mock
 
+echo "=== 8.5. Measuring Codebase Logical Lines of Code (LLOC Telemetry) ==="
+uv run python scripts/measure_lloc.py
+
 if [ "$RUN_LIVE" = true ]; then
     echo "=== 9. Running Opt-In Zero-PII Live Acceptance & Canary Probes ==="
     NOTEBOOKLM_LIVE_TEST=true NOTEBOOKLM_LIVE_SMOKE=true NOTEBOOKLM_LIVE_MULTI_SOURCE=true NOTEBOOKLM_CHECK_PUBLISHED=true uv run pytest tests/step_defs/e2e/test_live_acceptance.py tests/e2e/smoke/test_notebooklm_live_probe.py tests/e2e/smoke/test_published_packages_probe.py -v --no-cov

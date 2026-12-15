@@ -7,6 +7,7 @@ flowchart LR
     Val["validate_all.sh"] --> Sync["sync_version.py"]
     Val --> Docs["verify_docs_integrity.py"]
     Val --> Rel["verify_published_packages.py"]
+    Val --> LLOC["measure_lloc.py"]
     Build["build_packages.sh"] --> Pkg["packaging/README.md"]
 ```
 
@@ -17,6 +18,7 @@ flowchart LR
 | [__init__.py](__init__.py) | Package marker enabling typed imports in verification tests |
 | [build_packages.sh](build_packages.sh) | Builds `.whl`, `.deb`, `.rpm`, and binary release artifacts |
 | [ci_probe_verify.py](ci_probe_verify.py) | Executes automated DOM selector drift checks for nightly canary workflows |
+| [measure_lloc.py](measure_lloc.py) | Calculates Python logical lines of code (LLOC) telemetry and syncs docs |
 | [setup_test_config.py](setup_test_config.py) | Generates zero-PII `.env.test` templates and verifies `.gitignore` exclusions |
 | [sync_version.py](sync_version.py) | Audits SemVer 2.0.0 synchronization, changelog completeness, and active doc links |
 | [validate_all.sh](validate_all.sh) | Master local pre-commit validation gate (`uv`, `ruff`, `ty`, `pytest`, security, docs) |
