@@ -26,12 +26,22 @@ classDiagram
 
     class SourceCapacityMetric {
         +source_id: str
-        +doc_title: str
+        +title: str
         +word_count: int
         +byte_size: int
         +capacity_limit_words: int
         +capacity_used_pct: float
         +remaining_capacity_words: int
+        +from_document() SourceCapacityMetric
+    }
+
+    class MutationMetrics {
+        +added_count: int
+        +updated_count: int
+        +deleted_count: int
+        +unchanged_skipped_count: int
+        +superseded_skipped_count: int
+        +unextractable_preserved_count: int
     }
 
     class ContextMetadata {
@@ -245,7 +255,9 @@ erDiagram
     STATE_ENTRY {
         string source_id PK "Unique identifier of input source document"
         string content_hash "SHA-256 hex string (64 characters)"
+        string logical_hash "Logical whitespace/NFC-normalized SHA-256 hash"
         string notebooklm_id "Remote Target assigned source identifier"
+        string url "Canonical source URL metadata (TD-022)"
         string last_synced_at "ISO-8601 UTC timestamp"
     }
 

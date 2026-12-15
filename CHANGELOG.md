@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Table of Contents
 
+- [[3.6.0] - 2026-12-14](#360---2026-12-14)
 - [[3.5.0] - 2026-12-14](#350---2026-12-14)
 - [[3.4.1] - 2026-12-14](#341---2026-12-14)
 - [[3.4.0] - 2026-12-13](#340---2026-12-13)
@@ -33,6 +34,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [[1.0.0] - 2026-12-09](#100---2026-12-09)
 
 ---
+
+## [3.6.0] - 2026-12-14
+
+### Added
+- **Logical Idempotency, Versioned Replacement & `StateEntry.url` Persistence (Feature 30.1 / TD-022)**:
+  - Added `ContentHash.from_logical_payload()` performing NFC normalization, `CRLF -> LF`, case preservation, and Markdown code-fence-safe whitespace normalization.
+  - Added `normalize_source_id_key()`, `StateEntry.logical_hash`, `StateEntry.url` round-trip persistence with legacy backfill, and Windows `PermissionError` retry on atomic `state.json` writes.
+  - Added `is_periodic_report()`, `DocumentVersionInfo`, `parse_document_version()`, and scoped `DeduplicationService.classify_change_detailed()` (`VERSION_UPGRADE`, `SUPERSEDED_OLDER`, and strict annual/quarterly/monthly/weekly/daily report exemption).
+- **Mutation-Triggered Source Compaction & Capacity Re-Packing (Feature 30.2)**:
+  - Added `SourceCapacityMetric`, `MutationMetrics`, `CompactionResult.format_metrics_summary()`, and `SingleNotebookCompactionEngine.apply_source_mutations()` with under-capacity bundle re-packing and two-phase backup -> upload -> prune safety.
+- **Cross-Platform, WSL & Windows Resilience Hardening (Feature 30.3)**:
+  - Added OS-native Playwright profile directory resolution with legacy fallback and WSL `/mnt/*` lock guard (`resolve_default_playwright_profile_dir`, `validate_wsl_profile_path`).
+  - Added automatic WSL/headless `--web` GUI fallback (`should_fallback_to_web_gui`), POSIX/Windows child process-tree termination in `SubprocessGuard`, and Windows [Tesseract](https://github.com/tesseract-ocr/tesseract) path discovery (`resolve_windows_tesseract_cmd`).
+
+### Fixed
+- **Extractor, Zero-PII Wizard & `TrayScheduler` Hardening (Feature 30.4 / TD-001, TD-002, TD-003, TD-021)**:
+  - Added [BeautifulSoup](https://www.crummy.com/software/BeautifulSoup/) plain-text fallback when HTML markdown cleaning returns empty (`TD-001`), prevented DOCX body paragraphs from setting `first_heading` (`TD-002`), explicitly scrubbed `secondary_email` in `SetupWizardController.generate_zero_pii_config()` (`TD-003`), and refactored `TrayScheduler._run_loop` to condition-based `threading.Event.wait` (`TD-021`).
 
 ## [3.5.0] - 2026-12-14
 

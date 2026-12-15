@@ -20,10 +20,10 @@ Feature: 26.2a Packaging, CI Workflow, Documentation, CLI Init, and Version Sync
     When executing verify_published_assets in mock mode for tag "v3.0.0"
     Then it should return status "ok" for tag "v3.0.0" with non-empty assets and ghcr_container info
 
-  Scenario: Package version is synchronized to 3.5.0
+  Scenario: Package version is synchronized to 3.6.0
     Given the installed notebookbridge package module
     When inspecting notebookbridge.__version__
-    Then it should match the synchronized version "3.5.0"
+    Then it should match the synchronized version "3.6.0"
 
   Scenario: Package main entrypoint prints CLI usage help and exits cleanly
     Given the notebookbridge package main entrypoint

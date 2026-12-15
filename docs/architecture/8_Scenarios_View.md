@@ -60,8 +60,8 @@ flowchart TB
         F261B["26.1 Default Gateways & REMOTE_SERVER"]
         F272["27.2 Diff Analyzer & Delta Packaging"]
         F273["27.3 NLM Summarization & Alerts"]
-        F301["30.1 Logical Hash, Versioning & url [Planned]"]
-        F302["30.2 Mutation Compaction [Planned]"]
+        F301["30.1 Logical Hash, Versioning & url"]
+        F302["30.2 Mutation Compaction"]
         F311["31.1 Live NotebookLM List & Merge [Planned]"]
     end
 
@@ -103,8 +103,8 @@ flowchart TB
         F292["29.2 9-Domain Gherkin & Drift Guard"]
         F293["29.3 Traceability Atlas"]
         F294["29.4 Docs-Only PR Review Gate"]
-        F303["30.3 Cross-OS & WSL Hardening [Planned]"]
-        F304["30.4 TD-001/002/003/021 Fixes [Planned]"]
+        F303["30.3 Cross-OS & WSL Hardening"]
+        F304["30.4 TD-001/002/003/021 Fixes"]
         F312["31.2 CLI-GUI Parity & Quick Ingest [Planned]"]
         F313["31.3 User-First Docs & LLOC [Planned]"]
     end
