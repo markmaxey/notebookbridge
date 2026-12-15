@@ -164,14 +164,10 @@ class TrayScheduler:
                         self._is_syncing = False
                     self._exec_lock.release()
 
+            self._wake_event.clear()
             if self._stop_event.is_set():
                 break
-
-            self._wake_event.clear()
-            if self._pause_event.is_set():
-                self._wake_event.wait(timeout=self.interval_seconds)
-            else:
-                self._wake_event.wait(timeout=self.interval_seconds)
+            self._wake_event.wait(timeout=self.interval_seconds)
 
 
 class SystemTrayAdapter:

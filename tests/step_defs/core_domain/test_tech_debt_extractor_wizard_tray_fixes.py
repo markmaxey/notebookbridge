@@ -13,15 +13,10 @@ from pytest_bdd import given, scenario, then, when
 from notebookbridge.adapters.tray_scheduler import TrayScheduler
 from notebookbridge.extractors import parsers as parsers_mod
 from notebookbridge.extractors.parsers import (
-    DocxParser,
+    DOCXParserStrategy,
     HTMLParserStrategy,
 )
 from notebookbridge.gui.wizard import SetupWizardController
-
-try:
-    from notebookbridge.extractors.parsers import DOCXParserStrategy
-except ImportError:
-    DOCXParserStrategy = DocxParser
 
 FEATURE_FILE = "../../features/core_domain/tech_debt_extractor_wizard_tray_fixes.feature"
 
