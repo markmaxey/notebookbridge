@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Table of Contents
 
+- [[3.7.1] - 2026-12-15](#371---2026-12-15)
 - [[3.7.0] - 2026-12-15](#370---2026-12-15)
 - [[3.6.0] - 2026-12-14](#360---2026-12-14)
 - [[3.5.0] - 2026-12-14](#350---2026-12-14)
@@ -35,6 +36,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [[1.0.0] - 2026-12-09](#100---2026-12-09)
 
 ---
+
+## [3.7.1] - 2026-12-15
+
+### Fixed
+- **PyInstaller Standalone Executable Flet Icon Data & Desktop Fallback (Issue #5 / PR #6)**:
+  - Bundled `collect_data_files("flet")` (`flet/controls/material/icons.json`, `cupertino_icons.json`) alongside `flet_web` in [packaging/notebookbridge.spec](packaging/notebookbridge.spec) and `DEFAULT_SPEC_CONTENT` in [src/notebookbridge/utils/packaging.py](src/notebookbridge/utils/packaging.py).
+  - Updated `run_universal_app()` in [src/notebookbridge/gui/universal_app.py](src/notebookbridge/gui/universal_app.py) to fall back to `ft.AppView.WEB_BROWSER` when `flet_desktop` is not installed (unless `force_desktop=True`).
+  - Added `notebookbridge gui --smoke-check` in [src/notebookbridge/cli/__init__.py](src/notebookbridge/cli/__init__.py) and wired `./dist/notebookbridge gui --smoke-check` / `./dist/notebookbridge.exe gui --smoke-check` into [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
+
+### Documentation
+- **GitHub Issues & PR Comment Loop Alignment (PR #7)**:
+  - Updated [AGENTS.md](AGENTS.md), [docs/agents/README.md](docs/agents/README.md), [docs/agents/issue-tracker.md](docs/agents/issue-tracker.md), and [docs/agents/triage-labels.md](docs/agents/triage-labels.md) to reflect GitHub Issues as the canonical external issue tracker and document `awaiting-verification` and `github-pr-issue-loop` workflows.
 
 ## [3.7.0] - 2026-12-15
 
