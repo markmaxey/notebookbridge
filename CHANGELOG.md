@@ -40,7 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **Live NotebookLM Workspace Discovery, Single-Target Compaction & Merge Guard (Feature 31.1)**:
-  - Extended `NotebookLMGateway` and `TargetProvider` protocols plus `PlaywrightNotebookLMGateway`, `NotebookLMTargetProvider`, `AnythingLLMTargetProvider`, `LocalRAGTargetProvider`, and `ObsidianTargetProvider` with `list_notebooks()`, `list_sources()`, and `delete_source()`.
+  - Extended `NotebookLMGateway` and `TargetProvider` protocols plus `PlaywrightNotebookLMGateway`, `NotebookLMTargetProvider`, `AnythingLLMProvider`, `LocalRAGProvider`, and `ObsidianTargetProvider` with `list_notebooks()`, `list_sources()`, and `delete_source()`.
   - Added `SingleNotebookCompactionEngine.compact_live_notebook()`, `validate_merge_destination_name()`, and live GUI inventory, unextractable media/PDF preservation, merge collision guard/overwrite override, and `notebookbridge consolidate --compact` before/after capacity metrics.
 - **CLI-to-GUI Parity, Shared `active_notebook`, Quick Ingest & 1-Click Re-Auth (Feature 31.2)**:
   - Added GUI controls for JSON `--source-file` payload import (`ProcessTargetsWorkspace.load_source_json_payload`), watchlist CRUD with in-memory webhook configuration (`GuiWorkspaceState.register_watchlist_entry`, `remove_watchlist_entry`), manual `state.json` upsert (`GuiWorkspaceState.upsert_state_entry`), and `auth` timeout/headless/profile controls (`StateDiagnosticsWorkspace`).

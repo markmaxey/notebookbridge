@@ -139,7 +139,7 @@ uv run notebookbridge watch --list
 # Run an immediate monitoring cycle and generate What's New summaries
 uv run notebookbridge watch --run-once --summarize
 
-# Install an operating system background sync schedule (systemd / cron / launchd)
+# Install an operating system background sync schedule (crontab / launchd / schtasks)
 uv run notebookbridge watch --install-schedule --schedule-frequency daily
 
 # Check status of the background OS schedule

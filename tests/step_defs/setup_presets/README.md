@@ -10,6 +10,7 @@ First-run setup wizard, HelpLinker, storage configuration, bookmarks, presets, v
 | [test_bookmark_wizard.py](test_bookmark_wizard.py) | [bookmark_wizard.feature](../../features/setup_presets/bookmark_wizard.feature) |
 | [test_config_overrides_manager.py](test_config_overrides_manager.py) | [config_overrides_manager.feature](../../features/setup_presets/config_overrides_manager.feature) |
 | [test_gui_6workspace_web_dashboard.py](test_gui_6workspace_web_dashboard.py) | [gui_6workspace_web_dashboard.feature](../../features/setup_presets/gui_6workspace_web_dashboard.feature) |
+| [test_gui_cli_parity_and_quick_ingest.py](test_gui_cli_parity_and_quick_ingest.py) | [gui_cli_parity_and_quick_ingest.feature](../../features/setup_presets/gui_cli_parity_and_quick_ingest.feature) |
 | [test_gui_help_linker.py](test_gui_help_linker.py) | [gui_help_linker.feature](../../features/setup_presets/gui_help_linker.feature) |
 | [test_gui_setup_presets_vault.py](test_gui_setup_presets_vault.py) | [gui_setup_presets_vault.feature](../../features/setup_presets/gui_setup_presets_vault.feature) |
 | [test_gui_state_pipeline.py](test_gui_state_pipeline.py) | [gui_state_pipeline.feature](../../features/setup_presets/gui_state_pipeline.feature) |
