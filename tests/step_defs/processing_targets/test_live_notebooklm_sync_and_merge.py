@@ -440,6 +440,19 @@ def given_live_notebook_selected(tmp_path: Path) -> dict[str, Any]:
     assert ws.selected_notebook_id == "nb-alpha"
     assert ws.compaction_notebook_title == "Alpha Project"
 
+    # Test Finding 3: Editing target notebook title manually clears selected_notebook_id
+    assert ws._target_notebook_field is not None  # noqa: SLF001
+    title_event = MagicMock()
+    title_event.control.value = "Custom Manual Title"
+    ws._target_notebook_field.on_change(title_event)  # noqa: SLF001
+    assert ws.selected_notebook_id is None
+    assert ws.compaction_notebook_title == "Custom Manual Title"
+
+    # Re-select "nb-alpha"
+    ws.select_live_notebook("nb-alpha")
+    assert ws.selected_notebook_id == "nb-alpha"
+    assert ws.compaction_notebook_title == "Alpha Project"
+
     return {
         "tmp_path": tmp_path,
         "mock_provider": mock_provider,
@@ -467,11 +480,12 @@ def when_user_triggers_compaction_on_notebook(sync_context: dict[str, Any]) -> N
         new_sources=[new_doc],
         max_words=500_000,
         archive_dir=tmp_path / "backups",
+        removed_source_ids=["src-1"],
     )
     sync_context["compaction_result"] = result
 
     # GUI compaction trigger
-    ws.sync_or_compact_selected_notebook(new_sources=[new_doc])
+    ws.sync_or_compact_selected_notebook(new_sources=[new_doc], removed_source_ids=["src-1"])
     sync_context["gui_compaction_result"] = ws.last_compaction_result
 
     # CLI consolidate with --compact
@@ -499,6 +513,25 @@ def when_user_triggers_compaction_on_notebook(sync_context: dict[str, Any]) -> N
     assert exit_code == 0
     sync_context["cli_stdout"] = buf.getvalue()
 
+    # Standard CLI consolidate without --compact
+    buf_std = io.StringIO()
+    old_stdout = sys.stdout
+    try:
+        sys.stdout = buf_std
+        exit_code_std = main(
+            [
+                "consolidate",
+                "--source-file",
+                str(cli_doc_file),
+                "--notebook-name",
+                "Alpha Project",
+            ]
+        )
+    finally:
+        sys.stdout = old_stdout
+    assert exit_code_std == 0
+    sync_context["cli_stdout_std"] = buf_std.getvalue()
+
 
 @then(
     "existing extractable sources and new sources are compacted and synced to that target notebook "
@@ -507,14 +540,20 @@ def when_user_triggers_compaction_on_notebook(sync_context: dict[str, Any]) -> N
 )
 def then_compacted_and_synced_with_metrics(sync_context: dict[str, Any]) -> None:
     result = sync_context["compaction_result"]
+    mock_provider = sync_context["mock_provider"]
     ws: ProcessTargetsWorkspace = sync_context["ws"]
     cli_out: str = sync_context["cli_stdout"]
+    cli_out_std: str = sync_context["cli_stdout_std"]
 
     assert result.original_word_count > 0
     assert result.compacted_word_count > 0
     assert result.mutation_metrics.added_count == 1
+    assert result.mutation_metrics.deleted_count == 1
     assert result.remote_synced is True
     assert result.deleted_remote_ids == ["src-1"]
+
+    # Verify upload_document targeted "nb-alpha"
+    assert mock_provider.upload_document.call_args[0][0] == "nb-alpha"
 
     assert len(result.before_source_metrics) >= 1
     for m in result.before_source_metrics:
@@ -539,12 +578,19 @@ def then_compacted_and_synced_with_metrics(sync_context: dict[str, Any]) -> None
     assert "Mutations: added=1" in gui_status
     assert "capacity used:" in gui_status
 
-    # CLI metrics verification
+    # CLI --compact metrics verification
     assert "Notebook: Alpha Project" in cli_out
     assert "Original Words:" in cli_out
     assert "Compacted Words:" in cli_out
     assert "Mutations: added=1" in cli_out
     assert "capacity used:" in cli_out
+
+    # Standard CLI consolidate metrics verification
+    assert "Notebook: Alpha Project" in cli_out_std
+    assert "Original Words:" in cli_out_std
+    assert "Compacted Words:" in cli_out_std
+    assert "Mutations: added=1" in cli_out_std
+    assert "capacity used:" in cli_out_std
 
 
 # --- Scenario 3: Merging multiple selected notebooks with compaction into a unique new notebook ---
@@ -611,34 +657,38 @@ def when_user_merges_notebooks(sync_context: dict[str, Any]) -> None:
     mock_provider = sync_context["mock_provider"]
 
     dest_name = "Merged Study"
-    collision_valid, collision_suggestion = validate_merge_destination_name(
-        dest_name="Alpha Project",
-        selected_source_titles=["Alpha Project", "Beta Research"],
-        existing_titles=["Alpha Project", "Beta Research"],
+
+    # Direct validation function contract check
+    val_res, val_sug = validate_merge_destination_name(
+        "Alpha Project", ["Alpha Project"], ["Alpha Project"], allow_overwrite=False
+    )
+    assert val_res is False
+    assert val_sug.startswith("Alpha Project (Merged ")
+
+    # 1. Direct GUI collision rejection check
+    blocked_res = ws.merge_selected_notebooks(
+        dest_notebook_title="Alpha Project",
         allow_overwrite=False,
     )
-    collision_overwrite, _ = validate_merge_destination_name(
-        dest_name="Alpha Project",
-        selected_source_titles=["Alpha Project", "Beta Research"],
-        existing_titles=["Alpha Project", "Beta Research"],
+    assert blocked_res is None
+    assert "Destination collision" in ws.merge_status
+    assert "Alpha Project (Merged " in ws.merge_status
+
+    # 2. Direct GUI collision overwrite override check
+    overwrite_res = ws.merge_selected_notebooks(
+        dest_notebook_title="Alpha Project",
         allow_overwrite=True,
     )
-    valid_name, valid_suggestion = validate_merge_destination_name(
-        dest_name=dest_name,
-        selected_source_titles=["Alpha Project", "Beta Research"],
-        existing_titles=["Alpha Project", "Beta Research"],
-        allow_overwrite=False,
-    )
+    assert overwrite_res is not None
+    assert overwrite_res.target_notebook_name == "Alpha Project"
 
-    merge_res = ws.merge_selected_notebooks(dest_notebook_title=dest_name)
+    # 3. Successful merge to unique new destination
+    valid_res = ws.merge_selected_notebooks(dest_notebook_title=dest_name)
+    assert valid_res is not None
+
     sync_context.update(
         {
-            "collision_valid": collision_valid,
-            "collision_suggestion": collision_suggestion,
-            "collision_overwrite": collision_overwrite,
-            "valid_name": valid_name,
-            "valid_suggestion": valid_suggestion,
-            "merge_res": merge_res,
+            "merge_res": valid_res,
             "mock_provider": mock_provider,
         }
     )
@@ -649,12 +699,6 @@ def when_user_merges_notebooks(sync_context: dict[str, Any]) -> None:
     "intact and name collisions are guarded"
 )
 def then_extractable_sources_compacted_source_intact(sync_context: dict[str, Any]) -> None:
-    assert sync_context["collision_valid"] is False
-    assert sync_context["collision_suggestion"].startswith("Alpha Project (Merged ")
-    assert sync_context["collision_overwrite"] is True
-    assert sync_context["valid_name"] is True
-    assert sync_context["valid_suggestion"] == "Merged Study"
-
     merge_res = sync_context["merge_res"]
     assert merge_res is not None
     assert merge_res.target_notebook_name == "Merged Study"
@@ -663,6 +707,7 @@ def then_extractable_sources_compacted_source_intact(sync_context: dict[str, Any
     # Source notebooks stay intact: delete_source was NEVER called for either source notebook
     mock_provider = sync_context["mock_provider"]
     assert mock_provider.delete_source.call_count == 0
+    assert mock_provider.upload_document.called
 
 
 # --- Scenario 4: Preserving unextractable remote sources untouched during live compaction ---
@@ -731,7 +776,12 @@ def then_unextractable_preserved_and_reported(sync_context: dict[str, Any]) -> N
     mock_provider = sync_context["mock_provider"]
     tmp_path: Path = sync_context["tmp_path"]
 
-    # 1. Assert unextractable source was preserved untouched remotely (never deleted)
+    # 1. Non-vacuous verification: remote synced and extractable sources were pruned
+    assert res.remote_synced is True
+    assert mock_provider.delete_source.call_count == 2
+    assert set(res.deleted_remote_ids) == {"txt-1", "txt-2"}
+    assert "pdf-unextractable" not in res.deleted_remote_ids
+
     for call in mock_provider.delete_source.call_args_list:
         assert "pdf-unextractable" not in call[0]
         assert "Manual PDF" not in call[0]
@@ -762,3 +812,16 @@ def then_unextractable_preserved_and_reported(sync_context: dict[str, Any]) -> N
     assert ws.drift_fallback_active is True
     assert "Interface drift detected" in ws.drift_fallback_message
     assert "manual" in ws.live_inventory_status.lower()
+
+    # 4. Assert unauthenticated ValidationError fallback and 1-click re-auth banner
+    unauth_provider = MagicMock(spec=TargetProvider)
+    unauth_provider.list_notebooks.side_effect = ValidationError("Gateway not authenticated")
+    ws.attach_target_provider(unauth_provider)
+    unauth_res = ws.refresh_live_notebooks()
+    assert unauth_res == []
+    assert ws.auth_fallback_active is True
+    assert "Authentication required" in ws.auth_fallback_message
+    assert (
+        "manual" in ws.live_inventory_status.lower()
+        or "re-auth" in ws.live_inventory_status.lower()
+    )
