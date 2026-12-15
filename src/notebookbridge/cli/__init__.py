@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 from notebookbridge.adapters.json_state import JsonStateRepository
+from notebookbridge.adapters.os_scheduler import OSSchedulerAdapter, ScheduleFrequency
 from notebookbridge.adapters.watchlist_store import AtomicWatchlistRepository
 from notebookbridge.adapters.webhook_relay import WebhookRelayHub
 from notebookbridge.cli.bug_reporter import GitHubBugReporter, create_bug_report
@@ -104,6 +105,27 @@ def _add_watch_subparser(
         "--webhook-secret",
         default="",
         help="Optional HMAC signing secret for webhook dispatch",
+    )
+    watch_parser.add_argument(
+        "--install-schedule",
+        action="store_true",
+        help="Install background OS sync schedule",
+    )
+    watch_parser.add_argument(
+        "--uninstall-schedule",
+        action="store_true",
+        help="Uninstall background OS sync schedule",
+    )
+    watch_parser.add_argument(
+        "--schedule-status",
+        action="store_true",
+        help="Display OS background sync schedule status",
+    )
+    watch_parser.add_argument(
+        "--schedule-frequency",
+        choices=["hourly", "daily", "weekly"],
+        default="daily",
+        help="Frequency for OS background schedule (default: daily)",
     )
 
 
@@ -481,8 +503,45 @@ def _run_watch_poll(
             print(f"  - [{s.summary_id}] Saved to: {s.archive_path}")
 
 
-def handle_watch(args: argparse.Namespace) -> int:  # noqa: C901
+def _handle_watch_schedule_ops(args: argparse.Namespace) -> int | None:
+    if getattr(args, "install_schedule", False):
+        adapter = OSSchedulerAdapter()
+        freq = ScheduleFrequency(args.schedule_frequency)
+        status = adapter.install_schedule(frequency=freq, notebook=args.notebook)
+        print(f"Installed OS schedule (backend: {status.backend}, frequency: {status.frequency}).")
+        if status.warning:
+            print(f"Warning: {status.warning}")
+        return 0
+
+    if getattr(args, "uninstall_schedule", False):
+        adapter = OSSchedulerAdapter()
+        status = adapter.uninstall_schedule()
+        print(f"Uninstalled OS schedule (backend: {status.backend}).")
+        return 0
+
+    if getattr(args, "schedule_status", False):
+        adapter = OSSchedulerAdapter()
+        status = adapter.get_status()
+        if status.installed:
+            print(
+                f"OS schedule is active (backend: {status.backend}, "
+                f"frequency: {status.frequency}, command: {status.command})."
+            )
+        else:
+            print(f"OS schedule is not installed (backend: {status.backend}).")
+        if status.warning:
+            print(f"Warning: {status.warning}")
+        return 0
+
+    return None
+
+
+def handle_watch(args: argparse.Namespace) -> int:  # noqa: C901, PLR0912
     """Handle watch subcommand for watchlist monitoring, polling, and change summarization."""
+    schedule_code = _handle_watch_schedule_ops(args)
+    if schedule_code is not None:
+        return schedule_code
+
     try:
         watchlist_file = Path(args.watchlist_file)
         repo = AtomicWatchlistRepository(file_path=watchlist_file)

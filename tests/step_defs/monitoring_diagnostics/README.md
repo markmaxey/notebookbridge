@@ -15,6 +15,7 @@ WebDashboard, WebSockets, system metrics, tray scheduler, source inspector, diag
 | [test_gui_live_monitor.py](test_gui_live_monitor.py) | [gui_live_monitor.feature](../../features/monitoring_diagnostics/gui_live_monitor.feature) |
 | [test_gui_studio_monitor_diagnostics.py](test_gui_studio_monitor_diagnostics.py) | [gui_studio_monitor_diagnostics.feature](../../features/monitoring_diagnostics/gui_studio_monitor_diagnostics.feature) |
 | [test_hardened_event_hub.py](test_hardened_event_hub.py) | [hardened_event_hub.feature](../../features/monitoring_diagnostics/hardened_event_hub.feature) |
+| [test_os_scheduled_background_sync.py](test_os_scheduled_background_sync.py) | [os_scheduled_background_sync.feature](../../features/monitoring_diagnostics/os_scheduled_background_sync.feature) |
 | [test_preflight_session_health.py](test_preflight_session_health.py) | [preflight_session_health.feature](../../features/monitoring_diagnostics/preflight_session_health.feature) |
 | [test_source_inspector_dashboard.py](test_source_inspector_dashboard.py) | [source_inspector_dashboard.feature](../../features/monitoring_diagnostics/source_inspector_dashboard.feature) |
 | [test_system_benchmarks_audit.py](test_system_benchmarks_audit.py) | [system_benchmarks_audit.feature](../../features/monitoring_diagnostics/system_benchmarks_audit.feature) |

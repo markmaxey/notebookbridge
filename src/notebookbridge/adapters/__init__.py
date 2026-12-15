@@ -33,6 +33,11 @@ from notebookbridge.adapters.ocr_engine import (
     OCRExtractionError,
     sanitize_ocr_text,
 )
+from notebookbridge.adapters.os_scheduler import (
+    OSSchedulerAdapter,
+    ScheduleFrequency,
+    ScheduleStatus,
+)
 from notebookbridge.adapters.playwright_gateway import (
     PlaywrightGateway,
     PlaywrightNotebookLMGateway,
@@ -80,10 +85,13 @@ __all__ = [
     "OCREngineUnavailableError",
     "OCRError",
     "OCRExtractionError",
+    "OSSchedulerAdapter",
     "OneDriveScraper",
     "PlaywrightGateway",
     "PlaywrightNotebookLMGateway",
     "RetryPolicy",
+    "ScheduleFrequency",
+    "ScheduleStatus",
     "VerificationCodeNotFoundError",
     "WebClipperEndpoint",
     "WebhookDispatchResult",

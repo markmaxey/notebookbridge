@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 import flet as ft
 
+from notebookbridge.adapters.os_scheduler import OSSchedulerAdapter, ScheduleFrequency
 from notebookbridge.adapters.tray_scheduler import (
     SystemTrayAdapter,
     TrayScheduler,
@@ -51,6 +52,34 @@ class MonitorExtractWorkspace(BaseWorkspace):
         self._export_dir_value: str | None = None
         self._summary_status_text: str = "Ready to refresh change summaries."
         self._latest_summary_text: str = "What's New: None"
+        self._os_scheduler = OSSchedulerAdapter()
+        self._os_schedule_freq_dropdown = ft.Dropdown(
+            label="Schedule Frequency",
+            value="Daily",
+            options=[
+                ft.dropdown.Option("Hourly"),
+                ft.dropdown.Option("Daily"),
+                ft.dropdown.Option("Weekly"),
+            ],
+        )
+        self._os_schedule_notebook_field = ft.TextField(
+            label="Schedule Target Notebook",
+            value="default",
+        )
+        self._os_schedule_toggle_btn = ft.FilledButton(
+            "Enable OS Schedule",
+            icon=ft.Icons.SCHEDULE,
+            on_click=self._on_toggle_os_schedule,
+        )
+        self._os_schedule_status_text = ft.Text(
+            "Schedule Status: Disabled",
+            italic=True,
+        )
+        self._os_schedule_warning_text = ft.Text(
+            "",
+            italic=True,
+            color=ft.Colors.ORANGE_400,
+        )
 
     def build(self) -> ft.Control:
         """Build the Flet 1.1.4 control tree for Monitor & Extract."""
@@ -526,6 +555,18 @@ class MonitorExtractWorkspace(BaseWorkspace):
                 ft.Text(self._summary_status_text, italic=True),
                 ft.Text(self._latest_summary_text, size=12),
                 ft.Divider(),
+                ft.Text("Background OS Schedule", weight=ft.FontWeight.BOLD),
+                ft.Row(
+                    controls=[
+                        self._os_schedule_freq_dropdown,
+                        self._os_schedule_notebook_field,
+                    ],
+                    wrap=True,
+                ),
+                ft.Row(controls=[self._os_schedule_toggle_btn], spacing=8),
+                self._os_schedule_status_text,
+                self._os_schedule_warning_text,
+                ft.Divider(),
                 ft.Text("Live HardenedEventHub Feed", weight=ft.FontWeight.BOLD),
                 event_feed_col,
             ],
@@ -533,6 +574,35 @@ class MonitorExtractWorkspace(BaseWorkspace):
             spacing=12,
             expand=True,
         )
+
+    def _on_toggle_os_schedule(self, _e: Any = None) -> None:  # noqa: ANN401
+        status = self._os_scheduler.get_status()
+        if status.installed:
+            uninstalled = self._os_scheduler.uninstall_schedule()
+            self._os_schedule_status_text.value = (
+                f"Schedule Status: Disabled ({uninstalled.backend})"
+            )
+            self._os_schedule_toggle_btn.content = "Enable OS Schedule"
+            self._os_schedule_warning_text.value = ""
+        else:
+            freq_str = str(self._os_schedule_freq_dropdown.value or "Daily").upper()
+            freq_map = {
+                "HOURLY": ScheduleFrequency.HOURLY,
+                "DAILY": ScheduleFrequency.DAILY,
+                "WEEKLY": ScheduleFrequency.WEEKLY,
+            }
+            frequency = freq_map.get(freq_str, ScheduleFrequency.DAILY)
+            notebook = (self._os_schedule_notebook_field.value or "default").strip()
+            installed = self._os_scheduler.install_schedule(
+                frequency=frequency,
+                notebook=notebook,
+            )
+            self._os_schedule_status_text.value = (
+                f"Schedule Status: Active ({installed.frequency}) on {installed.backend}"
+            )
+            self._os_schedule_toggle_btn.content = "Disable OS Schedule"
+            self._os_schedule_warning_text.value = installed.warning or ""
+        self.update_page()
 
     def _on_watchlist_action(self) -> None:
         self._summary_status_text = "Checking watchlist sources..."

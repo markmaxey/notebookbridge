@@ -29,6 +29,7 @@ flowchart LR
 | [imap_adapter.py](imap_adapter.py) | Universal IMAP email adapter and gated confirmation link handler |
 | [json_state.py](json_state.py) | Baseline JSON state repository implementation |
 | [ocr_engine.py](ocr_engine.py) | [Tesseract](https://github.com/tesseract-ocr/tesseract) OCR adapter with [Pillow](https://python-pillow.org) image preprocessing |
+| [os_scheduler.py](os_scheduler.py) | Cross-platform OS background scheduling adapter (`crontab`, `launchd`, `schtasks`) |
 | [playwright_gateway.py](playwright_gateway.py) | [Playwright](https://playwright.dev) [Google NotebookLM](https://notebooklm.google.com) gateway with fallback selector chains and native media passthrough |
 | [target_provider.py](target_provider.py) | `TargetProvider` implementations (`NotebookLMTargetProvider`, [AnythingLLM](https://anythingllm.com), `LocalRAGProvider`) |
 | [tray_scheduler.py](tray_scheduler.py) | System tray adapter and background sync scheduler |
