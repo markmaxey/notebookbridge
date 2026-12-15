@@ -538,6 +538,21 @@ def then_workspaces_reflect_active_notebook_and_diff_counts(context: dict[str, A
     assert app.workspace_state.active_notebook == target_notebook
     process_ws = app._workspaces[WorkspaceName.PROCESS_TARGETS.value]  # noqa: SLF001
     assert getattr(process_ws, "_compaction_notebook_title", None) == target_notebook
+    monitor_ws = app._workspaces[WorkspaceName.MONITOR_EXTRACT.value]  # noqa: SLF001
+    assert monitor_ws._os_schedule_notebook_field.value == target_notebook  # noqa: SLF001
+    assert monitor_ws._wl_notebook_field.value == target_notebook  # noqa: SLF001
+
+    # Test selected_notebook_id reconciliation on set_active_notebook
+    process_ws.live_notebooks = [
+        {"id": "nb-active-1", "title": target_notebook, "source_count": "3"},
+        {"id": "nb-other-2", "title": "Other Notebook", "source_count": "1"},
+    ]
+    app.set_active_notebook(target_notebook)
+    assert process_ws.selected_notebook_id == "nb-active-1"
+    app.set_active_notebook("Different Project")
+    assert process_ws.selected_notebook_id is None
+    app.set_active_notebook(target_notebook)
+    assert process_ws.selected_notebook_id == "nb-active-1"
 
     # 2. Diff preview counts for all statuses
     assert preview_counts["UNCHANGED"] == 1
@@ -573,3 +588,23 @@ def then_workspaces_reflect_active_notebook_and_diff_counts(context: dict[str, A
     app._target_gateway = None  # noqa: SLF001
     app._on_reauth_click()  # noqa: SLF001
     assert app.workspace_state.auth_required is True
+
+    # 4. Test ProcessTargetsWorkspace trigger_reauth with timeout_ms parameter passing
+    reauth_gw = MagicMock()
+    reauth_gw.authenticate.return_value = True
+    app._target_gateway = reauth_gw  # noqa: SLF001
+    app.workspace_state.auth_required = True
+    app.workspace_state.auth_timeout_seconds = 180
+    process_ws.trigger_reauth()
+    reauth_gw.authenticate.assert_called_with(timeout_ms=180000)
+    assert app.workspace_state.auth_required is False
+
+    # Also test fallback to provider.gateway when app._target_gateway is None
+    provider_gw = MagicMock()
+    provider_gw.authenticate.return_value = True
+    app._target_gateway = None  # noqa: SLF001
+    process_ws.attach_target_provider(MagicMock(gateway=provider_gw))
+    app.workspace_state.auth_required = True
+    process_ws.trigger_reauth()
+    provider_gw.authenticate.assert_called_with(timeout_ms=180000)
+    assert app.workspace_state.auth_required is False

@@ -62,10 +62,12 @@ class MonitorExtractWorkspace(BaseWorkspace):
                 ft.dropdown.Option("Weekly"),
             ],
         )
+        initial_nb = getattr(self.state, "active_notebook", "").strip() or "default"
         self._os_schedule_notebook_field = ft.TextField(
             label="Schedule Target Notebook",
-            value="default",
+            value=initial_nb,
         )
+        self._wl_notebook_field = ft.TextField(label="Notebook Name", value=initial_nb)
         self._os_schedule_toggle_btn = ft.FilledButton(
             "Enable OS Schedule",
             icon=ft.Icons.SCHEDULE,
@@ -438,7 +440,7 @@ class MonitorExtractWorkspace(BaseWorkspace):
 
         wl_uri_field = ft.TextField(label="Target URI / Path", expand=True)
         wl_title_field = ft.TextField(label="Title (optional)")
-        wl_notebook_field = ft.TextField(label="Notebook Name", value="default")
+        wl_notebook_field = self._wl_notebook_field
         wl_kind_dropdown = ft.Dropdown(
             label="Source Kind",
             value=WatchlistSourceKind.WEB_PAGE.value,

@@ -186,7 +186,7 @@ class NotebookBridgeUniversalApp:
             WorkspaceName.STATE_SETTINGS_DIAGNOSTICS.value: StateDiagnosticsWorkspace(self),
         }
 
-    def set_active_notebook(
+    def set_active_notebook(  # noqa: C901
         self,
         notebook_name: str,
         *,
@@ -213,6 +213,27 @@ class NotebookBridgeUniversalApp:
             target_field = getattr(process_ws, "_target_notebook_field", None)
             if target_field is not None:
                 target_field.value = resolved
+
+            live_nbs = getattr(process_ws, "live_notebooks", [])
+            matched_id: str | None = None
+            for nb in live_nbs:
+                if nb.get("title") == resolved:
+                    matched_id = nb.get("id")
+                    break
+            process_ws.selected_notebook_id = matched_id
+            render_fn = getattr(process_ws, "_render_inventory_controls", None)
+            if callable(render_fn):
+                render_fn()
+
+        # Synchronize MonitorExtractWorkspace
+        monitor_ws: Any = self._workspaces.get(WorkspaceName.MONITOR_EXTRACT.value)
+        if monitor_ws is not None:
+            os_field = getattr(monitor_ws, "_os_schedule_notebook_field", None)
+            if os_field is not None:
+                os_field.value = resolved
+            wl_field = getattr(monitor_ws, "_wl_notebook_field", None)
+            if wl_field is not None:
+                wl_field.value = resolved
 
         if _sync_field and self._page is not None:
             self._page.update()

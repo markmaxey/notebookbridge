@@ -929,7 +929,17 @@ class ProcessTargetsWorkspace(BaseWorkspace):
         """Whether overwrite of existing notebook is allowed during merge."""
         return self._merge_allow_overwrite
 
-    def refresh_live_notebooks(self, status_text: ft.Text | None = None) -> list[dict[str, str]]:
+    def _sync_app_reauth_banner(self) -> None:
+        sync_fn = getattr(self.app, "_sync_reauth_banner", None)
+        if callable(sync_fn):
+            sync_fn()
+
+    def refresh_live_notebooks(  # noqa: C901, PLR0912, PLR0915
+        self,
+        status_text: ft.Text | None = None,
+        *,
+        update_ui: bool = True,
+    ) -> list[dict[str, str]]:
         """Fetch remote notebooks from active TargetProvider, handling drift and auth cleanly."""
         self._drift_fallback_active = False
         self._drift_fallback_message = ""
@@ -941,45 +951,58 @@ class ProcessTargetsWorkspace(BaseWorkspace):
             if provider is None:
                 msg = "No target provider available to refresh notebooks."
                 self._live_inventory_status = msg
-                if status_text is not None:
-                    status_text.value = msg
-                self.update_page()
+                if update_ui:
+                    if status_text is not None:
+                        status_text.value = msg
+                    self.update_page()
                 return []
             notebooks = provider.list_notebooks()
         except ValidationError as exc:
             self._auth_fallback_active = True
+            self.state.auth_required = True
             msg = f"Authentication required: {exc}. Use manual notebook entry or 1-click re-auth."
             self._auth_fallback_message = msg
             self._live_inventory_status = msg
-            if status_text is not None:
-                status_text.value = msg
-            self._render_inventory_controls()
-            self.update_page()
+            if update_ui:
+                self._sync_app_reauth_banner()
+                if status_text is not None:
+                    status_text.value = msg
+                self._render_inventory_controls()
+                self.update_page()
             return []
         except InterfaceDriftError:
             self._drift_fallback_active = True
             msg = "Interface drift detected. Use manual notebook entry."
             self._drift_fallback_message = msg
             self._live_inventory_status = msg
+            if update_ui:
+                if status_text is not None:
+                    status_text.value = msg
+                self._render_inventory_controls()
+                self.update_page()
+            return []
+        except Exception as exc:  # noqa: BLE001
+            if update_ui:
+                self.record_error(exc, status_text)
+                self._live_inventory_status = (status_text.value if status_text else str(exc)) or ""
+                self._render_inventory_controls()
+                self.update_page()
+            else:
+                self._live_inventory_status = str(exc)
+            return []
+
+        self.live_notebooks = list(notebooks)
+        self.state.live_notebooks = list(notebooks)
+        if not self._auth_fallback_active:
+            self.state.auth_required = False
+        msg = f"Loaded {len(notebooks)} live notebook(s)."
+        self._live_inventory_status = msg
+        if update_ui:
+            self._sync_app_reauth_banner()
             if status_text is not None:
                 status_text.value = msg
             self._render_inventory_controls()
             self.update_page()
-            return []
-        except Exception as exc:  # noqa: BLE001
-            self.record_error(exc, status_text)
-            self._live_inventory_status = (status_text.value if status_text else str(exc)) or ""
-            self._render_inventory_controls()
-            self.update_page()
-            return []
-
-        self.live_notebooks = list(notebooks)
-        msg = f"Loaded {len(notebooks)} live notebook(s)."
-        self._live_inventory_status = msg
-        if status_text is not None:
-            status_text.value = msg
-        self._render_inventory_controls()
-        self.update_page()
         return self.live_notebooks
 
     def trigger_reauth(self, status_text: ft.Text | None = None) -> None:
@@ -991,7 +1014,11 @@ class ProcessTargetsWorkspace(BaseWorkspace):
 
         def _auth_task() -> bool:
             if gateway is not None and hasattr(gateway, "authenticate"):
-                return bool(gateway.authenticate())
+                timeout_ms = max(1, getattr(self.state, "auth_timeout_seconds", 300)) * 1000
+                try:
+                    return bool(gateway.authenticate(timeout_ms=timeout_ms))
+                except TypeError:
+                    return bool(gateway.authenticate())
             return False
 
         def _on_auth_done(ok: bool) -> None:  # noqa: FBT001
@@ -999,6 +1026,8 @@ class ProcessTargetsWorkspace(BaseWorkspace):
                 msg = "Authentication succeeded. Refreshing notebooks..."
                 self._auth_fallback_active = False
                 self._auth_fallback_message = ""
+                self.state.auth_required = False
+                self._sync_app_reauth_banner()
                 self._live_inventory_status = msg
                 if status_text is not None:
                     status_text.value = msg
@@ -1021,13 +1050,26 @@ class ProcessTargetsWorkspace(BaseWorkspace):
         """Handle Refresh Notebooks click via background task."""
 
         def _task() -> list[dict[str, str]]:
-            return self.refresh_live_notebooks(status_text)
+            return self.refresh_live_notebooks(status_text=None, update_ui=False)
+
+        def _on_complete(_notebooks: list[dict[str, str]]) -> None:
+            self._sync_app_reauth_banner()
+            status_text.value = self._live_inventory_status
+            self._render_inventory_controls()
+            self.update_page()
+
+        def _on_error(exc: BaseException) -> None:
+            self.record_error(exc, status_text)
+            self._live_inventory_status = status_text.value or ""
+            self._sync_app_reauth_banner()
+            self._render_inventory_controls()
+            self.update_page()
 
         self.coordinator.run_background_task(
             _task,
             page=self._page(),
-            on_complete=lambda _res: None,
-            on_error=lambda exc: self.record_error(exc, status_text),
+            on_complete=_on_complete,
+            on_error=_on_error,
         )
 
     def select_live_notebook(self, notebook_id: str) -> None:
@@ -1039,6 +1081,12 @@ class ProcessTargetsWorkspace(BaseWorkspace):
                 self._compaction_notebook_title = title
                 if self._target_notebook_field is not None:
                     self._target_notebook_field.value = title
+                if hasattr(self.app, "set_active_notebook") and callable(
+                    self.app.set_active_notebook
+                ):
+                    self.app.set_active_notebook(title)
+                else:
+                    self.state.active_notebook = title
                 break
         self._render_inventory_controls()
         self.update_page()
@@ -1136,6 +1184,7 @@ class ProcessTargetsWorkspace(BaseWorkspace):
         *,
         dry_run: bool = False,
         status_text: ft.Text | None = None,
+        update_ui: bool = True,
     ) -> CompactionResult:
         """Execute single-notebook compaction on currently selected notebook with live metrics."""
         nb_id = self.selected_notebook_id or ""
@@ -1143,6 +1192,15 @@ class ProcessTargetsWorkspace(BaseWorkspace):
         provider = self.target_provider or self._resolve_provider_for_compaction(dry_run=dry_run)
         backups_dir = self.state.downloads_dir / "backups"
         max_words = self.state.max_words
+
+        state_repo = None
+        if not dry_run:
+            state_file = self.state.state_dir / "state.json"
+            if self.compaction_engine.state_repository is None:
+                state_repo = AtomicJsonStateRepository(state_file)
+                self.compaction_engine.state_repository = state_repo
+            else:
+                state_repo = self.compaction_engine.state_repository
 
         if provider is not None and nb_id and hasattr(provider, "list_sources"):
             result = self.compaction_engine.compact_live_notebook(
@@ -1167,12 +1225,16 @@ class ProcessTargetsWorkspace(BaseWorkspace):
                 force_compaction=True,
             )
 
+        if not dry_run and state_repo is not None and getattr(result, "state_updated", False):
+            self.state.ingestion_state = state_repo.load()
+
         self.last_compaction_result = result
         summary = result.format_metrics_summary()
         self._compaction_status = summary
-        if status_text is not None:
-            status_text.value = summary
-        self.update_page()
+        if update_ui:
+            if status_text is not None:
+                status_text.value = summary
+            self.update_page()
         return result
 
     def _collect_merge_source_groups(
@@ -1196,6 +1258,7 @@ class ProcessTargetsWorkspace(BaseWorkspace):
                         )
                         for s in raw_sources
                         if str(s.get("extractable", "true")).strip().lower() != "false"
+                        and str(s.get("content", "")).strip()
                     ]
                     source_groups.append({"name": nb.get("title", ""), "documents": docs})
         if not source_groups:
@@ -1212,6 +1275,7 @@ class ProcessTargetsWorkspace(BaseWorkspace):
         allow_overwrite: bool = False,
         dry_run: bool = False,
         status_text: ft.Text | None = None,
+        update_ui: bool = True,
     ) -> MultiNotebookConsolidationResult | None:
         """Merge selected notebooks into destination notebook, guarding against collisions."""
         dest_title = (dest_notebook_title or self._merge_dest_notebook).strip() or "Merged Notebook"
@@ -1238,9 +1302,10 @@ class ProcessTargetsWorkspace(BaseWorkspace):
         if not is_valid:
             msg = f"Destination collision: '{dest_title}' exists. Suggested: '{suggested}'"
             self._merge_status = msg
-            if status_text is not None:
-                status_text.value = msg
-            self.update_page()
+            if update_ui:
+                if status_text is not None:
+                    status_text.value = msg
+                self.update_page()
             return None
 
         provider = self.target_provider or self._resolve_provider_for_compaction(dry_run=dry_run)
@@ -1265,9 +1330,10 @@ class ProcessTargetsWorkspace(BaseWorkspace):
             f"uploaded={len(result.uploaded_doc_ids)}."
         )
         self._merge_status = msg
-        if status_text is not None:
-            status_text.value = msg
-        self.update_page()
+        if update_ui:
+            if status_text is not None:
+                status_text.value = msg
+            self.update_page()
         return result
 
     def _build_compact_merge_tab(self) -> ft.Control:
@@ -1429,13 +1495,24 @@ class ProcessTargetsWorkspace(BaseWorkspace):
     ) -> None:
         resolved_title = notebook_title.strip() or "NotebookBridge Default"
         self._compaction_notebook_title = resolved_title
+        if self._target_notebook_field is not None:
+            self._target_notebook_field.value = resolved_title
+
+        matched_id: str | None = None
+        for nb in self.live_notebooks:
+            if nb.get("title") == resolved_title:
+                matched_id = nb.get("id")
+                break
+        self.selected_notebook_id = matched_id
+
         sources = self._resolve_notebook_sources(resolved_title)
 
         def _task() -> CompactionResult:
             return self.sync_or_compact_selected_notebook(
                 new_sources=sources,
                 dry_run=dry_run,
-                status_text=status_text,
+                status_text=None,
+                update_ui=False,
             )
 
         def _on_complete(result: CompactionResult) -> None:
@@ -1474,11 +1551,14 @@ class ProcessTargetsWorkspace(BaseWorkspace):
                 dest_notebook_title=dest_title,
                 allow_overwrite=allow_overwrite,
                 dry_run=dry_run,
-                status_text=status_text,
+                status_text=None,
+                update_ui=False,
             )
 
         def _on_complete(result: MultiNotebookConsolidationResult | None) -> None:
             if result is None:
+                status_text.value = self._merge_status
+                self.update_page()
                 return
             self.last_merge_result = result
             if not dry_run and result.bundles:

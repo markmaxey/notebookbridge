@@ -424,7 +424,9 @@ class PipelineCoordinator:
                 vault_dir=workspace_state.downloads_dir / "obsidian_vault",
             )
 
-        title = notebook_name or f"NotebookBridge {workspace_state.target_backend}"
+        title = (
+            notebook_name or workspace_state.active_notebook or ""
+        ).strip() or f"NotebookBridge {workspace_state.target_backend}"
         return engine.apply_source_mutations(
             notebook_name=title,
             added_or_updated=added_or_updated,

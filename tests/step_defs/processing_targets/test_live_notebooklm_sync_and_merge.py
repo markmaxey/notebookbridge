@@ -13,6 +13,7 @@ from pytest_bdd import given, scenario, then, when
 
 from notebookbridge.adapters.playwright_gateway import (
     PlaywrightNotebookLMGateway,
+    _parse_source_element,
 )
 from notebookbridge.adapters.target_provider import (
     AnythingLLMProvider,
@@ -24,6 +25,8 @@ from notebookbridge.domain.exceptions import InterfaceDriftError, ValidationErro
 from notebookbridge.domain.models import SourceDocument
 from notebookbridge.domain.protocols import NotebookLMGateway
 from notebookbridge.domain.target import TargetProvider
+from notebookbridge.gui.pipeline import PipelineCoordinator
+from notebookbridge.gui.state import WorkspaceName
 from notebookbridge.gui.targets import ObsidianTargetProvider
 from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
 from notebookbridge.gui.workspaces.process_targets import ProcessTargetsWorkspace
@@ -69,7 +72,7 @@ def sync_context(tmp_path: Path) -> dict[str, Any]:
     return {"tmp_path": tmp_path}
 
 
-def _build_mock_pw_page() -> MagicMock:
+def _build_mock_pw_page() -> MagicMock:  # noqa: C901
     mock_page = MagicMock()
     mock_page.goto.return_value = None
 
@@ -86,10 +89,35 @@ def _build_mock_pw_page() -> MagicMock:
     src_loc = MagicMock()
     src_loc.count.return_value = 2
     s1 = MagicMock()
-    s1.get_attribute.return_value = "src-1"
+
+    def s1_get_attr(attr: str) -> str | None:
+        if attr == "data-source-id":
+            return "src-1"
+        if attr == "data-source-kind":
+            return "text"
+        if attr == "data-extractable":
+            return "true"
+        if attr == "data-content":
+            return "Playwright extracted text 1"
+        return None
+
+    s1.get_attribute.side_effect = s1_get_attr
     s1.inner_text.return_value = "Doc One"
+
     s2 = MagicMock()
-    s2.get_attribute.return_value = "src-2"
+
+    def s2_get_attr(attr: str) -> str | None:
+        if attr == "data-source-id":
+            return "src-2"
+        if attr == "data-source-kind":
+            return "pdf"
+        if attr == "data-extractable":
+            return "false"
+        if attr == "data-content":
+            return ""
+        return None
+
+    s2.get_attribute.side_effect = s2_get_attr
     s2.inner_text.return_value = "Doc Two"
     src_loc.all.return_value = [s1, s2]
 
@@ -332,7 +360,19 @@ def then_all_existing_notebooks_appear(sync_context: dict[str, Any]) -> None:
     gw_sources = pw_gateway.list_sources("nb-alpha")
     assert len(gw_sources) == 2
     assert expected_src_keys.issubset(gw_sources[0].keys())
+    assert gw_sources[0]["extractable"] == "true"
+    assert gw_sources[0]["content"] == "Playwright extracted text 1"
+    assert gw_sources[1]["extractable"] == "false"
+    assert gw_sources[1]["kind"] == "pdf"
     mock_page.goto.assert_called_with("https://notebooklm.google.com/notebook/nb-alpha")
+
+    # Verify _parse_source_element defaults extractable to 'false' on empty or whitespace content
+    el_empty = MagicMock()
+    el_empty.get_attribute.side_effect = lambda a: "empty_src" if a == "data-source-id" else ""
+    el_empty.inner_text.return_value = "Empty Content Note"
+    parsed_empty = _parse_source_element(0, el_empty)
+    assert parsed_empty["extractable"] == "false"
+    assert parsed_empty["content"] == ""
 
     # Verify empty extraction does not fabricate phantom fallbacks
     empty_loc_page = MagicMock()
@@ -430,6 +470,7 @@ def given_live_notebook_selected(tmp_path: Path) -> dict[str, Any]:
     app.workspace_state.downloads_dir = tmp_path / "downloads"
     app.workspace_state.downloads_dir.mkdir(parents=True, exist_ok=True)
     ws = ProcessTargetsWorkspace(app)
+    app._workspaces[WorkspaceName.PROCESS_TARGETS.value] = ws  # noqa: SLF001
     ws.attach_target_provider(mock_provider)
     ws.build()
     notebooks = ws.refresh_live_notebooks()
@@ -448,10 +489,23 @@ def given_live_notebook_selected(tmp_path: Path) -> dict[str, Any]:
     assert ws.selected_notebook_id is None
     assert ws.compaction_notebook_title == "Custom Manual Title"
 
-    # Re-select "nb-alpha"
+    # Test selected_notebook_id reconciliation on set_active_notebook
+    app.set_active_notebook("Beta Research")
+    assert ws.selected_notebook_id == "nb-beta"
+    assert ws.compaction_notebook_title == "Beta Research"
+
+    app.set_active_notebook("Unknown Nonexistent Notebook")
+    assert ws.selected_notebook_id is None
+    assert ws.compaction_notebook_title == "Unknown Nonexistent Notebook"
+
+    # Re-select "nb-alpha" via select_live_notebook and verify app.set_active_notebook sync
     ws.select_live_notebook("nb-alpha")
     assert ws.selected_notebook_id == "nb-alpha"
     assert ws.compaction_notebook_title == "Alpha Project"
+    assert app.workspace_state.active_notebook == "Alpha Project"
+
+    # Verify live_notebooks state synchronization
+    assert ws.state.live_notebooks == ws.live_notebooks
 
     return {
         "tmp_path": tmp_path,
@@ -592,6 +646,38 @@ def then_compacted_and_synced_with_metrics(sync_context: dict[str, Any]) -> None
     assert "Mutations: added=1" in cli_out_std
     assert "capacity used:" in cli_out_std
 
+    # Verify GUI non-dry-run compaction persisted state.json and updated ingestion_state
+    assert (ws.state.state_dir / "state.json").exists()
+    assert ws.state.ingestion_state is not None
+
+    # Verify PipelineCoordinator.run_target_compaction defaults to active_notebook
+    pipeline_coord = PipelineCoordinator()
+    app: NotebookBridgeUniversalApp = sync_context["app"]
+    compaction_res = pipeline_coord.run_target_compaction(
+        app.workspace_state,
+        target_provider=mock_provider,
+        dry_run=True,
+    )
+    assert compaction_res.notebook_name == "Alpha Project"
+
+    # Verify worker-thread safe execution with update_ui=False
+    refreshed = ws.refresh_live_notebooks(update_ui=False)
+    assert len(refreshed) == 2
+
+    # Verify ValidationError triggers auth_required and clears on success
+    failing_provider = MagicMock(spec=TargetProvider)
+    failing_provider.list_notebooks.side_effect = ValidationError("Session expired")
+    ws.attach_target_provider(failing_provider)
+    ws.refresh_live_notebooks(update_ui=True)
+    assert ws.state.auth_required is True
+    assert ws._auth_fallback_active is True  # noqa: SLF001
+
+    # Restore provider
+    ws.attach_target_provider(mock_provider)
+    ws.refresh_live_notebooks(update_ui=True)
+    assert ws.state.auth_required is False
+    assert ws._auth_fallback_active is False  # noqa: SLF001
+
 
 # --- Scenario 3: Merging multiple selected notebooks with compaction into a unique new notebook ---
 
@@ -614,7 +700,14 @@ def given_two_existing_notebooks_selected(tmp_path: Path) -> dict[str, Any]:
                 "kind": "text",
                 "extractable": "true",
                 "content": "Alpha content words.",
-            }
+            },
+            {
+                "id": "s1_empty",
+                "title": "Doc A Empty",
+                "kind": "text",
+                "extractable": "true",
+                "content": "   ",
+            },
         ]
         if nb_id == "nb-1"
         else [
@@ -709,6 +802,12 @@ def then_extractable_sources_compacted_source_intact(sync_context: dict[str, Any
     assert mock_provider.delete_source.call_count == 0
     assert mock_provider.upload_document.called
 
+    # Verify empty content source was filtered out during merge
+    for call in mock_provider.upload_document.call_args_list:
+        uploaded_doc = call[0][1]
+        assert "s1_empty" not in uploaded_doc.id
+        assert "Doc A Empty" not in uploaded_doc.content
+
 
 # --- Scenario 4: Preserving unextractable remote sources untouched during live compaction ---
 
@@ -740,6 +839,13 @@ def given_live_notebook_with_unextractable(tmp_path: Path) -> dict[str, Any]:
             "kind": "pdf",
             "extractable": "false",
             "content": "",
+        },
+        {
+            "id": "empty-extractable-doc",
+            "title": "Blank Extractable Note",
+            "kind": "text",
+            "extractable": "true",
+            "content": "   ",
         },
     ]
     mock_provider.ensure_notebook_exists.return_value = "nb-preservation"
@@ -781,17 +887,24 @@ def then_unextractable_preserved_and_reported(sync_context: dict[str, Any]) -> N
     assert mock_provider.delete_source.call_count == 2
     assert set(res.deleted_remote_ids) == {"txt-1", "txt-2"}
     assert "pdf-unextractable" not in res.deleted_remote_ids
+    assert "empty-extractable-doc" not in res.deleted_remote_ids
 
     for call in mock_provider.delete_source.call_args_list:
         assert "pdf-unextractable" not in call[0]
         assert "Manual PDF" not in call[0]
+        assert "empty-extractable-doc" not in call[0]
+        assert "Blank Extractable Note" not in call[0]
 
     # 2. Assert recorded in result.skipped_unextractable and mutation_metrics
     assert (
         "Manual PDF" in res.skipped_unextractable
         or "pdf-unextractable" in res.skipped_unextractable
     )
-    assert res.mutation_metrics.unextractable_preserved_count == 1
+    assert (
+        "Blank Extractable Note" in res.skipped_unextractable
+        or "empty-extractable-doc" in res.skipped_unextractable
+    )
+    assert res.mutation_metrics.unextractable_preserved_count == 2
 
     # 3. Assert InterfaceDriftError on refresh sets manual-entry fallback status cleanly
     drift_provider = MagicMock(spec=TargetProvider)

@@ -836,7 +836,8 @@ class SingleNotebookCompactionEngine:
 
         for item in raw_sources:
             ext_val = str(item.get("extractable", "true")).strip().lower()
-            if ext_val == "false":
+            content_str = str(item.get("content", "")).strip()
+            if ext_val == "false" or not content_str:
                 name = str(item.get("title") or item.get("id") or "unextractable")
                 skipped_unextractable.append(name)
             else:

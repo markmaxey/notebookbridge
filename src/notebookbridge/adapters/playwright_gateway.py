@@ -141,19 +141,36 @@ def _parse_notebook_element(idx: int, el: Any) -> dict[str, str]:  # noqa: ANN40
 def _parse_source_element(idx: int, el: Any) -> dict[str, str]:  # noqa: ANN401
     """Parse a source locator element into a dictionary schema."""
     src_id = ""
+    kind = "text"
+    raw_ext = None
+    content = ""
+
     if hasattr(el, "get_attribute") and callable(el.get_attribute):
         raw_id = el.get_attribute("data-source-id")
-        if isinstance(raw_id, str):
-            src_id = raw_id
+        if isinstance(raw_id, str) and raw_id.strip():
+            src_id = raw_id.strip()
+        attr_kind = el.get_attribute("data-source-kind")
+        if isinstance(attr_kind, str) and attr_kind.strip():
+            kind = attr_kind.strip()
+        attr_ext = el.get_attribute("data-extractable")
+        if isinstance(attr_ext, str) and attr_ext.strip():
+            raw_ext = attr_ext.strip().lower()
+        attr_content = el.get_attribute("data-content")
+        if isinstance(attr_content, str):
+            content = attr_content
+
     if not src_id:
         src_id = f"src_{idx + 1}"
     title = _extract_locator_text(el) or f"Source {idx + 1}"
+
+    extractable = "false" if (raw_ext == "false" or not content.strip()) else "true"
+
     return {
         "id": src_id,
         "title": title,
-        "kind": "text",
-        "extractable": "true",
-        "content": "",
+        "kind": kind,
+        "extractable": extractable,
+        "content": content,
     }
 
 
