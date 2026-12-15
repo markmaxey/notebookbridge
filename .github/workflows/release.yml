@@ -108,7 +108,7 @@ jobs:
   publish-release:
     name: Create & Publish GitHub Release
     needs: [build-executables, build-macos-executable, build-package]
-    if: ${{ needs.build-executables.result == 'success' && needs.build-package.result == 'success' }}
+    if: ${{ always() && needs.build-executables.result == 'success' && needs.build-package.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

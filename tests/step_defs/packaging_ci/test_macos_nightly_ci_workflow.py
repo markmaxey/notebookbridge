@@ -120,3 +120,31 @@ def verify_release_macos_matrix_assets(
     assert mapping.get(intel_os) == intel_asset, (
         f"Expected {intel_asset} for {intel_os}, got {mapping.get(intel_os)}"
     )
+
+
+@when("inspecting the release publish job dependencies and condition")
+def inspect_release_publish_job(context: dict[str, Any]) -> None:
+    data = context["data"]
+    assert "jobs" in data
+    assert "publish-release" in data["jobs"]
+
+
+@then("publish-release should guard against upstream macOS cancellation with always()")
+def verify_publish_release_always_guard(context: dict[str, Any]) -> None:
+    job = context["data"]["jobs"]["publish-release"]
+    condition = str(job.get("if", ""))
+    assert "always()" in condition, (
+        f"publish-release if-condition must include always() so best-effort macOS "
+        f"runner cancellation does not skip release publishing; got: {condition!r}"
+    )
+
+
+@then("it should require build-executables and build-package to succeed")
+def verify_publish_release_required_needs(context: dict[str, Any]) -> None:
+    job = context["data"]["jobs"]["publish-release"]
+    needs = job.get("needs", [])
+    assert "build-executables" in needs
+    assert "build-package" in needs
+    condition = str(job.get("if", ""))
+    assert "needs.build-executables.result == 'success'" in condition
+    assert "needs.build-package.result == 'success'" in condition

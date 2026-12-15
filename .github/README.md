@@ -14,3 +14,9 @@ flowchart LR
 | :--- | :--- |
 | [ISSUE_TEMPLATE/README.md](ISSUE_TEMPLATE/README.md) | Structured GitHub issue templates for bug reports and feature requests |
 | [workflows/README.md](workflows/README.md) | Automated CI quality gates, nightly selector probe, and multi-OS release pipelines |
+
+## Files
+
+| File | Description |
+| :--- | :--- |
+| [actionlint.yaml](actionlint.yaml) | `actionlint` runner-label allowlist for `macos-15-intel` |

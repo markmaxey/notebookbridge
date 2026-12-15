@@ -11,3 +11,9 @@ Feature: 28.1 Nightly MacBook Pro and macOS CI Workflow and Release Architecture
     Given the release workflow file ".github/workflows/release.yml"
     When inspecting the macOS executable build matrix
     Then it should emit "notebookbridge-macos-arm64" on "macos-latest" and "notebookbridge-macos-x86_64" on "macos-15-intel"
+
+  Scenario: Release publish job runs even if best-effort macOS runner cancels
+    Given the release workflow file ".github/workflows/release.yml"
+    When inspecting the release publish job dependencies and condition
+    Then publish-release should guard against upstream macOS cancellation with always()
+    And it should require build-executables and build-package to succeed
