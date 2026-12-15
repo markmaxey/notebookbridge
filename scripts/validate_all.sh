@@ -12,6 +12,7 @@ uv sync --all-groups
 echo "=== 1.5. Auditing Version Synchronization & Documentation Integrity ==="
 uv run python scripts/sync_version.py
 uv run python scripts/verify_docs_integrity.py
+PYTHONIOENCODING=cp1252 uv run python scripts/verify_docs_integrity.py >/dev/null
 
 echo "=== 2. Running Ruff Linter ==="
 uv run ruff check .
@@ -30,7 +31,7 @@ uv run python -c "import os; from notebookbridge.services.ci_security_gate impor
 
 echo "=== 7. Validating Mermaid Diagrams in Documentation ==="
 if command -v validate-mermaid >/dev/null 2>&1; then
-    validate-mermaid docs/architecture/*.md
+    validate-mermaid README.md docs/architecture/*.md docs/adr/*.md tests/features/README.md tests/features/*/README.md
 else
     echo "Info: validate-mermaid (Node.js) not found; pure-Python Mermaid validation already ran in Step 1.5"
 fi
@@ -43,4 +44,4 @@ if [ "$RUN_LIVE" = true ]; then
     NOTEBOOKLM_LIVE_TEST=true NOTEBOOKLM_LIVE_SMOKE=true NOTEBOOKLM_LIVE_MULTI_SOURCE=true NOTEBOOKLM_CHECK_PUBLISHED=true uv run pytest tests/step_defs/e2e/test_live_acceptance.py tests/e2e/smoke/test_notebooklm_live_probe.py tests/e2e/smoke/test_published_packages_probe.py -v --no-cov
 fi
 
-echo "=== ✅ All Local Validation Gates Passed Successfully ==="
+echo "=== [OK] All Local Validation Gates Passed Successfully ==="
