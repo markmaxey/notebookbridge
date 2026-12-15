@@ -32,12 +32,16 @@ from notebookbridge.services.consolidation import ConsolidationService
 from notebookbridge.services.event_hub import PipelineEvent
 from notebookbridge.services.hardened_event_hub import HardenedEventHub
 from notebookbridge.services.metrics_service import SystemMetricsCollector
+from notebookbridge.services.notebook_compaction import (
+    CompactionResult,
+    SingleNotebookCompactionEngine,
+)
 from notebookbridge.services.session_recovery import SessionRecoveryEngine
 from notebookbridge.services.target_engine import TargetProviderRegistry
 from notebookbridge.services.validation import PreflightValidator
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
 
     import flet as ft
     import uvicorn
@@ -48,6 +52,7 @@ if TYPE_CHECKING:
         TranscriptSegment,
     )
     from notebookbridge.domain.protocols import NotebookLMGateway
+    from notebookbridge.domain.target import TargetProvider
     from notebookbridge.gui.state import GuiWorkspaceState
 
 logger = logging.getLogger(__name__)
@@ -347,6 +352,68 @@ class PipelineCoordinator:
             "uploaded": uploaded,
             "state_file": str(state_file),
         }
+
+    def run_target_compaction(  # noqa: PLR0913
+        self,
+        workspace_state: GuiWorkspaceState,
+        *,
+        notebook_name: str | None = None,
+        target_provider: TargetProvider | None = None,
+        added_or_updated: Sequence[SourceDocument] = (),
+        removed_source_ids: Sequence[str] = (),
+        obsolete_remote_ids: Sequence[str] = (),
+        dry_run: bool = False,
+    ) -> CompactionResult:
+        """Execute single-notebook compaction engine on workspace mutations."""
+        state_file = workspace_state.state_dir / "state.json"
+        state_repo = AtomicJsonStateRepository(state_file)
+        engine = SingleNotebookCompactionEngine(state_repository=state_repo)
+
+        provider = target_provider
+        if provider is None:
+            provider = build_target_provider(
+                workspace_state.target_backend,
+                base_url=workspace_state.target_endpoint,
+                api_key=workspace_state.target_api_key,
+                vault_dir=workspace_state.downloads_dir / "obsidian_vault",
+            )
+
+        title = notebook_name or f"NotebookBridge {workspace_state.target_backend}"
+        return engine.apply_source_mutations(
+            notebook_name=title,
+            added_or_updated=added_or_updated,
+            removed_source_ids=removed_source_ids,
+            existing_sources=workspace_state.extracted_documents,
+            target_provider=provider,
+            archive_dir=workspace_state.downloads_dir / "archives",
+            max_words=workspace_state.max_words,
+            dry_run=dry_run,
+            obsolete_remote_ids=obsolete_remote_ids,
+        )
+
+    def execute_target_pipeline(  # noqa: PLR0913
+        self,
+        workspace_state: GuiWorkspaceState,
+        *,
+        notebook_name: str | None = None,
+        target_provider: TargetProvider | None = None,
+        added_or_updated: Sequence[SourceDocument] = (),
+        removed_source_ids: Sequence[str] = (),
+        obsolete_remote_ids: Sequence[str] = (),
+        dry_run: bool = False,
+    ) -> CompactionResult | dict[str, Any]:
+        """Execute target pipeline with compaction when auto_compaction is enabled."""
+        if workspace_state.auto_compaction:
+            return self.run_target_compaction(
+                workspace_state,
+                notebook_name=notebook_name,
+                target_provider=target_provider,
+                added_or_updated=added_or_updated,
+                removed_source_ids=removed_source_ids,
+                obsolete_remote_ids=obsolete_remote_ids,
+                dry_run=dry_run,
+            )
+        return self.run_ingestion(workspace_state)
 
     @staticmethod
     def _collect_documents(workspace_state: GuiWorkspaceState) -> list[SourceDocument]:

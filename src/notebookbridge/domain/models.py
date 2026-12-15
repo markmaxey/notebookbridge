@@ -6,6 +6,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import PurePosixPath
+from typing import Self
 
 from notebookbridge.domain.exceptions import ValidationError
 
@@ -414,3 +415,58 @@ class TopicCluster:
     def source_ids(self) -> tuple[str, ...]:
         """Returns the tuple of source IDs included in this cluster."""
         return tuple(doc.id or doc.source_id for doc in self.documents)
+
+
+@dataclass(frozen=True)
+class SourceCapacityMetric:
+    """Capacity usage and sizing metric for an individual source or consolidated bundle."""
+
+    source_id: str
+    title: str
+    word_count: int
+    byte_size: int
+    capacity_limit_words: int
+    capacity_used_pct: float
+    remaining_capacity_words: int
+
+    @classmethod
+    def from_document(
+        cls,
+        doc: SourceDocument | ConsolidatedSource,
+        capacity_limit_words: int = 500_000,
+    ) -> Self:
+        """Compute capacity metrics from a SourceDocument or ConsolidatedSource."""
+        source_id = getattr(doc, "id", "") or getattr(doc, "source_id", "")
+        title = getattr(doc, "title", "") or source_id
+        content = getattr(doc, "content", "")
+        byte_size = len(content.encode("utf-8"))
+        word_count = doc.word_count if hasattr(doc, "word_count") else len(content.split())
+
+        if capacity_limit_words > 0:
+            capacity_used_pct = round((word_count / capacity_limit_words) * 100.0, 2)
+            remaining_capacity_words = max(0, capacity_limit_words - word_count)
+        else:
+            capacity_used_pct = 0.0
+            remaining_capacity_words = 0
+
+        return cls(
+            source_id=source_id,
+            title=title,
+            word_count=word_count,
+            byte_size=byte_size,
+            capacity_limit_words=capacity_limit_words,
+            capacity_used_pct=capacity_used_pct,
+            remaining_capacity_words=remaining_capacity_words,
+        )
+
+
+@dataclass(frozen=True)
+class MutationMetrics:
+    """Metrics tracking addition, update, and deletion counts during source mutation."""
+
+    added_count: int = 0
+    updated_count: int = 0
+    deleted_count: int = 0
+    unchanged_skipped_count: int = 0
+    superseded_skipped_count: int = 0
+    unextractable_preserved_count: int = 0
