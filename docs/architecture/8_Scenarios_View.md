@@ -4,7 +4,7 @@ The +1 Scenarios View binds together the Logical, Process, Development, and Phys
 
 ## Table of Contents
 
-- [1. Capability→Feature Affinity Atlas (Cap 0–29)](#1-capabilityfeature-affinity-atlas-cap-029)
+- [1. Capability→Feature Affinity Atlas (Cap 0–31)](#1-capabilityfeature-affinity-atlas-cap-031)
 - [2. Comprehensive System Use-Case Model](#2-comprehensive-system-use-case-model)
 - [3. End-to-End Execution Trace: Scenario 1 — Pre-flight Health Check & Authentication](#3-end-to-end-execution-trace-scenario-1--pre-flight-health-check--authentication)
 - [4. End-to-End Execution Trace: Scenario 2 — Extraction, Consolidation & `REMOTE_SERVER` Sync](#4-end-to-end-execution-trace-scenario-2--extraction-consolidation--remote_server-sync)
@@ -12,7 +12,7 @@ The +1 Scenarios View binds together the Logical, Process, Development, and Phys
 - [6. End-to-End Execution Trace: Scenario 4 — Security Scan & Transitive SBOM Verification](#6-end-to-end-execution-trace-scenario-4--security-scan--transitive-sbom-verification)
 - [7. System Verification Targets & Quality Metrics](#7-system-verification-targets--quality-metrics)
 
-## 1. Capability→Feature Affinity Atlas (Cap 0–29)
+## 1. Capability→Feature Affinity Atlas (Cap 0–31)
 
 Every Capability and Feature in [ADR 0009](../adr/0009-wsjf-feature-prioritization-matrix.md) maps to NotebookBridge's six canonical functional affinities (`Setup & Presets`, `Sources & Discovery`, `Process & Targets`, `Audio Studio`, `Monitor & Extract`, `State, Settings & Diagnostics`):
 
@@ -60,6 +60,9 @@ flowchart TB
         F261B["26.1 Default Gateways & REMOTE_SERVER"]
         F272["27.2 Diff Analyzer & Delta Packaging"]
         F273["27.3 NLM Summarization & Alerts"]
+        F301["30.1 Logical Hash, Versioning & url [Planned]"]
+        F302["30.2 Mutation Compaction [Planned]"]
+        F311["31.1 Live NotebookLM List & Merge [Planned]"]
     end
 
     subgraph AffinityStudio ["4. Audio Studio"]
@@ -99,6 +102,10 @@ flowchart TB
         F292["29.2 9-Domain Gherkin & Drift Guard"]
         F293["29.3 Traceability Atlas"]
         F294["29.4 Docs-Only PR Review Gate"]
+        F303["30.3 Cross-OS & WSL Hardening [Planned]"]
+        F304["30.4 TD-001/002/003/021 Fixes [Planned]"]
+        F312["31.2 CLI-GUI Parity & Quick Ingest [Planned]"]
+        F313["31.3 User-First Docs & LLOC [Planned]"]
     end
 
     AffinitySetup --> AffinitySources
@@ -302,4 +309,4 @@ sequenceDiagram
 | **[Mermaid](https://mermaid.js.org) Diagram Syntax** | 0 parse errors | `validate-mermaid docs/architecture/*.md` |
 | **Folder READMEs, TOCs & 3rd-Party Links** | 100% tracked folders indexed; active docs `>= 80` lines / `>= 4` headings have TOC | `scripts/verify_docs_integrity.py` (Cap 29.1) |
 | **Gherkin 9-Domain Parity & Drift Guard** | 0 root `.feature` / `test_*.py` files; 1:1 domain parity (`Planned` exempted) | `scripts/verify_docs_integrity.py` (Cap 29.2) |
-| **Capability -> Feature -> Gherkin Traceability** | 100% Cap 0–29 mapping verified in `tests/features/README.md` | `scripts/verify_docs_integrity.py` (Cap 29.3) |
+| **Capability -> Feature -> Gherkin Traceability** | 100% Cap 0–31 mapping verified in `tests/features/README.md` | `scripts/verify_docs_integrity.py` (Cap 29.3) |

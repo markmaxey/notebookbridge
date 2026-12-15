@@ -21,6 +21,8 @@ flowchart LR
     Dom --> F6["policy.feature"]
     Dom --> F7["validation.feature"]
     Dom --> F8["zero_pii_config.feature"]
+    Dom --> F9["logical_idempotency_and_versioning.feature"]
+    Dom --> F10["tech_debt_extractor_wizard_tray_fixes.feature"]
 ```
 
 ## Feature & Step Binding Matrix
@@ -36,3 +38,5 @@ flowchart LR
 | [policy.feature](policy.feature) | Ethical Crawling & Rate Throttling Policy | 6 | Capability 0 (0.3), Capability 0 (0.3) | [test_policy.py](../../step_defs/core_domain/test_policy.py) |
 | [validation.feature](validation.feature) | Pre-Flight Health & PII Validator | 6 | Capability 0 (0.2), Capability 0 (0.2) | [test_validation.py](../../step_defs/core_domain/test_validation.py) |
 | [zero_pii_config.feature](zero_pii_config.feature) | Zero-PII Test Config Automator | 1 | Capability 11 (11.2), Capability 11 (11.2) | [test_zero_pii_config.py](../../step_defs/core_domain/test_zero_pii_config.py) |
+| [logical_idempotency_and_versioning.feature](logical_idempotency_and_versioning.feature) | 30.1 Logical Idempotency, Versioned Replacement and State URL Persistence | 5 | Capability 30 (30.1) — Planned | `Planned` |
+| [tech_debt_extractor_wizard_tray_fixes.feature](tech_debt_extractor_wizard_tray_fixes.feature) | 30.4 Extractor, Zero-PII Wizard and TrayScheduler Hardening | 4 | Capability 30 (30.4) — Planned | `Planned` |

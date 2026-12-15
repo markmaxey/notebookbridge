@@ -9,6 +9,7 @@ The Development View documents the codebase organization, module architecture, p
 - [3. Toolchain & Quality Verification Gate (`modern-python`)](#3-toolchain--quality-verification-gate-modern-python)
 - [4. PEP 735 Dependency Groups & Optional Extras ([pyproject.toml](../../pyproject.toml))](#4-pep-735-dependency-groups--optional-extras-pyprojecttomlpyprojecttoml)
 - [5. 100% Gherkin BDD Testing Architecture](#5-100-gherkin-bdd-testing-architecture)
+- [6. Codebase Logical Lines of Code (LLOC) Telemetry [Planned] (Cap 31.3)](#6-codebase-logical-lines-of-code-lloc-telemetry-planned-cap-313)
 
 ## 1. Package Organization & Module Dependency Graph
 
@@ -145,3 +146,15 @@ Dependencies are managed exclusively via `uv` (`uv add`, `uv sync --all-groups`,
 Per [AGENTS.md](../../AGENTS.md) and [ADR 0015](../adr/0015-docs-navigation-gherkin-taxonomy-and-pr-review-gate.md), 100% of test suites use Behavior-Driven Development (`tests/features/<domain>/*.feature` + `pytest-bdd` `@scenario` step definitions in [tests/step_defs/](../../tests/step_defs/) and [tests/e2e/](../../tests/e2e/)). Capability 26 Feature 26.2 migrated all remaining 53 plain `def test_*` functions across 23 files and enforces zero non-`@scenario` `test_*` functions via the AST compliance gate in [tests/step_defs/packaging_ci/test_bdd_compliance_cross_platform_gui_e2e.py](../../tests/step_defs/packaging_ci/test_bdd_compliance_cross_platform_gui_e2e.py).
 
 **Capability 29:** All `.feature` files and step-definition modules are organized into 9 canonical domain subfolders (`core_domain`, `setup_presets`, `sources_discovery`, `processing_targets`, `audio_studio`, `monitoring_diagnostics`, `security_resilience`, `e2e`, `packaging_ci`) with strict 1:1 `test_<topic>.py` parity and offline drift verification in `scripts/verify_docs_integrity.py`.
+
+---
+
+## 6. Codebase Logical Lines of Code (LLOC) Telemetry [Planned] (Cap 31.3)
+
+To monitor codebase size independently of whitespace, comments, docstrings, and formatting style, `[Planned]` `scripts/measure_lloc.py` uses Python's standard `tokenize` module (`NEWLINE` statement tokens) to track LLOC separately across production source, test suites, and automation scripts. It integrates into [scripts/validate_all.sh](../../scripts/validate_all.sh) (informational mode) and refreshes the table below at every capability milestone:
+
+| Scope | Path | Logical Lines of Code (LLOC) | Notes |
+| :--- | :--- | :---: | :--- |
+| **Production Source** | [src/notebookbridge/](../../src/notebookbridge/) | `[Planned]` | Excludes blank lines, comments, formatting, and docstrings |
+| **Test Suites** | [tests/](../../tests/) | `[Planned]` | BDD step definitions, fixtures, and E2E suites |
+| **Automation Scripts** | [scripts/](../../scripts/) | `[Planned]` | Build, docs integrity, and CI helper utilities |

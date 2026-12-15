@@ -25,6 +25,7 @@ flowchart LR
     Dom --> F10["requirements_gherkin_traceability.feature"]
     Dom --> F11["transitive_sbom_generator.feature"]
     Dom --> F12["validate_all_security_live_gates.feature"]
+    Dom --> F13["quickstart_docs_and_lloc_telemetry.feature"]
 ```
 
 ## Feature & Step Binding Matrix
@@ -44,3 +45,4 @@ flowchart LR
 | [requirements_gherkin_traceability.feature](requirements_gherkin_traceability.feature) | 29.3 Capability, Feature & Gherkin Traceability Verification | 3 | Capability 29 (29.3), Capability 29 (29.3) | [test_requirements_gherkin_traceability.py](../../step_defs/packaging_ci/test_requirements_gherkin_traceability.py) |
 | [transitive_sbom_generator.feature](transitive_sbom_generator.feature) | 26.4 Transitive Python Dependency SPDX 2.3 SBOM Generator | 3 | Capability 26 (26.4), Capability 26 (26.4) | [test_transitive_sbom_generator.py](../../step_defs/packaging_ci/test_transitive_sbom_generator.py) |
 | [validate_all_security_live_gates.feature](validate_all_security_live_gates.feature) | 26.3 Real Security Gates & Unmocked Live Probes in validate_all.sh | 3 | Capability 26 (26.3), Capability 26 (26.3) | [test_validate_all_security_live_gates.py](../../step_defs/packaging_ci/test_validate_all_security_live_gates.py) |
+| [quickstart_docs_and_lloc_telemetry.feature](quickstart_docs_and_lloc_telemetry.feature) | 31.3 User-First README, GUI and CLI Quick Starts and LLOC Telemetry | 2 | Capability 31 (31.3) — Planned | `Planned` |

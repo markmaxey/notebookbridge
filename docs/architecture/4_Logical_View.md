@@ -20,6 +20,7 @@ classDiagram
         +hash_value: str
         +from_payload() ContentHash
         +from_string() ContentHash
+        +from_logical_payload() ContentHash
         +__str__() str
     }
 
@@ -67,8 +68,10 @@ classDiagram
     class StateEntry {
         +source_id: str
         +content_hash: ContentHash
+        +logical_hash: ContentHash
         +notebooklm_id: str
         +last_synced_at: str
+        +url: str
         +notebooklm_source_id: str
         +last_updated_at: str
     }
@@ -98,6 +101,8 @@ classDiagram
     class NotebookLMGateway {
         <<Protocol>>
         +authenticate() bool
+        +list_notebooks() list
+        +list_sources(notebook_id: str) list
         +select_notebook(name: str) str
         +upload_source(notebook_id: str, document: SourceDocument) str
         +delete_source(notebook_id: str, remote_source_id: str) bool
