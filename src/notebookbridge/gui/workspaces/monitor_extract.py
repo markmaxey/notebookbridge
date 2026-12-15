@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import inspect
 import threading
+from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -16,6 +17,7 @@ from notebookbridge.adapters.tray_scheduler import (
     TraySchedulerStatus,
 )
 from notebookbridge.adapters.watchlist_store import AtomicWatchlistRepository
+from notebookbridge.adapters.webhook_relay import RetryPolicy, WebhookRelayHub
 from notebookbridge.domain.state import IngestionState
 from notebookbridge.domain.watchlist import WatchlistEntry, WatchlistSourceKind
 from notebookbridge.gui.state import FriendlyErrorTranslator, GuiWorkspaceState, WorkspaceName
@@ -39,6 +41,9 @@ class MonitorExtractWorkspace(BaseWorkspace):
 
     def __init__(self, app: Any) -> None:  # noqa: ANN401
         super().__init__(app)
+        self.webhook_hub: WebhookRelayHub = WebhookRelayHub(
+            retry_policy=RetryPolicy(max_retries=1, backoff_factor=0.0)
+        )
         self._hub_listener: Any = None
         self._checkpoint_status_message: str = "Checkpoint: Not inspected"
         self._tray_snapshot_lock = threading.Lock()
@@ -320,7 +325,7 @@ class MonitorExtractWorkspace(BaseWorkspace):
         )
         return tray_status_text, row
 
-    def _build_live_monitor_tab(self) -> ft.Control:
+    def _build_live_monitor_tab(self) -> ft.Control:  # noqa: PLR0915
         runtime_mode = str(
             self.app.get_runtime_mode() if hasattr(self.app, "get_runtime_mode") else "LOCAL_ENGINE"
         )
@@ -401,6 +406,54 @@ class MonitorExtractWorkspace(BaseWorkspace):
             on_click=lambda _e: self._on_launch_dashboard(dashboard_status),
         )
 
+        wl_uri_field = ft.TextField(label="Target URI / Path", expand=True)
+        wl_title_field = ft.TextField(label="Title (optional)")
+        wl_notebook_field = ft.TextField(label="Notebook Name", value="default")
+        wl_kind_dropdown = ft.Dropdown(
+            label="Source Kind",
+            value=WatchlistSourceKind.WEB_PAGE.value,
+            options=[ft.dropdown.Option(k.value) for k in WatchlistSourceKind],
+        )
+        wl_interval_field = ft.TextField(label="Interval Seconds", value="3600")
+        wl_webhook_url_field = ft.TextField(label="Webhook URL")
+        wl_webhook_secret_field = ft.TextField(label="Webhook Secret", password=True)
+        wl_crud_status = ft.Text("", italic=True)
+        wl_remove_id_field = ft.TextField(label="Entry ID to Remove")
+
+        def _on_add_watchlist_entry(_e: Any) -> None:  # noqa: ANN401
+            uri = (wl_uri_field.value or "").strip()
+            if not uri:
+                wl_crud_status.value = "Target URI is required."
+                self.update_page()
+                return
+            try:
+                interval = int(wl_interval_field.value or "3600")
+            except ValueError:
+                wl_crud_status.value = "Interval must be an integer."
+                self.update_page()
+                return
+            entry = self.add_watchlist_entry(
+                target_uri=uri,
+                interval_seconds=interval,
+                title=(wl_title_field.value or "").strip(),
+                notebook_name=(wl_notebook_field.value or "default").strip(),
+                source_kind=wl_kind_dropdown.value or "WEB_PAGE",
+                webhook_url=(wl_webhook_url_field.value or "").strip(),
+                webhook_secret=(wl_webhook_secret_field.value or "").strip(),
+            )
+            wl_crud_status.value = f"Registered watchlist entry: {entry['entry_id']}"
+            self.update_page()
+
+        def _on_remove_watchlist_entry(_e: Any) -> None:  # noqa: ANN401
+            eid = (wl_remove_id_field.value or "").strip()
+            if not eid:
+                wl_crud_status.value = "Entry ID is required to remove."
+                self.update_page()
+                return
+            removed = self.remove_watchlist_entry(eid)
+            wl_crud_status.value = f"Removed entry {eid}: {removed}"
+            self.update_page()
+
         return ft.Column(
             controls=[
                 mode_dropdown,
@@ -411,6 +464,33 @@ class MonitorExtractWorkspace(BaseWorkspace):
                 status_text,
                 ft.Row(controls=[execute_btn, launch_dashboard_btn], spacing=10),
                 dashboard_status,
+                ft.Divider(),
+                ft.Text("Watchlist Management (CRUD)", weight=ft.FontWeight.BOLD),
+                ft.Row(controls=[wl_uri_field, wl_title_field, wl_notebook_field], wrap=True),
+                ft.Row(controls=[wl_kind_dropdown, wl_interval_field], wrap=True),
+                ft.Row(controls=[wl_webhook_url_field, wl_webhook_secret_field], wrap=True),
+                ft.Row(
+                    controls=[
+                        ft.FilledButton(
+                            "Add Watchlist Entry",
+                            icon=ft.Icons.ADD,
+                            on_click=_on_add_watchlist_entry,
+                        ),
+                    ],
+                    spacing=8,
+                ),
+                ft.Row(
+                    controls=[
+                        wl_remove_id_field,
+                        ft.OutlinedButton(
+                            "Remove Watchlist Entry",
+                            icon=ft.Icons.DELETE_OUTLINE,
+                            on_click=_on_remove_watchlist_entry,
+                        ),
+                    ],
+                    spacing=8,
+                ),
+                wl_crud_status,
                 ft.Divider(),
                 ft.Text("Session Recovery Checkpoint", weight=ft.FontWeight.BOLD),
                 checkpoint_row,
@@ -467,6 +547,37 @@ class MonitorExtractWorkspace(BaseWorkspace):
             on_error=_on_error,
         )
 
+    def add_watchlist_entry(  # noqa: PLR0913
+        self,
+        target_uri: str,
+        *,
+        interval_seconds: int = 3600,
+        title: str = "",
+        entry_id: str | None = None,
+        source_kind: str = "WEB_PAGE",
+        notebook_name: str = "default",
+        webhook_url: str = "",
+        webhook_secret: str = "",
+    ) -> dict[str, Any]:
+        """Register a watchlist entry in GUI state and persist to repository."""
+        entry = self.state.register_watchlist_entry(
+            target_uri,
+            interval_seconds=interval_seconds,
+            title=title,
+            entry_id=entry_id,
+            source_kind=source_kind,
+            notebook_name=notebook_name,
+            webhook_url=webhook_url,
+            webhook_secret=webhook_secret,
+        )
+        if webhook_url:
+            self.webhook_hub.add_endpoint(webhook_url, secret=webhook_secret or None)
+        return entry
+
+    def remove_watchlist_entry(self, entry_id: str) -> bool:
+        """Remove a watchlist entry by entry_id."""
+        return self.state.remove_watchlist_entry(entry_id)
+
     def _sync_watchlist_repository(self) -> tuple[AtomicWatchlistRepository, list[WatchlistEntry]]:
         watchlist_path = self.state.state_dir / "watchlist.json"
         repo = AtomicWatchlistRepository(file_path=watchlist_path)
@@ -479,6 +590,7 @@ class MonitorExtractWorkspace(BaseWorkspace):
                         entry_id=e_id,
                         target_uri=uri,
                         title=str(item.get("title") or uri),
+                        notebook_name=str(item.get("notebook_name", "default")),
                         source_kind=WatchlistSourceKind(str(item.get("source_kind", "WEB_PAGE"))),
                         interval_seconds=int(item.get("interval_seconds", 3600)),
                         enabled=bool(item.get("enabled", True)),
@@ -561,6 +673,25 @@ class MonitorExtractWorkspace(BaseWorkspace):
             if active_summaries
             else "What's New: None"
         )
+
+        for item in self.state.watchlist_entries:
+            wh_url = str(item.get("webhook_url", "")).strip()
+            if wh_url and not any(ep.url == wh_url for ep in self.webhook_hub.get_endpoints()):
+                self.webhook_hub.add_endpoint(
+                    wh_url, secret=str(item.get("webhook_secret", "")) or None
+                )
+
+        if self.webhook_hub.get_endpoints():
+            event = self.webhook_hub.create_event(
+                event_type="watchlist.change_summary",
+                payload={
+                    "summaries_count": len(active_summaries),
+                    "watchlist_count": len(persisted_entries),
+                },
+            )
+            with suppress(Exception):
+                self.webhook_hub.dispatch_event(event)
+
         return active_summaries
 
     def _on_runtime_mode_change(self, mode: str, endpoint: str) -> None:

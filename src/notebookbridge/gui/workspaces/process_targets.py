@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -246,6 +247,66 @@ class ProcessTargetsWorkspace(BaseWorkspace):
 
         return self._resolve_working_documents()
 
+    def load_source_json_payload(  # noqa: PLR0912
+        self, payload_or_path: str | Path
+    ) -> list[SourceDocument]:
+        """Load and parse JSON payload or file path matching CLI schema into extracted_documents."""
+        if isinstance(payload_or_path, Path):
+            with payload_or_path.open(encoding="utf-8") as f:
+                data = json.load(f)
+        else:
+            raw_str = str(payload_or_path).strip()
+            candidate_path = Path(raw_str).expanduser()
+            if candidate_path.is_file():
+                with candidate_path.open(encoding="utf-8") as f:
+                    data = json.load(f)
+            else:
+                data = json.loads(raw_str)
+
+        items: list[dict[str, Any]]
+        if isinstance(data, list):
+            items = [item for item in data if isinstance(item, dict)]
+        elif isinstance(data, dict):
+            if "sources" in data and isinstance(data["sources"], list):
+                items = [item for item in data["sources"] if isinstance(item, dict)]
+            else:
+                items = [data]
+        else:
+            items = []
+
+        new_docs: list[SourceDocument] = []
+        for item in items:
+            doc_id = str(item.get("id") or item.get("source_id") or "")
+            title = str(item.get("title", ""))
+            content = str(item.get("content", ""))
+            url = str(
+                item.get("url")
+                or item.get("source_url")
+                or (
+                    item.get("metadata", {}).get("source_url")
+                    if isinstance(item.get("metadata"), dict)
+                    else ""
+                )
+                or ""
+            )
+            doc = SourceDocument(
+                id=doc_id,
+                title=title,
+                content=content,
+                url=url,
+            )
+            new_docs.append(doc)
+
+        for doc in new_docs:
+            for idx, existing in enumerate(self.state.extracted_documents):
+                if existing.id == doc.id:
+                    self.state.extracted_documents[idx] = doc
+                    break
+            else:
+                self.state.extracted_documents.append(doc)
+
+        return new_docs
+
     def build(self) -> ft.Control:
         """Build the Flet 1.1.4 control tree for Process & Targets."""
         return ft.Column(
@@ -402,8 +463,38 @@ class ProcessTargetsWorkspace(BaseWorkspace):
             on_click=lambda _e: self._on_consolidate_bundles(ctrls, consolidation_summary_text),
         )
 
+        source_json_field = ft.TextField(
+            label="Source JSON Path or Payload",
+            hint_text="Path to JSON file or raw JSON matching CLI --source-file",
+            expand=True,
+        )
+        source_json_status = ft.Text("", italic=True)
+
+        def _on_load_json(_e: Any) -> None:  # noqa: ANN401
+            raw_val = (source_json_field.value or "").strip()
+            if not raw_val:
+                source_json_status.value = "Enter a file path or JSON payload."
+                self.update_page()
+                return
+            try:
+                loaded = self.load_source_json_payload(raw_val)
+                source_json_status.value = f"Loaded {len(loaded)} document(s) from JSON."
+            except Exception as exc:  # noqa: BLE001
+                source_json_status.value = f"Failed to load JSON: {exc}"
+            self.update_page()
+
+        load_json_btn = ft.FilledButton(
+            "Load Source JSON",
+            icon=ft.Icons.UPLOAD_FILE,
+            on_click=_on_load_json,
+        )
+
         return ft.Column(
             controls=[
+                ft.Text("CLI Source Payload Import", weight=ft.FontWeight.BOLD),
+                ft.Row(controls=[source_json_field, load_json_btn], spacing=8),
+                source_json_status,
+                ft.Divider(),
                 ft.Row(controls=[boilerplate_chk, dedup_chk], wrap=True),
                 scrub_btn,
                 ft.Divider(),

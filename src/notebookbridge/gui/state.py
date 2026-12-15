@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, Final
 from notebookbridge.adapters.atomic_json_state import AtomicJsonStateRepository
 from notebookbridge.adapters.watchlist_store import AtomicWatchlistRepository
 from notebookbridge.domain.exceptions import DomainError
-from notebookbridge.domain.state import IngestionState
+from notebookbridge.domain.state import IngestionState, StateEntry
 from notebookbridge.domain.watchlist import WatchlistEntry, WatchlistSourceKind
 from notebookbridge.services.consolidation import ConsolidationMode
 from notebookbridge.utils.diagnostics import sanitize_pii
@@ -180,6 +180,9 @@ class GuiWorkspaceState:
     audio_artifacts: list[AudioDownloadArtifact] = field(default_factory=list)
     watchlist_entries: list[dict[str, Any]] = field(default_factory=list)
     change_summaries: list[dict[str, Any]] = field(default_factory=list)
+    auth_timeout_seconds: int = 300
+    auth_headless: bool = False
+    auth_profile_dir: str = ""
     last_error: FriendlyErrorReport | None = None
     active_subtabs: dict[str, int] = field(default_factory=_default_subtabs)
 
@@ -194,20 +197,28 @@ class GuiWorkspaceState:
         repo = AtomicJsonStateRepository(resolved / "state.json")
         self.ingestion_state = repo.load()
         watchlist_repo = AtomicWatchlistRepository(resolved / "watchlist.json")
+        existing_wh = {
+            e.get("entry_id"): (e.get("webhook_url", ""), e.get("webhook_secret", ""))
+            for e in self.watchlist_entries
+            if e.get("entry_id")
+        }
         self.watchlist_entries = [
             {
                 "entry_id": entry.entry_id,
                 "target_uri": entry.target_uri,
                 "title": entry.title,
+                "notebook_name": entry.notebook_name,
                 "interval_seconds": entry.interval_seconds,
                 "source_kind": entry.source_kind.value,
                 "enabled": entry.enabled,
                 "last_summary_path": entry.last_summary_path,
+                "webhook_url": existing_wh.get(entry.entry_id, ("", ""))[0],
+                "webhook_secret": existing_wh.get(entry.entry_id, ("", ""))[1],
             }
             for entry in watchlist_repo.load_entries()
         ]
 
-    def register_watchlist_entry(
+    def register_watchlist_entry(  # noqa: PLR0913
         self,
         target_uri: str,
         *,
@@ -215,6 +226,9 @@ class GuiWorkspaceState:
         title: str = "",
         entry_id: str | None = None,
         source_kind: str = "WEB_PAGE",
+        notebook_name: str = "default",
+        webhook_url: str = "",
+        webhook_secret: str = "",
     ) -> dict[str, Any]:
         """Register a watchlist entry in GUI state and persist it atomically."""
         e_id = entry_id or f"wl_{hashlib.sha256(target_uri.encode('utf-8')).hexdigest()[:12]}"
@@ -227,6 +241,7 @@ class GuiWorkspaceState:
             entry_id=e_id,
             target_uri=target_uri,
             title=title or target_uri,
+            notebook_name=notebook_name,
             source_kind=kind_enum,
             interval_seconds=interval_seconds,
             enabled=True,
@@ -237,10 +252,13 @@ class GuiWorkspaceState:
             "entry_id": saved.entry_id,
             "target_uri": saved.target_uri,
             "title": saved.title,
+            "notebook_name": saved.notebook_name,
             "interval_seconds": saved.interval_seconds,
             "source_kind": saved.source_kind.value,
             "enabled": saved.enabled,
             "last_summary_path": saved.last_summary_path,
+            "webhook_url": webhook_url,
+            "webhook_secret": webhook_secret,
         }
         existing = next(
             (e for e in self.watchlist_entries if e.get("entry_id") == e_id),
@@ -251,6 +269,37 @@ class GuiWorkspaceState:
         else:
             self.watchlist_entries.append(entry_data)
         return entry_data
+
+    def remove_watchlist_entry(self, entry_id: str) -> bool:
+        """Remove a watchlist entry from both disk repository and in-memory list."""
+        repo = AtomicWatchlistRepository(file_path=self.state_dir / "watchlist.json")
+        removed_disk = repo.remove_entry(entry_id)
+        before_len = len(self.watchlist_entries)
+        self.watchlist_entries = [
+            e for e in self.watchlist_entries if e.get("entry_id") != entry_id
+        ]
+        removed_mem = len(self.watchlist_entries) < before_len
+        return removed_disk or removed_mem
+
+    def upsert_state_entry(
+        self,
+        source_id: str,
+        content_hash: str,
+        notebooklm_id: str,
+        url: str = "",
+    ) -> StateEntry:
+        """Upsert a state entry into state.json and update ingestion_state."""
+        repo = AtomicJsonStateRepository(self.state_dir / "state.json")
+        loaded_state = repo.load()
+        entry = loaded_state.register_source(
+            source_id=source_id,
+            content_hash=content_hash,
+            notebooklm_id=notebooklm_id,
+            url=url,
+        )
+        repo.save(loaded_state)
+        self.ingestion_state = loaded_state
+        return entry
 
     def merge_candidates(self, items: list[dict[str, Any]]) -> int:
         """Merge candidate source items into candidate_sources without URI/ID duplicates."""
