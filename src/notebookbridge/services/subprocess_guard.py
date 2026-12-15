@@ -79,7 +79,10 @@ class SubprocessGuard:
         else:
             with contextlib.suppress(OSError):
                 pgid = os.getpgid(pid)
-                os.killpg(pgid, signal.SIGKILL)
+                if pgid > 1 and pgid != os.getpgrp():
+                    os.killpg(pgid, signal.SIGKILL)
+                else:
+                    os.kill(pid, signal.SIGKILL)
 
     @staticmethod
     def _prepare_stdio(

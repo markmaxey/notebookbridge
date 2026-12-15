@@ -6,15 +6,13 @@ import os
 import subprocess
 import sys
 import time
-from typing import TYPE_CHECKING, Any
+from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import flet as ft
 import pytest
 from pytest_bdd import given, scenario, then, when
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 from notebookbridge.adapters.ocr_engine import (
     OCREngineAdapter,
@@ -164,11 +162,25 @@ def then_verify_profile_dirs_and_wsl_validation(context: dict[str, Any]) -> None
     validate_wsl_profile_path("/mnt/c/Users/markm", env={})
 
     # Gateway constructor rejection under WSL with /mnt path
-    with pytest.raises(ValidationError, match="WSL Playwright profile path"):
+    with (
+        patch.dict(os.environ, {"WSL_DISTRO_NAME": "Ubuntu"}),
+        pytest.raises(ValidationError, match="WSL Playwright profile path"),
+    ):
         PlaywrightNotebookLMGateway(
             user_data_dir="/mnt/c/Users/markm/.config/playwright",
             page_factory=lambda: None,
         )
+
+    # Outside WSL, /mnt path should not raise validation error
+    non_wsl_env = {
+        k: v for k, v in os.environ.items() if k not in ("WSL_DISTRO_NAME", "WSL_INTEROP")
+    }
+    with patch.dict(os.environ, non_wsl_env, clear=True):
+        gw = PlaywrightNotebookLMGateway(
+            user_data_dir="/mnt/c/Users/markm/.config/playwright",
+            page_factory=lambda: None,
+        )
+        assert gw.user_data_dir == Path("/mnt/c/Users/markm/.config/playwright")
 
 
 # ---------------------------------------------------------------------------
@@ -324,6 +336,16 @@ def when_subprocess_guard_handles_timeout(context: dict[str, Any]) -> None:
         context["posix_timeout_exc"] = posix_exc_info.value
         context["grandchild_pid_file"] = pid_file
 
+        # Test POSIX timeout with start_new_session=False (same process group)
+        # to verify safe fallback to os.kill without self-terminating caller process
+        with pytest.raises(SubprocessTimeoutError) as same_pgrp_exc_info:
+            posix_guard.run(
+                [sys.executable, "-c", "import time; time.sleep(60)"],
+                timeout=0.1,
+                start_new_session=False,
+            )
+        context["posix_same_pgrp_exc"] = same_pgrp_exc_info.value
+
 
 @then("it invokes tree termination for the process PID and raises a domain timeout error")
 def then_verify_process_tree_killed(context: dict[str, Any]) -> None:
@@ -339,6 +361,7 @@ def then_verify_process_tree_killed(context: dict[str, Any]) -> None:
 
     if sys.platform != "win32":
         assert isinstance(context["posix_timeout_exc"], SubprocessTimeoutError)
+        assert isinstance(context["posix_same_pgrp_exc"], SubprocessTimeoutError)
         pid_file: Path = context["grandchild_pid_file"]
         if pid_file.exists():
             grandchild_pid = int(pid_file.read_text().strip())
