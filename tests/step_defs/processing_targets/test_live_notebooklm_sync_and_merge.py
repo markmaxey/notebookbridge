@@ -1,0 +1,316 @@
+"""BDD step definitions for live NotebookLM discovery and TargetProvider extensions."""
+
+from pathlib import Path
+from typing import Any
+from unittest.mock import MagicMock
+
+import httpx
+import pytest
+from pytest_bdd import given, scenario, then, when
+
+from notebookbridge.adapters.playwright_gateway import (
+    PlaywrightNotebookLMGateway,
+)
+from notebookbridge.adapters.target_provider import (
+    AnythingLLMProvider,
+    LocalRAGProvider,
+    NotebookLMTargetProvider,
+)
+from notebookbridge.domain.exceptions import InterfaceDriftError, ValidationError
+from notebookbridge.domain.protocols import NotebookLMGateway
+from notebookbridge.domain.target import TargetProvider
+from notebookbridge.gui.targets import ObsidianTargetProvider
+
+_FEATURE = "../../features/processing_targets/live_notebooklm_sync_and_merge.feature"
+
+
+@scenario(_FEATURE, "Refreshing and listing all existing NotebookLM notebooks in the GUI")
+def test_refresh_and_list_existing_notebooks() -> None:
+    """Scenario 1: Refreshing and listing all existing NotebookLM notebooks in the GUI."""
+
+
+@pytest.fixture
+def sync_context(tmp_path: Path) -> dict[str, Any]:
+    """Test scenario execution context holding gateway, providers, and results."""
+    return {"tmp_path": tmp_path}
+
+
+def _build_mock_pw_page() -> MagicMock:
+    mock_page = MagicMock()
+    mock_page.goto.return_value = None
+
+    card_loc = MagicMock()
+    card_loc.count.return_value = 2
+    el1 = MagicMock()
+    el1.get_attribute.return_value = "nb-alpha"
+    el1.inner_text.return_value = "Alpha Project"
+    el2 = MagicMock()
+    el2.get_attribute.return_value = "nb-beta"
+    el2.inner_text.return_value = "Beta Research"
+    card_loc.all.return_value = [el1, el2]
+
+    src_loc = MagicMock()
+    src_loc.count.return_value = 2
+    s1 = MagicMock()
+    s1.get_attribute.return_value = "src-1"
+    s1.inner_text.return_value = "Doc One"
+    s2 = MagicMock()
+    s2.get_attribute.return_value = "src-2"
+    s2.inner_text.return_value = "Doc Two"
+    src_loc.all.return_value = [s1, s2]
+
+    del_loc = MagicMock()
+    del_loc.count.return_value = 1
+
+    def locator_side_effect(selector: str) -> Any:
+        if selector in (
+            "[data-notebook-id]",
+            "div.notebook-card",
+            "button[aria-label*='Notebook']",
+            ".notebook-title",
+        ):
+            return card_loc
+        if selector in (
+            "[data-source-id]",
+            "div.source-card",
+            "div.source-item",
+            "button[aria-label*='Source']",
+            ".source-title",
+        ):
+            return src_loc
+        if selector in (
+            "button[aria-label*='Delete']",
+            "button:has-text('Remove')",
+            "i.material-icons:has-text('delete')",
+            "div[role='menuitem']:has-text('Delete')",
+        ):
+            return del_loc
+        empty_loc = MagicMock()
+        empty_loc.count.return_value = 0
+        return empty_loc
+
+    mock_page.locator.side_effect = locator_side_effect
+    return mock_page
+
+
+def _build_mock_allm_client() -> httpx.Client:
+    def allm_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v1/workspaces":
+            return httpx.Response(
+                200,
+                json={
+                    "workspaces": [
+                        {"id": "ws-1", "name": "Workspace 1", "slug": "ws-1"},
+                        {"id": "ws-2", "name": "Workspace 2", "slug": "ws-2"},
+                    ]
+                },
+            )
+        if request.url.path == "/api/v1/workspace/ws-1":
+            return httpx.Response(
+                200,
+                json={
+                    "workspace": {
+                        "documents": [
+                            {
+                                "id": "doc-1",
+                                "title": "Doc 1",
+                                "kind": "text",
+                                "extractable": "true",
+                                "content": "Content 1",
+                            }
+                        ]
+                    }
+                },
+            )
+        if request.url.path == "/api/v1/workspace/ws-1/doc-1" and request.method == "DELETE":
+            return httpx.Response(200, json={"success": True})
+        return httpx.Response(404)
+
+    return httpx.Client(
+        base_url="http://allm-mock",
+        transport=httpx.MockTransport(allm_handler),
+    )
+
+
+def _build_mock_localrag_client() -> httpx.Client:
+    def localrag_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v1/rag/collections":
+            return httpx.Response(
+                200,
+                json={
+                    "collections": [
+                        {"id": "col-1", "title": "Col 1", "document_count": 1},
+                        {"id": "col-2", "title": "Col 2", "document_count": 0},
+                    ]
+                },
+            )
+        if request.url.path == "/api/v1/rag/collections/col-1/documents":
+            return httpx.Response(
+                200,
+                json={
+                    "documents": [
+                        {
+                            "id": "rag-doc-1",
+                            "title": "RAG Doc 1",
+                            "kind": "text",
+                            "extractable": "true",
+                            "content": "RAG Content",
+                        }
+                    ]
+                },
+            )
+        if (
+            request.url.path == "/api/v1/rag/collections/col-1/documents/rag-doc-1"
+            and request.method == "DELETE"
+        ):
+            return httpx.Response(200, json={"success": True})
+        return httpx.Response(404)
+
+    return httpx.Client(
+        base_url="http://rag-mock",
+        transport=httpx.MockTransport(localrag_handler),
+    )
+
+
+@given(
+    "an authenticated gateway returning multiple existing NotebookLM notebooks",
+    target_fixture="sync_context",
+)
+def given_authenticated_gateway_returning_notebooks(tmp_path: Path) -> dict[str, Any]:
+    mock_page = _build_mock_pw_page()
+    pw_gateway = PlaywrightNotebookLMGateway(
+        user_data_dir=tmp_path / "mock_pw_profile",
+        headless=True,
+        page_factory=lambda: mock_page,
+    )
+    nlm_provider = NotebookLMTargetProvider(pw_gateway)
+    allm_provider = AnythingLLMProvider(
+        base_url="http://allm-mock",
+        api_key="mock-test-key",  # pragma: allowlist secret
+        client=_build_mock_allm_client(),
+    )
+    localrag_provider = LocalRAGProvider(
+        base_url="http://rag-mock",
+        client=_build_mock_localrag_client(),
+    )
+
+    vault_dir = tmp_path / "obsidian_vault"
+    nb1_dir = vault_dir / "study_notes"
+    nb1_dir.mkdir(parents=True)
+    (nb1_dir / "note1.md").write_text("# Note 1\nSome obsidian content", encoding="utf-8")
+    (nb1_dir / "note2.txt").write_text("Text note content", encoding="utf-8")
+    nb2_dir = vault_dir / "research_vault"
+    nb2_dir.mkdir(parents=True)
+    (nb2_dir / "paper.md").write_text("# Research Paper\nAbstract content", encoding="utf-8")
+
+    obsidian_provider = ObsidianTargetProvider(vault_dir=vault_dir)
+
+    return {
+        "tmp_path": tmp_path,
+        "mock_page": mock_page,
+        "pw_gateway": pw_gateway,
+        "nlm_provider": nlm_provider,
+        "allm_provider": allm_provider,
+        "localrag_provider": localrag_provider,
+        "obsidian_provider": obsidian_provider,
+        "refresh_results": {},
+    }
+
+
+@when("the user clicks Refresh Notebooks in the GUI")
+def when_user_clicks_refresh_notebooks(sync_context: dict[str, Any]) -> None:
+    providers: dict[str, TargetProvider] = {
+        "notebooklm": sync_context["nlm_provider"],
+        "anythingllm": sync_context["allm_provider"],
+        "localrag": sync_context["localrag_provider"],
+        "obsidian": sync_context["obsidian_provider"],
+    }
+
+    results: dict[str, Any] = {}
+    for name, provider in providers.items():
+        notebooks = provider.list_notebooks()
+        first_nb_id = notebooks[0]["id"] if notebooks else "default"
+        sources = provider.list_sources(first_nb_id)
+        first_src_id = sources[0]["id"] if sources else "default_src"
+        deleted = provider.delete_source(first_nb_id, first_src_id)
+        results[name] = {
+            "notebooks": notebooks,
+            "sources": sources,
+            "deleted": deleted,
+        }
+
+    sync_context["refresh_results"] = results
+
+
+@then("all existing notebooks appear in the live inventory for single or multi-selection")
+def then_all_existing_notebooks_appear(sync_context: dict[str, Any]) -> None:
+    results: dict[str, Any] = sync_context["refresh_results"]
+    pw_gateway: PlaywrightNotebookLMGateway = sync_context["pw_gateway"]
+    tmp_path: Path = sync_context["tmp_path"]
+
+    # 1. Assert runtime protocol compliance for all TargetProviders and Gateway
+    assert isinstance(sync_context["nlm_provider"], TargetProvider)
+    assert isinstance(sync_context["allm_provider"], TargetProvider)
+    assert isinstance(sync_context["localrag_provider"], TargetProvider)
+    assert isinstance(sync_context["obsidian_provider"], TargetProvider)
+    assert isinstance(pw_gateway, NotebookLMGateway)
+
+    # 2. Check each provider's list_notebooks and list_sources schema compliance
+    expected_nb_keys = {"id", "title", "source_count"}
+    expected_src_keys = {"id", "title", "kind", "extractable", "content"}
+
+    for name, data in results.items():
+        notebooks = data["notebooks"]
+        assert len(notebooks) >= 2, f"Provider {name} returned fewer than 2 notebooks"
+        for nb in notebooks:
+            assert expected_nb_keys.issubset(nb.keys()), f"{name} notebook missing keys: {nb}"
+            assert isinstance(nb["id"], str)
+            assert isinstance(nb["title"], str)
+            assert isinstance(nb["source_count"], str)
+
+        sources = data["sources"]
+        assert len(sources) >= 1, f"Provider {name} returned empty sources"
+        for src in sources:
+            assert expected_src_keys.issubset(src.keys()), f"{name} source missing keys: {src}"
+            assert isinstance(src["id"], str)
+            assert isinstance(src["title"], str)
+            assert isinstance(src["kind"], str)
+            assert isinstance(src["extractable"], str)
+            assert isinstance(src["content"], str)
+
+        assert isinstance(data["deleted"], bool)
+        assert data["deleted"] is True, f"Provider {name} delete_source should return True"
+
+    # 3. Test PlaywrightNotebookLMGateway list_notebooks / list_sources directly
+    gw_notebooks = pw_gateway.list_notebooks()
+    assert len(gw_notebooks) == 2
+    assert expected_nb_keys.issubset(gw_notebooks[0].keys())
+
+    gw_sources = pw_gateway.list_sources("nb-alpha")
+    assert len(gw_sources) == 2
+    assert expected_src_keys.issubset(gw_sources[0].keys())
+
+    # 4. Test InterfaceDriftError when no fallback selector matches
+    drift_page = MagicMock()
+    drift_page.locator.return_value.count.return_value = 0
+    drift_page.content.return_value = "<html><body>Drifted NotebookLM</body></html>"
+    drift_gw = PlaywrightNotebookLMGateway(
+        user_data_dir=tmp_path / "drift_profile",
+        page_factory=lambda: drift_page,
+    )
+    with pytest.raises(InterfaceDriftError):
+        drift_gw.list_notebooks()
+
+    with pytest.raises(InterfaceDriftError):
+        drift_gw.list_sources("nb-1")
+
+    # 5. Test unauthenticated session error when user_data_dir has no cookies and no page_factory
+    unauth_gw = PlaywrightNotebookLMGateway(
+        user_data_dir=tmp_path / "empty_unauth_profile",
+        page_factory=None,
+    )
+    with pytest.raises(ValidationError, match="not authenticated"):
+        unauth_gw.list_notebooks()
+
+    with pytest.raises(ValidationError, match="not authenticated"):
+        unauth_gw.list_sources("nb-1")

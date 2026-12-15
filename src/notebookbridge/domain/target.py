@@ -24,3 +24,27 @@ class TargetProvider(Protocol):
     def list_notebooks(self) -> list[dict[str, str]]:
         """List available notebooks on the target provider."""
         ...
+
+    def list_sources(self, notebook_id: str) -> list[dict[str, str]]:
+        """List available sources in a notebook on the target provider.
+
+        Args:
+            notebook_id: Target remote notebook ID.
+
+        Returns:
+            List of dictionaries representing sources (e.g.
+            {"id", "title", "kind", "extractable", "content"}).
+        """
+        ...
+
+    def delete_source(self, notebook_id: str, remote_source_id: str) -> bool:
+        """Delete a remote source document from a notebook.
+
+        Args:
+            notebook_id: Target remote notebook ID.
+            remote_source_id: Remote source document ID to delete.
+
+        Returns:
+            True if deletion succeeded, False otherwise.
+        """
+        ...

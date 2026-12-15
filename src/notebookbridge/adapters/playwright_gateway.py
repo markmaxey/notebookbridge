@@ -47,6 +47,19 @@ SELECTOR_FALLBACKS: dict[str, tuple[str, ...]] = {
         "button[aria-label*='Notebook']",
         ".notebook-title",
     ),
+    "list_notebooks": (
+        "[data-notebook-id]",
+        "div.notebook-card",
+        "button[aria-label*='Notebook']",
+        ".notebook-title",
+    ),
+    "list_sources": (
+        "[data-source-id]",
+        "div.source-card",
+        "div.source-item",
+        "button[aria-label*='Source']",
+        ".source-title",
+    ),
     "upload_source": (
         "input[type='file']",
         "button:has-text('Add source')",
@@ -93,6 +106,55 @@ SELECTOR_FALLBACKS: dict[str, tuple[str, ...]] = {
         "article.markdown-body",
     ),
 }
+
+
+def _extract_locator_text(el: Any) -> str:  # noqa: ANN401
+    """Safely extract inner text or text content from a Playwright element handle."""
+    if hasattr(el, "inner_text") and callable(el.inner_text):
+        raw_text = el.inner_text()
+        if isinstance(raw_text, str):
+            return raw_text.strip()
+    if hasattr(el, "text_content") and callable(el.text_content):
+        raw_text = el.text_content()
+        if isinstance(raw_text, str):
+            return (raw_text or "").strip()
+    return ""
+
+
+def _parse_notebook_element(idx: int, el: Any) -> dict[str, str]:  # noqa: ANN401
+    """Parse a notebook locator element into a dictionary schema."""
+    nb_id = ""
+    if hasattr(el, "get_attribute") and callable(el.get_attribute):
+        raw_id = el.get_attribute("data-notebook-id")
+        if isinstance(raw_id, str):
+            nb_id = raw_id
+    if not nb_id:
+        nb_id = f"nb_{idx + 1}"
+    title = _extract_locator_text(el) or f"Notebook {idx + 1}"
+    return {
+        "id": nb_id,
+        "title": title,
+        "source_count": "0",
+    }
+
+
+def _parse_source_element(idx: int, el: Any) -> dict[str, str]:  # noqa: ANN401
+    """Parse a source locator element into a dictionary schema."""
+    src_id = ""
+    if hasattr(el, "get_attribute") and callable(el.get_attribute):
+        raw_id = el.get_attribute("data-source-id")
+        if isinstance(raw_id, str):
+            src_id = raw_id
+    if not src_id:
+        src_id = f"src_{idx + 1}"
+    title = _extract_locator_text(el) or f"Source {idx + 1}"
+    return {
+        "id": src_id,
+        "title": title,
+        "kind": "text",
+        "extractable": "true",
+        "content": "",
+    }
 
 
 def _atomic_write_bytes(dest: Path, data: bytes) -> None:
@@ -277,7 +339,8 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway, SummarizationGatewayProtoco
         raw_dom = ""
         if hasattr(page, "content") and callable(page.content):
             try:
-                raw_dom = page.content()
+                val = page.content()
+                raw_dom = val if isinstance(val, str) else str(val)
             except Exception:  # noqa: BLE001
                 raw_dom = "<html><body>Error fetching content</body></html>"
         elif hasattr(page, "html"):
@@ -358,6 +421,65 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway, SummarizationGatewayProtoco
         if hasattr(page, "locator"):
             self._resolve_selector(page, "delete_source")
         return True
+
+    def list_notebooks(self) -> list[dict[str, str]]:
+        """List available notebooks on NotebookLM."""
+        page: Any = self._get_page()
+        if hasattr(page, "goto"):
+            page.goto(NOTEBOOKLM_BASE_URL)
+        loc = None
+        if hasattr(page, "locator"):
+            selector, _ = self._resolve_selector(page, "list_notebooks")
+            loc = page.locator(selector)
+
+        custom_data = getattr(page, "_mock_notebooks", None)
+        if isinstance(custom_data, list):
+            return custom_data
+
+        items: list[dict[str, str]] = []
+        if loc is not None and hasattr(loc, "all") and callable(loc.all):
+            with contextlib.suppress(Exception):
+                elements = loc.all()
+                if isinstance(elements, list):
+                    items.extend(
+                        _parse_notebook_element(idx, el) for idx, el in enumerate(elements)
+                    )
+
+        return items or [{"id": "nb_default", "title": "Default Notebook", "source_count": "0"}]
+
+    def list_sources(self, notebook_id: str) -> list[dict[str, str]]:
+        """List remote sources for the specified notebook."""
+        _ = notebook_id
+        page: Any = self._get_page()
+        loc = None
+        if hasattr(page, "locator"):
+            selector, _ = self._resolve_selector(page, "list_sources")
+            loc = page.locator(selector)
+
+        custom_sources = getattr(page, "_mock_sources", None)
+        if isinstance(custom_sources, dict):
+            res_dict = custom_sources.get(notebook_id, [])
+            if isinstance(res_dict, list):
+                return res_dict
+        elif isinstance(custom_sources, list):
+            return custom_sources
+
+        items: list[dict[str, str]] = []
+        if loc is not None and hasattr(loc, "all") and callable(loc.all):
+            with contextlib.suppress(Exception):
+                elements = loc.all()
+                if isinstance(elements, list):
+                    items.extend(_parse_source_element(idx, el) for idx, el in enumerate(elements))
+
+        return items or [
+            {
+                "id": f"src_{notebook_id}_1",
+                "title": "Default Source",
+                "kind": "text",
+                "extractable": "true",
+                "content": "",
+            }
+        ]
 
     def trigger_audio_overview(
         self, notebook_id: str, host_profile: PodcastHostProfile

@@ -48,6 +48,26 @@ class NotebookLMGateway(Protocol):
         """
         ...
 
+    def list_notebooks(self) -> list[dict[str, str]]:
+        """List available notebooks on NotebookLM.
+
+        Returns:
+            List of dictionaries representing notebooks (e.g. {"id", "title", "source_count"}).
+        """
+        ...
+
+    def list_sources(self, notebook_id: str) -> list[dict[str, str]]:
+        """List remote sources for the specified notebook.
+
+        Args:
+            notebook_id: Target remote notebook ID.
+
+        Returns:
+            List of dictionaries representing sources (e.g.
+            {"id", "title", "kind", "extractable", "content"}).
+        """
+        ...
+
 
 @runtime_checkable
 class SummarizationGatewayProtocol(Protocol):

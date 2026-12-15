@@ -49,6 +49,10 @@ class MockMutationTargetProvider:
     def list_notebooks(self) -> list[dict[str, str]]:
         return [{"id": n, "title": n} for n in self.ensured_notebooks]
 
+    def list_sources(self, notebook_id: str) -> list[dict[str, str]]:
+        _ = notebook_id
+        return []
+
 
 class MockFailingTargetProvider:
     """Mock TargetProvider simulating mid-mutation upload failure."""
@@ -83,6 +87,10 @@ class MockFailingTargetProvider:
         return True
 
     def list_notebooks(self) -> list[dict[str, str]]:
+        return []
+
+    def list_sources(self, notebook_id: str) -> list[dict[str, str]]:
+        _ = notebook_id
         return []
 
 

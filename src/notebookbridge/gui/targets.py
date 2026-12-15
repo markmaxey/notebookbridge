@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -63,11 +64,52 @@ class ObsidianTargetProvider(TargetProvider):
         """List available notebook folders in the Obsidian vault directory."""
         if not self.vault_dir.exists():
             return []
-        return [
-            {"id": entry.name, "title": entry.name}
-            for entry in sorted(self.vault_dir.iterdir())
-            if entry.is_dir()
-        ]
+        items: list[dict[str, str]] = []
+        for entry in sorted(self.vault_dir.iterdir()):
+            if entry.is_dir():
+                count = sum(
+                    1 for f in entry.iterdir() if f.is_file() and not f.name.startswith(".")
+                )
+                items.append(
+                    {
+                        "id": entry.name,
+                        "title": entry.name,
+                        "source_count": str(count),
+                    }
+                )
+        return items
+
+    def list_sources(self, notebook_id: str) -> list[dict[str, str]]:
+        """List note files in the specified vault folder."""
+        target_dir = self.vault_dir / notebook_id if notebook_id else self.vault_dir
+        if not target_dir.exists() or not target_dir.is_dir():
+            return []
+        sources: list[dict[str, str]] = []
+        for file_path in sorted(target_dir.iterdir()):
+            if file_path.is_file() and not file_path.name.startswith("."):
+                content = ""
+                with contextlib.suppress(Exception):
+                    content = file_path.read_text(encoding="utf-8")
+                sources.append(
+                    {
+                        "id": file_path.name,
+                        "title": file_path.stem,
+                        "kind": "markdown" if file_path.suffix.lower() == ".md" else "text",
+                        "extractable": "true",
+                        "content": content,
+                    }
+                )
+        return sources
+
+    def delete_source(self, notebook_id: str, remote_source_id: str) -> bool:
+        """Delete a note file from the specified vault folder."""
+        target_dir = self.vault_dir / notebook_id if notebook_id else self.vault_dir
+        file_path = target_dir / remote_source_id
+        if file_path.exists() and file_path.is_file():
+            with contextlib.suppress(Exception):
+                file_path.unlink()
+                return True
+        return False
 
 
 def build_target_provider(

@@ -53,6 +53,14 @@ def given_registry_with_mock_provider(context: dict[str, Any]) -> None:
         def list_notebooks(self) -> list[dict[str, str]]:
             return []
 
+        def list_sources(self, notebook_id: str) -> list[dict[str, str]]:
+            _ = notebook_id
+            return []
+
+        def delete_source(self, notebook_id: str, remote_source_id: str) -> bool:
+            _ = (notebook_id, remote_source_id)
+            return True
+
     registry = TargetProviderRegistry()
     registry.register(MockProvider())  # type: ignore[arg-type]
     context["registry"] = registry

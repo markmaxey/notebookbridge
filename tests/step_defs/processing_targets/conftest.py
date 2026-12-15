@@ -36,6 +36,14 @@ class MockTargetProvider:
     def list_notebooks(self) -> list[dict[str, str]]:
         return [{"id": n, "title": n} for n in self.ensured_notebooks]
 
+    def list_sources(self, notebook_id: str) -> list[dict[str, str]]:
+        _ = notebook_id
+        return []
+
+    def delete_source(self, notebook_id: str, remote_source_id: str) -> bool:
+        self.call_log.append(f"delete_source:{notebook_id}:{remote_source_id}")
+        return True
+
 
 @pytest.fixture
 def compaction_context() -> dict[str, object]:

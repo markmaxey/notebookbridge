@@ -30,6 +30,14 @@ def given_mock_target_provider(context: dict[str, Any]) -> None:
         def list_notebooks(self) -> list[dict[str, str]]:
             return [{"id": "nb-123", "title": "Mock Notebook"}]
 
+        def list_sources(self, notebook_id: str) -> list[dict[str, str]]:
+            _ = notebook_id
+            return []
+
+        def delete_source(self, notebook_id: str, remote_source_id: str) -> bool:
+            _ = (notebook_id, remote_source_id)
+            return True
+
     context["provider_instance"] = MockTargetProvider()
 
 

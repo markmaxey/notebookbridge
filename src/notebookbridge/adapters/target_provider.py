@@ -36,6 +36,22 @@ class NotebookLMTargetProvider(TargetProvider):
             return res
         return []
 
+    def list_sources(self, notebook_id: str) -> list[dict[str, str]]:
+        """List available sources in a notebook on Google NotebookLM via gateway."""
+        list_fn = getattr(self.gateway, "list_sources", None)
+        if callable(list_fn):
+            res: list[dict[str, str]] = list_fn(notebook_id)
+            return res
+        return []
+
+    def delete_source(self, notebook_id: str, remote_source_id: str) -> bool:
+        """Delete a remote source from Google NotebookLM via gateway."""
+        delete_fn = getattr(self.gateway, "delete_source", None)
+        if callable(delete_fn):
+            res: bool = bool(delete_fn(notebook_id, remote_source_id))
+            return res
+        return False
+
 
 class AnythingLLMProvider(TargetProvider):
     """TargetProvider implementation for AnythingLLM workspace REST API."""
@@ -100,9 +116,50 @@ class AnythingLLMProvider(TargetProvider):
         data = res.json()
         workspaces = data.get("workspaces", [])
         return [
-            {"id": str(ws.get("slug", ws.get("id", ""))), "title": str(ws.get("name", ""))}
+            {
+                "id": str(ws.get("slug", ws.get("id", ""))),
+                "title": str(ws.get("name", "")),
+                "source_count": str(ws.get("source_count", len(ws.get("documents", [])))),
+            }
             for ws in workspaces
         ]
+
+    def list_sources(self, notebook_id: str) -> list[dict[str, str]]:
+        """List documents in an AnythingLLM workspace."""
+        headers = {}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+        res = self.client.get(f"/api/v1/workspace/{notebook_id}", headers=headers)
+        res.raise_for_status()
+        data = res.json()
+        raw_ws = data.get("workspace", {})
+        if isinstance(raw_ws, list) and raw_ws:
+            ws_dict = raw_ws[0]
+        elif isinstance(raw_ws, dict):
+            ws_dict = raw_ws
+        else:
+            ws_dict = {}
+        documents = ws_dict.get("documents", [])
+        return [
+            {
+                "id": str(doc.get("id") or doc.get("docId") or doc.get("name", "")),
+                "title": str(doc.get("title") or doc.get("name") or doc.get("filename") or ""),
+                "kind": str(doc.get("kind") or "text"),
+                "extractable": str(doc.get("extractable", "true")).lower(),
+                "content": str(doc.get("content") or ""),
+            }
+            for doc in documents
+        ]
+
+    def delete_source(self, notebook_id: str, remote_source_id: str) -> bool:
+        """Delete a document from an AnythingLLM workspace."""
+        headers = {}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+        res = self.client.delete(
+            f"/api/v1/workspace/{notebook_id}/{remote_source_id}", headers=headers
+        )
+        return res.is_success
 
 
 class LocalRAGProvider(TargetProvider):
@@ -153,6 +210,35 @@ class LocalRAGProvider(TargetProvider):
         data = res.json()
         collections = data.get("collections", [])
         return [
-            {"id": str(c.get("id", "")), "title": str(c.get("title", c.get("name", "")))}
+            {
+                "id": str(c.get("id", "")),
+                "title": str(c.get("title", c.get("name", ""))),
+                "source_count": str(c.get("document_count", c.get("source_count", "0"))),
+            }
             for c in collections
         ]
+
+    def list_sources(self, notebook_id: str) -> list[dict[str, str]]:
+        """List documents in a Local RAG vector collection."""
+        res = self.client.get(f"/api/v1/rag/collections/{notebook_id}/documents")
+        if not res.is_success:
+            return []
+        data = res.json()
+        docs = data.get("documents", [])
+        return [
+            {
+                "id": str(d.get("id") or d.get("document_id") or ""),
+                "title": str(d.get("title") or d.get("name") or ""),
+                "kind": str(d.get("kind") or "text"),
+                "extractable": str(d.get("extractable", "true")).lower(),
+                "content": str(d.get("content") or ""),
+            }
+            for d in docs
+        ]
+
+    def delete_source(self, notebook_id: str, remote_source_id: str) -> bool:
+        """Delete a document from a Local RAG collection."""
+        res = self.client.delete(
+            f"/api/v1/rag/collections/{notebook_id}/documents/{remote_source_id}"
+        )
+        return res.is_success
