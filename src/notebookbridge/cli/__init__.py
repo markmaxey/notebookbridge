@@ -239,6 +239,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=8550,
         help="TCP port to bind when launching GUI in web mode",
     )
+    gui_parser.add_argument(
+        "--smoke-check",
+        action="store_true",
+        help="Verify GUI imports and bundled Flet icon assets without starting a UI loop",
+    )
 
     # web-dashboard subcommand
     web_dashboard_parser = subparsers.add_parser(
@@ -422,6 +427,13 @@ def handle_extract_notebook(args: argparse.Namespace) -> int:
 def handle_gui(args: argparse.Namespace) -> int:
     """Handle gui subcommand execution by launching the universal GUI."""
     universal_app = importlib.import_module("notebookbridge.gui.universal_app")
+    if bool(getattr(args, "smoke_check", False)):
+        icon_count = len(universal_app.VIEW_ICONS)
+        smoke_app = universal_app.NotebookBridgeUniversalApp(form_factor="DESKTOP", headless=True)
+        smoke_app._shutdown_session()  # noqa: SLF001
+        print(f"GUI smoke check passed (icons={icon_count}).")
+        return 0
+
     is_desktop = not getattr(args, "mobile", False)
     is_web = bool(getattr(args, "web", False))
     host = str(getattr(args, "host", "127.0.0.1"))

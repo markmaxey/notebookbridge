@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import importlib.util
 import logging
 import os
 import sys
@@ -1476,6 +1477,9 @@ def run_universal_app(  # noqa: PLR0913
         logger.info(
             "Headless display or WSL environment detected; falling back to web browser GUI mode."
         )
+    elif not web and not force_desktop and importlib.util.find_spec("flet_desktop") is None:
+        web = True
+        logger.info("flet_desktop package not installed; falling back to web browser GUI mode.")
 
     form_factor = "DESKTOP" if desktop else "MOBILE"
     app: NotebookBridgeUniversalApp | None = None

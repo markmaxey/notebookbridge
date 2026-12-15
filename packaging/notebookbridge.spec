@@ -5,8 +5,10 @@ from pathlib import Path
 try:
     from PyInstaller.utils.hooks import collect_data_files
 
+    flet_datas = collect_data_files("flet")
     flet_web_datas = collect_data_files("flet_web")
 except Exception:
+    flet_datas = []
     flet_web_datas = []
 
 block_cipher = None
@@ -26,7 +28,7 @@ a = Analysis(
     [entrypoint],
     pathex=[src_dir],
     binaries=[],
-    datas=flet_web_datas,
+    datas=flet_datas + flet_web_datas,
     hiddenimports=[
         "notebookbridge",
         "notebookbridge.cli",
