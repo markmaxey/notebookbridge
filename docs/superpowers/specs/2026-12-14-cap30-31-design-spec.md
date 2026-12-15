@@ -17,6 +17,7 @@
   - [Feature 31.1: Live NotebookLM Discovery, Single-Target Update & Multi-Notebook Merge](#feature-311-live-notebooklm-discovery-single-target-update--multi-notebook-merge)
   - [Feature 31.2: CLI-to-GUI Parity, Quick Ingest & Dry-Run Diff Preview](#feature-312-cli-to-gui-parity-quick-ingest--dry-run-diff-preview)
   - [Feature 31.3: User-First README.md, GUI/CLI Quick Starts & LLOC Telemetry](#feature-313-user-first-readmemd-guicli-quick-starts--lloc-telemetry)
+  - [Feature 31.4: Cross-Platform OS Background Scheduling & GUI Schedule Controls](#feature-314-cross-platform-os-background-scheduling--gui-schedule-controls)
 - [4. Alternatives Considered](#4-alternatives-considered)
 - [5. Detailed Implementation Plan](#5-detailed-implementation-plan)
 
@@ -57,7 +58,7 @@ This specification defines **Capability 30** (target `v3.6.0`) and **Capability 
    - Extend `SourceChangeStatus` in [watchlist.py](../../../src/notebookbridge/domain/watchlist.py) with `VERSION_UPGRADE` and `SUPERSEDED_OLDER` alongside `NEW`, `UNCHANGED`, `MODIFIED`, and `ERROR`.
    - Scope `UNCHANGED` content/logical hash matching strictly to identical `source_id` or canonicalized `url` (`FR-02`)—never matching across distinct folders/paths solely by filename stem. Reserve normalized document stem matching strictly for version-family tracking (`VERSION_UPGRADE` / `SUPERSEDED_OLDER`).
    - Add `DocumentVersionInfo` parser:
-     - **Periodic Report Exemption:** Any document whose title, filename, or URL stem matches `(?i)(?:^|[\s_./-]|(?:\d{4}))(?:Q[1-4]|quarterly|annual|FY\d{2,4}|10-[KQ]|year[- ]end)(?:$|[\s_./-])` (handling both delimited names like `Q1_2026_Earnings` and concatenated names like `2026Q1_Earnings` or `FY2025Q4`) is classified as periodic-exempt and NEVER participates in version replacement.
+     - **Periodic Report Exemption:** Any document whose title, filename, or URL stem matches `(?i)(?:^|[\s_./-]|(?:\d{4}))(?:Q[1-4]|quarterly|annual|monthly|weekly|daily|biweekly|semiannual|FY\d{2,4}|10-[KQ]|year[- ]end|W\d{1,2}|week[-_]?\d{1,2}|month[-_]?\d{1,2})(?:$|[\s_./-])` (handling delimited names like `Q1_2026_Earnings`, `Daily_Brief_2026-01-15`, `Weekly_Status_W02_2026`, `Monthly_Summary_2026-01`, and concatenated names like `2026Q1_Earnings` or `FY2025Q4`) is classified as periodic-exempt and NEVER participates in version replacement.
      - **Version Family Extraction:** For non-exempt documents, strip trailing/delimited version markers (`v1`, `v1.2.3`, `rev2`, `r3`, `draft-1`, `(2)`, ISO date `2025-01-15`) to obtain `doc_family` and a comparable version sort key `(kind_rank, tuple_or_date)`.
      - If a strictly newer version arrives for a tracked `doc_family`, classify as `VERSION_UPGRADE` referencing the superseded `StateEntry` (`source_id` + `notebooklm_id`). If an older version arrives after a newer version is already synced, classify as `SUPERSEDED_OLDER` (skip).
 
@@ -80,9 +81,9 @@ Feature: 30.1 Logical Idempotency, Versioned Replacement and State URL Persisten
     When "Architecture_Spec_v2.md" is ingested
     Then DeduplicationService marks it as VERSION_UPGRADE replacing "Architecture_Spec_v1.md" locally and queuing remote deletion after upload
 
-  Scenario: Preserving annual and quarterly reports without cross-period version replacement
-    Given synced periodic reports "Q1_2026_Earnings.pdf" and "Annual_Report_FY2025.pdf"
-    When "Q2_2026_Earnings.pdf" and "Annual_Report_FY2026.pdf" are ingested
+  Scenario: Preserving annual, quarterly, monthly, weekly, and daily reports without cross-period version replacement
+    Given synced periodic reports "Q1_2026_Earnings.pdf", "Annual_Report_FY2025.pdf", "Monthly_Summary_2026-01.pdf", "Weekly_Status_W02_2026.md", and "Daily_Brief_2026-01-15.md"
+    When "Q2_2026_Earnings.pdf", "Annual_Report_FY2026.pdf", "Monthly_Summary_2026-02.pdf", "Weekly_Status_W03_2026.md", and "Daily_Brief_2026-01-16.md" are ingested
     Then both periodic reports remain preserved independently without version replacement
 
   Scenario: Persisting StateEntry url and backfilling logical_hash across state.json round-trips
@@ -95,30 +96,33 @@ Feature: 30.1 Logical Idempotency, Versioned Replacement and State URL Persisten
 
 ### Feature 30.2: Mutation-Triggered Source Compaction & Capacity Re-Packing
 
-- **Feature AC:** Automatically compacts affected sources and re-packs under-capacity `ConsolidatedSource` bundles whenever any source is added, replaced, or deleted, pruning obsolete remote bundles after verified upload.
+- **Feature AC:** Automatically compacts affected sources and re-packs under-capacity `ConsolidatedSource` bundles whenever any source is added, replaced, or deleted, pruning obsolete remote bundles after verified upload, and reporting before/after compaction totals, mutation counts, and per-source size & capacity metrics.
 - **Gherkin Feature File:** [mutation_triggered_compaction.feature](../../../tests/features/processing_targets/mutation_triggered_compaction.feature)
 
 #### Design & Contracts
-1. **Mutation-Triggered Re-Packing (`SingleNotebookCompactionEngine.apply_source_mutations()` in [notebook_compaction.py](../../../src/notebookbridge/services/notebook_compaction.py) & [pipeline.py](../../../src/notebookbridge/gui/pipeline.py)):**
+1. **Per-Source Size, Capacity & Mutation Metrics ([models.py](../../../src/notebookbridge/domain/models.py), [notebook_compaction.py](../../../src/notebookbridge/services/notebook_compaction.py)):**
+   - Add pure domain dataclass `SourceCapacityMetric(source_id: str, title: str, word_count: int, byte_size: int, capacity_limit_words: int, capacity_used_pct: float, remaining_capacity_words: int)` with `SourceCapacityMetric.from_document(doc, capacity_limit_words)` and `MutationMetrics(added_count: int, updated_count: int, deleted_count: int, unchanged_skipped_count: int, superseded_skipped_count: int, unextractable_preserved_count: int)`.
+   - Attach `before_source_metrics: list[SourceCapacityMetric]`, `after_bundle_metrics: list[SourceCapacityMetric]`, and `mutation_metrics: MutationMetrics` to `CompactionResult`, plus `format_metrics_summary()` for uniform CLI and GUI rendering.
+2. **Mutation-Triggered Re-Packing (`SingleNotebookCompactionEngine.apply_source_mutations()` in [notebook_compaction.py](../../../src/notebookbridge/services/notebook_compaction.py) & [pipeline.py](../../../src/notebookbridge/gui/pipeline.py)):**
    - Whenever any source in a target notebook is added, updated/replaced (`MODIFIED` / `VERSION_UPGRADE`), or deleted (`removed_source_ids`), rebuild the active working set for that notebook: remove superseded/deleted source IDs, include newly added/updated sources, strip boilerplate, deduplicate paragraphs, and bin-pack across under-capacity bundles via `ConsolidationService.consolidate(..., max_words=...)` so small additions merge into existing partial-capacity bundles rather than creating fragmented remote sources.
-2. **Two-Phase Upload-Then-Prune Safety & Remote ID Tracking (`FR-03`):**
+3. **Two-Phase Upload-Then-Prune Safety & Remote ID Tracking (`FR-03`):**
    - Phase 0: Write timestamped local Markdown backup (`create_local_backup()`) prior to any remote call.
    - Phase 1: Upload all compacted/re-packed bundles via `TargetProvider.upload_document()`, capturing the returned remote document ID (`remote_source_id: str`) into `StateEntry.notebooklm_id` (instead of storing `notebook_name`) so subsequent replacements/deletions target the true remote source ID.
    - Phase 2: Only after 100% of Phase 1 uploads succeed, call `TargetProvider.delete_source(notebook_id, remote_source_id)` on superseded/obsolete remote bundle IDs and persist `state.json`. If any Phase 1 upload raises, abort immediately without deleting existing remote sources or corrupting `state.json`.
 
 #### Gherkin Scenarios
 ```gherkin
-Feature: 30.2 Mutation-Triggered Source Compaction and Capacity Re-Packing
+Feature: 30.2 Mutation-Triggered Source Compaction, Capacity Re-Packing and Metrics
 
   Scenario: Compacting and combining a newly added source into an existing under-capacity bundle
     Given a target notebook with an existing under-capacity bundle and a newly added source with boilerplate
     When a source addition mutation runs with max_words_per_bundle capacity remaining
-    Then the added source is compacted and combined into a single re-packed ConsolidatedSource bundle
+    Then the added source is compacted into a re-packed ConsolidatedSource bundle and reports before/after word counts, mutation counts, and per-source size and capacity metrics
 
   Scenario: Re-compacting and re-packing remaining sources after version replacement or deletion
     Given a target notebook containing three synced sources across bundles
     When one source is replaced by a newer version and another source is deleted
-    Then the remaining active sources are re-compacted and re-packed without the deleted or superseded content
+    Then the remaining active sources are re-compacted without the deleted or superseded content and report updated, deleted, and per-source capacity metrics
 
   Scenario: Preserving existing remote bundles if compacted replacement upload fails
     Given a target provider whose upload_document call fails mid-mutation
@@ -222,9 +226,10 @@ Feature: 30.4 Extractor, Zero-PII Wizard and TrayScheduler Hardening
    - Add `list_notebooks() -> list[dict[str, str]]` (`{"id", "title", "source_count"}`) and `list_sources(notebook_id: str) -> list[dict[str, str]]` (`{"id", "title", "kind", "extractable", "content"}`) to `NotebookLMGateway` and `PlaywrightNotebookLMGateway` using fallback selectors in `SELECTOR_FALLBACKS`.
    - Extend the `TargetProvider` protocol in [target.py](../../../src/notebookbridge/domain/target.py) with `delete_source(notebook_id: str, remote_source_id: str) -> bool` and `list_sources(notebook_id: str) -> list[dict[str, str]]`, and implement them across all provider adapters in [target_provider.py](../../../src/notebookbridge/adapters/target_provider.py) (`NotebookLMTargetProvider` delegating to `gateway.delete_source` / `gateway.list_sources`; `AnythingLLMProvider` / `LocalRAGProvider` / `ObsidianTargetProvider` providing typed implementations).
    - `TargetProvider.list_notebooks()` and `list_sources()` surface the live `Remote Notebook Inventory`, catching `InterfaceDriftError` cleanly in GUI presenters with manual-entry fallback.
-2. **Single-Target Update/Compaction & Multi-Notebook Merge ([process_targets.py](../../../src/notebookbridge/gui/workspaces/process_targets.py)):**
+2. **Single-Target Update/Compaction, Multi-Notebook Merge & CLI/GUI Metrics ([process_targets.py](../../../src/notebookbridge/gui/workspaces/process_targets.py), [cli/__init__.py](../../../src/notebookbridge/cli/__init__.py)):**
    - Display a **Refresh Notebooks** button and live selectable list/checkbox matrix of existing notebooks.
    - Selecting **one notebook** sets it as the active target for new sources or live compaction (fetching remote sources, preserving `extractable=False` items like YouTube/PDF/audio untouched as `skipped_unextractable`, compacting extractable text + new sources, and pruning replaced text bundles only after Phase 1 upload verification).
+   - Surface unified **Before -> After Compaction & Mutation Metrics** in both `cli consolidate` / `cli watch` output and the GUI `Process & Targets` metrics panel: before/after word counts & `% saved`, bundle count reduction, per-operation counts (`added`, `updated`, `deleted`, `unchanged_skipped`, `unextractable_preserved`), and a per-source size & capacity breakdown (`source_id`, `word_count`, `byte_size`, `capacity_used_pct` of `max_words`, `remaining_capacity_words`).
    - Selecting **multiple notebooks** runs `MultiNotebookConsolidationEngine` into a **brand-new destination notebook**; if the chosen destination name already exists in the live list or source selection, auto-suggest `<Name> (Merged YYYY-MM-DD)` and block accidental overwrite without explicit confirmation (`FR-05`). Original source notebooks remain untouched.
 
 #### Gherkin Scenarios
@@ -236,10 +241,10 @@ Feature: 31.1 Live NotebookLM Discovery, Single-Target Update and Multi-Notebook
     When the user clicks Refresh Notebooks in the GUI
     Then all existing notebooks appear in the live inventory for single or multi-selection
 
-  Scenario: Targeting a single existing notebook for source additions and compaction
-    Given a live notebook selected from the GUI inventory
-    When the user adds new sources or triggers compaction on that notebook
-    Then existing extractable sources and new sources are compacted and synced to that target notebook
+  Scenario: Targeting a single existing notebook for source additions and compaction with metrics feedback
+    Given a live notebook selected from the GUI inventory or CLI consolidate workflow
+    When the user adds, updates, or deletes sources and triggers compaction on that notebook
+    Then existing extractable sources and new sources are compacted and synced to that target notebook while CLI and GUI report before/after compaction totals, add/update/delete counts, and each source's size and capacity usage
 
   Scenario: Merging multiple selected notebooks with compaction into a unique new notebook
     Given two existing notebooks selected in the GUI merge list
@@ -324,6 +329,43 @@ Feature: 31.3 User-First README, GUI and CLI Quick Starts and LLOC Telemetry
 
 ---
 
+### Feature 31.4: Cross-Platform OS Background Scheduling & GUI Schedule Controls
+
+- **Feature AC:** Installs/removes marker-scoped `crontab` (Linux), `launchd` plist (macOS), or `schtasks` (Windows) jobs via `watch` CLI and a non-technical GUI schedule toggle/frequency picker.
+- **Gherkin Feature File:** [os_scheduled_background_sync.feature](../../../tests/features/monitoring_diagnostics/os_scheduled_background_sync.feature)
+
+#### Design & Contracts
+1. **Cross-Platform `OSSchedulerAdapter` (`src/notebookbridge/adapters/os_scheduler.py`):**
+   - Supported frequencies: `hourly` (`0 * * * *`), `daily` (`0 9 * * *`), `weekly` (`0 9 * * 1`), plus custom cron/interval expression.
+   - **Linux / WSL:** Reads `crontab -l`, wraps the `notebookbridge watch --run-once ...` command inside `# BEGIN NOTEBOOKBRIDGE SCHEDULE` / `# END NOTEBOOKBRIDGE SCHEDULE` markers so existing unrelated user cron entries remain untouched (`FR-10`), and writes back via `crontab -` guarded by `SubprocessGuard`. On WSL (`WSL_DISTRO_NAME`), checks whether `cron` service is active and returns clear remediation guidance if disabled.
+   - **macOS (`darwin`):** Writes `~/Library/LaunchAgents/com.notebookbridge.watch.plist` with `StartInterval` and loads/unloads via `launchctl`.
+   - **Windows (`win32`):** Invokes `schtasks /Create /F /SC <HOURLY|DAILY|WEEKLY> /TN NotebookBridgeWatch /TR ...` and `/Delete /F` via `SubprocessGuard`.
+2. **CLI & User-Friendly GUI Controls ([cli/__init__.py](../../../src/notebookbridge/cli/__init__.py), [monitor_extract.py](../../../src/notebookbridge/gui/workspaces/monitor_extract.py)):**
+   - **CLI:** Add `--install-schedule`, `--uninstall-schedule`, `--schedule-status`, and `--schedule-frequency {hourly,daily,weekly}` to `notebookbridge watch`.
+   - **GUI (`Monitor & Extract`):** Add a non-technical **Background OS Schedule** card with a simple frequency dropdown (`Hourly`, `Daily`, `Weekly`), target notebook/watchlist binding, **Enable / Disable Schedule** toggle button, and human-readable status text (never requiring raw `crontab` syntax).
+
+#### Gherkin Scenarios
+```gherkin
+Feature: 31.4 Cross-Platform OS Background Scheduling and GUI Schedule Controls
+
+  Scenario: Installing and uninstalling a non-destructive Linux crontab schedule via CLI
+    Given a user with existing unrelated crontab entries on Linux
+    When the user runs notebookbridge watch --install-schedule --schedule-frequency daily
+    Then a marker-scoped NotebookBridge cron job is installed without altering existing entries and can be removed via --uninstall-schedule
+
+  Scenario: Scheduling background sync from the GUI without manual crontab syntax
+    Given a user in the Monitor & Extract workspace selecting a target notebook and Daily frequency
+    When the user enables Background OS Schedule in the GUI
+    Then OSSchedulerAdapter installs the scheduled sync job and displays a human-readable schedule status
+
+  Scenario: Generating OS-native schedules on Windows schtasks, macOS launchd, and WSL
+    Given Windows, macOS, and WSL platform environments
+    When OSSchedulerAdapter builds or installs a scheduled background sync job
+    Then it selects schtasks on Windows, a LaunchAgents plist on macOS, and crontab with daemon-status guidance on WSL
+```
+
+---
+
 ## 4. Alternatives Considered
 
 1. **Global Hash Deduplication Without Identity Scoping:** *Rejected by author (`FR-02`):* matching hashes globally discards distinct files that share empty or boilerplate text. Scoping by `source_id`/`url`/stem prevents false skips.
@@ -336,21 +378,22 @@ Feature: 31.3 User-First README, GUI and CLI Quick Starts and LLOC Telemetry
 ## 5. Detailed Implementation Plan
 
 ### Modified & Created Source Modules (`src/notebookbridge/`)
-1. [src/notebookbridge/domain/models.py](../../../src/notebookbridge/domain/models.py): Add `ContentHash.from_logical_payload(text)` (NFC, `CRLF->LF`, non-fence whitespace normalization, case-sensitive) and `DocumentVersionInfo` / periodic-report exemption helpers (zero third-party imports).
+1. [src/notebookbridge/domain/models.py](../../../src/notebookbridge/domain/models.py): Add `ContentHash.from_logical_payload(text)` (NFC, `CRLF->LF`, non-fence whitespace normalization, case-sensitive), `SourceCapacityMetric`, `MutationMetrics`, and `DocumentVersionInfo` / periodic-report exemption helpers including annual/quarterly/monthly/weekly/daily reports (zero third-party imports).
 2. [src/notebookbridge/domain/state.py](../../../src/notebookbridge/domain/state.py): Add `logical_hash`, normalized `source_id` key helper, and `url` round-trip support on `StateEntry`, `SourceState`, and `IngestionState`.
 3. [src/notebookbridge/domain/watchlist.py](../../../src/notebookbridge/domain/watchlist.py): Extend `SourceChangeStatus` with `VERSION_UPGRADE` and `SUPERSEDED_OLDER`.
 4. [src/notebookbridge/domain/protocols.py](../../../src/notebookbridge/domain/protocols.py) & [src/notebookbridge/domain/target.py](../../../src/notebookbridge/domain/target.py): Extend `NotebookLMGateway` with `list_notebooks()` and `list_sources(notebook_id)`, and extend `TargetProvider` with `delete_source(notebook_id, remote_source_id)` and `list_sources(notebook_id)`.
-5. [src/notebookbridge/services/deduplication_service.py](../../../src/notebookbridge/services/deduplication_service.py): Scope `UNCHANGED` hash matching strictly to `source_id`/`url`, add `VERSION_UPGRADE` / `SUPERSEDED_OLDER` detection, and enforce strict annual/quarterly exemption.
-6. [src/notebookbridge/services/notebook_compaction.py](../../../src/notebookbridge/services/notebook_compaction.py) & [src/notebookbridge/services/notebook_consolidation.py](../../../src/notebookbridge/services/notebook_consolidation.py): Capture returned `remote_source_id` from `upload_document()` into `StateEntry.notebooklm_id`, and implement `apply_source_mutations()` with under-capacity bundle re-packing, unextractable source preservation, and strict two-phase backup -> upload -> prune.
+5. [src/notebookbridge/services/deduplication_service.py](../../../src/notebookbridge/services/deduplication_service.py): Scope `UNCHANGED` hash matching strictly to `source_id`/`url`, add `VERSION_UPGRADE` / `SUPERSEDED_OLDER` detection, and enforce strict periodic report exemption.
+6. [src/notebookbridge/services/notebook_compaction.py](../../../src/notebookbridge/services/notebook_compaction.py) & [src/notebookbridge/services/notebook_consolidation.py](../../../src/notebookbridge/services/notebook_consolidation.py): Capture returned `remote_source_id` from `upload_document()` into `StateEntry.notebooklm_id`, implement `apply_source_mutations()` and `compact_live_notebook()` with under-capacity bundle re-packing, unextractable source preservation, strict two-phase backup -> upload -> prune, and before/after + per-source size & capacity metrics.
 7. [src/notebookbridge/services/subprocess_guard.py](../../../src/notebookbridge/services/subprocess_guard.py): Add POSIX process-group and Windows `taskkill /F /T /PID` tree cleanup on timeout.
 8. [src/notebookbridge/adapters/atomic_json_state.py](../../../src/notebookbridge/adapters/atomic_json_state.py): Persist/load `url` (`TD-022`) and `logical_hash`, backfill legacy entries, and retry transient Windows `PermissionError` on atomic `replace()`.
 9. [src/notebookbridge/adapters/playwright_gateway.py](../../../src/notebookbridge/adapters/playwright_gateway.py) & [src/notebookbridge/adapters/target_provider.py](../../../src/notebookbridge/adapters/target_provider.py) (plus [src/notebookbridge/gui/targets.py](../../../src/notebookbridge/gui/targets.py) for `ObsidianTargetProvider`): Add `resolve_default_playwright_profile_dir()`, `list_notebooks()`, `list_sources()`, `delete_source()`, and resilient fallback selectors across `TargetProvider` implementations.
-10. [src/notebookbridge/adapters/ocr_engine.py](../../../src/notebookbridge/adapters/ocr_engine.py) & [src/notebookbridge/adapters/tray_scheduler.py](../../../src/notebookbridge/adapters/tray_scheduler.py): Add Windows [Tesseract](https://github.com/tesseract-ocr/tesseract) path auto-discovery and refactor `TrayScheduler._run_loop` to `Event.wait` (`TD-021`).
+10. [src/notebookbridge/adapters/ocr_engine.py](../../../src/notebookbridge/adapters/ocr_engine.py), [src/notebookbridge/adapters/tray_scheduler.py](../../../src/notebookbridge/adapters/tray_scheduler.py), & `src/notebookbridge/adapters/os_scheduler.py` (`31.4`): Add Windows [Tesseract](https://github.com/tesseract-ocr/tesseract) path auto-discovery, refactor `TrayScheduler._run_loop` to `Event.wait` (`TD-021`), and add `OSSchedulerAdapter` (`crontab`, `launchd`, `schtasks`).
 11. [src/notebookbridge/extractors/parsers.py](../../../src/notebookbridge/extractors/parsers.py): Add [BeautifulSoup](https://www.crummy.com/software/BeautifulSoup/) fallback on empty HTML clean (`TD-001`) and return `(text, "")` for DOCX non-heading paragraphs (`TD-002`).
-12. [src/notebookbridge/gui/wizard.py](../../../src/notebookbridge/gui/wizard.py), [state.py](../../../src/notebookbridge/gui/state.py), [pipeline.py](../../../src/notebookbridge/gui/pipeline.py), [universal_app.py](../../../src/notebookbridge/gui/universal_app.py), [process_targets.py](../../../src/notebookbridge/gui/workspaces/process_targets.py), [monitor_extract.py](../../../src/notebookbridge/gui/workspaces/monitor_extract.py), [state_diagnostics.py](../../../src/notebookbridge/gui/workspaces/state_diagnostics.py): Fix `TD-003`, add WSL/headless `--web` auto-fallback, wire shared `active_notebook`, Quick Ingest drawer, Diff Preview, 1-click re-auth banner, live notebook inventory/merge collision guard, JSON source import, watchlist CRUD, state upsert, and auth timeout/headless controls.
+12. [src/notebookbridge/cli/__init__.py](../../../src/notebookbridge/cli/__init__.py): Surface before/after compaction + mutation + per-source size/capacity metrics in `consolidate`/`watch`, and add `--install-schedule`/`--uninstall-schedule`/`--schedule-status`/`--schedule-frequency` to `watch`.
+13. [src/notebookbridge/gui/wizard.py](../../../src/notebookbridge/gui/wizard.py), [state.py](../../../src/notebookbridge/gui/state.py), [pipeline.py](../../../src/notebookbridge/gui/pipeline.py), [universal_app.py](../../../src/notebookbridge/gui/universal_app.py), [process_targets.py](../../../src/notebookbridge/gui/workspaces/process_targets.py), [monitor_extract.py](../../../src/notebookbridge/gui/workspaces/monitor_extract.py), [state_diagnostics.py](../../../src/notebookbridge/gui/workspaces/state_diagnostics.py): Fix `TD-003`, add WSL/headless `--web` auto-fallback, wire shared `active_notebook`, Quick Ingest drawer, Diff Preview, 1-click re-auth banner, live notebook inventory/merge collision guard, before/after & per-source capacity metrics panel, JSON source import, watchlist CRUD, OS schedule GUI toggle/frequency picker, state upsert, and auth timeout/headless controls.
 
 ### Tooling, Documentation & BDD Tests
 1. `scripts/measure_lloc.py` + [scripts/validate_all.sh](../../../scripts/validate_all.sh) + [scripts/README.md](../../../scripts/README.md): Add zero-dependency Python LLOC calculator and informational gate.
 2. [README.md](../../../README.md), `docs/QUICKSTART_GUI.md`, `docs/QUICKSTART_CLI.md`, [docs/README.md](../../README.md), [docs/architecture/6_Development_View.md](../../architecture/6_Development_View.md): Restructure onboarding docs and add LLOC metrics table.
-3. Seven Gherkin `.feature` files across `tests/features/{core_domain,processing_targets,security_resilience,setup_presets,packaging_ci}/` paired 1:1 with `tests/step_defs/<domain>/test_*.py`.
+3. Eight Gherkin `.feature` files across `tests/features/{core_domain,processing_targets,security_resilience,setup_presets,monitoring_diagnostics,packaging_ci}/` paired 1:1 with `tests/step_defs/<domain>/test_*.py`.
 4. **Post-Approval Workflow:** Update [docs/architecture/](../../architecture/README.md) (`smart-docs`), create `Planned` `.feature` files, generate Superpowers `writing-plans` implementation plan, and submit Stage C Docs-Only PR (`docs/cap30-cap31-review`) prior to Stage D coding.

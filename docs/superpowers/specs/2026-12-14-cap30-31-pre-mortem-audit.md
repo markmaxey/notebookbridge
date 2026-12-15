@@ -22,6 +22,7 @@
 | **FR-07** | [universal_app.py](../../../src/notebookbridge/gui/universal_app.py) | High | Native desktop [Flet](https://flet.dev) launch crashes on WSL/Linux without `DISPLAY` or `WAYLAND_DISPLAY` | Detect missing display / headless WSL and fall back to `--web` mode with clear status output |
 | **FR-08** | [ocr_engine.py](../../../src/notebookbridge/adapters/ocr_engine.py) | Medium | Standard Windows [Tesseract](https://github.com/tesseract-ocr/tesseract) installation path is not on `PATH` | Probe standard Windows install paths (`Program Files`, `Program Files (x86)`, `LOCALAPPDATA`) |
 | **FR-09** | [playwright_gateway.py](../../../src/notebookbridge/adapters/playwright_gateway.py) | Medium | Hardcoded `~/.config/notebooklm/playwright` breaks Windows conventions and risks WSL/Windows Chromium DB corruption | Use OS-native profile directories with legacy fallback and warn/block cross-OS WSL `/mnt/*` profile sharing |
+| **FR-10** | `os_scheduler.py` (`31.4`), [cli/__init__.py](../../../src/notebookbridge/cli/__init__.py), [monitor_extract.py](../../../src/notebookbridge/gui/workspaces/monitor_extract.py) | High | `crontab` is absent on Windows and `cron` daemon is inactive by default on WSL2; overwriting `crontab` risks wiping existing user jobs | Dispatch per-OS (`crontab` with `# BEGIN/END NOTEBOOKBRIDGE` marker block on Linux, `launchd` plist on macOS, `schtasks` on Windows), probe `cron` daemon status on WSL, and guard commands with `SubprocessGuard` |
 
 ## 2. Critical & High Hardening Invariants
 

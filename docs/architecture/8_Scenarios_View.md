@@ -79,6 +79,7 @@ flowchart TB
         F51["5.1-7.2 WebDashboard & Metrics"]
         F244["24.4 Dual-Mode Progress"]
         F251["25.1 & 25.5 Monitor Workspace"]
+        F314["31.4 OS Background Scheduling [Planned]"]
     end
 
     subgraph AffinityDiagnostics ["6. State, Settings & Diagnostics"]

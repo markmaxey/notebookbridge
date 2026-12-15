@@ -4,7 +4,7 @@
 >
 > **Stage D Kickoff Prerequisite:** Once the Stage C Docs-Only Review PR (`docs/cap30-cap31-review`) is approved and merged into `master`, the Stage D kickoff MUST confirm the user's **Execution Mode** (`Interactive` vs. `Overnight / Unattended`) and **Context-Transition Strategy** (`New Top-Level Session [default]` vs. optional post-phase `Self-Compaction`) before executing Task 1.
 
-**Goal:** Implement Capability 30 (`v3.6.0`: logical content hashing, versioned replacement, mutation-triggered compaction, cross-OS/WSL hardening, and promoted tech debt `TD-001`/`TD-002`/`TD-003`/`TD-021`/`TD-022`) and Capability 31 (`v3.7.0`: live [Google NotebookLM](https://notebooklm.google.com) workspace discovery/targeting/merge, CLI-to-GUI parity, Quick Ingest + Diff Preview, user-first [README.md](../../../README.md) + GUI/CLI Quick Starts, and zero-dependency Python LLOC telemetry) using 100% Gherkin BDD.
+**Goal:** Implement Capability 30 (`v3.6.0`: logical content hashing, versioned replacement with periodic report exemption, mutation-triggered compaction with before/after & per-source capacity metrics, cross-OS/WSL hardening, and promoted tech debt `TD-001`/`TD-002`/`TD-003`/`TD-021`/`TD-022`) and Capability 31 (`v3.7.0`: live [Google NotebookLM](https://notebooklm.google.com) workspace discovery/targeting/merge, CLI+GUI metrics feedback, CLI-to-GUI parity, Quick Ingest + Diff Preview, OS-native background scheduling, user-first [README.md](../../../README.md) + GUI/CLI Quick Starts, and zero-dependency Python LLOC telemetry) using 100% Gherkin BDD.
 
 **Architecture:** Changes preserve strict unidirectional layering in [src/notebookbridge/](../../../src/notebookbridge/): pure stdlib logic in [domain/](../../../src/notebookbridge/domain/) (zero third-party imports), orchestration and compaction in [services/](../../../src/notebookbridge/services/), OS/protocol adapters in [adapters/](../../../src/notebookbridge/adapters/) and [extractors/](../../../src/notebookbridge/extractors/), and reactive UI state/controls in [gui/](../../../src/notebookbridge/gui/). Capability 30 ships first (`v3.6.0` milestone gate), followed sequentially by Capability 31 (`v3.7.0` milestone gate).
 
@@ -31,9 +31,10 @@
   - [Task 8 (Story 31.1.2): Live GUI Inventory, Single-Target Compaction, Unextractable Preservation & Merge Guard](#task-8-story-3112-live-gui-inventory-single-target-compaction-unextractable-preservation--merge-guard)
   - [Task 9 (Story 31.2.1): CLI-to-GUI Parity Controls (JSON Source-File, Watchlist CRUD, State Upsert & Auth Options)](#task-9-story-3121-cli-to-gui-parity-controls-json-source-file-watchlist-crud-state-upsert--auth-options)
   - [Task 10 (Story 31.2.2): Shared `active_notebook`, Quick Ingest Drawer, Diff Preview & 1-Click Re-Auth](#task-10-story-3122-shared-active_notebook-quick-ingest-drawer-diff-preview--1-click-re-auth)
-  - [Task 11 (Story 31.3.1): Zero-Dependency `measure_lloc.py` & Validation Gate Integration](#task-11-story-3131-zero-dependency-measure_llocpy--validation-gate-integration)
-  - [Task 12 (Story 31.3.2): User-First `README.md`, GUI/CLI Quick Starts & LLOC Metrics Sync](#task-12-story-3132-user-first-readmemd-guicli-quick-starts--lloc-metrics-sync)
-  - [Task 13 (Milestone 31.M): Capability 31 `v3.7.0` Release Gate, Archiving & ADR Sync](#task-13-milestone-31m-capability-31-v370-release-gate-archiving--adr-sync)
+  - [Task 11 (Story 31.4.1): Cross-Platform OS Background Scheduling (`crontab`, `launchd`, `schtasks`) & GUI Schedule Controls](#task-11-story-3141-cross-platform-os-background-scheduling-crontab-launchd-schtasks--gui-schedule-controls)
+  - [Task 12 (Story 31.3.1): Zero-Dependency `measure_lloc.py` & Validation Gate Integration](#task-12-story-3131-zero-dependency-measure_llocpy--validation-gate-integration)
+  - [Task 13 (Story 31.3.2): User-First `README.md`, GUI/CLI Quick Starts & LLOC Metrics Sync](#task-13-story-3132-user-first-readmemd-guicli-quick-starts--lloc-metrics-sync)
+  - [Task 14 (Milestone 31.M): Capability 31 `v3.7.0` Release Gate, Archiving & ADR Sync](#task-14-milestone-31m-capability-31-v370-release-gate-archiving--adr-sync)
 
 ---
 
@@ -50,11 +51,11 @@
 
 ## Review Focus
 
-1. **Concatenated periodic report names (`2026Q1_Earnings.pdf`, `FY2025Q4_Summary.docx`)**: Without lookaround handling `(?:\d{4})` before `Q[1-4]`, periodic reports could be stripped as versioned drafts and overwritten; pinned in Task 2 (`test_logical_idempotency_and_versioning.py`).
+1. **Concatenated & periodic report names (`2026Q1_Earnings.pdf`, `FY2025Q4_Summary.docx`, `Daily_Brief_2026-01-15.md`, `Weekly_Status_W02_2026.md`, `Monthly_Summary_2026-01.pdf`)**: Without lookaround handling `(?:\d{4})` and `monthly|weekly|daily|W\d{1,2}`, periodic reports could have ISO dates stripped as version markers and be overwritten; pinned in Task 2 (`test_logical_idempotency_and_versioning.py`).
 2. **Markdown `~~~` vs ```` ``` ```` fenced code blocks**: Whitespace collapsing outside code blocks must track the opening fence character and minimum fence length so nested backticks inside `~~~` fences do not prematurely close the fence and corrupt indentation; pinned in Task 2.
 3. **Unauthenticated or DOM-drifted live notebook refresh**: When `PlaywrightNotebookLMGateway.list_notebooks()` raises `InterfaceDriftError` or unauthenticated `ValidationError`, the GUI must surface manual-entry fallback / 1-click re-auth rather than crashing the background thread; pinned in Task 8 and Task 10.
-4. **Partial Phase 1 upload failure during mutation compaction or live compaction**: If bundle 2 of 2 fails to upload, bundle 1 must not trigger `delete_source` on existing remote sources and `state.json` must remain untouched; pinned in Task 3.
-5. **WSL `/mnt/c/...` Chromium profile lock corruption & `tokenize` docstring counting**: Passing a Windows-mounted `/mnt/*` directory under WSL must warn/reject cleanly, and `measure_lloc.py` must ignore module/class/function AST docstrings and `NL` continuation lines; pinned in Task 4 and Task 11.
+4. **Partial Phase 1 upload failure during mutation compaction & zero-capacity guard**: If bundle 2 of 2 fails to upload, bundle 1 must not trigger `delete_source` on existing remote sources and `state.json` must remain untouched; `SourceCapacityMetric` must guard `capacity_limit_words <= 0` without `ZeroDivisionError`; pinned in Task 3.
+5. **WSL `/mnt/c/...` Chromium locks, inactive WSL `cron` daemon, & `tokenize` docstrings**: Passing `/mnt/*` under WSL must warn/reject cleanly, `OSSchedulerAdapter` must preserve existing user `crontab` entries via `# BEGIN/END NOTEBOOKBRIDGE SCHEDULE` markers and detect stopped WSL `cron`, and `measure_lloc.py` must ignore module/class/function AST docstrings and `NL` continuation lines; pinned in Task 4, Task 11, and Task 12.
 
 ---
 
@@ -69,12 +70,13 @@
 | **Task 3 (30.2.1)** | **Sequential** *(after Task 2)* | Touches `services/notebook_compaction.py`, `gui/pipeline.py`, `test_mutation_triggered_compaction.py` | Depends on Task 1 (`StateEntry`) & Task 2 (`DeduplicationService`) |
 | **Task 6 (30.M)** | **Sequential (Cap 30 Gate)** | Release bump `3.6.0`, `tech-debt-register.md`, `0009` ADR, `./scripts/validate_all.sh`, CI watch | Blocks Wave 2 start until Cap 30 is green |
 | **Task 7 (31.1.1)** | **Sequential (Wave 2 Root)** | Touches `domain/protocols.py`, `domain/target.py`, `adapters/playwright_gateway.py`, `adapters/target_provider.py`, `gui/targets.py`, `test_live_notebooklm_sync_and_merge.py` | Must land before Task 8, Task 9, Task 10 |
-| **Task 11 (31.3.1)** | **Parallel across worktrees** or **Parallel within a worktree (disjoint files + Coordinator-serialized commits)** | Touches `scripts/measure_lloc.py`, `scripts/validate_all.sh`, `scripts/README.md`, `test_quickstart_docs_and_lloc_telemetry.py` | Zero overlap with Tasks 7–10; can run alongside Tasks 7–10 |
-| **Task 8 (31.1.2)** | **Sequential** *(after Task 7)* | Touches `services/notebook_compaction.py`, `services/notebook_consolidation.py`, `gui/workspaces/process_targets.py`, `test_live_notebooklm_sync_and_merge.py` | Shares `process_targets.py` with Task 9; must precede Task 9 |
-| **Task 9 (31.2.1)** | **Sequential** *(after Task 8)* | Touches `gui/state.py`, `gui/workspaces/process_targets.py`, `gui/workspaces/monitor_extract.py`, `gui/workspaces/state_diagnostics.py`, `test_gui_cli_parity_and_quick_ingest.py` | Must precede Task 10 |
+| **Task 11 (31.4.1)** | **Parallel across worktrees** or **Parallel within a worktree (disjoint files + Coordinator-serialized commits)** *(after Task 9)* | Touches `adapters/os_scheduler.py`, `cli/__init__.py` (`watch` schedule flags), `gui/workspaces/monitor_extract.py` (OS schedule card), `test_os_scheduled_background_sync.py` | Wait until Task 9 finishes `monitor_extract.py`; disjoint from Tasks 10 & 12 |
+| **Task 12 (31.3.1)** | **Parallel across worktrees** or **Parallel within a worktree (disjoint files + Coordinator-serialized commits)** | Touches `scripts/measure_lloc.py`, `scripts/validate_all.sh`, `scripts/README.md`, `test_quickstart_docs_and_lloc_telemetry.py` | Zero overlap with Tasks 7–11; can run alongside Tasks 7–11 |
+| **Task 8 (31.1.2)** | **Sequential** *(after Task 7)* | Touches `services/notebook_compaction.py`, `services/notebook_consolidation.py`, `cli/__init__.py` (metrics), `gui/workspaces/process_targets.py`, `test_live_notebooklm_sync_and_merge.py` | Shares `process_targets.py` with Task 9; must precede Task 9 |
+| **Task 9 (31.2.1)** | **Sequential** *(after Task 8)* | Touches `gui/state.py`, `gui/workspaces/process_targets.py`, `gui/workspaces/monitor_extract.py`, `gui/workspaces/state_diagnostics.py`, `test_gui_cli_parity_and_quick_ingest.py` | Must precede Task 10 & Task 11 |
 | **Task 10 (31.2.2)** | **Sequential** *(after Task 9)* | Touches `gui/state.py`, `gui/universal_app.py`, `gui/pipeline.py`, `test_gui_cli_parity_and_quick_ingest.py` | Consumes Task 7–9 workspace state & live inventory |
-| **Task 12 (31.3.2)** | **Sequential** *(after Task 10 & Task 11)* | Touches `README.md`, `docs/QUICKSTART_GUI.md`, `docs/QUICKSTART_CLI.md`, `docs/README.md`, `docs/architecture/6_Development_View.md`, `test_quickstart_docs_and_lloc_telemetry.py` | Runs `--update-docs` after all Cap 31 source changes |
-| **Task 13 (31.M)** | **Sequential (Cap 31 Gate)** | Release bump `3.7.0`, `smart-docs` final sync, ADR/archive move, `./scripts/validate_all.sh`, CI watch | Final Cap 31 release closure |
+| **Task 13 (31.3.2)** | **Sequential** *(after Task 10, Task 11 & Task 12)* | Touches `README.md`, `docs/QUICKSTART_GUI.md`, `docs/QUICKSTART_CLI.md`, `docs/README.md`, `docs/architecture/6_Development_View.md`, `test_quickstart_docs_and_lloc_telemetry.py` | Runs `--update-docs` after all Cap 31 source changes |
+| **Task 14 (31.M)** | **Sequential (Cap 31 Gate)** | Release bump `3.7.0`, `smart-docs` final sync, ADR/archive move, `./scripts/validate_all.sh`, CI watch | Final Cap 31 release closure |
 
 ---
 
@@ -171,7 +173,7 @@ Bind the remaining 4 scenarios from [logical_idempotency_and_versioning.feature]
 1. `"Skipping re-upload when only whitespace or line endings change"` — assert `classify_source_change` returns `SourceChangeStatus.UNCHANGED` for identical `source_id`/`url` when CRLF -> LF and extra spaces/blank lines appear outside code fences.
 2. `"Preserving semantic differences inside fenced code blocks and case changes"` — assert `MODIFIED` when fenced Python indentation or prose casing changes, and assert `NEW` when a *different* folder/path has identical content (`FR-02` scoped matching). Also cover `~~~` fences containing nested ```` ``` ```` lines (Review Focus #2).
 3. `"Replacing an older versioned document locally and remotely when a newer version arrives"` — assert `classify_change_detailed` returns `VERSION_UPGRADE` with `superseded_entry.source_id == "Architecture_Spec_v1.md"` and `superseded_entry.notebooklm_id == "remote-v1"`, and that ingesting `v1` after `v2` returns `SUPERSEDED_OLDER`.
-4. `"Preserving annual and quarterly reports without cross-period version replacement"` — assert `"Q2_2026_Earnings.pdf"`, `"2026Q1_Earnings.pdf"`, `"FY2025Q4_Summary.docx"`, and `"Annual_Report_FY2026.pdf"` all return `NEW` with `is_periodic_report(...) is True` (Review Focus #1).
+4. `"Preserving annual, quarterly, monthly, weekly, and daily reports without cross-period version replacement"` — assert `"Q2_2026_Earnings.pdf"`, `"2026Q1_Earnings.pdf"`, `"FY2025Q4_Summary.docx"`, `"Annual_Report_FY2026.pdf"`, `"Monthly_Summary_2026-02.pdf"`, `"Weekly_Status_W03_2026.md"`, and `"Daily_Brief_2026-01-16.md"` all return `NEW` with `is_periodic_report(...) is True` (Review Focus #1).
 
 - [ ] **Step 2: Run test to verify it fails**
 
@@ -181,7 +183,7 @@ Expected: FAIL (`ImportError` / `VERSION_UPGRADE` not returned).
 - [ ] **Step 3: Implement `is_periodic_report`, `DocumentVersionInfo`, `parse_document_version` & scoped `DeduplicationService`**
 
 1. In [models.py](../../../src/notebookbridge/domain/models.py):
-   - Compile `_PERIODIC_REPORT_RE = re.compile(r"(?i)(?:^|[\s_./-]|(?:\d{4}))(?:Q[1-4]|quarterly|annual|FY\d{2,4}|10-[KQ]|year[- ]end)(?:$|[\s_./-])")`.
+   - Compile `_PERIODIC_REPORT_RE = re.compile(r"(?i)(?:^|[\s_./-]|(?:\d{4}))(?:Q[1-4]|quarterly|annual|monthly|weekly|daily|biweekly|semiannual|FY\d{2,4}|10-[KQ]|year[- ]end|W\d{1,2}|week[-_]?\d{1,2}|month[-_]?\d{1,2})(?:$|[\s_./-])")`.
    - Implement `is_periodic_report(name: str) -> bool` checking stem and full name.
    - Implement `DocumentVersionInfo` dataclass and `parse_document_version(title_or_id: str) -> DocumentVersionInfo | None`:
      - If `is_periodic_report(title_or_id)` is True, return `None` (never participates in version family replacement).
@@ -215,6 +217,7 @@ git commit -m "feat(dedup): add scoped logical_hash classification and version-f
 ### Task 3 (Story 30.2.1): Mutation-Triggered Compaction, Capacity Re-Packing & Two-Phase Prune
 
 **Files:**
+- Modify: [src/notebookbridge/domain/models.py](../../../src/notebookbridge/domain/models.py) (`SourceCapacityMetric`, `MutationMetrics`)
 - Modify: [src/notebookbridge/services/notebook_compaction.py](../../../src/notebookbridge/services/notebook_compaction.py) (`CompactionResult`, `SingleNotebookCompactionEngine.apply_source_mutations`)
 - Modify: [src/notebookbridge/gui/pipeline.py](../../../src/notebookbridge/gui/pipeline.py) (`PipelineCoordinator`)
 - Create: `tests/step_defs/processing_targets/test_mutation_triggered_compaction.py`
@@ -223,14 +226,16 @@ git commit -m "feat(dedup): add scoped logical_hash classification and version-f
 **Interfaces:**
 - Consumes: `DeduplicationService`, `StateEntry`, `IngestionState`, `TargetProvider.upload_document`, `TargetProvider.delete_source` *(note: `delete_source` used via protocol/hasattr in Wave 1 and formalized on `TargetProvider` protocol in Task 7)*
 - Produces:
-  - `CompactionResult(..., deleted_remote_ids: list[str] = ..., uploaded_remote_ids: dict[str, str] = ..., skipped_unextractable: list[str] = ...)`
+  - `SourceCapacityMetric(source_id: str, title: str, word_count: int, byte_size: int, capacity_limit_words: int, capacity_used_pct: float, remaining_capacity_words: int)` + `.from_document(cls, doc: SourceDocument | ConsolidatedSource, capacity_limit_words: int = 500_000) -> SourceCapacityMetric`
+  - `MutationMetrics(added_count: int = 0, updated_count: int = 0, deleted_count: int = 0, unchanged_skipped_count: int = 0, superseded_skipped_count: int = 0, unextractable_preserved_count: int = 0)`
+  - `CompactionResult(..., deleted_remote_ids: list[str] = ..., uploaded_remote_ids: dict[str, str] = ..., skipped_unextractable: list[str] = ..., before_source_metrics: list[SourceCapacityMetric] = ..., after_bundle_metrics: list[SourceCapacityMetric] = ..., mutation_metrics: MutationMetrics = ...)` + `.format_metrics_summary() -> str`
   - `SingleNotebookCompactionEngine.apply_source_mutations(self, notebook_name: str, added_or_updated: Sequence[SourceDocument] = (), removed_source_ids: Sequence[str] = (), existing_sources: Sequence[SourceDocument] | None = None, target_provider: TargetProvider | None = None, archive_dir: Path | str | None = None, max_words: int | None = None, dry_run: bool = False, obsolete_remote_ids: Sequence[str] = ()) -> CompactionResult`
 
 - [ ] **Step 1: Write the failing BDD tests in `tests/step_defs/processing_targets/test_mutation_triggered_compaction.py`**
 
 Bind all 3 scenarios from [mutation_triggered_compaction.feature](../../../tests/features/processing_targets/mutation_triggered_compaction.feature):
-1. `"Compacting and combining a newly added source into an existing under-capacity bundle"` — assert an existing 200-word bundle + newly added 150-word source with boilerplate compacts into 1 `ConsolidatedSource` bundle under `max_words=1000`, and `StateEntry.notebooklm_id` stores the returned `remote_source_id` (not `notebook_name`).
-2. `"Re-compacting and re-packing remaining sources after version replacement or deletion"` — assert replacing `v1` with `v2` and passing `removed_source_ids=["doc_deleted"]` removes both `v1` and `doc_deleted` from the re-packed bundle, uploads Phase 1, and calls `delete_source` for obsolete remote IDs in Phase 2.
+1. `"Compacting and combining a newly added source into an existing under-capacity bundle"` — assert an existing 200-word bundle + newly added 150-word source with boilerplate compacts into 1 `ConsolidatedSource` bundle under `max_words=1000`, `StateEntry.notebooklm_id` stores the returned `remote_source_id` (not `notebook_name`), `before_source_metrics` / `after_bundle_metrics` record each source's `word_count`, `byte_size`, `capacity_limit_words`, `capacity_used_pct`, and `remaining_capacity_words` (guarding `capacity_limit_words <= 0` without `ZeroDivisionError`), and `mutation_metrics.added_count == 1`.
+2. `"Re-compacting and re-packing remaining sources after version replacement or deletion"` — assert replacing `v1` with `v2` and passing `removed_source_ids=["doc_deleted"]` removes both `v1` and `doc_deleted` from the re-packed bundle, records `mutation_metrics.updated_count == 1` and `mutation_metrics.deleted_count == 1`, uploads Phase 1, and calls `delete_source` for obsolete remote IDs in Phase 2.
 3. `"Preserving existing remote bundles if compacted replacement upload fails"` — assert when mock `TargetProvider.upload_document` raises `RuntimeError` on bundle 2 (Review Focus #4), `delete_source` is NEVER called (`0` calls) and `state.json` on disk remains identical to pre-mutation state.
 
 - [ ] **Step 2: Run test to verify it fails**
@@ -238,19 +243,21 @@ Bind all 3 scenarios from [mutation_triggered_compaction.feature](../../../tests
 Run: `uv run pytest tests/step_defs/processing_targets/test_mutation_triggered_compaction.py -v --no-cov`
 Expected: FAIL (`AttributeError: 'SingleNotebookCompactionEngine' object has no attribute 'apply_source_mutations'`).
 
-- [ ] **Step 3: Implement `apply_source_mutations()`, remote ID state tracking & two-phase safety**
+- [ ] **Step 3: Implement `SourceCapacityMetric`, `MutationMetrics`, `apply_source_mutations()`, remote ID state tracking & two-phase safety**
 
-1. In [notebook_compaction.py](../../../src/notebookbridge/services/notebook_compaction.py):
-   - Add `deleted_remote_ids: list[str] = field(default_factory=list)`, `uploaded_remote_ids: dict[str, str] = field(default_factory=dict)`, and `skipped_unextractable: list[str] = field(default_factory=list)` to `CompactionResult`.
-   - Fix `compact_notebook()` so Phase 1 stores the returned `remote_id = target_provider.upload_document(notebook_id, bundle_doc)` into `StateEntry.notebooklm_id` (falling back to `notebook_name` only when `target_provider` is `None`).
+1. In [models.py](../../../src/notebookbridge/domain/models.py): add pure domain dataclasses `SourceCapacityMetric` (with `.from_document(doc, capacity_limit_words=500_000)` computing `byte_size = len(doc.content.encode("utf-8"))`, `word_count`, `capacity_used_pct = round((word_count / capacity_limit_words) * 100.0, 2)` when `capacity_limit_words > 0` else `0.0`, and `remaining_capacity_words = max(0, capacity_limit_words - word_count)`) and `MutationMetrics`.
+2. In [notebook_compaction.py](../../../src/notebookbridge/services/notebook_compaction.py):
+   - Extend `CompactionResult` with `deleted_remote_ids`, `uploaded_remote_ids`, `skipped_unextractable`, `before_source_metrics`, `after_bundle_metrics`, `mutation_metrics`, and `format_metrics_summary()` formatting before/after words & `% saved`, bundle counts, mutation counts (`added`, `updated`, `deleted`, `unchanged_skipped`, `unextractable_preserved`), and per-source size + capacity usage lines.
+   - Fix `compact_notebook()` so Phase 1 stores the returned `remote_id = target_provider.upload_document(notebook_id, bundle_doc)` into `StateEntry.notebooklm_id` (falling back to `notebook_name` only when `target_provider` is `None`), and populate `before_source_metrics` / `after_bundle_metrics`.
    - Implement `apply_source_mutations(...)`:
-     - Build active working set from `existing_sources` (or `self._notebooks.get(notebook_name, [])`), remove `removed_source_ids` and any superseded `source_id`s, merge/replace with `added_or_updated`.
-     - Strip boilerplate + deduplicate paragraphs + call `self.consolidation_service.consolidate(deduped_docs, notebook_name=notebook_name, max_words=max_words)`.
+     - Build active working set from `existing_sources` (or `self._notebooks.get(notebook_name, [])`), track `added_count`, `updated_count`, `deleted_count`, remove `removed_source_ids` and any superseded `source_id`s, merge/replace with `added_or_updated`.
+     - Populate `before_source_metrics` for every pre-compaction source using `effective_max_words = max_words or self.consolidation_service.default_max_words`.
+     - Strip boilerplate + deduplicate paragraphs + call `self.consolidation_service.consolidate(deduped_docs, notebook_name=notebook_name, max_words=max_words)` and populate `after_bundle_metrics`.
      - If `dry_run`: return `CompactionResult` without backup, upload, deletion, or state save.
      - **Phase 0:** `create_local_backup(...)`.
      - **Phase 1:** Upload every compacted bundle via `target_provider.upload_document(notebook_id, bundle_doc)` capturing `uploaded_remote_ids[bundle.id] = remote_id`. If any upload raises, let exception propagate immediately (no Phase 2 deletion, no state save).
      - **Phase 2:** After 100% Phase 1 uploads succeed, prune `obsolete_remote_ids` (plus any superseded state `notebooklm_id` values not in `uploaded_remote_ids.values()`) via `delete_fn = getattr(target_provider, "delete_source", None)` and persist updated `IngestionState` (removing `removed_source_ids` / superseded IDs and registering active entries with `logical_hash` and `notebooklm_id=remote_id`).
-2. In [pipeline.py](../../../src/notebookbridge/gui/pipeline.py):
+3. In [pipeline.py](../../../src/notebookbridge/gui/pipeline.py):
    - Wire `PipelineCoordinator` ingestion helper (`run_target_compaction` / `execute_target_pipeline`) to call `SingleNotebookCompactionEngine.apply_source_mutations(...)` when `state.auto_compaction` is enabled.
 
 - [ ] **Step 4: Run test and quality gates to verify pass**
@@ -465,33 +472,35 @@ git commit -m "feat(protocols,targets): add list_notebooks, list_sources, and de
 **Files:**
 - Modify: [src/notebookbridge/services/notebook_compaction.py](../../../src/notebookbridge/services/notebook_compaction.py) (`SingleNotebookCompactionEngine.compact_live_notebook`)
 - Modify: [src/notebookbridge/services/notebook_consolidation.py](../../../src/notebookbridge/services/notebook_consolidation.py) (`validate_merge_destination_name`)
+- Modify: [src/notebookbridge/cli/__init__.py](../../../src/notebookbridge/cli/__init__.py) (`handle_consolidate` metrics output)
 - Modify: [src/notebookbridge/gui/workspaces/process_targets.py](../../../src/notebookbridge/gui/workspaces/process_targets.py) (`ProcessTargetsWorkspace`)
 - Modify: `tests/step_defs/processing_targets/test_live_notebooklm_sync_and_merge.py`
 
 **Interfaces:**
-- Consumes: `TargetProvider.list_notebooks`, `TargetProvider.list_sources`, `TargetProvider.delete_source`, `SingleNotebookCompactionEngine.apply_source_mutations` (Task 3), `MultiNotebookConsolidationEngine`
+- Consumes: `TargetProvider.list_notebooks`, `TargetProvider.list_sources`, `TargetProvider.delete_source`, `SingleNotebookCompactionEngine.apply_source_mutations`, `CompactionResult.format_metrics_summary`, `SourceCapacityMetric` (Task 3), `MultiNotebookConsolidationEngine`
 - Produces:
   - `SingleNotebookCompactionEngine.compact_live_notebook(self, notebook_id: str, notebook_name: str, target_provider: TargetProvider, new_sources: Sequence[SourceDocument] = (), max_words: int | None = None, archive_dir: Path | str | None = None, dry_run: bool = False) -> CompactionResult`
   - `validate_merge_destination_name(dest_name: str, selected_source_titles: Sequence[str], existing_titles: Sequence[str], *, allow_overwrite: bool = False) -> tuple[bool, str]`
-  - `ProcessTargetsWorkspace.refresh_live_notebooks()`, `sync_or_compact_selected_notebook()`, `merge_selected_notebooks()`
+  - `ProcessTargetsWorkspace.refresh_live_notebooks()`, `sync_or_compact_selected_notebook()`, `merge_selected_notebooks()`, plus unified CLI & GUI metrics formatting (`format_metrics_summary()`)
 
 - [ ] **Step 1: Add the remaining 3 failing `@scenario` tests to `test_live_notebooklm_sync_and_merge.py`**
 
 Bind the remaining 3 scenarios from [live_notebooklm_sync_and_merge.feature](../../../tests/features/processing_targets/live_notebooklm_sync_and_merge.feature):
-1. `"Targeting a single existing notebook for source additions and compaction"` — assert clicking Refresh Notebooks populates live inventory, selecting one notebook targets it, and `compact_live_notebook` fetches extractable remote sources + new sources and compacts them into that notebook.
+1. `"Targeting a single existing notebook for source additions and compaction with metrics feedback"` — assert clicking Refresh Notebooks populates live inventory, selecting one notebook targets it, `compact_live_notebook` fetches extractable remote sources + new sources and compacts them into that notebook, and both CLI (`notebookbridge consolidate --compact`) and GUI (`_compaction_status` / metrics panel) output before/after word & bundle counts, add/update/delete counts, and per-source size + capacity usage (`word_count`, `byte_size`, `capacity_used_pct`, `remaining_capacity_words`).
 2. `"Merging multiple selected notebooks with compaction into a unique new notebook"` — assert selecting 2 live notebooks and merging into `"Merged Study"` runs `MultiNotebookConsolidationEngine` without mutating the 2 source notebooks, and attempting to merge into an existing notebook title returns `(False, "<Name> (Merged YYYY-MM-DD)")` unless `allow_overwrite=True`.
-3. `"Preserving unextractable remote sources untouched during live compaction"` — assert a remote source with `extractable="false"` (e.g., PDF/YouTube/audio) is NOT passed to `delete_source`, remains untouched remotely, and is recorded in `result.skipped_unextractable`. Also assert `InterfaceDriftError` on refresh sets manual-entry fallback status cleanly (Review Focus #3).
+3. `"Preserving unextractable remote sources untouched during live compaction"` — assert a remote source with `extractable="false"` (e.g., PDF/YouTube/audio) is NOT passed to `delete_source`, remains untouched remotely, and is recorded in `result.skipped_unextractable` and `result.mutation_metrics.unextractable_preserved_count`. Also assert `InterfaceDriftError` on refresh sets manual-entry fallback status cleanly (Review Focus #3).
 
 - [ ] **Step 2: Run test to verify it fails**
 
 Run: `uv run pytest tests/step_defs/processing_targets/test_live_notebooklm_sync_and_merge.py -v --no-cov`
 Expected: FAIL (`AttributeError` / missing `compact_live_notebook` and `validate_merge_destination_name`).
 
-- [ ] **Step 3: Implement live compaction, merge collision guard & GUI inventory controls**
+- [ ] **Step 3: Implement live compaction, merge collision guard, CLI/GUI metrics & GUI inventory controls**
 
-1. In [notebook_compaction.py](../../../src/notebookbridge/services/notebook_compaction.py): implement `compact_live_notebook(...)` fetching `target_provider.list_sources(notebook_id)`, partitioning `extractable.lower() == "false"` into `skipped_unextractable`, building `SourceDocument`s from extractable items + `new_sources`, delegating to `apply_source_mutations(..., obsolete_remote_ids=[item["id"] for item in extractable_items])`, and attaching `skipped_unextractable` to `CompactionResult`.
+1. In [notebook_compaction.py](../../../src/notebookbridge/services/notebook_compaction.py): implement `compact_live_notebook(...)` fetching `target_provider.list_sources(notebook_id)`, partitioning `extractable.lower() == "false"` into `skipped_unextractable` (setting `mutation_metrics.unextractable_preserved_count`), building `SourceDocument`s from extractable items + `new_sources`, delegating to `apply_source_mutations(..., obsolete_remote_ids=[item["id"] for item in extractable_items])`, and attaching `skipped_unextractable`.
 2. In [notebook_consolidation.py](../../../src/notebookbridge/services/notebook_consolidation.py): add `validate_merge_destination_name(...)` checking case-insensitive collisions against `selected_source_titles` and `existing_titles` (`FR-05`), returning `(True, dest_name)` when unique or `allow_overwrite=True`, else `(False, f"{dest_name} (Merged {datetime.now(UTC).strftime('%Y-%m-%d')})")`.
-3. In [process_targets.py](../../../src/notebookbridge/gui/workspaces/process_targets.py): add **Refresh Notebooks** button, live notebook inventory selection list/checkboxes, `InterfaceDriftError` -> manual notebook name fallback banner, single-target update/compaction trigger, and merge collision confirmation guard.
+3. In [cli/__init__.py](../../../src/notebookbridge/cli/__init__.py): update `handle_consolidate` (both `--compact` and standard consolidation) to print before/after word counts, `% saved`, bundle counts, per-source `SourceCapacityMetric` size & capacity lines (`word_count`, `byte_size`, `capacity_used_pct` of `max_words`), and mutation counts (`added`, `updated`, `deleted`).
+4. In [process_targets.py](../../../src/notebookbridge/gui/workspaces/process_targets.py): add **Refresh Notebooks** button, live notebook inventory selection list/checkboxes, `InterfaceDriftError` -> manual notebook name fallback banner, single-target update/compaction trigger rendering `result.format_metrics_summary()` (including per-source size & capacity breakdown), and merge collision confirmation guard.
 
 - [ ] **Step 4: Run test and quality gates to verify pass**
 
@@ -616,7 +625,62 @@ git commit -m "feat(gui): add shared active_notebook bar, Quick Ingest diff prev
 
 ---
 
-### Task 11 (Story 31.3.1): Zero-Dependency `measure_lloc.py` & Validation Gate Integration
+### Task 11 (Story 31.4.1): Cross-Platform OS Background Scheduling (`crontab`, `launchd`, `schtasks`) & GUI Schedule Controls
+
+**Files:**
+- Create: `src/notebookbridge/adapters/os_scheduler.py` (`OSSchedulerAdapter`, `ScheduleFrequency`, `ScheduleStatus`)
+- Modify: [src/notebookbridge/cli/__init__.py](../../../src/notebookbridge/cli/__init__.py) (`_add_watch_subparser`, `handle_watch`)
+- Modify: [src/notebookbridge/gui/workspaces/monitor_extract.py](../../../src/notebookbridge/gui/workspaces/monitor_extract.py) (non-technical Background OS Schedule card)
+- Create: `tests/step_defs/monitoring_diagnostics/test_os_scheduled_background_sync.py`
+- Feature: [os_scheduled_background_sync.feature](../../../tests/features/monitoring_diagnostics/os_scheduled_background_sync.feature)
+
+**Interfaces:**
+- Consumes: `SubprocessGuard`, `WatchlistMonitorService`, `MonitorExtractWorkspace`
+- Produces:
+  - `ScheduleFrequency` (`HOURLY`, `DAILY`, `WEEKLY`)
+  - `ScheduleStatus(installed: bool, backend: str, frequency: str, command: str, warning: str = "")`
+  - `OSSchedulerAdapter.install_schedule(self, frequency: ScheduleFrequency | str, command: str | None = None, *, notebook: str = "default") -> ScheduleStatus`
+  - `OSSchedulerAdapter.uninstall_schedule(self) -> ScheduleStatus`
+  - `OSSchedulerAdapter.get_status(self) -> ScheduleStatus`
+
+- [ ] **Step 1: Write the failing BDD tests in `tests/step_defs/monitoring_diagnostics/test_os_scheduled_background_sync.py`**
+
+Bind all 3 scenarios from [os_scheduled_background_sync.feature](../../../tests/features/monitoring_diagnostics/os_scheduled_background_sync.feature):
+1. `"Installing and uninstalling a non-destructive Linux crontab schedule via CLI"` — mock `crontab -l` returning existing `"0 2 * * * /usr/local/bin/backup.sh"`, run CLI `watch --install-schedule --schedule-frequency daily`, assert `# BEGIN NOTEBOOKBRIDGE SCHEDULE` ... `# END NOTEBOOKBRIDGE SCHEDULE` block is appended without modifying the existing backup job, and `--uninstall-schedule` removes only the marker block.
+2. `"Scheduling background sync from the GUI without manual crontab syntax"` — select `"Daily"` and target notebook in `MonitorExtractWorkspace`, trigger the Background OS Schedule toggle, and assert `OSSchedulerAdapter.install_schedule` runs and displays human-readable status without exposing cron syntax.
+3. `"Generating OS-native schedules on Windows schtasks, macOS launchd, and WSL"` — test `platform_name="win32"` invokes `schtasks /Create /F /SC DAILY /TN NotebookBridgeWatch ...` (and `/Delete /F`), `platform_name="darwin"` writes/loads `~/Library/LaunchAgents/com.notebookbridge.watch.plist`, and WSL (`WSL_DISTRO_NAME` set) warns cleanly when `cron` service is inactive (Review Focus #5).
+
+- [ ] **Step 2: Run test to verify it fails**
+
+Run: `uv run pytest tests/step_defs/monitoring_diagnostics/test_os_scheduled_background_sync.py -v --no-cov`
+Expected: FAIL (`ModuleNotFoundError: No module named 'notebookbridge.adapters.os_scheduler'`).
+
+- [ ] **Step 3: Implement `OSSchedulerAdapter`, CLI `watch` schedule flags & GUI schedule card**
+
+1. Create `src/notebookbridge/adapters/os_scheduler.py` (`SubprocessGuard`-backed):
+   - Map `hourly` -> `0 * * * *` / `3600`s / `HOURLY`, `daily` -> `0 9 * * *` / `86400`s / `DAILY`, `weekly` -> `0 9 * * 1` / `604800`s / `WEEKLY`.
+   - Implement marker-scoped `crontab` merge/strip (`# BEGIN NOTEBOOKBRIDGE SCHEDULE` / `# END NOTEBOOKBRIDGE SCHEDULE`) on Linux/WSL + WSL `cron` daemon check; plist generation + `launchctl` on macOS; `schtasks` on Windows.
+2. Update `_add_watch_subparser` and `handle_watch` in [cli/__init__.py](../../../src/notebookbridge/cli/__init__.py) with `--install-schedule`, `--uninstall-schedule`, `--schedule-status`, and `--schedule-frequency {hourly,daily,weekly}` (ASCII-only output).
+3. Update [monitor_extract.py](../../../src/notebookbridge/gui/workspaces/monitor_extract.py) with a **Background OS Schedule** card (frequency dropdown `Hourly`/`Daily`/`Weekly`, target notebook selector, Enable/Disable toggle button, and human-readable status/WSL warning text).
+
+- [ ] **Step 4: Run test and quality gates to verify pass**
+
+Run:
+- `uv run pytest tests/step_defs/monitoring_diagnostics/test_os_scheduled_background_sync.py -q --tb=short --no-cov`
+- `uv run pytest -p randomly --count=5 tests/step_defs/monitoring_diagnostics/test_os_scheduled_background_sync.py --no-cov`
+- `uv run ty check src && uv run ruff check . && uv run ruff format --check .`
+Expected: PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add src/notebookbridge/adapters/os_scheduler.py src/notebookbridge/cli/__init__.py src/notebookbridge/gui/workspaces/monitor_extract.py tests/step_defs/monitoring_diagnostics/test_os_scheduled_background_sync.py
+git commit -m "feat(scheduler): add cross-platform OS background scheduling (crontab, launchd, schtasks) and GUI controls"
+```
+
+---
+
+### Task 12 (Story 31.3.1): Zero-Dependency `measure_lloc.py` & Validation Gate Integration
 
 **Files:**
 - Create: `scripts/measure_lloc.py` (`chmod +x` for `EXE001`)
@@ -665,7 +729,7 @@ git commit -m "feat(telemetry): add stdlib tokenize-based measure_lloc.py script
 
 ---
 
-### Task 12 (Story 31.3.2): User-First `README.md`, GUI/CLI Quick Starts & LLOC Metrics Sync
+### Task 13 (Story 31.3.2): User-First `README.md`, GUI/CLI Quick Starts & LLOC Metrics Sync
 
 **Files:**
 - Modify: [README.md](../../../README.md) (user-first problem statement, use cases, capability overview, emphasized GUI Quick Start link, CLI Quick Start link, preserved badges/title/version)
@@ -718,7 +782,7 @@ git commit -m "docs(onboarding,telemetry): add user-first README, GUI/CLI Quick 
 
 ---
 
-### Task 13 (Milestone 31.M): Capability 31 `v3.7.0` Release Gate, Archiving & ADR Sync
+### Task 14 (Milestone 31.M): Capability 31 `v3.7.0` Release Gate, Archiving & ADR Sync
 
 **Files:**
 - Modify: [docs/adr/0009-wsjf-feature-prioritization-matrix.md](../../../docs/adr/0009-wsjf-feature-prioritization-matrix.md) & [docs/archive/wsjf/completed-capabilities.md](../../../docs/archive/wsjf/completed-capabilities.md) (archive completed Capabilities 30 & 31, keeping `0009` < 100 lines)
@@ -744,6 +808,6 @@ Run:
 
 ## Self-Review Checklist
 
-- **Spec coverage:** Every requirement in [2026-12-14-cap30-31-design-spec.md](../specs/2026-12-14-cap30-31-design-spec.md) (`30.1`–`30.4`, `31.1`–`31.3`, `TD-001`–`TD-003`, `TD-021`, `TD-022`, `FR-01`–`FR-09`) maps 1:1 to Tasks 1–13 and all 25 Gherkin scenarios across the 7 `.feature` files.
-- **Type consistency:** `ContentHash.from_logical_payload`, `normalize_source_id_key`, `is_periodic_report`, `DocumentVersionInfo`, `parse_document_version`, `DeduplicationResult`, `SingleNotebookCompactionEngine.apply_source_mutations`, `compact_live_notebook`, `validate_merge_destination_name`, `resolve_default_playwright_profile_dir`, `should_fallback_to_web_gui`, `resolve_windows_tesseract_cmd`, and `measure_repo_lloc` match across producer and consumer tasks.
-- **Review Focus:** All 5 edge-case failure modes are explicitly pinned to owning tasks (Task 2, Task 3, Task 4, Task 8, Task 10, Task 11).
+- **Spec coverage:** Every requirement in [2026-12-14-cap30-31-design-spec.md](../specs/2026-12-14-cap30-31-design-spec.md) (`30.1`–`30.4`, `31.1`–`31.4`, `TD-001`–`TD-003`, `TD-021`, `TD-022`, `FR-01`–`FR-10`) maps 1:1 to Tasks 1–14 and all 28 Gherkin scenarios across the 8 `.feature` files.
+- **Type consistency:** `ContentHash.from_logical_payload`, `SourceCapacityMetric`, `MutationMetrics`, `normalize_source_id_key`, `is_periodic_report`, `DocumentVersionInfo`, `parse_document_version`, `DeduplicationResult`, `SingleNotebookCompactionEngine.apply_source_mutations`, `compact_live_notebook`, `validate_merge_destination_name`, `resolve_default_playwright_profile_dir`, `should_fallback_to_web_gui`, `resolve_windows_tesseract_cmd`, `OSSchedulerAdapter`, and `measure_repo_lloc` match across producer and consumer tasks.
+- **Review Focus:** All 5 edge-case failure modes are explicitly pinned to owning tasks (Task 2, Task 3, Task 4, Task 8, Task 10, Task 11, Task 12).

@@ -5,10 +5,10 @@ Feature: 31.1 Live NotebookLM Discovery, Single-Target Update and Multi-Notebook
     When the user clicks Refresh Notebooks in the GUI
     Then all existing notebooks appear in the live inventory for single or multi-selection
 
-  Scenario: Targeting a single existing notebook for source additions and compaction
-    Given a live notebook selected from the GUI inventory
-    When the user adds new sources or triggers compaction on that notebook
-    Then existing extractable sources and new sources are compacted and synced to that target notebook
+  Scenario: Targeting a single existing notebook for source additions and compaction with metrics feedback
+    Given a live notebook selected from the GUI inventory or CLI consolidate workflow
+    When the user adds, updates, or deletes sources and triggers compaction on that notebook
+    Then existing extractable sources and new sources are compacted and synced to that target notebook while CLI and GUI report before/after compaction totals, add/update/delete counts, and each source's size and capacity usage
 
   Scenario: Merging multiple selected notebooks with compaction into a unique new notebook
     Given two existing notebooks selected in the GUI merge list

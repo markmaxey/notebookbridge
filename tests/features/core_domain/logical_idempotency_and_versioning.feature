@@ -15,10 +15,10 @@ Feature: 30.1 Logical Idempotency, Versioned Replacement and State URL Persisten
     When "Architecture_Spec_v2.md" is ingested
     Then DeduplicationService marks it as VERSION_UPGRADE replacing "Architecture_Spec_v1.md" locally and queuing remote deletion after upload
 
-  Scenario: Preserving annual and quarterly reports without cross-period version replacement
-    Given synced periodic reports "Q1_2026_Earnings.pdf" and "Annual_Report_FY2025.pdf"
-    When "Q2_2026_Earnings.pdf" and "Annual_Report_FY2026.pdf" are ingested
-    Then both periodic reports remain preserved independently without version replacement
+  Scenario: Preserving annual, quarterly, monthly, weekly, and daily reports without cross-period version replacement
+    Given synced periodic reports "Q1_2026_Earnings.pdf", "Annual_Report_FY2025.pdf", "Monthly_Summary_2026-01.pdf", "Weekly_Status_W02_2026.md", and "Daily_Brief_2026-01-15.md"
+    When "Q2_2026_Earnings.pdf", "Annual_Report_FY2026.pdf", "Monthly_Summary_2026-02.pdf", "Weekly_Status_W03_2026.md", and "Daily_Brief_2026-01-16.md" are ingested
+    Then all periodic reports remain preserved independently without version replacement
 
   Scenario: Persisting StateEntry url and backfilling logical_hash across state.json round-trips
     Given a legacy state.json entry missing logical_hash and a new StateEntry with a source URL

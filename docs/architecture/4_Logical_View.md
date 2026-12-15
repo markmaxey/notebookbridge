@@ -24,6 +24,16 @@ classDiagram
         +__str__() str
     }
 
+    class SourceCapacityMetric {
+        +source_id: str
+        +doc_title: str
+        +word_count: int
+        +byte_size: int
+        +capacity_limit_words: int
+        +capacity_used_pct: float
+        +remaining_capacity_words: int
+    }
+
     class ContextMetadata {
         +source_url: str
         +doc_title: str
@@ -317,3 +327,4 @@ classDiagram
 | `CLI Dispatcher` | Application (Cap 0–27) | `notebookbridge.cli` | Implemented | 9 CLI subcommands (`test-health`, `consolidate`, `sync-state`, `bug-report`, `extract-notebook`, `gui`, `web-dashboard`, `auth`, `watch`) |
 | `GuiWorkspaceState`, `PipelineCoordinator`, [`targets.py`](../../src/notebookbridge/gui/targets.py), `Workspace Builders (x6)` | GUI (Cap 25/26) | `notebookbridge.gui.*` | Implemented | Six [Flet](https://flet.dev) `1.1.4` workspaces, `REMOTE_SERVER`, error banner, `FilePicker`, & decoupled target providers |
 | `NotebookBridgeUniversalApp`, `WebDashboard` | GUI (Cap 5/24/25/26) | `notebookbridge.gui.universal_app`, `web_dashboard` | Implemented | Adaptive Flet shell & [FastAPI](https://fastapi.tiangolo.com) + WebSocket server (`/api/v1/jobs/ingest`) |
+| `OSSchedulerAdapter` | Adapters (Cap 31.4) | `notebookbridge.adapters.os_scheduler` | `[Planned]` | Cross-platform OS background schedule installer (`crontab`, `launchd`, `schtasks`) |

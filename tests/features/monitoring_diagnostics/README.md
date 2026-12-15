@@ -28,6 +28,7 @@ flowchart LR
     Dom --> F13["web_dashboard.feature"]
     Dom --> F14["web_sockets_event_stream.feature"]
     Dom --> F15["webhook_relay.feature"]
+    Dom --> F16["os_scheduled_background_sync.feature"]
 ```
 
 ## Feature & Step Binding Matrix
@@ -42,6 +43,7 @@ flowchart LR
 | [gui_live_monitor.feature](gui_live_monitor.feature) | 18 Desktop GUI Non-Technical Wizard & System Tray Live Monitor | 2 | Capability 18 (18.1), Capability 18 (18.1), Capability 18 (18.2), Capability 18 (18.2) | [test_gui_live_monitor.py](../../step_defs/monitoring_diagnostics/test_gui_live_monitor.py) |
 | [gui_studio_monitor_diagnostics.feature](gui_studio_monitor_diagnostics.feature) | 25.5 Audio Studio, Monitor, Tray, State Inspector & Diagnostics GUI Workspace | 6 | Capability 25 (25.5), Capability 25 (25.5) | [test_gui_studio_monitor_diagnostics.py](../../step_defs/monitoring_diagnostics/test_gui_studio_monitor_diagnostics.py) |
 | [hardened_event_hub.feature](hardened_event_hub.feature) | Hardened Async WebSockets Subscriber Event Hub | 5 | Capability 7 (7.1), Capability 7 (7.1) | [test_hardened_event_hub.py](../../step_defs/monitoring_diagnostics/test_hardened_event_hub.py) |
+| [os_scheduled_background_sync.feature](os_scheduled_background_sync.feature) | 31.4 Cross-Platform OS Background Scheduling and GUI Schedule Controls | 3 | Capability 31 (31.4) | `Planned` |
 | [preflight_session_health.feature](preflight_session_health.feature) | Fast Preflight Session Health Checker & System Tray Warning | 3 | Capability 19 (19.3), Capability 19 (19.3) | [test_preflight_session_health.py](../../step_defs/monitoring_diagnostics/test_preflight_session_health.py) |
 | [source_inspector_dashboard.feature](source_inspector_dashboard.feature) | Advanced Source Inspector and Sync History Dashboard | 5 | Capability 3 (3.4), Capability 3 (3.4) | [test_source_inspector_dashboard.py](../../step_defs/monitoring_diagnostics/test_source_inspector_dashboard.py) |
 | [system_benchmarks_audit.feature](system_benchmarks_audit.feature) | Feature 38 End-to-End System Benchmarks & Performance Audit Metrics | 2 | Capability 5 (5.3), Capability 5 (5.3) | [test_system_benchmarks_audit.py](../../step_defs/monitoring_diagnostics/test_system_benchmarks_audit.py) |
