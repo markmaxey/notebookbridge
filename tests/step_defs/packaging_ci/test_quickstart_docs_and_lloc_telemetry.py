@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -170,7 +169,21 @@ def then_reports_separate_lloc_totals(lloc_context: dict[str, Any]) -> None:
     real_dev_view = real_repo_root / "docs" / "architecture" / "6_Development_View.md"
     tmp_path: Path = lloc_context["tmp_path"]
     tmp_dev_view = tmp_path / "6_Development_View.md"
-    shutil.copyfile(real_dev_view, tmp_dev_view)
+
+    # Seed [Planned] explicitly across the target table rows so placeholder
+    # rejection is reliably tested even after live docs are updated with counts.
+    lines = real_dev_view.read_text(encoding="utf-8").splitlines(keepends=True)
+    seeded_lines = []
+    target_scopes = {"**Production Source**", "**Test Suites**", "**Automation Scripts**"}
+    for line in lines:
+        parts = [p.strip() for p in line.strip().split("|")]
+        if len(parts) >= 6 and parts[1] in target_scopes:
+            parts[3] = "`[Planned]`"
+            eol = "\r\n" if line.endswith("\r\n") else ("\n" if line.endswith("\n") else "")
+            seeded_lines.append("| " + " | ".join(parts[1:-1]) + " |" + eol)
+        else:
+            seeded_lines.append(line)
+    tmp_dev_view.write_text("".join(seeded_lines), encoding="utf-8")
 
     # Initially, tmp_dev_view has [Planned] -> check_docs should report failure
     initial_valid, initial_msg = check_docs(tmp_dev_view, repo_metrics)
@@ -194,6 +207,49 @@ def then_reports_separate_lloc_totals(lloc_context: dict[str, Any]) -> None:
         check=False,
     )
     assert proc_check_fail.returncode != 0
+
+    # Subprocess check-docs --json should also exit non-zero when drift/placeholders exist
+    proc_check_json_fail = subprocess.run(  # noqa: S603
+        [
+            sys.executable,
+            str(script_path),
+            "--root-dir",
+            str(tmp_path),
+            "--docs-path",
+            str(tmp_dev_view),
+            "--check-docs",
+            "--json",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_check_json_fail.returncode != 0
+
+    # Test update_docs requires all scopes to be present: partial doc fails
+    partial_doc = tmp_path / "partial.md"
+    partial_doc.write_text(
+        "| Scope | Path | LLOC | Notes |\n"
+        "| :--- | :--- | :--- | :--- |\n"
+        "| **Production Source** | [src/] | `[Planned]` | Notes |\n",
+        encoding="utf-8",
+    )
+    assert not update_docs(partial_doc, repo_metrics)
+
+    # Test update_docs preserves extra columns beyond the 4th column
+    extra_col_doc = tmp_path / "extra_col.md"
+    extra_col_doc.write_text(
+        "| Scope | Path | LLOC | Notes | Extra |\n"
+        "| :--- | :--- | :--- | :--- | :--- |\n"
+        "| **Production Source** | [src/] | `[Planned]` | Notes | ExtraCol1 |\n"
+        "| **Test Suites** | [tests/] | `[Planned]` | Notes | ExtraCol2 |\n"
+        "| **Automation Scripts** | [scripts/] | `[Planned]` | Notes | ExtraCol3 |\n",
+        encoding="utf-8",
+    )
+    assert update_docs(extra_col_doc, repo_metrics)
+    extra_content = extra_col_doc.read_text(encoding="utf-8")
+    assert "ExtraCol1" in extra_content
+    assert f"| {expected_src:,} |" in extra_content
 
     # Run update_docs
     updated = update_docs(tmp_dev_view, repo_metrics)
@@ -220,10 +276,30 @@ def then_reports_separate_lloc_totals(lloc_context: dict[str, Any]) -> None:
     )
     assert proc_check_pass.returncode == 0
 
-    # Drift test: mutate one count in the file, check-docs should fail
-    drifted_content = tmp_dev_view.read_text(encoding="utf-8").replace(
-        f"{expected_src:,}", "999999"
+    # Subprocess check-docs --json should exit 0 and emit valid JSON
+    proc_check_json_pass = subprocess.run(  # noqa: S603
+        [
+            sys.executable,
+            str(script_path),
+            "--root-dir",
+            str(tmp_path),
+            "--docs-path",
+            str(tmp_dev_view),
+            "--check-docs",
+            "--json",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
     )
+    assert proc_check_json_pass.returncode == 0
+    assert json.loads(proc_check_json_pass.stdout) == repo_metrics
+
+    # Drift test: mutate only the exact target table cell, check-docs should fail
+    content_before_drift = tmp_dev_view.read_text(encoding="utf-8")
+    exact_cell = f"| {expected_src:,} |"
+    assert exact_cell in content_before_drift
+    drifted_content = content_before_drift.replace(exact_cell, "| 999999 |", 1)
     tmp_dev_view.write_text(drifted_content, encoding="utf-8")
     drift_valid, drift_msg = check_docs(tmp_dev_view, repo_metrics)
     assert not drift_valid

@@ -108,7 +108,7 @@ def update_docs(docs_path: Path, metrics: dict[str, int]) -> bool:
 
     lines = content.splitlines(keepends=True)
     new_lines = []
-    updated = False
+    updated_scopes: set[str] = set()
 
     for line in lines:
         parts = [p.strip() for p in line.strip().split("|")]
@@ -116,14 +116,16 @@ def update_docs(docs_path: Path, metrics: dict[str, int]) -> bool:
             scope = parts[1]
             count = mapping[scope]
             parts[3] = f"{count:,}"
-            new_lines.append(f"| {parts[1]} | {parts[2]} | {parts[3]} | {parts[4]} |\n")
-            updated = True
+            eol = "\r\n" if line.endswith("\r\n") else ("\n" if line.endswith("\n") else "")
+            new_lines.append("| " + " | ".join(parts[1:-1]) + " |" + eol)
+            updated_scopes.add(scope)
         else:
             new_lines.append(line)
 
-    if updated:
+    if updated_scopes == set(mapping):
         docs_path.write_text("".join(new_lines), encoding="utf-8")
-    return updated
+        return True
+    return False
 
 
 def check_docs(docs_path: Path, metrics: dict[str, int]) -> tuple[bool, str]:
@@ -219,10 +221,6 @@ def main(argv: list[str] | None = None) -> int:
 
     metrics = measure_repo_lloc(args.root_dir)
 
-    if args.json:
-        print(json.dumps(metrics, indent=2))
-        return 0
-
     if args.update_docs:
         success = update_docs(args.docs_path, metrics)
         if success:
@@ -236,11 +234,15 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.check_docs:
         valid, msg = check_docs(args.docs_path, metrics)
-        if valid:
+        if not valid:
+            print(f"[FAIL] LLOC documentation check failed: {msg}", file=sys.stderr)
+            return 1
+        if not args.json:
             print(f"[OK] {msg}")
-            return 0
-        print(f"[FAIL] LLOC documentation check failed: {msg}", file=sys.stderr)
-        return 1
+
+    if args.json:
+        print(json.dumps(metrics, indent=2))
+        return 0
 
     if not args.update_docs and not args.check_docs:
         print(format_table_report(metrics))
