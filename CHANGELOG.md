@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Table of Contents
 
+- [[3.7.0] - 2026-12-15](#370---2026-12-15)
 - [[3.6.0] - 2026-12-14](#360---2026-12-14)
 - [[3.5.0] - 2026-12-14](#350---2026-12-14)
 - [[3.4.1] - 2026-12-14](#341---2026-12-14)
@@ -34,6 +35,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [[1.0.0] - 2026-12-09](#100---2026-12-09)
 
 ---
+
+## [3.7.0] - 2026-12-15
+
+### Added
+- **Live NotebookLM Workspace Discovery, Single-Target Compaction & Merge Guard (Feature 31.1)**:
+  - Extended `NotebookLMGateway` and `TargetProvider` protocols plus `PlaywrightNotebookLMGateway`, `NotebookLMTargetProvider`, `AnythingLLMTargetProvider`, `LocalRAGTargetProvider`, and `ObsidianTargetProvider` with `list_notebooks()`, `list_sources()`, and `delete_source()`.
+  - Added `SingleNotebookCompactionEngine.compact_live_notebook()`, `validate_merge_destination_name()`, and live GUI inventory, unextractable media/PDF preservation, merge collision guard/overwrite override, and `notebookbridge consolidate --compact` before/after capacity metrics.
+- **CLI-to-GUI Parity, Shared `active_notebook`, Quick Ingest & 1-Click Re-Auth (Feature 31.2)**:
+  - Added GUI controls for JSON `--source-file` payload import (`ProcessTargetsWorkspace.load_source_json_payload`), watchlist CRUD with in-memory webhook configuration (`GuiWorkspaceState.register_watchlist_entry`, `remove_watchlist_entry`), manual `state.json` upsert (`GuiWorkspaceState.upsert_state_entry`), and `auth` timeout/headless/profile controls (`StateDiagnosticsWorkspace`).
+  - Added shared `active_notebook` context bar, expandable Quick Ingest drawer with zero-upload dry-run diff preview (`GuiWorkspaceState.preview_diff`), and 1-Click Re-Auth banner triggered automatically on unauthenticated session errors.
+- **User-First Onboarding Documentation & Zero-Dependency LLOC Telemetry (Feature 31.3)**:
+  - Added zero-dependency Python LLOC telemetry (`scripts/measure_lloc.py` with `--json`, `--update-docs`, and `--check-docs`) integrated into `scripts/validate_all.sh` and [6_Development_View.md](docs/architecture/6_Development_View.md).
+  - Rewrote [README.md](README.md) with user-first problem framing, use cases, and prominent links to [docs/QUICKSTART_GUI.md](docs/QUICKSTART_GUI.md) and [docs/QUICKSTART_CLI.md](docs/QUICKSTART_CLI.md).
+- **Cross-Platform OS Background Scheduling & GUI Schedule Controls (Feature 31.4)**:
+  - Added `OSSchedulerAdapter` (`src/notebookbridge/adapters/os_scheduler.py`) supporting marker-delimited Linux/WSL `crontab` blocks, macOS `launchd` `plist` agents, Windows `schtasks` tasks, WSL `cron` daemon diagnostics, and CLI `watch` `--install-schedule` / `--uninstall-schedule` / `--schedule-status` flags plus a non-technical GUI Background OS Schedule card.
 
 ## [3.6.0] - 2026-12-14
 

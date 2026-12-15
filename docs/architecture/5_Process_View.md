@@ -13,7 +13,7 @@ The Process View captures the dynamic runtime behavior of the [src/notebookbridg
 - [7. Event-Loop-Safe Flet GUI Execution, Global Error Sync & `REMOTE_SERVER` Dispatch (Cap 25 & 26)](#7-event-loop-safe-flet-gui-execution-global-error-sync--remote_server-dispatch-cap-25--26)
 - [8. Per-Session Flet Web Isolation & Spawn Parity (Capability 28)](#8-per-session-flet-web-isolation--spawn-parity-capability-28)
 - [9. Watchlist Conditional Change-Detection & Summarization Flow (Capability 27)](#9-watchlist-conditional-change-detection--summarization-flow-capability-27)
-- [10. Logical Idempotency, Version Replacement & Two-Phase Mutation Compaction (Cap 30; Cap 31 [Planned])](#10-logical-idempotency-version-replacement--two-phase-mutation-compaction-cap-30-cap-31-planned)
+- [10. Logical Idempotency, Version Replacement & Two-Phase Mutation Compaction (Cap 30 & 31)](#10-logical-idempotency-version-replacement--two-phase-mutation-compaction-cap-30--31)
 
 ## 1. Document Ingestion & Synchronization State Transitions
 
@@ -312,7 +312,7 @@ sequenceDiagram
 
 ---
 
-## 10. Logical Idempotency, Version Replacement & Two-Phase Mutation Compaction (Cap 30; Cap 31 [Planned])
+## 10. Logical Idempotency, Version Replacement & Two-Phase Mutation Compaction (Cap 30 & 31)
 
 When any source is added, version-upgraded, or deleted, `DeduplicationService` computes `Logical Content Hash` values and `DocumentVersionInfo` (strictly skipping annual/quarterly reports), and `SingleNotebookCompactionEngine` executes a pre-mutation backup followed by two-phase upload-then-prune across under-capacity bundles.
 

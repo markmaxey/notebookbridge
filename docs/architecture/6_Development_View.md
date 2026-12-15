@@ -35,7 +35,7 @@ flowchart TD
         PLAYWRIGHT_GW["adapters.playwright_gateway (Auth, Audio, Media & summarize_changes)"]
         SCRAPER["adapters.dynamic_scraper, cloud_storage & imap_adapter"]
         OCR_ENG["adapters.ocr_engine (Tesseract + Pillow)"]
-        TRAY_SCHED["adapters.tray_scheduler, os_scheduler [Planned], cloud_sync & webhook_relay"]
+        TRAY_SCHED["adapters.tray_scheduler, os_scheduler, cloud_sync & webhook_relay"]
     end
 
     subgraph Extractors ["Universal Extractors Layer (extractors/)"]

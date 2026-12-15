@@ -98,6 +98,7 @@ src/notebookbridge/
 │   ├── cloud_storage.py       # Google Drive, OneDrive, Dropbox Scrapers
 │   ├── ocr_engine.py          # Tesseract OCR & Image Preprocessor
 │   ├── tray_scheduler.py      # System Tray Scheduler & Status Icon Monitor
+│   ├── os_scheduler.py        # Cross-Platform OS Background Scheduler (crontab, launchd, schtasks)
 │   ├── cloud_sync.py          # Multi-Account Profile Gateway & Cloud Sync
 │   ├── webhook_relay.py       # HMAC-Signed Webhook Relay Hub
 │   ├── web_clipper.py         # Lightweight Web Clipper Endpoint
