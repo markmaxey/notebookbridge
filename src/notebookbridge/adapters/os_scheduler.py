@@ -3,17 +3,21 @@
 from __future__ import annotations
 
 import os
+import plistlib
 import re
+import shlex
+import subprocess
 import sys
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 
-from notebookbridge.services.subprocess_guard import SubprocessGuard
+from notebookbridge.services.subprocess_guard import SubprocessExecutionError, SubprocessGuard
 
 CRON_BEGIN_MARKER = "# BEGIN NOTEBOOKBRIDGE SCHEDULE"
 CRON_END_MARKER = "# END NOTEBOOKBRIDGE SCHEDULE"
 _MIN_CRON_FIELDS = 6
+_MIN_PROG_ARGS = 3
 
 
 class ScheduleFrequency(StrEnum):
@@ -76,6 +80,14 @@ class OSSchedulerAdapter:
         notebook: str = "default",
     ) -> ScheduleStatus:
         """Install or update an OS background sync job."""
+        if any(c in notebook for c in ("\r", "\n", "\x00")):
+            msg = "Notebook name cannot contain newlines or null bytes"
+            raise ValueError(msg)
+
+        if command is not None and any(c in command for c in ("\r", "\n", "\x00")):
+            msg = "Command cannot contain newlines or null bytes"
+            raise ValueError(msg)
+
         freq_str = (
             frequency.value if isinstance(frequency, ScheduleFrequency) else str(frequency).lower()
         )
@@ -83,11 +95,15 @@ class OSSchedulerAdapter:
             msg = f"Unsupported frequency '{frequency}'. Must be one of: hourly, daily, weekly"
             raise ValueError(msg)
 
-        cmd = (
-            command
-            if command is not None
-            else f"notebookbridge watch --run-once --notebook {notebook}"
-        )
+        if command is not None:
+            cmd = command
+        else:
+            quoted_nb = (
+                subprocess.list2cmdline([notebook])
+                if self.platform == "win32"
+                else shlex.quote(notebook)
+            )
+            cmd = f"notebookbridge watch --run-once --notebook {quoted_nb}"
 
         if self.platform == "win32":
             return self._install_windows(freq_str, cmd)
@@ -143,13 +159,19 @@ class OSSchedulerAdapter:
         return ""
 
     def _get_crontab_content(self) -> str:
-        try:
-            res = self.guard.run(["crontab", "-l"], check=False, text=True, capture_output=True)
-            if res.returncode == 0:
-                return res.stdout or ""
-        except Exception:  # noqa: BLE001
+        res = self.guard.run(["crontab", "-l"], check=False, text=True, capture_output=True)
+        if res.returncode == 0:
+            return res.stdout or ""
+        stderr = (res.stderr or "").lower()
+        if "no crontab" in stderr:
             return ""
-        return ""
+        raise SubprocessExecutionError(
+            message=f"Failed to read user crontab: {(res.stderr or '').strip()}",
+            cmd=["crontab", "-l"],
+            returncode=res.returncode,
+            stdout=res.stdout,
+            stderr=res.stderr,
+        )
 
     def _install_linux_crontab(self, frequency: str, cmd: str) -> ScheduleStatus:
         cron_expr_map = {
@@ -176,6 +198,14 @@ class OSSchedulerAdapter:
 
     def _uninstall_linux_crontab(self) -> ScheduleStatus:
         existing = self._get_crontab_content()
+        if CRON_BEGIN_MARKER not in existing:
+            return ScheduleStatus(
+                installed=False,
+                backend="crontab",
+                frequency="",
+                command="",
+            )
+
         cleaned = self._strip_crontab_block(existing).strip("\n")
         if cleaned:
             self.guard.run(["crontab", "-"], input=f"{cleaned}\n", text=True, check=True)
@@ -263,37 +293,39 @@ class OSSchedulerAdapter:
         plist_path = self._get_plist_path()
         plist_path.parent.mkdir(parents=True, exist_ok=True)
 
-        plist_content = f"""<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>Label</key>
-    <string>com.notebookbridge.watch</string>
-    <key>ProgramArguments</key>
-    <array>
-        <string>/bin/sh</string>
-        <string>-c</string>
-        <string>{cmd}</string>
-    </array>
-    <key>StartInterval</key>
-    <integer>{interval_seconds}</integer>
-    <key>RunAtLoad</key>
-    <true/>
-</dict>
-</plist>
-"""
-        plist_path.write_text(plist_content, encoding="utf-8")
-        self.guard.run(
+        if plist_path.exists():
+            self.guard.run(
+                ["launchctl", "unload", str(plist_path)],
+                check=False,
+                text=True,
+                capture_output=True,
+            )
+
+        plist_data = {
+            "Label": "com.notebookbridge.watch",
+            "ProgramArguments": ["/bin/sh", "-c", cmd],
+            "StartInterval": interval_seconds,
+            "RunAtLoad": True,
+        }
+        plist_path.write_bytes(plistlib.dumps(plist_data))
+
+        load_res = self.guard.run(
             ["launchctl", "load", str(plist_path)],
             check=False,
             text=True,
             capture_output=True,
         )
+        warning = ""
+        if load_res.returncode != 0:
+            err_msg = (load_res.stderr or "").strip()
+            warning = f"launchctl load failed (code {load_res.returncode}): {err_msg}"
+
         return ScheduleStatus(
             installed=True,
             backend="launchd",
             frequency=frequency,
             command=cmd,
+            warning=warning,
         )
 
     def _uninstall_macos(self) -> ScheduleStatus:
@@ -323,15 +355,12 @@ class OSSchedulerAdapter:
                 command="",
             )
         try:
-            content = plist_path.read_text(encoding="utf-8")
-            interval_match = re.search(
-                r"<key>StartInterval</key>\s*<integer>(\d+)</integer>", content
-            )
-            seconds = int(interval_match.group(1)) if interval_match else 86400
+            plist_data = plistlib.loads(plist_path.read_bytes())
+            seconds = int(plist_data.get("StartInterval", 86400))
             reverse_map = {3600: "hourly", 86400: "daily", 604800: "weekly"}
             freq = reverse_map.get(seconds, "custom")
-            cmd_match = re.search(r"<string>-c</string>\s*<string>(.*?)</string>", content)
-            cmd = cmd_match.group(1) if cmd_match else ""
+            prog_args = plist_data.get("ProgramArguments", [])
+            cmd = prog_args[2] if len(prog_args) >= _MIN_PROG_ARGS else ""
             return ScheduleStatus(
                 installed=True,
                 backend="launchd",
@@ -384,20 +413,60 @@ class OSSchedulerAdapter:
             command="",
         )
 
+    @staticmethod
+    def _parse_schtasks_line(line: str) -> tuple[str | None, str | None]:
+        if ":" not in line:
+            return None, None
+        key, _, val = line.partition(":")
+        key_lower = key.strip().lower()
+        val_clean = val.strip()
+        if "task to run" in key_lower:
+            return val_clean, None
+        if "schedule type" in key_lower or key_lower == "schedule":
+            v_upper = val_clean.upper()
+            for token, f in (("HOURLY", "hourly"), ("WEEKLY", "weekly"), ("DAILY", "daily")):
+                if token in v_upper:
+                    return None, f
+            return None, "custom"
+        return None, None
+
     def _status_windows(self) -> ScheduleStatus:
         try:
             res = self.guard.run(
-                ["schtasks", "/Query", "/TN", "NotebookBridgeWatch"],
+                ["schtasks", "/Query", "/TN", "NotebookBridgeWatch", "/FO", "LIST", "/V"],
                 check=False,
                 text=True,
                 capture_output=True,
             )
-            installed = res.returncode == 0
+            if res.returncode != 0:
+                res = self.guard.run(
+                    ["schtasks", "/Query", "/TN", "NotebookBridgeWatch"],
+                    check=False,
+                    text=True,
+                    capture_output=True,
+                )
+            if res.returncode != 0:
+                return ScheduleStatus(
+                    installed=False,
+                    backend="schtasks",
+                    frequency="",
+                    command="",
+                )
+
+            cmd = ""
+            freq = "daily"
+            for line in (res.stdout or "").splitlines():
+                c, f = self._parse_schtasks_line(line.strip())
+                if c is not None:
+                    cmd = c
+                if f is not None:
+                    freq = f
+
             return ScheduleStatus(
-                installed=installed,
+                installed=True,
                 backend="schtasks",
-                frequency="daily" if installed else "",
-                command="NotebookBridgeWatch" if installed else "",
+                frequency=freq,
+                command=cmd or "NotebookBridgeWatch",
             )
         except Exception:  # noqa: BLE001
             return ScheduleStatus(

@@ -80,6 +80,7 @@ class MonitorExtractWorkspace(BaseWorkspace):
             italic=True,
             color=ft.Colors.ORANGE_400,
         )
+        self._sync_os_schedule_ui_state()
 
     def build(self) -> ft.Control:
         """Build the Flet 1.1.4 control tree for Monitor & Extract."""
@@ -575,33 +576,57 @@ class MonitorExtractWorkspace(BaseWorkspace):
             expand=True,
         )
 
-    def _on_toggle_os_schedule(self, _e: Any = None) -> None:  # noqa: ANN401
-        status = self._os_scheduler.get_status()
-        if status.installed:
-            uninstalled = self._os_scheduler.uninstall_schedule()
-            self._os_schedule_status_text.value = (
-                f"Schedule Status: Disabled ({uninstalled.backend})"
-            )
+    def _sync_os_schedule_ui_state(self) -> None:
+        """Synchronize OS scheduler UI controls with current system schedule state."""
+        try:
+            status = self._os_scheduler.get_status()
+            if status.installed:
+                self._os_schedule_status_text.value = (
+                    f"Schedule Status: Active ({status.frequency}) on {status.backend}"
+                )
+                self._os_schedule_toggle_btn.content = "Disable OS Schedule"
+                self._os_schedule_warning_text.value = status.warning or ""
+            else:
+                self._os_schedule_status_text.value = "Schedule Status: Disabled"
+                self._os_schedule_toggle_btn.content = "Enable OS Schedule"
+                self._os_schedule_warning_text.value = status.warning or ""
+        except Exception:  # noqa: BLE001
+            self._os_schedule_status_text.value = "Schedule Status: Disabled"
             self._os_schedule_toggle_btn.content = "Enable OS Schedule"
             self._os_schedule_warning_text.value = ""
-        else:
-            freq_str = str(self._os_schedule_freq_dropdown.value or "Daily").upper()
-            freq_map = {
-                "HOURLY": ScheduleFrequency.HOURLY,
-                "DAILY": ScheduleFrequency.DAILY,
-                "WEEKLY": ScheduleFrequency.WEEKLY,
-            }
-            frequency = freq_map.get(freq_str, ScheduleFrequency.DAILY)
-            notebook = (self._os_schedule_notebook_field.value or "default").strip()
-            installed = self._os_scheduler.install_schedule(
-                frequency=frequency,
-                notebook=notebook,
-            )
-            self._os_schedule_status_text.value = (
-                f"Schedule Status: Active ({installed.frequency}) on {installed.backend}"
-            )
-            self._os_schedule_toggle_btn.content = "Disable OS Schedule"
-            self._os_schedule_warning_text.value = installed.warning or ""
+
+    def _on_toggle_os_schedule(self, _e: Any = None) -> None:  # noqa: ANN401
+        try:
+            status = self._os_scheduler.get_status()
+            if status.installed:
+                uninstalled = self._os_scheduler.uninstall_schedule()
+                self._os_schedule_status_text.value = (
+                    f"Schedule Status: Disabled ({uninstalled.backend})"
+                )
+                self._os_schedule_toggle_btn.content = "Enable OS Schedule"
+                self._os_schedule_warning_text.value = ""
+            else:
+                freq_str = str(self._os_schedule_freq_dropdown.value or "Daily").upper()
+                freq_map = {
+                    "HOURLY": ScheduleFrequency.HOURLY,
+                    "DAILY": ScheduleFrequency.DAILY,
+                    "WEEKLY": ScheduleFrequency.WEEKLY,
+                }
+                frequency = freq_map.get(freq_str, ScheduleFrequency.DAILY)
+                notebook = (self._os_schedule_notebook_field.value or "").strip() or "default"
+                installed = self._os_scheduler.install_schedule(
+                    frequency=frequency,
+                    notebook=notebook,
+                )
+                self._os_schedule_status_text.value = (
+                    f"Schedule Status: Active ({installed.frequency}) on {installed.backend}"
+                )
+                self._os_schedule_toggle_btn.content = "Disable OS Schedule"
+                self._os_schedule_warning_text.value = installed.warning or ""
+        except Exception as exc:  # noqa: BLE001
+            report = FriendlyErrorTranslator.translate(exc)
+            self.state.last_error = report
+            self._os_schedule_warning_text.value = f"Schedule error: {report.title}"
         self.update_page()
 
     def _on_watchlist_action(self) -> None:

@@ -30,6 +30,7 @@ from notebookbridge.services.notebook_compaction import (
     LocalNotebookExporter,
     SingleNotebookCompactionEngine,
 )
+from notebookbridge.services.subprocess_guard import SubprocessGuardError
 from notebookbridge.services.validation import PreflightValidator
 from notebookbridge.services.watchlist_monitor import WatchlistMonitorService
 
@@ -504,34 +505,47 @@ def _run_watch_poll(
 
 
 def _handle_watch_schedule_ops(args: argparse.Namespace) -> int | None:
-    if getattr(args, "install_schedule", False):
-        adapter = OSSchedulerAdapter()
-        freq = ScheduleFrequency(args.schedule_frequency)
-        status = adapter.install_schedule(frequency=freq, notebook=args.notebook)
-        print(f"Installed OS schedule (backend: {status.backend}, frequency: {status.frequency}).")
-        if status.warning:
-            print(f"Warning: {status.warning}")
-        return 0
+    if not (
+        getattr(args, "install_schedule", False)
+        or getattr(args, "uninstall_schedule", False)
+        or getattr(args, "schedule_status", False)
+    ):
+        return None
 
-    if getattr(args, "uninstall_schedule", False):
-        adapter = OSSchedulerAdapter()
-        status = adapter.uninstall_schedule()
-        print(f"Uninstalled OS schedule (backend: {status.backend}).")
-        return 0
-
-    if getattr(args, "schedule_status", False):
-        adapter = OSSchedulerAdapter()
-        status = adapter.get_status()
-        if status.installed:
+    try:
+        if getattr(args, "install_schedule", False):
+            adapter = OSSchedulerAdapter()
+            freq = ScheduleFrequency(args.schedule_frequency)
+            status = adapter.install_schedule(frequency=freq, notebook=args.notebook)
             print(
-                f"OS schedule is active (backend: {status.backend}, "
-                f"frequency: {status.frequency}, command: {status.command})."
+                f"Installed OS schedule (backend: {status.backend}, frequency: {status.frequency})."
             )
-        else:
-            print(f"OS schedule is not installed (backend: {status.backend}).")
-        if status.warning:
-            print(f"Warning: {status.warning}")
-        return 0
+            if status.warning:
+                print(f"Warning: {status.warning}")
+            return 0
+
+        if getattr(args, "uninstall_schedule", False):
+            adapter = OSSchedulerAdapter()
+            status = adapter.uninstall_schedule()
+            print(f"Uninstalled OS schedule (backend: {status.backend}).")
+            return 0
+
+        if getattr(args, "schedule_status", False):
+            adapter = OSSchedulerAdapter()
+            status = adapter.get_status()
+            if status.installed:
+                print(
+                    f"OS schedule is active (backend: {status.backend}, "
+                    f"frequency: {status.frequency}, command: {status.command})."
+                )
+            else:
+                print(f"OS schedule is not installed (backend: {status.backend}).")
+            if status.warning:
+                print(f"Warning: {status.warning}")
+            return 0
+    except (SubprocessGuardError, OSError, ValueError) as exc:
+        print(f"Schedule operation failed: {exc}", file=sys.stderr)
+        return 1
 
     return None
 
