@@ -260,6 +260,7 @@ class SetupWizardController:
             self.primary_email = "zero-pii-user@example.com"
         if not self.name:
             self.name = "Zero-PII User"
+        self.secondary_email = ""
 
         self.set_progress(60.0)
         profile = GatedRegistrationProfile(

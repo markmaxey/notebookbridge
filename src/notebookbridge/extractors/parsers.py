@@ -199,6 +199,12 @@ class HTMLParserStrategy(BaseParser):
         cleaned_markdown = clean_html_to_markdown(raw_html, url=source_url)
         sanitized_content = _sanitize_extracted_text(cleaned_markdown)
 
+        if not sanitized_content.strip() and raw_html and raw_html.strip():
+            fallback_text = BeautifulSoup(raw_html, "html.parser").get_text(
+                separator="\n", strip=True
+            )
+            sanitized_content = _sanitize_extracted_text(fallback_text)
+
         title = metadata.title if metadata and metadata.title else extracted_title
         if not title and stem:
             title = stem
@@ -291,7 +297,7 @@ def _format_docx_paragraph(p: Paragraph) -> tuple[str, str]:
         else:
             hashes = "#" * max(1, min(level, 6))
             return f"{hashes} {text}", text
-    return text, text
+    return text, ""
 
 
 def _extract_docx_content(doc: docx.document.Document) -> tuple[str, str]:
@@ -740,3 +746,6 @@ def parse_document(
 ) -> SourceDocument:
     """Parse a document using CompositeDocumentParser auto-detection."""
     return CompositeDocumentParser().parse(source, format_hint=format_hint, metadata=metadata)
+
+
+DOCXParserStrategy = DocxParser
