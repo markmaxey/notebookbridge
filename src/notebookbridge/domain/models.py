@@ -2,6 +2,7 @@
 
 import hashlib
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
@@ -9,6 +10,27 @@ from notebookbridge.domain.exceptions import ValidationError
 
 EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 HASH_HEX_REGEX = re.compile(r"^[0-9a-f]{64}$")
+
+
+MIN_BLANK_LINES_COLLAPSE = 3
+FENCE_START_REGEX = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})(.*)$")
+
+
+def _flush_blank_lines(result: list[str], count: int) -> None:
+    if count > 0:
+        result.extend([""] * (1 if count >= MIN_BLANK_LINES_COLLAPSE else count))
+
+
+def _parse_fence_start(line: str) -> tuple[str, int] | None:
+    """Return (fence_char, fence_length) if line opens a code fence, else None."""
+    match = FENCE_START_REGEX.match(line)
+    if not match:
+        return None
+    cand_fence, info = match.group(1), match.group(2)
+    char = cand_fence[0]
+    if (char == "`" and "`" in info) or (char == "~" and "~" in info):
+        return None
+    return char, len(cand_fence)
 
 
 @dataclass(frozen=True)
@@ -35,6 +57,50 @@ class ContentHash:
     def from_string(cls, hash_str: str) -> "ContentHash":
         """Construct a ContentHash from an existing hex string."""
         return cls(hash_value=hash_str.strip().lower())
+
+    @classmethod
+    def from_logical_payload(cls, text: str) -> "ContentHash":
+        """Compute a SHA-256 ContentHash from a logically normalized text payload.
+
+        Normalizes Unicode to NFC, normalizes line endings to LF, strips trailing line
+        whitespace, collapses runs of spaces/tabs and excessive blank lines outside
+        Markdown code fences, while preserving case and code fence leading indentation.
+        """
+        norm_text = unicodedata.normalize("NFC", text).replace("\r\n", "\n").replace("\r", "\n")
+
+        result: list[str] = []
+        in_fence = False
+        fence_char = ""
+        fence_len = 0
+        blank_count = 0
+
+        for line in norm_text.split("\n"):
+            if in_fence:
+                pattern = rf"^[ \t]{{0,3}}{re.escape(fence_char)}{{{fence_len},}}[ \t]*$"
+                if re.match(pattern, line):
+                    in_fence = False
+                result.append(line.rstrip(" \t"))
+                continue
+
+            fence_info = _parse_fence_start(line)
+            if fence_info is not None:
+                fence_char, fence_len = fence_info
+                in_fence = True
+                _flush_blank_lines(result, blank_count)
+                blank_count = 0
+                result.append(line.rstrip(" \t"))
+                continue
+
+            stripped = line.rstrip(" \t")
+            if not stripped:
+                blank_count += 1
+            else:
+                _flush_blank_lines(result, blank_count)
+                blank_count = 0
+                result.append(re.sub(r"[ \t]+", " ", stripped))
+
+        _flush_blank_lines(result, blank_count)
+        return cls.from_payload("\n".join(result))
 
     def __str__(self) -> str:
         """Return the hex hash string representation."""

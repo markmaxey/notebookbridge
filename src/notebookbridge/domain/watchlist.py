@@ -16,6 +16,8 @@ class SourceChangeStatus(StrEnum):
     UNCHANGED = "UNCHANGED"
     MODIFIED = "MODIFIED"
     ERROR = "ERROR"
+    VERSION_UPGRADE = "VERSION_UPGRADE"
+    SUPERSEDED_OLDER = "SUPERSEDED_OLDER"
 
 
 class WatchlistSourceKind(StrEnum):
