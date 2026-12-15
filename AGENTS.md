@@ -8,6 +8,7 @@
   - [Mandatory Toolchain Rules](#mandatory-toolchain-rules)
   - [CI Parity, Determinism & Cross-OS Rules (`ci-verify-and-repair`)](#ci-parity-determinism--cross-os-rules-ci-verify-and-repair)
   - [Workflow Integration (EGM + Superpowers)](#workflow-integration-egm--superpowers)
+- [Git Hygiene, Context Handoffs & Execution Modes](#git-hygiene-context-handoffs--execution-modes)
 - [Architecture Documentation (`smart-docs`)](#architecture-documentation-smart-docs)
   - [Architecture Workflow Integration](#architecture-workflow-integration)
 - [WSJF ADR & Gherkin Verification Standard](#wsjf-adr--gherkin-verification-standard)
@@ -54,11 +55,19 @@ Always load and follow `ci-verify-and-repair` (`~/.config/opencode/skills/ci-ver
 
 ### Workflow Integration (EGM + Superpowers)
 1. **EGM Design & Goldfish Review:** Architectural plans must define [pyproject.toml](pyproject.toml) dependency groups and [src/](src/) module boundaries. Zero-context Goldfish reviewers must reject plans proposing `requirements.txt`, `setup.py`, or untyped interfaces.
-2. **Superpowers Implementation Subagents:** Every TDD task (`writing-plans` / `subagent-driven-development`) must pass this verification gate before completion:
+2. **Post-Approval Transition & Unimplemented Capabilities:** Immediately after EGM review + `smart-docs`, transition into Superpowers (`writing-plans`) without prompting the user to manually start a new session, checking [docs/adr/0009-wsjf-feature-prioritization-matrix.md](docs/adr/0009-wsjf-feature-prioritization-matrix.md) for unimplemented Capabilities to offer/confirm, and including a **Parallel Execution & Isolation Matrix** in the plan.
+3. **Superpowers Implementation Subagents:** Every TDD task (`writing-plans` / `subagent-driven-development`) must pass this verification gate before completion (plus strict **100% Gherkin BDD AST compliance** — zero standalone `def test_*` functions without `@scenario` — and ASCII-only CLI/script stdout for Windows `cp1252` parity):
    - `uv run pytest`
    - `uv run ty check`
    - `uv run ruff check . && uv run ruff format --check .`
-3. **Superpowers Code Quality Reviewer:** Load `modern-python` during the Stage 2 quality review to reject legacy Python idioms or unpinned dependencies.
+4. **Superpowers Code Quality Reviewer:** Load `modern-python` during the Stage 2 quality review to reject legacy Python idioms or unpinned dependencies.
+
+## Git Hygiene, Context Handoffs & Execution Modes
+
+Follow `~/.config/opencode/docs/git-hygiene-and-release.md` and `~/.config/opencode/docs/session-handoff-and-modes.md`:
+- **Startup & Pre-Handoff Audit:** Automatically check `git status --short --branch`, `git worktree list`, `master` vs `origin/master`, uncommitted/unpushed branch changes, and missing `feat/*` / `vX.Y.Z` tags. Fast-forward clean `master` and prune clean already-merged worktrees automatically; ask before touching prior-session dirty state, merging to `master`, or cutting `vX.Y.Z` releases.
+- **Commit -> Rebase -> Final Test -> Push:** On working branches (`feat/*`, `fix/*`, `docs/*`), commit completed work, run `git fetch origin && git rebase origin/master` (preserving both branches' functionality and tests), run [scripts/validate_all.sh](scripts/validate_all.sh) *after* rebasing, and push (`--force-with-lease` on rebased working branches only; never force-push `master`).
+- **Kickoff Choices & Context Telemetry:** Before executing broken-down work, offer **Interactive** vs. **Overnight / Unattended** mode and **New Top-Level Session (default)** vs. safe post-phase **Self-Compaction**. At natural workflow breaks, query `opencode api get "/api/experimental/session/${OPENCODE_SESSION_ID}/context/usage"` (threshold `~150k` tokens or non-trivial prior phase) and hand off via `.scratch/handoff-<slug>.md` (printing Title, Session ID, Handoff Path, and `opencode -s <id>`).
 
 ## Architecture Documentation (`smart-docs`)
 
