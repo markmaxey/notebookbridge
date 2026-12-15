@@ -5,6 +5,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import PurePosixPath
 
 from notebookbridge.domain.exceptions import ValidationError
 
@@ -162,6 +163,111 @@ class GatedRegistrationProfile:
         if self.secondary_email and not EMAIL_REGEX.match(self.secondary_email):
             msg = f"Invalid secondary email format: {self.secondary_email!r}"
             raise ValidationError(msg)
+
+
+SEMVER_PARTS_COUNT = 3
+
+_PERIODIC_REPORT_RE = re.compile(
+    r"(?i)(?:^|[\s_./-]|(?:\d{2,4})|(?:FY\d{2,4}))"
+    r"(?:Q[1-4]|quarterly|annual|monthly|weekly|daily|biweekly|semiannual|"
+    r"FY\d{2,4}|10-[KQ]|year[- ]end|W\d{1,2}|week[-_]?\d{1,2}|month[-_]?\d{1,2})"
+    r"(?:$|[\s_./-])"
+)
+
+
+def is_periodic_report(name: str) -> bool:
+    """Return True if name corresponds to a periodic report."""
+    if not name or not name.strip():
+        return False
+    clean = name.split("?", 1)[0].split("#", 1)[0].strip()
+    norm = clean.replace("\\", "/")
+    file_name = PurePosixPath(norm).name or norm
+    stem = PurePosixPath(file_name).stem if "." in file_name else file_name
+    return bool(
+        _PERIODIC_REPORT_RE.search(file_name)
+        or _PERIODIC_REPORT_RE.search(stem)
+        or _PERIODIC_REPORT_RE.search(clean)
+    )
+
+
+@dataclass(frozen=True)
+class DocumentVersionInfo:
+    """Version metadata extracted from a document title or filename."""
+
+    doc_family: str
+    version_key: tuple[int, tuple[int, ...]]
+    raw_marker: str
+    is_periodic: bool = False
+
+
+_ISO_DATE_MARKER_RE = re.compile(r"(?:^|[\s_.-])(\d{4}-\d{2}-\d{2})$")
+_COPY_MARKER_RE = re.compile(r"(?:^|[\s_.-])?\((\d+)\)$")
+_VERSION_MARKER_RE = re.compile(r"(?:^|[\s_.-])v(\d+(?:\.\d+)*)$", re.IGNORECASE)
+_REV_MARKER_RE = re.compile(r"(?:^|[\s_.-])(?:rev[-_.]?|r)(\d+(?:\.\d+)*)$", re.IGNORECASE)
+_DRAFT_MARKER_RE = re.compile(r"(?:^|[\s_.-])draft[-_.]?(\d+(?:\.\d+)*)$", re.IGNORECASE)
+
+
+def _pad_semver_parts(raw_parts: str) -> tuple[int, ...]:
+    parts = [int(x) for x in raw_parts.split(".")]
+    while len(parts) < SEMVER_PARTS_COUNT:
+        parts.append(0)
+    return tuple(parts)
+
+
+def _extract_version_marker(stem: str) -> tuple[str, tuple[int, tuple[int, ...]], str] | None:
+    """Extract (doc_family, version_key, raw_marker) from stem if recognized."""
+    m_date = _ISO_DATE_MARKER_RE.search(stem)
+    if m_date:
+        raw_marker = m_date.group(1)
+        stem_without = stem[: m_date.start(1)].rstrip(" _.-")
+        family = re.sub(r"[\s_.-]+", "_", stem_without.strip().lower())
+        if family:
+            return family, (1, tuple(int(x) for x in raw_marker.split("-"))), raw_marker
+
+    m_copy = _COPY_MARKER_RE.search(stem)
+    if m_copy:
+        num = int(m_copy.group(1))
+        stem_without = stem[: m_copy.start()].rstrip(" _.-")
+        family = re.sub(r"[\s_.-]+", "_", stem_without.strip().lower())
+        if family:
+            return family, (2, (num, 0, 0)), f"({num})"
+
+    for regex, prefix in (
+        (_VERSION_MARKER_RE, "v"),
+        (_REV_MARKER_RE, ""),
+        (_DRAFT_MARKER_RE, ""),
+    ):
+        match = regex.search(stem)
+        if match:
+            raw = (prefix + match.group(1)) if prefix else stem[match.start() :].strip(" _.-")
+            stem_without = stem[: match.start()].rstrip(" _.-")
+            family = re.sub(r"[\s_.-]+", "_", stem_without.strip().lower())
+            if family:
+                return family, (2, _pad_semver_parts(match.group(1))), raw
+
+    return None
+
+
+def parse_document_version(title_or_id: str) -> DocumentVersionInfo | None:
+    """Extract document version family and comparable key if not a periodic report."""
+    if not title_or_id or not title_or_id.strip() or is_periodic_report(title_or_id):
+        return None
+
+    clean = title_or_id.split("?", 1)[0].split("#", 1)[0].strip()
+    norm = clean.replace("\\", "/")
+    file_name = PurePosixPath(norm).name or norm
+    stem = PurePosixPath(file_name).stem if "." in file_name else file_name
+    extracted = _extract_version_marker(stem.strip())
+    if extracted is None:
+        return None
+
+    family, version_key, raw_marker = extracted
+    return DocumentVersionInfo(
+        doc_family=family,
+        version_key=version_key,
+        raw_marker=raw_marker,
+        is_periodic=False,
+    )
 
 
 @dataclass(frozen=True)
