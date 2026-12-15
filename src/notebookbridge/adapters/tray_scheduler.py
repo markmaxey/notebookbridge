@@ -2,7 +2,6 @@
 
 import logging
 import threading
-import time
 from collections.abc import Callable
 from enum import StrEnum
 
@@ -44,6 +43,7 @@ class TrayScheduler:
         self._exec_lock = threading.Lock()
         self._stop_event = threading.Event()
         self._pause_event = threading.Event()
+        self._wake_event = threading.Event()
         self._thread: threading.Thread | None = None
 
     @property
@@ -78,6 +78,7 @@ class TrayScheduler:
             self._status = TraySchedulerStatus.RUNNING
             self._stop_event.clear()
             self._pause_event.clear()
+            self._wake_event.clear()
             self._thread = threading.Thread(
                 target=self._run_loop, name="TraySchedulerThread", daemon=True
             )
@@ -89,6 +90,7 @@ class TrayScheduler:
             if self._status == TraySchedulerStatus.RUNNING:
                 self._status = TraySchedulerStatus.PAUSED
                 self._pause_event.set()
+                self._wake_event.set()
 
     def resume(self) -> None:
         """Resume execution of background sync jobs."""
@@ -96,6 +98,7 @@ class TrayScheduler:
             if self._status == TraySchedulerStatus.PAUSED:
                 self._status = TraySchedulerStatus.RUNNING
                 self._pause_event.clear()
+                self._wake_event.set()
 
     def stop(self) -> None:
         """Stop background scheduler thread cleanly."""
@@ -105,6 +108,7 @@ class TrayScheduler:
             self._status = TraySchedulerStatus.STOPPED
             self._stop_event.set()
             self._pause_event.clear()
+            self._wake_event.set()
 
         if self._thread and self._thread.is_alive() and threading.current_thread() != self._thread:
             self._thread.join(timeout=2.0)
@@ -159,12 +163,11 @@ class TrayScheduler:
                     with self._lock:
                         self._is_syncing = False
                     self._exec_lock.release()
-            # Sleep in short increments to allow rapid responsive shutdown
-            step = 0.02
-            elapsed = 0.0
-            while elapsed < self.interval_seconds and not self._stop_event.is_set():
-                time.sleep(step)
-                elapsed += step
+
+            self._wake_event.clear()
+            if self._stop_event.is_set():
+                break
+            self._wake_event.wait(timeout=self.interval_seconds)
 
 
 class SystemTrayAdapter:

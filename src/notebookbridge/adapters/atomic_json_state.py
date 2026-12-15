@@ -2,12 +2,34 @@
 
 import json
 import os
+import time
 from contextlib import suppress
 from pathlib import Path
 from uuid import uuid4
 
 from notebookbridge.domain.exceptions import StateError
-from notebookbridge.domain.state import IngestionState, StateEntry, StateRepository
+from notebookbridge.domain.state import (
+    IngestionState,
+    StateEntry,
+    StateRepository,
+    normalize_source_id_key,
+)
+
+
+def _replace_with_retry(
+    temp_path: Path,
+    target_path: Path,
+    backoff_delays: tuple[float, ...] = (0.02, 0.04, 0.08, 0.16, 0.20),
+) -> None:
+    """Atomically replace target_path with temp_path, retrying on Windows PermissionError."""
+    for delay in backoff_delays:
+        try:
+            temp_path.replace(target_path)
+        except PermissionError:
+            time.sleep(delay)
+        else:
+            return
+    temp_path.replace(target_path)
 
 
 class AtomicJsonStateRepository(StateRepository):
@@ -34,11 +56,17 @@ class AtomicJsonStateRepository(StateRepository):
         entries: dict[str, StateEntry] = {}
         for source_id, raw_entry in entries_raw.items():
             if isinstance(raw_entry, dict):
-                entries[source_id] = StateEntry(
+                norm_key = normalize_source_id_key(source_id)
+                c_hash = raw_entry.get("content_hash", "")
+                l_hash = raw_entry.get("logical_hash") or c_hash
+                url = raw_entry.get("url", "")
+                entries[norm_key] = StateEntry(
                     source_id=raw_entry.get("source_id", source_id),
-                    content_hash=raw_entry.get("content_hash", ""),
+                    content_hash=c_hash,
                     notebooklm_id=raw_entry.get("notebooklm_id", ""),
                     last_synced_at=raw_entry.get("last_synced_at", ""),
+                    url=url,
+                    logical_hash=l_hash,
                 )
 
         return IngestionState(entries=entries)
@@ -53,9 +81,11 @@ class AtomicJsonStateRepository(StateRepository):
         self.file_path.parent.mkdir(parents=True, exist_ok=True)
         data = {
             "entries": {
-                source_id: {
+                normalize_source_id_key(source_id): {
                     "source_id": entry.source_id,
                     "content_hash": str(entry.content_hash),
+                    "logical_hash": str(entry.logical_hash or entry.content_hash),
+                    "url": entry.url,
                     "notebooklm_id": entry.notebooklm_id,
                     "last_synced_at": entry.last_synced_at,
                 }
@@ -69,7 +99,7 @@ class AtomicJsonStateRepository(StateRepository):
                 json.dump(data, f, indent=2)
                 f.flush()
                 os.fsync(f.fileno())
-            temp_path.replace(self.file_path)
+            _replace_with_retry(temp_path, self.file_path)
         finally:
             if temp_path.exists():
                 with suppress(OSError):

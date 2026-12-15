@@ -8,11 +8,20 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from notebookbridge.domain.exceptions import ValidationError
-from notebookbridge.domain.models import ConsolidatedSource, SourceDocument
-from notebookbridge.domain.state import StateRepository
+from notebookbridge.domain.models import (
+    ConsolidatedSource,
+    ContentHash,
+    MutationMetrics,
+    SourceCapacityMetric,
+    SourceDocument,
+    parse_document_version,
+)
+from notebookbridge.domain.state import StateRepository, normalize_source_id_key
 from notebookbridge.domain.target import TargetProvider
+from notebookbridge.domain.watchlist import SourceChangeStatus
 from notebookbridge.extractors.boilerplate_filter import BoilerplateFilter
 from notebookbridge.services.consolidation import ConsolidationService
+from notebookbridge.services.deduplication_service import DeduplicationService
 from notebookbridge.services.pruning_service import DEFAULT_BOILERPLATE_PATTERNS
 from notebookbridge.services.redundancy_pruning import RedundancyPruningService
 
@@ -36,6 +45,62 @@ class CompactionResult:
     consolidated_sources: list[ConsolidatedSource] = field(default_factory=list)
     remote_synced: bool = False
     state_updated: bool = False
+    deleted_remote_ids: list[str] = field(default_factory=list)
+    uploaded_remote_ids: dict[str, str] = field(default_factory=dict)
+    skipped_unextractable: list[str] = field(default_factory=list)
+    before_source_metrics: list[SourceCapacityMetric] = field(default_factory=list)
+    after_bundle_metrics: list[SourceCapacityMetric] = field(default_factory=list)
+    mutation_metrics: MutationMetrics = field(default_factory=MutationMetrics)
+
+    def format_metrics_summary(self) -> str:
+        """Format human-readable summary of compaction and mutation metrics."""
+        savings_pct = (
+            round((self.word_count_savings / self.original_word_count) * 100.0, 1)
+            if self.original_word_count > 0
+            else 0.0
+        )
+        lines = [
+            f"Notebook: {self.notebook_name}",
+            (
+                f"Original Words: {self.original_word_count} | "
+                f"Compacted Words: {self.compacted_word_count} | "
+                f"Saved: {self.word_count_savings} ({savings_pct}%)"
+            ),
+            (
+                f"Original Sources: {self.original_source_count} | "
+                f"Compacted Bundles: {self.compacted_bundle_count} | "
+                f"Reduction: {self.bundle_count_reduction}"
+            ),
+            (
+                f"Mutations: added={self.mutation_metrics.added_count}, "
+                f"updated={self.mutation_metrics.updated_count}, "
+                f"deleted={self.mutation_metrics.deleted_count}, "
+                f"unchanged_skipped={self.mutation_metrics.unchanged_skipped_count}, "
+                f"superseded_skipped={self.mutation_metrics.superseded_skipped_count}, "
+                f"unextractable_preserved={self.mutation_metrics.unextractable_preserved_count}"
+            ),
+        ]
+        if self.before_source_metrics:
+            lines.append("Before Sources:")
+            lines.extend(
+                (
+                    f"  - {m.source_id} ({m.title}): {m.word_count} words, {m.byte_size} bytes, "
+                    f"capacity used: {m.capacity_used_pct}% "
+                    f"(remaining: {m.remaining_capacity_words})"
+                )
+                for m in self.before_source_metrics
+            )
+        if self.after_bundle_metrics:
+            lines.append("After Bundles:")
+            lines.extend(
+                (
+                    f"  - {m.source_id} ({m.title}): {m.word_count} words, {m.byte_size} bytes, "
+                    f"capacity used: {m.capacity_used_pct}% "
+                    f"(remaining: {m.remaining_capacity_words})"
+                )
+                for m in self.after_bundle_metrics
+            )
+        return "\n".join(lines)
 
 
 class SingleNotebookCompactionEngine:
@@ -181,6 +246,15 @@ class SingleNotebookCompactionEngine:
             max_words=max_words,
         )
 
+        effective_max_words = max_words or self.consolidation_service.default_max_words
+        before_source_metrics = [
+            SourceCapacityMetric.from_document(doc, effective_max_words) for doc in input_sources
+        ]
+        after_bundle_metrics = [
+            SourceCapacityMetric.from_document(bundle, effective_max_words)
+            for bundle in consolidated_bundles
+        ]
+
         compacted_word_count = sum(len(bundle.content.split()) for bundle in consolidated_bundles)
         compacted_bundle_count = len(consolidated_bundles)
 
@@ -208,6 +282,8 @@ class SingleNotebookCompactionEngine:
                 consolidated_sources=consolidated_bundles,
                 remote_synced=False,
                 state_updated=False,
+                before_source_metrics=before_source_metrics,
+                after_bundle_metrics=after_bundle_metrics,
             )
 
         if dry_run:
@@ -224,6 +300,8 @@ class SingleNotebookCompactionEngine:
                 consolidated_sources=consolidated_bundles,
                 remote_synced=False,
                 state_updated=False,
+                before_source_metrics=before_source_metrics,
+                after_bundle_metrics=after_bundle_metrics,
             )
 
         # Non-dry-run mode:
@@ -232,6 +310,7 @@ class SingleNotebookCompactionEngine:
         backup_path = self.create_local_backup(notebook_name, input_sources, target_archive_dir)
 
         remote_synced = False
+        uploaded_remote_ids: dict[str, str] = {}
         if target_provider:
             notebook_id = target_provider.ensure_notebook_exists(notebook_name)
             for bundle in consolidated_bundles:
@@ -240,7 +319,8 @@ class SingleNotebookCompactionEngine:
                     title=bundle.title,
                     content=bundle.content,
                 )
-                target_provider.upload_document(notebook_id, bundle_doc)
+                remote_id = target_provider.upload_document(notebook_id, bundle_doc)
+                uploaded_remote_ids[bundle.id] = remote_id
             remote_synced = True
 
         state_updated = False
@@ -250,10 +330,11 @@ class SingleNotebookCompactionEngine:
                 hash_val = (
                     bundle.composite_hash.hash_value if bundle.composite_hash else bundle.content
                 )
+                remote_id = uploaded_remote_ids.get(bundle.id, notebook_name)
                 state.register_source(
                     source_id=bundle.id,
                     content_hash=hash_val,
-                    notebooklm_id=notebook_name,
+                    notebooklm_id=remote_id,
                 )
             self.state_repository.save(state)
             state_updated = True
@@ -272,6 +353,422 @@ class SingleNotebookCompactionEngine:
             consolidated_sources=consolidated_bundles,
             remote_synced=remote_synced,
             state_updated=state_updated,
+            uploaded_remote_ids=uploaded_remote_ids,
+            before_source_metrics=before_source_metrics,
+            after_bundle_metrics=after_bundle_metrics,
+        )
+
+    def _reconcile_mutations(  # noqa: C901, PLR0912, PLR0915
+        self,
+        base_sources: Sequence[SourceDocument],
+        added_or_updated: Sequence[SourceDocument],
+        removed_source_ids: Sequence[str],
+        obsolete_remote_ids: Sequence[str],
+        notebook_name: str = "",
+    ) -> tuple[dict[str, SourceDocument], list[str], set[str], MutationMetrics]:
+        working_sources: dict[str, SourceDocument] = {
+            (doc.id or doc.source_id): doc for doc in base_sources
+        }
+        obsolete_ids: list[str] = list(obsolete_remote_ids)
+        superseded_keys: set[str] = set()
+        state = self.state_repository.load() if self.state_repository else None
+        dedup = DeduplicationService()
+
+        added_count = 0
+        updated_count = 0
+        deleted_count = 0
+        unchanged_skipped_count = 0
+        superseded_skipped_count = 0
+        unextractable_preserved_count = 0
+
+        # Handle removals
+        for rem_id in removed_source_ids:
+            norm_key = normalize_source_id_key(rem_id)
+            target_key: str | None = None
+            for k in list(working_sources.keys()):
+                if normalize_source_id_key(k) == norm_key:
+                    target_key = k
+                    break
+            existed_in_working = target_key is not None
+            if target_key is not None:
+                del working_sources[target_key]
+            entry = state.get_entry(rem_id) if state is not None else None
+            if entry and entry.notebooklm_id and entry.notebooklm_id not in obsolete_ids:
+                obsolete_ids.append(entry.notebooklm_id)
+            if existed_in_working or entry is not None:
+                deleted_count += 1
+
+        # Handle additions / updates
+        for doc in added_or_updated:
+            doc_id = doc.id or doc.source_id
+            norm_id = normalize_source_id_key(doc_id)
+            doc_url = (doc.url or (doc.metadata.source_url if doc.metadata else "")).strip()
+
+            direct_match_key: str | None = None
+            for k in list(working_sources.keys()):
+                if normalize_source_id_key(k) == norm_id:
+                    direct_match_key = k
+                    break
+
+            matched_superseded_key: str | None = None
+            if state is not None:
+                result = dedup.classify_change_detailed(doc, state)
+                if result.status == SourceChangeStatus.UNCHANGED:
+                    unchanged_skipped_count += 1
+                    continue
+                if result.status == SourceChangeStatus.SUPERSEDED_OLDER:
+                    superseded_skipped_count += 1
+                    continue
+                if (
+                    result.status
+                    in (SourceChangeStatus.VERSION_UPGRADE, SourceChangeStatus.MODIFIED)
+                    and result.superseded_entry
+                ):
+                    matched_superseded_key = result.superseded_entry.source_id
+                    if (
+                        result.superseded_entry.notebooklm_id
+                        and result.superseded_entry.notebooklm_id not in obsolete_ids
+                    ):
+                        obsolete_ids.append(result.superseded_entry.notebooklm_id)
+            elif direct_match_key is not None and ContentHash.from_logical_payload(
+                doc.content
+            ) == ContentHash.from_logical_payload(working_sources[direct_match_key].content):
+                unchanged_skipped_count += 1
+                continue
+
+            if direct_match_key is not None:
+                working_sources[direct_match_key] = doc
+                updated_count += 1
+                if state is not None:
+                    entry = state.get_entry(direct_match_key)
+                    if entry and entry.notebooklm_id and entry.notebooklm_id not in obsolete_ids:
+                        obsolete_ids.append(entry.notebooklm_id)
+                continue
+
+            if not matched_superseded_key:
+                new_ver = parse_document_version(doc.title or doc_id) or parse_document_version(
+                    doc_id
+                )
+                if new_ver:
+                    for ex_id, ex_doc in list(working_sources.items()):
+                        ex_ver = parse_document_version(
+                            ex_doc.title or ex_id
+                        ) or parse_document_version(ex_id)
+                        if (
+                            ex_ver
+                            and ex_ver.doc_family == new_ver.doc_family
+                            and ex_ver.version_key < new_ver.version_key
+                        ):
+                            matched_superseded_key = ex_id
+                            break
+
+            if not matched_superseded_key and doc_url:
+                for ex_id, ex_doc in list(working_sources.items()):
+                    ex_url = (
+                        ex_doc.url or (ex_doc.metadata.source_url if ex_doc.metadata else "")
+                    ).strip()
+                    if ex_url and ex_url == doc_url:
+                        matched_superseded_key = ex_id
+                        break
+
+            if matched_superseded_key is not None:
+                superseded_keys.add(matched_superseded_key)
+                if state is not None:
+                    entry = state.get_entry(matched_superseded_key)
+                    if entry and entry.notebooklm_id and entry.notebooklm_id not in obsolete_ids:
+                        obsolete_ids.append(entry.notebooklm_id)
+                for k in list(working_sources.keys()):
+                    if normalize_source_id_key(k) == normalize_source_id_key(
+                        matched_superseded_key
+                    ):
+                        del working_sources[k]
+                working_sources[doc_id] = doc
+                updated_count += 1
+            else:
+                working_sources[doc_id] = doc
+                added_count += 1
+
+        if state is not None and (added_count > 0 or updated_count > 0 or deleted_count > 0):
+            for base_doc in base_sources:
+                base_id = base_doc.id or base_doc.source_id
+                base_entry = state.get_entry(base_id)
+                if (
+                    base_entry
+                    and base_entry.notebooklm_id
+                    and base_entry.notebooklm_id != notebook_name
+                    and base_entry.notebooklm_id not in obsolete_ids
+                ):
+                    obsolete_ids.append(base_entry.notebooklm_id)
+
+        metrics = MutationMetrics(
+            added_count=added_count,
+            updated_count=updated_count,
+            deleted_count=deleted_count,
+            unchanged_skipped_count=unchanged_skipped_count,
+            superseded_skipped_count=superseded_skipped_count,
+            unextractable_preserved_count=unextractable_preserved_count,
+        )
+        return working_sources, obsolete_ids, superseded_keys, metrics
+
+    def _persist_mutation_state(  # noqa: PLR0913
+        self,
+        removed_source_ids: Sequence[str],
+        superseded_keys: set[str],
+        active_docs: Sequence[SourceDocument],
+        consolidated_bundles: Sequence[ConsolidatedSource],
+        uploaded_remote_ids: dict[str, str],
+        notebook_name: str,
+    ) -> bool:
+        if not self.state_repository:
+            return False
+        state = self.state_repository.load()
+        for s_id in removed_source_ids:
+            state.entries.pop(normalize_source_id_key(s_id), None)
+        for s_key in superseded_keys:
+            state.entries.pop(normalize_source_id_key(s_key), None)
+
+        doc_to_remote_id: dict[str, str] = {}
+        for bundle in consolidated_bundles:
+            bundle_remote_id = uploaded_remote_ids.get(bundle.id, notebook_name)
+            for s_id in bundle.source_ids:
+                doc_to_remote_id[normalize_source_id_key(s_id)] = bundle_remote_id
+
+        first_remote_id = next(iter(uploaded_remote_ids.values()), notebook_name)
+        for doc in active_docs:
+            doc_id = doc.id or doc.source_id
+            norm_doc_key = normalize_source_id_key(doc_id)
+            doc_remote_id = doc_to_remote_id.get(norm_doc_key, first_remote_id)
+            doc_url = (doc.url or (doc.metadata.source_url if doc.metadata else "")).strip()
+            doc_hash = doc.content_hash or ContentHash.from_payload(doc.content)
+            doc_logical_h = ContentHash.from_logical_payload(doc.content)
+            state.register_source(
+                source_id=doc_id,
+                content_hash=doc_hash,
+                notebooklm_id=doc_remote_id,
+                url=doc_url,
+                logical_hash=doc_logical_h,
+            )
+
+        for bundle in consolidated_bundles:
+            hash_val = bundle.composite_hash.hash_value if bundle.composite_hash else bundle.content
+            logical_h = bundle.composite_hash or ContentHash.from_logical_payload(bundle.content)
+            remote_id = uploaded_remote_ids.get(bundle.id, notebook_name)
+            state.register_source(
+                source_id=bundle.id,
+                content_hash=hash_val,
+                notebooklm_id=remote_id,
+                logical_hash=logical_h,
+            )
+        self.state_repository.save(state)
+        return True
+
+    @staticmethod
+    def _prune_remote_sources(
+        target_provider: TargetProvider,
+        notebook_id: str,
+        obsolete_ids: Sequence[str],
+        uploaded_remote_ids: dict[str, str],
+    ) -> list[str]:
+        delete_fn = getattr(target_provider, "delete_source", None)
+        if not callable(delete_fn):
+            return []
+        deleted: list[str] = []
+        seen: set[str] = set(uploaded_remote_ids.values())
+        for r_id in obsolete_ids:
+            if r_id and r_id not in seen:
+                try:
+                    delete_fn(notebook_id, r_id)
+                except TypeError:
+                    delete_fn(r_id)
+                deleted.append(r_id)
+                seen.add(r_id)
+        return deleted
+
+    def apply_source_mutations(  # noqa: PLR0913
+        self,
+        notebook_name: str,
+        added_or_updated: Sequence[SourceDocument] = (),
+        removed_source_ids: Sequence[str] = (),
+        existing_sources: Sequence[SourceDocument] | None = None,
+        target_provider: TargetProvider | None = None,
+        archive_dir: Path | str | None = None,
+        max_words: int | None = None,
+        dry_run: bool = False,  # noqa: FBT001, FBT002
+        obsolete_remote_ids: Sequence[str] = (),
+    ) -> CompactionResult:
+        """Apply source mutations and re-compact bundles under capacity limits.
+
+        Two-phase upload safety:
+        - Phase 0: Local timestamped backup of current sources.
+        - Phase 1: Upload re-packed bundles to target provider. If any upload fails,
+          the operation aborts immediately, leaving existing remote sources intact.
+        - Phase 2: Once all uploads succeed, prune obsolete remote sources and update state.
+        """
+        base_sources = (
+            list(existing_sources)
+            if existing_sources is not None
+            else list(self._notebooks.get(notebook_name, []))
+        )
+        (
+            working_sources,
+            obsolete_ids,
+            superseded_keys,
+            mutation_metrics,
+        ) = self._reconcile_mutations(
+            base_sources=base_sources,
+            added_or_updated=added_or_updated,
+            removed_source_ids=removed_source_ids,
+            obsolete_remote_ids=obsolete_remote_ids,
+            notebook_name=notebook_name,
+        )
+
+        effective_max_words = max_words or self.consolidation_service.default_max_words
+
+        # Compute pre-compaction source metrics
+        before_docs: list[SourceDocument] = list(base_sources)
+        seen_before_ids = {normalize_source_id_key(d.id or d.source_id) for d in before_docs}
+        for d in added_or_updated:
+            if normalize_source_id_key(d.id or d.source_id) not in seen_before_ids:
+                before_docs.append(d)
+                seen_before_ids.add(normalize_source_id_key(d.id or d.source_id))
+
+        before_source_metrics = [
+            SourceCapacityMetric.from_document(d, effective_max_words) for d in before_docs
+        ]
+        original_word_count = sum(m.word_count for m in before_source_metrics)
+        original_source_count = len(before_source_metrics)
+
+        if (
+            mutation_metrics.added_count == 0
+            and mutation_metrics.updated_count == 0
+            and mutation_metrics.deleted_count == 0
+        ):
+            return CompactionResult(
+                notebook_name=notebook_name,
+                original_word_count=original_word_count,
+                compacted_word_count=original_word_count,
+                word_count_savings=0,
+                original_source_count=original_source_count,
+                compacted_bundle_count=len(base_sources),
+                bundle_count_reduction=0,
+                changes_needed=False,
+                is_optimal=True,
+                remote_synced=False,
+                state_updated=False,
+                before_source_metrics=before_source_metrics,
+                mutation_metrics=mutation_metrics,
+            )
+
+        # Clean boilerplate and deduplicate active working set
+        active_docs = list(working_sources.values())
+        cleaned_docs = [
+            SourceDocument(
+                id=doc.id,
+                title=doc.title,
+                content=self.strip_boilerplate(doc.content),
+                metadata=doc.metadata,
+                url=doc.url,
+            )
+            for doc in active_docs
+        ]
+
+        deduped_docs = self.redundancy_service.deduplicate_paragraphs_across_documents(cleaned_docs)
+        consolidated_bundles = self.consolidation_service.consolidate(
+            deduped_docs,
+            notebook_name=notebook_name,
+            max_words=max_words,
+        )
+
+        after_bundle_metrics = [
+            SourceCapacityMetric.from_document(b, effective_max_words) for b in consolidated_bundles
+        ]
+        compacted_word_count = sum(m.word_count for m in after_bundle_metrics)
+        compacted_bundle_count = len(consolidated_bundles)
+        word_count_savings = max(0, original_word_count - compacted_word_count)
+        bundle_count_reduction = max(0, original_source_count - compacted_bundle_count)
+
+        if dry_run:
+            return CompactionResult(
+                notebook_name=notebook_name,
+                original_word_count=original_word_count,
+                compacted_word_count=compacted_word_count,
+                word_count_savings=word_count_savings,
+                original_source_count=original_source_count,
+                compacted_bundle_count=compacted_bundle_count,
+                bundle_count_reduction=bundle_count_reduction,
+                changes_needed=True,
+                is_optimal=False,
+                consolidated_sources=consolidated_bundles,
+                remote_synced=False,
+                state_updated=False,
+                before_source_metrics=before_source_metrics,
+                after_bundle_metrics=after_bundle_metrics,
+                mutation_metrics=mutation_metrics,
+            )
+
+        # Phase 0: Create local backup prior to any remote mutation
+        target_archive_dir = archive_dir or Path("archives")
+        backup_path = self.create_local_backup(
+            notebook_name, base_sources or active_docs, target_archive_dir
+        )
+
+        # Phase 1: Upload newly compacted bundles to target provider
+        uploaded_remote_ids: dict[str, str] = {}
+        remote_synced = False
+        notebook_id = ""
+        if target_provider:
+            notebook_id = target_provider.ensure_notebook_exists(notebook_name)
+            for bundle in consolidated_bundles:
+                bundle_doc = SourceDocument(
+                    id=bundle.id,
+                    title=bundle.title,
+                    content=bundle.content,
+                )
+                remote_id = target_provider.upload_document(notebook_id, bundle_doc)
+                uploaded_remote_ids[bundle.id] = remote_id
+            remote_synced = True
+
+        # Phase 2: Prune obsolete remote sources after Phase 1 succeeds
+        deleted_remote_ids: list[str] = []
+        if target_provider and remote_synced:
+            deleted_remote_ids = self._prune_remote_sources(
+                target_provider,
+                notebook_id,
+                obsolete_ids,
+                uploaded_remote_ids,
+            )
+
+        # Persist updated IngestionState
+        state_updated = self._persist_mutation_state(
+            removed_source_ids=removed_source_ids,
+            superseded_keys=superseded_keys,
+            active_docs=active_docs,
+            consolidated_bundles=consolidated_bundles,
+            uploaded_remote_ids=uploaded_remote_ids,
+            notebook_name=notebook_name,
+        )
+
+        self._notebooks[notebook_name] = active_docs
+
+        return CompactionResult(
+            notebook_name=notebook_name,
+            original_word_count=original_word_count,
+            compacted_word_count=compacted_word_count,
+            word_count_savings=word_count_savings,
+            original_source_count=original_source_count,
+            compacted_bundle_count=compacted_bundle_count,
+            bundle_count_reduction=bundle_count_reduction,
+            changes_needed=True,
+            is_optimal=False,
+            backup_path=backup_path,
+            consolidated_sources=consolidated_bundles,
+            remote_synced=remote_synced,
+            state_updated=state_updated,
+            deleted_remote_ids=deleted_remote_ids,
+            uploaded_remote_ids=uploaded_remote_ids,
+            before_source_metrics=before_source_metrics,
+            after_bundle_metrics=after_bundle_metrics,
+            mutation_metrics=mutation_metrics,
         )
 
 

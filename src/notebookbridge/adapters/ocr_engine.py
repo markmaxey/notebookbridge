@@ -1,7 +1,11 @@
 """Bundled Tesseract OCR & Pillow Image Preprocessing Adapter."""
 
 import io
+import os
 import re
+import shutil
+import sys
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -47,6 +51,46 @@ def sanitize_ocr_text(text: str) -> str:
     return sanitized.strip()
 
 
+def resolve_windows_tesseract_cmd(
+    env: Mapping[str, str] | None = None,
+    platform_name: str | None = None,
+) -> str | None:
+    """Discover Tesseract OCR binary on Windows via standard installation paths."""
+    if platform_name is None:
+        platform_name = sys.platform
+    if platform_name != "win32":
+        return None
+
+    # Check system PATH first
+    which_cmd = shutil.which("tesseract")
+    if which_cmd is not None:
+        return which_cmd
+
+    if env is None:
+        env = os.environ
+
+    prog_files = env.get("ProgramFiles", r"C:\Program Files")
+    prog_files_x86 = env.get("ProgramFiles(x86)", r"C:\Program Files (x86)")
+    local_app_data = env.get("LOCALAPPDATA")
+
+    candidates: list[Path] = [
+        Path(prog_files) / "Tesseract-OCR" / "tesseract.exe",
+        Path(prog_files_x86) / "Tesseract-OCR" / "tesseract.exe",
+    ]
+    if local_app_data:
+        candidates.append(Path(local_app_data) / "Programs" / "Tesseract-OCR" / "tesseract.exe")
+    else:
+        candidates.append(
+            Path.home() / "AppData" / "Local" / "Programs" / "Tesseract-OCR" / "tesseract.exe"
+        )
+
+    for candidate in candidates:
+        if candidate.is_file():
+            return str(candidate)
+
+    return None
+
+
 @dataclass
 class ImagePreprocessingOptions:
     """Configuration options for OCR image preprocessing."""
@@ -66,6 +110,8 @@ class OCREngineAdapter:
         subprocess_guard: SubprocessGuard | None = None,
         default_timeout: float = 30.0,
     ) -> None:
+        if tesseract_cmd is None:
+            tesseract_cmd = resolve_windows_tesseract_cmd()
         self.tesseract_cmd = tesseract_cmd
         self.default_timeout = default_timeout
         self.subprocess_guard = (

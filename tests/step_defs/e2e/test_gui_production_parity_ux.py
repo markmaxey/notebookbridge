@@ -524,7 +524,7 @@ def given_default_wired_universal_app(
         "run",
         lambda target, **_kwargs: launched_mains.append(target),
     )
-    run_universal_app(desktop=True)
+    run_universal_app(desktop=True, force_desktop=True)
     run_app_instance = getattr(launched_mains[0], "__self__", None)
 
     return {

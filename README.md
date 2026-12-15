@@ -1,6 +1,6 @@
 # NotebookBridge: Universal Knowledge Ingestion Software Factory
 
-[![Release](https://img.shields.io/badge/version-3.5.0-blue.svg)](CHANGELOG.md)
+[![Release](https://img.shields.io/badge/version-3.6.0-blue.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Build Status](https://img.shields.io/github/actions/workflow/status/markmaxey/notebookbridge/ci.yml)](https://github.com/markmaxey/notebookbridge/actions)
 
@@ -10,7 +10,7 @@ An automated, fault-tolerant, idempotent software factory for ingesting local di
 
 ## Table of Contents
 
-- [Key Features (v3.5.0)](#-key-features-v350)
+- [Key Features (v3.6.0)](#-key-features-v360)
 - [Architecture Overview](#-architecture-overview)
 - [Documentation Quick Links](#-documentation-quick-links)
 - [Repository Navigation](#-repository-navigation)
@@ -18,12 +18,12 @@ An automated, fault-tolerant, idempotent software factory for ingesting local di
 - [Workflows by Functional Affinity (GUI & CLI)](#-workflows-by-functional-affinity-gui--cli)
 - [3rd-Party Dependencies & Consuming Target Tools](#-3rd-party-dependencies--consuming-target-tools)
 - [Support & Troubleshooting](#-support--troubleshooting)
-- [Changelog (v3.5.0)](#-changelog-v350)
+- [Changelog (v3.6.0)](#-changelog-v360)
 - [License](#-license)
 
 ---
 
-## ⚡ Key Features (v3.5.0)
+## ⚡ Key Features (v3.6.0)
 
 NotebookBridge organizes every GUI workflow and CLI automation entrypoint around six functional affinities matching [`WorkspaceName`](src/notebookbridge/gui/state.py):
 
@@ -80,7 +80,7 @@ Detailed architectural documentation, C4 diagrams, and 4+1 View Models live unde
 
 - [User Guide & Setup Manual](docs/USER_GUIDE.md)
 - [Acceptance Testing Scope & Execution Guide](docs/ACCEPTANCE_TESTING.md)
-- [Changelog (v3.5.0)](CHANGELOG.md)
+- [Changelog (v3.6.0)](CHANGELOG.md)
 - [Domain Glossary & Concepts](GLOSSARY.md)
 - [C4 & 4+1 Architectural Views](docs/architecture/1_Project_Overview.md)
 - [Architectural Decision Records (ADRs)](docs/adr/0009-wsjf-feature-prioritization-matrix.md)
@@ -108,9 +108,9 @@ Choose your preferred installation method:
 
 | Platform / Method | Package Type | Quick Installation Command |
 | :--- | :--- | :--- |
-| **APT (Debian / Ubuntu)** | `.deb` Package | `sudo apt install ./notebookbridge_3.5.0-1_all.deb` |
-| **YUM / DNF (RHEL / Fedora / Rocky)** | `.rpm` Package | `sudo dnf localinstall notebookbridge-3.5.0-1.x86_64.rpm` (or `sudo yum localinstall ...`) |
-| **Pip Wheel (Python PyPI)** | `.whl` Wheel | `pip install notebookbridge-3.5.0-py3-none-any.whl` (or `pipx install ...`) |
+| **APT (Debian / Ubuntu)** | `.deb` Package | `sudo apt install ./notebookbridge_3.6.0-1_all.deb` |
+| **YUM / DNF (RHEL / Fedora / Rocky)** | `.rpm` Package | `sudo dnf localinstall notebookbridge-3.6.0-1.x86_64.rpm` (or `sudo yum localinstall ...`) |
+| **Pip Wheel (Python PyPI)** | `.whl` Wheel | `pip install notebookbridge-3.6.0-py3-none-any.whl` (or `pipx install ...`) |
 | **Docker Container** | OCI Container | `docker run --rm -it ghcr.io/markmaxey/notebookbridge:latest --help` |
 | **Podman Container** | OCI Container | `podman run --rm -it ghcr.io/markmaxey/notebookbridge:latest --help` |
 
@@ -120,25 +120,25 @@ Choose your preferred installation method:
 Download the `.deb` release package from [GitHub Releases](https://github.com/markmaxey/notebookbridge/releases) and install via `apt`:
 ```bash
 sudo apt update
-sudo apt install ./notebookbridge_3.5.0-1_all.deb
+sudo apt install ./notebookbridge_3.6.0-1_all.deb
 ```
 
 ##### B. Installing via YUM / DNF (RHEL, Fedora, Rocky Linux, AlmaLinux)
 Download the `.rpm` release package from [GitHub Releases](https://github.com/markmaxey/notebookbridge/releases) and install via `dnf` or `yum`:
 ```bash
-sudo dnf localinstall notebookbridge-3.5.0-1.x86_64.rpm
+sudo dnf localinstall notebookbridge-3.6.0-1.x86_64.rpm
 # Or on older YUM systems:
-# sudo yum localinstall notebookbridge-3.5.0-1.x86_64.rpm
+# sudo yum localinstall notebookbridge-3.6.0-1.x86_64.rpm
 ```
 
 ##### C. Installing Python Wheel via Pip or Pipx
 Download the Python `.whl` wheel file from [GitHub Releases](https://github.com/markmaxey/notebookbridge/releases) or build with `uv build`:
 ```bash
 # Direct pip installation into active Python environment:
-pip install notebookbridge-3.5.0-py3-none-any.whl
+pip install notebookbridge-3.6.0-py3-none-any.whl
 
 # Or isolated application installation via pipx:
-pipx install notebookbridge-3.5.0-py3-none-any.whl
+pipx install notebookbridge-3.6.0-py3-none-any.whl
 ```
 
 ##### D. Running via Docker or Podman
@@ -158,11 +158,11 @@ Verify published package assets (`.deb`, `.rpm`, `.whl`, binaries, Docker image)
 NOTEBOOKLM_CHECK_PUBLISHED=true uv run pytest tests/e2e/smoke/test_published_packages_probe.py -v --no-cov
 
 # Or run standalone CLI probe script:
-uv run python scripts/verify_published_packages.py --tag v3.5.0
+uv run python scripts/verify_published_packages.py --tag v3.6.0
 ```
 
 ### Standalone Executables & Packages (Non-Technical Users)
-Download the latest v3.5.0 executable or package for your OS from [GitHub Releases](https://github.com/markmaxey/notebookbridge/releases):
+Download the latest v3.6.0 executable or package for your OS from [GitHub Releases](https://github.com/markmaxey/notebookbridge/releases):
 - **Windows**: `notebookbridge-windows-x64.exe`
 - **macOS**: `notebookbridge-macos.dmg`
 - **Linux**: `notebookbridge-linux-x64` / `.deb` / `.rpm`
@@ -342,7 +342,7 @@ If you encounter issues:
 
 ---
 
-## 📋 Changelog (v3.5.0)
+## 📋 Changelog (v3.6.0)
 
 See [CHANGELOG.md](CHANGELOG.md) for full release history and milestone notes across all releases.
 
