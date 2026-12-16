@@ -10,6 +10,12 @@ import flet as ft
 import pytest
 from pytest_bdd import given, scenario, then, when
 
+from notebookbridge.domain.exceptions import ValidationError
+from notebookbridge.domain.models import (
+    NotebookPathLayout,
+    resolve_notebook_dir,
+    sanitize_notebook_slug,
+)
 from notebookbridge.gui import universal_app
 
 FEATURE_FILE = "../../features/packaging_ci/standalone_flet_desktop_launch.feature"
@@ -142,6 +148,110 @@ def verify_spec_and_ci_results(context: dict[str, Any]) -> None:
     assert context["ci_has_xvfb_smoke"], "CI package-smoke missing xvfb-run desktop smoke probe"
     assert context["ci_has_win_smoke"], "CI package-smoke missing Windows desktop smoke probe"
     assert context["ci_has_macos_smoke"], "macOS workflow missing smoke check"
+
+
+# -------------------------------------------------------------------------
+# Scenario 3: Sanitize notebooks/<slug>/ paths across Windows and POSIX
+# -------------------------------------------------------------------------
+
+
+@scenario(
+    FEATURE_FILE,
+    "Sanitize notebooks/<slug>/ paths across Windows and POSIX",
+)
+def test_sanitize_notebook_slug_paths_across_windows_and_posix() -> None:
+    """Sanitize notebooks/<slug>/ paths across Windows and POSIX."""
+
+
+@given(
+    "notebook names containing spaces, colons, slashes, trailing dots, "
+    "or Windows reserved names such as CON or NUL"
+)
+def notebook_names_sample_inputs(context: dict[str, Any]) -> None:
+    context["test_cases"] = [
+        ("Distributed Systems: Notes", "distributed_systems_notes"),
+        ("CON", "nb_con"),
+        ("nul", "nb_nul"),
+        ("my.notebook. ", "my.notebook"),
+        ("../../escape", "escape"),
+        ("", "default_notebook"),
+    ]
+    context["traversal_cases"] = [
+        "../../escape",
+        "../escape",
+        "..",
+        "escape/../../root",
+    ]
+
+
+@when(
+    "sanitize_notebook_slug resolves per-notebook directory paths under notebooks/<notebook_slug>/"
+)
+def sanitize_and_resolve_paths(context: dict[str, Any], tmp_path: Path) -> None:
+    results: list[tuple[str, str, Path | None, NotebookPathLayout | None]] = []
+    for raw_name, _expected_slug in context["test_cases"]:
+        slug = sanitize_notebook_slug(raw_name)
+        resolved_dir: Path | None = None
+        layout: NotebookPathLayout | None = None
+        if raw_name not in context["traversal_cases"]:
+            resolved_dir = resolve_notebook_dir(tmp_path, raw_name)
+            layout = NotebookPathLayout.from_workspace(
+                raw_name,
+                workspace_dir=tmp_path,
+                state_dir=tmp_path / "state",
+                vault_root=tmp_path / "vault",
+            )
+        results.append((raw_name, slug, resolved_dir, layout))
+
+    context["results"] = results
+    context["tmp_path"] = tmp_path
+
+    # Check default parameters (state_dir=None, vault_root=None)
+    default_layout = NotebookPathLayout.from_workspace("CON", workspace_dir=tmp_path)
+    context["default_layout"] = default_layout
+
+    # Verify traversal raises ValidationError on resolve_notebook_dir and from_workspace
+    traversal_errors: list[bool] = []
+    for traversal_name in context["traversal_cases"]:
+        with pytest.raises(ValidationError):
+            resolve_notebook_dir(tmp_path, traversal_name)
+        with pytest.raises(ValidationError):
+            NotebookPathLayout.from_workspace(traversal_name, workspace_dir=tmp_path)
+        traversal_errors.append(True)
+    context["traversal_errors"] = traversal_errors
+
+
+@then(
+    "every generated path is valid, non-traversing, and consistent across "
+    "Windows NTFS and POSIX filesystems"
+)
+def verify_generated_paths(context: dict[str, Any]) -> None:
+    results = context["results"]
+    tmp_path = context["tmp_path"]
+    expected_dict = dict(context["test_cases"])
+
+    for raw_name, slug, resolved_dir, layout in results:
+        expected_slug = expected_dict[raw_name]
+        assert slug == expected_slug
+
+        if resolved_dir is not None and layout is not None:
+            expected_dir = tmp_path.resolve() / "notebooks" / expected_slug
+            assert resolved_dir == expected_dir
+            assert resolved_dir.is_relative_to(tmp_path.resolve() / "notebooks")
+
+            assert layout.notebook_slug == expected_slug
+            assert layout.workspace_dir == tmp_path.resolve()
+            assert layout.notebook_dir == expected_dir
+            assert layout.state_file == (
+                tmp_path.resolve() / "state" / "notebooks" / expected_slug / "state.json"
+            )
+            assert layout.vault_dir == (tmp_path.resolve() / "vault" / expected_slug)
+
+    default_layout: NotebookPathLayout = context["default_layout"]
+    assert default_layout.notebook_slug == "nb_con"
+    assert default_layout.state_file == tmp_path.resolve() / "notebooks" / "nb_con" / "state.json"
+    assert default_layout.vault_dir is None
+    assert len(context["traversal_errors"]) == len(context["traversal_cases"])
 
 
 # -------------------------------------------------------------------------
