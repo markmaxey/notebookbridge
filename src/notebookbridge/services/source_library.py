@@ -1,0 +1,597 @@
+"""SourceLibraryService: Uncompacted Source Library indexer, YAML frontmatter, and CAS blobs."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from contextlib import suppress
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import TYPE_CHECKING, Literal
+
+import yaml
+
+from notebookbridge.domain.exceptions import ValidationError
+from notebookbridge.domain.models import (
+    BlobMetadataRecord,
+    ContentHash,
+    ContextMetadata,
+    SourceDocument,
+    SourceLibraryEntry,
+    sanitize_notebook_slug,
+)
+from notebookbridge.domain.state import normalize_source_id_key
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from notebookbridge.services.sync_ledger import SyncMappingLedger
+
+__all__ = [
+    "BlobMetadataRecord",
+    "BlobRefcountRecord",
+    "SourceFilterCriteria",
+    "SourceLibraryEntry",
+    "SourceLibraryService",
+]
+
+SHA256_HEX_LENGTH = 64
+FRONTMATTER_PATTERN = re.compile(r"^---\r?\n(.*?)\r?\n(?:---|\.\.\.)\r?\n?(.*)$", re.DOTALL)
+
+
+def _extract_tags(val: object) -> list[str]:
+    """Safely extract list of string tags from unknown object."""
+    if isinstance(val, list | tuple):
+        return [str(item) for item in val]
+    return []
+
+
+def _extract_int(val: object) -> int:
+    """Safely extract integer value from unknown object."""
+    if isinstance(val, int):
+        return val
+    if isinstance(val, str) and val.isdigit():
+        return int(val)
+    return 0
+
+
+def _split_frontmatter(raw_text: str) -> tuple[dict[str, object], str]:
+    """Split raw markdown text into frontmatter dict and body text."""
+    match = FRONTMATTER_PATTERN.match(raw_text)
+    if not match:
+        return {}, raw_text
+    fm_raw = match.group(1)
+    body = match.group(2)
+    with suppress(yaml.YAMLError, ValueError, TypeError):
+        data = yaml.safe_load(fm_raw)
+        if isinstance(data, dict):
+            return data, body
+    return {}, body
+
+
+def _is_before(ts: str, start: str) -> bool:
+    """Return True if timestamp ts is strictly before start boundary."""
+    if not ts:
+        return True
+    return ts[: len(start)] < start
+
+
+def _is_after(ts: str, end: str) -> bool:
+    """Return True if timestamp ts is strictly after end boundary."""
+    if not ts:
+        return True
+    return ts[: len(end)] > end
+
+
+@dataclass(frozen=True)
+class SourceFilterCriteria:
+    """Filter and sort criteria for querying SourceLibraryEntry records."""
+
+    query: str = ""
+    original_start: str | None = None
+    original_end: str | None = None
+    processed_start: str | None = None
+    processed_end: str | None = None
+    location_prefix: str = ""
+    content_type: str = ""
+    linked_notebook: str = ""
+    sort_by: Literal[
+        "title",
+        "original_timestamp",
+        "processed_timestamp",
+        "word_count",
+        "original_content_type",
+    ] = "processed_timestamp"
+    descending: bool = True
+
+
+@dataclass(frozen=True)
+class BlobRefcountRecord:
+    """Active reference count and lifecycle record for a CAS body blob."""
+
+    sha256: str
+    refcount: int
+    tombstoned: bool
+    blob_path: Path
+    meta_path: Path
+
+
+def _collect_vacuum_target_hashes(
+    blobs_dir: Path,
+    source_ids: Sequence[str],
+    active_ledger: SyncMappingLedger,
+) -> set[str]:
+    """Collect candidate sha256 blob hashes for vacuuming."""
+    target_hashes: set[str] = set()
+    if source_ids:
+        source_id_set = set(source_ids)
+        for entry in active_ledger.entries.values():
+            if entry.source_id in source_id_set:
+                target_hashes.add(entry.content_hash)
+
+        for f in blobs_dir.glob("*.meta.json"):
+            sha256 = f.name[:-10]
+            with suppress(json.JSONDecodeError, OSError, ValueError):
+                meta_raw = json.loads(f.read_text(encoding="utf-8"))
+                meta = meta_raw.get("metadata", {})
+                if (
+                    meta.get("source_id") in source_id_set
+                    or meta_raw.get("title") in source_id_set
+                    or sha256 in source_id_set
+                ):
+                    target_hashes.add(sha256)
+    else:
+        for f in blobs_dir.iterdir():
+            if (
+                f.is_file()
+                and not f.name.endswith(".meta.json")
+                and len(f.name) == SHA256_HEX_LENGTH
+            ):
+                target_hashes.add(f.name)
+    return target_hashes
+
+
+def _validate_date_ranges(criteria: SourceFilterCriteria) -> None:
+    """Validate that filter start boundaries do not exceed end boundaries."""
+    if (
+        criteria.original_start
+        and criteria.original_end
+        and criteria.original_start > criteria.original_end
+    ):
+        msg = (
+            f"original_start ({criteria.original_start}) cannot be greater than "
+            f"original_end ({criteria.original_end})"
+        )
+        raise ValidationError(msg)
+
+    if (
+        criteria.processed_start
+        and criteria.processed_end
+        and criteria.processed_start > criteria.processed_end
+    ):
+        msg = (
+            f"processed_start ({criteria.processed_start}) cannot be greater than "
+            f"processed_end ({criteria.processed_end})"
+        )
+        raise ValidationError(msg)
+
+
+def _matches_query(entry: SourceLibraryEntry, query_str: str) -> bool:
+    """Check literal case-insensitive substring match across entry metadata and content."""
+    if (
+        query_str in entry.title.lower()
+        or query_str in entry.source_id.lower()
+        or query_str in entry.author.lower()
+        or any(query_str in t.lower() for t in entry.tags)
+        or query_str in entry.original_source_location.lower()
+    ):
+        return True
+    try:
+        return query_str in entry.path.read_text(encoding="utf-8").lower()
+    except OSError:
+        return False
+
+
+def _matches_timestamps(entry: SourceLibraryEntry, criteria: SourceFilterCriteria) -> bool:
+    """Check if entry timestamps fall within criteria boundaries."""
+    if criteria.original_start and _is_before(entry.original_timestamp, criteria.original_start):
+        return False
+    if criteria.original_end and _is_after(entry.original_timestamp, criteria.original_end):
+        return False
+    if criteria.processed_start and _is_before(entry.processed_timestamp, criteria.processed_start):
+        return False
+    return not (
+        criteria.processed_end and _is_after(entry.processed_timestamp, criteria.processed_end)
+    )
+
+
+def _matches_facets(entry: SourceLibraryEntry, criteria: SourceFilterCriteria) -> bool:
+    """Check location prefix, content type, and linked notebook facets."""
+    loc = criteria.location_prefix.lower().strip()
+    if loc:
+        loc_match = (
+            entry.original_source_location.lower().startswith(loc)
+            or loc in entry.original_source_location.lower()
+            or loc in str(entry.path).lower()
+        )
+        if not loc_match:
+            return False
+
+    ct = criteria.content_type.lower().strip()
+    if ct and (
+        ct != entry.original_content_type.lower() and ct not in entry.original_content_type.lower()
+    ):
+        return False
+
+    nb = criteria.linked_notebook.lower().strip()
+    return not (nb and not any(nb == n.lower() or nb in n.lower() for n in entry.linked_notebooks))
+
+
+def _matches_criteria(entry: SourceLibraryEntry, criteria: SourceFilterCriteria) -> bool:
+    """Return True if entry satisfies all active filter criteria."""
+    query_str = criteria.query.lower().strip()
+    if query_str and not _matches_query(entry, query_str):
+        return False
+    return _matches_timestamps(entry, criteria) and _matches_facets(entry, criteria)
+
+
+class SourceLibraryService:
+    """Service managing uncompacted Markdown documents, YAML frontmatter, and CAS blobs."""
+
+    def compute_body_content_hash(self, raw_markdown: str) -> tuple[ContentHash, ContentHash]:
+        """Compute content hash and logical hash strictly over document body bytes.
+
+        Excludes YAML frontmatter so mutable metadata (tags, title) never invalidates
+        the content-addressed payload identifier.
+        """
+        _, body = _split_frontmatter(raw_markdown)
+        raw_hash = ContentHash.from_payload(body)
+        logical_hash = ContentHash.from_logical_payload(body)
+        return raw_hash, logical_hash
+
+    def write_source(
+        self,
+        doc: SourceDocument,
+        workspace_dir: Path | str,
+        *,
+        tags: Sequence[str] = (),
+        relative_subdir: str = "",
+    ) -> Path:
+        """Serialize document with YAML frontmatter to disk and store content-addressed CAS blob."""
+        ws_path = Path(workspace_dir).resolve()
+        target_dir = (ws_path / relative_subdir).resolve() if relative_subdir else ws_path
+        target_dir.mkdir(parents=True, exist_ok=True)
+
+        meta = doc.metadata or ContextMetadata()
+        if meta.filename:
+            filename = meta.filename if meta.filename.endswith(".md") else f"{meta.filename}.md"
+        else:
+            base = doc.title or doc.id or doc.source_id or "source"
+            filename = f"{sanitize_notebook_slug(base)}.md"
+
+        md_path = target_dir / filename
+
+        existing_fm, body = _split_frontmatter(doc.content)
+
+        source_id = doc.id or doc.source_id or str(existing_fm.get("source_id", "")) or filename
+        title = doc.title or str(existing_fm.get("title", "")) or source_id
+        author = meta.author or str(existing_fm.get("author", ""))
+        created_at = meta.created_at or str(existing_fm.get("created_at", ""))
+        original_ts = str(existing_fm.get("original_timestamp") or created_at or meta.date)
+        processed_ts = str(
+            existing_fm.get("processed_timestamp")
+            or meta.scraped_at
+            or datetime.now(UTC).isoformat()
+        )
+        res_loc = str(
+            meta.resource_location
+            or meta.source_url
+            or existing_fm.get("original_source_location", "")
+            or str(md_path.relative_to(ws_path))
+        )
+        content_type = str(
+            meta.content_type
+            or doc.content_type
+            or existing_fm.get("original_content_type", "text/markdown")
+        )
+
+        frontmatter: dict[str, object] = {
+            "source_id": source_id,
+            "title": title,
+            "author": author,
+            "created_at": created_at,
+            "original_timestamp": original_ts,
+            "processed_timestamp": processed_ts,
+            "original_source_location": res_loc,
+            "original_content_type": content_type,
+            "source_url": meta.source_url,
+            "filename": meta.filename or filename,
+            "content_type": content_type,
+            "resource_location": res_loc,
+            "scraped_at": meta.scraped_at or processed_ts,
+            "duration_seconds": meta.duration_seconds,
+            "file_format": meta.file_format,
+            "tags": list(tags) if tags else _extract_tags(existing_fm.get("tags")),
+        }
+
+        yaml_str = yaml.safe_dump(frontmatter, sort_keys=False, allow_unicode=True)
+        full_text = f"---\n{yaml_str}---\n{body}"
+        md_path.write_text(full_text, encoding="utf-8")
+
+        # Write CAS body blob and metadata sidecar
+        body_hash, _ = self.compute_body_content_hash(full_text)
+        sha256 = body_hash.hash_value
+        blobs_dir = ws_path / ".library" / "blobs"
+        blobs_dir.mkdir(parents=True, exist_ok=True)
+
+        blob_path = blobs_dir / sha256
+        blob_path.write_bytes(body.encode("utf-8"))
+
+        meta_payload: dict[str, object] = {
+            "source_id": source_id,
+            "source_url": meta.source_url,
+            "title": title,
+            "author": author,
+            "created_at": created_at,
+            "original_timestamp": original_ts,
+            "processed_timestamp": processed_ts,
+            "filename": meta.filename or filename,
+            "relative_path": str(md_path.relative_to(ws_path)),
+            "content_type": content_type,
+            "resource_location": res_loc,
+            "scraped_at": meta.scraped_at or processed_ts,
+            "duration_seconds": meta.duration_seconds,
+            "file_format": meta.file_format,
+            "tags": list(tags) if tags else _extract_tags(existing_fm.get("tags")),
+        }
+        meta_record = BlobMetadataRecord(sha256=sha256, title=title, metadata=meta_payload)
+        meta_path = blobs_dir / f"{sha256}.meta.json"
+        meta_path.write_text(
+            json.dumps(
+                {
+                    "sha256": meta_record.sha256,
+                    "title": meta_record.title,
+                    "metadata": meta_record.metadata,
+                },
+                indent=2,
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+
+        return md_path
+
+    def resolve_blob_document(
+        self, sha256: str, workspace_dir: Path | str
+    ) -> SourceDocument | None:
+        """Reconstruct a SourceDocument from CAS body blob and metadata sidecar."""
+        blobs_dir = Path(workspace_dir).resolve() / ".library" / "blobs"
+        blob_path = blobs_dir / sha256
+        meta_path = blobs_dir / f"{sha256}.meta.json"
+
+        if not blob_path.is_file() or not meta_path.is_file():
+            return None
+
+        try:
+            content = blob_path.read_text(encoding="utf-8")
+            meta_json = json.loads(meta_path.read_text(encoding="utf-8"))
+            title = str(meta_json.get("title", ""))
+            meta_dict: dict[str, object] = meta_json.get("metadata", {})
+
+            context_meta = ContextMetadata(
+                source_url=str(meta_dict.get("source_url", "")),
+                title=title,
+                author=str(meta_dict.get("author", "")),
+                created_at=str(meta_dict.get("created_at", "")),
+                filename=str(meta_dict.get("filename", "")),
+                content_type=str(meta_dict.get("content_type", "")),
+                resource_location=str(meta_dict.get("resource_location", "")),
+                scraped_at=str(meta_dict.get("scraped_at", "")),
+                duration_seconds=_extract_int(meta_dict.get("duration_seconds", 0)),
+                file_format=str(meta_dict.get("file_format", "")),
+            )
+            return SourceDocument(
+                id=str(meta_dict.get("source_id", sha256)),
+                title=title,
+                content=content,
+                metadata=context_meta,
+                content_hash=ContentHash.from_string(sha256),
+            )
+        except (json.JSONDecodeError, OSError, ValueError, KeyError):
+            return None
+
+    def index_workspace(
+        self,
+        workspace_dir: Path | str,
+        ledger: SyncMappingLedger | None = None,
+    ) -> list[SourceLibraryEntry]:
+        """Recursively scan workspace directory for uncompacted Markdown documents.
+
+        Explicitly skips dot-directories such as .library/ and .git/.
+        Enriches linked_notebooks dynamically in-memory from active ledger.
+        """
+        entries: list[SourceLibraryEntry] = []
+        ws_path = Path(workspace_dir).resolve()
+        if not ws_path.is_dir():
+            return entries
+
+        for root, dirs, files in os.walk(ws_path):
+            dirs[:] = [d for d in dirs if not d.startswith(".")]
+            for file in sorted(files):
+                if not file.endswith(".md"):
+                    continue
+                file_path = Path(root) / file
+                try:
+                    raw_text = file_path.read_text(encoding="utf-8")
+                except OSError:
+                    continue
+
+                fm_data, body = _split_frontmatter(raw_text)
+                body_hash, logical_hash = self.compute_body_content_hash(raw_text)
+
+                source_id = (
+                    str(fm_data.get("source_id"))
+                    if fm_data.get("source_id")
+                    else str(fm_data.get("id"))
+                    if fm_data.get("id")
+                    else file_path.stem
+                )
+                title = str(fm_data.get("title", file_path.stem))
+                author = str(fm_data.get("author", ""))
+                original_ts = str(
+                    fm_data.get("original_timestamp") or fm_data.get("created_at", "")
+                )
+                processed_ts = str(
+                    fm_data.get("processed_timestamp") or fm_data.get("scraped_at", "")
+                )
+                orig_loc = str(
+                    fm_data.get("original_source_location")
+                    or fm_data.get("resource_location")
+                    or str(file_path.relative_to(ws_path))
+                )
+                orig_ct = str(
+                    fm_data.get("original_content_type")
+                    or fm_data.get("content_type")
+                    or "text/markdown"
+                )
+                raw_tags = fm_data.get("tags")
+                tags = tuple(str(t) for t in raw_tags) if isinstance(raw_tags, list) else ()
+                word_count = len(body.split())
+
+                linked_notebooks: tuple[str, ...] = ()
+                if ledger is not None:
+                    norm_id = normalize_source_id_key(source_id)
+                    found: set[str] = set()
+                    for entry in ledger.entries.values():
+                        if (
+                            not entry.locally_deleted
+                            and entry.notebook_slug
+                            and (
+                                entry.source_id == source_id
+                                or normalize_source_id_key(entry.source_id) == norm_id
+                            )
+                        ):
+                            found.add(entry.notebook_slug)
+                    linked_notebooks = tuple(sorted(found))
+
+                entries.append(
+                    SourceLibraryEntry(
+                        source_id=source_id,
+                        title=title,
+                        path=file_path,
+                        content_hash=body_hash.hash_value,
+                        logical_hash=logical_hash.hash_value,
+                        original_timestamp=original_ts,
+                        processed_timestamp=processed_ts,
+                        original_source_location=orig_loc,
+                        original_content_type=orig_ct,
+                        author=author,
+                        tags=tags,
+                        linked_notebooks=linked_notebooks,
+                        word_count=word_count,
+                    )
+                )
+
+        return entries
+
+    def inspect_blob_refcounts(
+        self,
+        workspace_dir: Path | str,
+        active_ledger: SyncMappingLedger,
+    ) -> list[BlobRefcountRecord]:
+        """Inspect all CAS blobs and derive active bundle refcounts and tombstone states."""
+        ws_path = Path(workspace_dir).resolve()
+        blobs_dir = ws_path / ".library" / "blobs"
+        if not blobs_dir.is_dir():
+            return []
+
+        entries = self.index_workspace(ws_path)
+        active_hashes = {e.content_hash for e in entries}
+
+        records: list[BlobRefcountRecord] = []
+        for file in sorted(blobs_dir.iterdir()):
+            if (
+                file.is_file()
+                and not file.name.endswith(".meta.json")
+                and len(file.name) == SHA256_HEX_LENGTH
+            ):
+                sha256 = file.name
+                meta_path = blobs_dir / f"{sha256}.meta.json"
+                refcount = sum(
+                    1
+                    for b in active_ledger.bundles.values()
+                    if sha256 in b.member_content_hashes.values()
+                )
+                tombstoned = (sha256 not in active_hashes) and file.exists()
+                records.append(
+                    BlobRefcountRecord(
+                        sha256=sha256,
+                        refcount=refcount,
+                        tombstoned=tombstoned,
+                        blob_path=file,
+                        meta_path=meta_path,
+                    )
+                )
+
+        return records
+
+    def tombstone_and_vacuum(
+        self,
+        source_ids: Sequence[str],
+        active_ledger: SyncMappingLedger,
+        workspace_dir: Path | str,
+    ) -> list[Path]:
+        """Delete tombstoned blobs and sidecars only when active bundle refcount reaches 0."""
+        ws_path = Path(workspace_dir).resolve()
+        blobs_dir = ws_path / ".library" / "blobs"
+        deleted_paths: list[Path] = []
+        if not blobs_dir.is_dir():
+            return deleted_paths
+
+        target_hashes = _collect_vacuum_target_hashes(blobs_dir, source_ids, active_ledger)
+
+        for sha256 in sorted(target_hashes):
+            blob_path = blobs_dir / sha256
+            meta_path = blobs_dir / f"{sha256}.meta.json"
+            refcount = sum(
+                1
+                for b in active_ledger.bundles.values()
+                if sha256 in b.member_content_hashes.values()
+            )
+            if refcount == 0:
+                if blob_path.exists():
+                    blob_path.unlink()
+                    deleted_paths.append(blob_path)
+                if meta_path.exists():
+                    meta_path.unlink()
+                    deleted_paths.append(meta_path)
+
+        return deleted_paths
+
+    def filter_and_sort(
+        self,
+        entries: Sequence[SourceLibraryEntry],
+        criteria: SourceFilterCriteria,
+    ) -> list[SourceLibraryEntry]:
+        """Filter and sort SourceLibraryEntry records with literal matching and date validation."""
+        _validate_date_ranges(criteria)
+
+        filtered = [e for e in entries if _matches_criteria(e, criteria)]
+
+        def _sort_key(item: SourceLibraryEntry) -> str | int:
+            if criteria.sort_by == "title":
+                return item.title.lower()
+            if criteria.sort_by == "original_timestamp":
+                return item.original_timestamp
+            if criteria.sort_by == "processed_timestamp":
+                return item.processed_timestamp
+            if criteria.sort_by == "word_count":
+                return item.word_count
+            if criteria.sort_by == "original_content_type":
+                return item.original_content_type.lower()
+            return item.processed_timestamp
+
+        filtered.sort(key=_sort_key, reverse=criteria.descending)
+        return filtered

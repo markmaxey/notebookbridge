@@ -1,0 +1,423 @@
+"""BDD step definitions for Source Library Metadata Filtering, Sorting, and CAS Blobs."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+import pytest
+import yaml
+from pytest_bdd import given, scenario, then, when
+
+from notebookbridge.domain.exceptions import ValidationError
+from notebookbridge.domain.models import (
+    ContextMetadata,
+    SourceDocument,
+)
+from notebookbridge.services.source_library import (
+    BlobMetadataRecord,
+    BlobRefcountRecord,
+    SourceFilterCriteria,
+    SourceLibraryEntry,
+    SourceLibraryService,
+)
+from notebookbridge.services.sync_ledger import (
+    BundleManifest,
+    SyncLedgerEntry,
+    SyncLedgerService,
+    make_bundle_key,
+    make_entry_key,
+)
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+FEATURE_FILE = "../../features/sources_discovery/source_library_metadata.feature"
+
+
+@scenario(
+    FEATURE_FILE,
+    "Filter local sources by original timestamp range, processed timestamp range, "
+    "location, and content type",
+)
+def test_filter_local_sources_by_metadata() -> None:
+    """Scenario 1: Filter sources by timestamps, location, and content type."""
+
+
+@scenario(
+    FEATURE_FILE,
+    "Sort matching source subset by metadata columns and reuse items linked to other notebooks",
+)
+def test_sort_matching_source_subset_and_reuse_linked_items() -> None:
+    """Scenario 2: Sort metadata columns and reuse items linked across notebooks."""
+
+
+@pytest.fixture
+def context(tmp_path: Path) -> dict[str, Any]:
+    return {
+        "workspace_dir": tmp_path / "workspace",
+        "state_dir": tmp_path / "state",
+        "service": SourceLibraryService(),
+        "entries": [],
+        "filtered_entries": [],
+        "selected_entries": [],
+        "staged_docs": [],
+        "ledger_service": None,
+        "active_ledger": None,
+    }
+
+
+@given(
+    "a local Source Library with uncompacted Markdown documents containing "
+    "YAML frontmatter and sidecar metadata"
+)
+def given_source_library_with_uncompacted_docs(context: dict[str, Any]) -> None:
+    ws: Path = context["workspace_dir"]
+    ws.mkdir(parents=True, exist_ok=True)
+    service: SourceLibraryService = context["service"]
+
+    # Doc 1: Colons, quotes, location docs/cpp, tags, body with "c++ [v1]"
+    doc1 = SourceDocument(
+        id="doc_cpp_guide",
+        title='C++: Modern Idioms & "Advanced" Techniques',
+        content="Content of C++ guide with c++ [v1] keyword and tips.",
+        metadata=ContextMetadata(
+            source_url='https://example.com/guide:v1?test="val"&part=1:2',
+            title='C++: Modern Idioms & "Advanced" Techniques',
+            author="Bjarne S.",
+            created_at="2026-01-10T10:00:00Z",
+            filename="cpp_guide.md",
+            content_type="text/markdown",
+            resource_location="docs/cpp/cpp_guide.md",
+            scraped_at="2026-02-01T12:00:00Z",
+        ),
+    )
+    p1 = service.write_source(doc1, ws, tags=("cpp", "programming"), relative_subdir="docs/cpp")
+
+    # Verify YAML frontmatter round-trip preserves colons and quotes
+    raw_text = p1.read_text(encoding="utf-8")
+    assert "---" in raw_text
+    parts = raw_text.split("---", 2)
+    fm = yaml.safe_load(parts[1])
+    assert fm["title"] == 'C++: Modern Idioms & "Advanced" Techniques'
+    assert fm["source_url"] == 'https://example.com/guide:v1?test="val"&part=1:2'
+    assert "linked_notebooks" not in fm  # NEVER written to .md frontmatter!
+
+    # Verify CAS blob and metadata sidecar exist
+    body_hash, logical_hash = service.compute_body_content_hash(raw_text)
+    blob_path = ws / ".library" / "blobs" / body_hash.hash_value
+    meta_path = ws / ".library" / "blobs" / f"{body_hash.hash_value}.meta.json"
+    assert blob_path.is_file()
+    assert meta_path.is_file()
+    assert blob_path.read_text(encoding="utf-8") == doc1.content
+
+    # Verify BlobMetadataRecord sidecar structure
+    meta_data = yaml.safe_load(meta_path.read_text(encoding="utf-8"))
+    rec = BlobMetadataRecord(
+        sha256=meta_data["sha256"],
+        title=meta_data["title"],
+        metadata=meta_data["metadata"],
+    )
+    assert rec.sha256 == body_hash.hash_value
+
+    # Verify mutating frontmatter tags/title does NOT change body hashes
+    modified_text = raw_text.replace("Bjarne S.", "Bjarne Stroustrup (Updated)")
+    body_hash2, logical_hash2 = service.compute_body_content_hash(modified_text)
+    assert body_hash2 == body_hash
+    assert logical_hash2 == logical_hash
+
+    # Doc 2: Python architecture doc
+    doc2 = SourceDocument(
+        id="doc_py_arch",
+        title="Python Architecture: Clean Design",
+        content="Clean architecture patterns in modern Python 3.11+ systems.",
+        metadata=ContextMetadata(
+            source_url="https://example.com/python:arch",
+            title="Python Architecture: Clean Design",
+            author="Guido V.",
+            created_at="2026-01-15T10:00:00Z",
+            filename="py_arch.md",
+            content_type="text/markdown",
+            resource_location="docs/python/py_arch.md",
+            scraped_at="2026-02-05T12:00:00Z",
+        ),
+    )
+    service.write_source(doc2, ws, tags=("python", "architecture"), relative_subdir="docs/python")
+
+    # Doc 3: Research paper (different location, content type, date)
+    doc3 = SourceDocument(
+        id="doc_ml_paper",
+        title="Machine Learning: Attention Mechanisms",
+        content="Transformer neural network architectures and multi-head attention.",
+        metadata=ContextMetadata(
+            source_url="https://example.com/ml:transformers",
+            title="Machine Learning: Attention Mechanisms",
+            author="Vaswani et al.",
+            created_at="2026-02-01T10:00:00Z",
+            filename="ml_paper.md",
+            content_type="application/pdf",
+            resource_location="research/ml/ml_paper.md",
+            scraped_at="2026-02-10T12:00:00Z",
+        ),
+    )
+    service.write_source(doc3, ws, tags=("ml", "ai"), relative_subdir="research/ml")
+
+    # Index workspace
+    entries = service.index_workspace(ws)
+    assert len(entries) == 3
+    # Ensure .library/blobs files are NEVER indexed as .md sources
+    assert all(".library" not in str(e.path) for e in entries)
+    context["entries"] = entries
+
+
+@when(
+    "the user applies metadata filters for original timestamp range, "
+    "processed timestamp range, folder location, and content type"
+)
+def when_user_applies_metadata_filters(context: dict[str, Any]) -> None:
+    service: SourceLibraryService = context["service"]
+    entries: list[SourceLibraryEntry] = context["entries"]
+
+    # Verify invalid date range raises ValidationError
+    with pytest.raises(ValidationError):
+        service.filter_and_sort(
+            entries,
+            SourceFilterCriteria(original_start="2026-02-01", original_end="2026-01-01"),
+        )
+    with pytest.raises(ValidationError):
+        service.filter_and_sort(
+            entries,
+            SourceFilterCriteria(processed_start="2026-03-01", processed_end="2026-02-01"),
+        )
+
+    # Verify literal substring search with regex characters does not error
+    literal_results = service.filter_and_sort(entries, SourceFilterCriteria(query="c++ [v1]"))
+    assert len(literal_results) == 1
+    assert literal_results[0].source_id == "doc_cpp_guide"
+
+    # Apply combined multi-facet filter
+    criteria = SourceFilterCriteria(
+        original_start="2026-01-01",
+        original_end="2026-01-20",
+        processed_start="2026-02-01",
+        processed_end="2026-02-08",
+        location_prefix="docs",
+        content_type="text/markdown",
+    )
+    context["filtered_entries"] = service.filter_and_sort(entries, criteria)
+
+
+@then("only sources satisfying all active filter criteria are displayed in the Source Library view")
+def then_only_satisfying_sources_displayed(context: dict[str, Any]) -> None:
+    filtered: list[SourceLibraryEntry] = context["filtered_entries"]
+    assert len(filtered) == 2
+    matched_ids = {e.source_id for e in filtered}
+    assert matched_ids == {"doc_cpp_guide", "doc_py_arch"}
+
+
+@then("selection totals for file count and word count update dynamically")
+def then_selection_totals_update_dynamically(context: dict[str, Any]) -> None:
+    filtered: list[SourceLibraryEntry] = context["filtered_entries"]
+    total_files = len(filtered)
+    total_words = sum(e.word_count for e in filtered)
+    assert total_files == 2
+    assert total_words > 0
+    context["total_files"] = total_files
+    context["total_words"] = total_words
+
+
+@given("a filtered subset of local sources linked to existing notebooks in the sync ledger")
+def given_filtered_subset_linked_to_notebooks(context: dict[str, Any]) -> None:
+    ws: Path = context["workspace_dir"]
+    st: Path = context["state_dir"]
+    st.mkdir(parents=True, exist_ok=True)
+    service: SourceLibraryService = context["service"]
+
+    # Re-initialize workspace docs if running scenario in isolation
+    if not context["entries"]:
+        given_source_library_with_uncompacted_docs(context)
+
+    ledger_service = SyncLedgerService(st)
+    ledger = ledger_service.load_ledger()
+
+    # Link doc_cpp_guide to "cpp-deep-dive" and "reference-vault"
+    e1_key = make_entry_key("doc_cpp_guide", 0, "notebooklm", "cpp-deep-dive")
+    ledger.entries[e1_key] = SyncLedgerEntry(
+        source_id="doc_cpp_guide",
+        part_index=0,
+        title='C++: Modern Idioms & "Advanced" Techniques',
+        content_hash="mock_hash_1",
+        logical_hash="mock_lhash_1",
+        target_type="notebooklm",
+        notebook_slug="cpp-deep-dive",
+        bundle_id="b1",
+        remote_source_id="rem1",
+    )
+    e2_key = make_entry_key("doc_cpp_guide", 0, "obsidian", "reference-vault")
+    ledger.entries[e2_key] = SyncLedgerEntry(
+        source_id="doc_cpp_guide",
+        part_index=0,
+        title='C++: Modern Idioms & "Advanced" Techniques',
+        content_hash="mock_hash_1",
+        logical_hash="mock_lhash_1",
+        target_type="obsidian",
+        notebook_slug="reference-vault",
+    )
+
+    # Link doc_py_arch to "python-core"
+    e3_key = make_entry_key("doc_py_arch", 0, "notebooklm", "python-core")
+    ledger.entries[e3_key] = SyncLedgerEntry(
+        source_id="doc_py_arch",
+        part_index=0,
+        title="Python Architecture: Clean Design",
+        content_hash="mock_hash_2",
+        logical_hash="mock_lhash_2",
+        target_type="notebooklm",
+        notebook_slug="python-core",
+    )
+
+    # Add active BundleManifest referencing doc_cpp_guide's body hash
+    entries = service.index_workspace(ws)
+    cpp_entry = next(e for e in entries if e.source_id == "doc_cpp_guide")
+    b_key = make_bundle_key("notebooklm", "cpp-deep-dive", "b1")
+    ledger.bundles[b_key] = BundleManifest(
+        bundle_id="b1",
+        generation=1,
+        remote_source_id="rem1",
+        member_source_ids=["doc_cpp_guide"],
+        member_content_hashes={"doc_cpp_guide": cpp_entry.content_hash},
+        word_count=cpp_entry.word_count,
+        pending_delete=False,
+    )
+    ledger_service.save_ledger(ledger)
+
+    # Index with ledger enrichment
+    enriched_entries = service.index_workspace(ws, ledger=ledger)
+    enriched_cpp = next(e for e in enriched_entries if e.source_id == "doc_cpp_guide")
+    assert sorted(enriched_cpp.linked_notebooks) == ["cpp-deep-dive", "reference-vault"]
+
+    # Verify inspect_blob_refcounts returns BlobRefcountRecord
+    ref_records = service.inspect_blob_refcounts(ws, ledger)
+    cpp_record = next(r for r in ref_records if r.sha256 == cpp_entry.content_hash)
+    assert isinstance(cpp_record, BlobRefcountRecord)
+    assert cpp_record.refcount == 1
+    assert cpp_record.tombstoned is False
+
+    # Test tombstone_and_vacuum behavior:
+    # 1. Simulate deleting doc_cpp_guide .md from disk while bundle still references it
+    cpp_entry.path.unlink()
+    # Now blob is tombstoned
+    ref_records_after = service.inspect_blob_refcounts(ws, ledger)
+    cpp_record_after = next(r for r in ref_records_after if r.sha256 == cpp_entry.content_hash)
+    assert cpp_record_after.tombstoned is True
+    # Vacuum attempt must NOT delete blob while refcount == 1
+    deleted_paths = service.tombstone_and_vacuum(["doc_cpp_guide"], ledger, ws)
+    assert len(deleted_paths) == 0
+    assert cpp_record_after.blob_path.exists()
+    assert cpp_record_after.meta_path.exists()
+
+    # 2. When bundle is removed from ledger (refcount reaches 0), vacuum deletes blob + meta
+    ledger.bundles.pop(b_key)
+    ledger_service.save_ledger(ledger)
+    deleted_paths_after = service.tombstone_and_vacuum(["doc_cpp_guide"], ledger, ws)
+    assert len(deleted_paths_after) == 2
+    assert not cpp_record_after.blob_path.exists()
+    assert not cpp_record_after.meta_path.exists()
+
+    # Re-write doc_cpp_guide for remaining sorting step
+    doc1 = SourceDocument(
+        id="doc_cpp_guide",
+        title='C++: Modern Idioms & "Advanced" Techniques',
+        content="Content of C++ guide with c++ [v1] keyword and tips.",
+        metadata=ContextMetadata(
+            source_url='https://example.com/guide:v1?test="val"',
+            title='C++: Modern Idioms & "Advanced" Techniques',
+            author="Bjarne S.",
+            created_at="2026-01-10T10:00:00Z",
+            filename="cpp_guide.md",
+            content_type="text/markdown",
+            resource_location="docs/cpp/cpp_guide.md",
+            scraped_at="2026-02-01T12:00:00Z",
+        ),
+    )
+    service.write_source(doc1, ws, tags=("cpp",), relative_subdir="docs/cpp")
+
+    context["ledger_service"] = ledger_service
+    context["active_ledger"] = ledger
+    context["entries"] = service.index_workspace(ws, ledger=ledger)
+
+
+@when(
+    "the user sorts the table by metadata columns including title, timestamps, "
+    "word count, and content type"
+)
+def when_user_sorts_table_by_metadata_columns(context: dict[str, Any]) -> None:
+    service: SourceLibraryService = context["service"]
+    entries: list[SourceLibraryEntry] = context["entries"]
+
+    # Test sorting by title ascending
+    by_title_asc = service.filter_and_sort(
+        entries, SourceFilterCriteria(sort_by="title", descending=False)
+    )
+    assert by_title_asc[0].title <= by_title_asc[-1].title
+
+    # Test sorting by word_count descending
+    by_words_desc = service.filter_and_sort(
+        entries, SourceFilterCriteria(sort_by="word_count", descending=True)
+    )
+    assert by_words_desc[0].word_count >= by_words_desc[-1].word_count
+
+    # Test sorting by original_timestamp descending
+    by_otime_desc = service.filter_and_sort(
+        entries, SourceFilterCriteria(sort_by="original_timestamp", descending=True)
+    )
+    assert by_otime_desc[0].original_timestamp >= by_otime_desc[-1].original_timestamp
+
+    # Test sorting by processed_timestamp ascending
+    by_ptime_asc = service.filter_and_sort(
+        entries, SourceFilterCriteria(sort_by="processed_timestamp", descending=False)
+    )
+    assert by_ptime_asc[0].processed_timestamp <= by_ptime_asc[-1].processed_timestamp
+
+    # Test sorting by original_content_type
+    by_ctype = service.filter_and_sort(
+        entries, SourceFilterCriteria(sort_by="original_content_type", descending=False)
+    )
+    assert len(by_ctype) == len(entries)
+
+
+@when("the user selects sources and triggers Add to Notebook(s)")
+def when_user_selects_sources_and_triggers_add(context: dict[str, Any]) -> None:
+    entries: list[SourceLibraryEntry] = context["entries"]
+    selected = [e for e in entries if e.source_id == "doc_py_arch"]
+    assert len(selected) == 1
+    context["selected_entries"] = selected
+
+
+@then(
+    "the selected items are staged directly into Update Notebook export readiness "
+    "without redundant disk reprocessing"
+)
+def then_selected_items_staged_directly(context: dict[str, Any]) -> None:
+    service: SourceLibraryService = context["service"]
+    ws: Path = context["workspace_dir"]
+    selected: list[SourceLibraryEntry] = context["selected_entries"]
+
+    # Verify that resolve_blob_document restores full SourceDocument from CAS blob
+    entry = selected[0]
+    resolved_doc = service.resolve_blob_document(entry.content_hash, ws)
+    assert resolved_doc is not None
+    assert resolved_doc.title == entry.title
+    assert resolved_doc.metadata.source_url == "https://example.com/python:arch"
+    assert resolved_doc.content_hash is not None
+    assert resolved_doc.content_hash.hash_value == entry.content_hash
+    context["staged_docs"] = [resolved_doc]
+
+
+@then("existing linked notebook relationships remain intact in the sync ledger")
+def then_existing_linked_notebook_relationships_remain_intact(
+    context: dict[str, Any],
+) -> None:
+    ledger_service: SyncLedgerService = context["ledger_service"]
+    # Check that python-core link still exists
+    py_links = ledger_service.get_linked_notebooks("doc_py_arch")
+    assert "python-core" in py_links
