@@ -4,6 +4,7 @@
   - [Issue tracker](#issue-tracker)
   - [Triage labels](#triage-labels)
   - [Domain docs](#domain-docs)
+  - [GUI & UX Skills](#gui--ux-skills)
 - [Python Standards & Toolchain (`modern-python`)](#python-standards--toolchain-modern-python)
   - [Mandatory Toolchain Rules](#mandatory-toolchain-rules)
   - [CI Parity, Determinism & Cross-OS Rules (`ci-verify-and-repair`)](#ci-parity-determinism--cross-os-rules-ci-verify-and-repair)
@@ -34,6 +35,10 @@ Triage uses the canonical GitHub label vocabulary (`needs-triage`, `needs-info`,
 
 Single-context repository layout ([GLOSSARY.md](GLOSSARY.md) and [docs/adr/](docs/adr/)). See [docs/agents/domain.md](docs/agents/domain.md).
 
+### GUI & UX Skills
+
+For all desktop/web [Flet](https://flet.dev) GUI design, copy, implementation, and review under [src/notebookbridge/gui/](src/notebookbridge/gui/) and [tests/e2e/gui/](tests/e2e/gui/), load the project-local `flet-desktop-ui` skill ([.opencode/skills/flet-desktop-ui/SKILL.md](.opencode/skills/flet-desktop-ui/SKILL.md)) alongside the global UX/UI skills (`ux-heuristics`, `refactoring-ui`, `ui-ux-pro-max`, `ux-writing`, and `imperative-to-declarative-flet` under `~/.agents/skills/`).
+
 ## Python Standards & Toolchain (`modern-python`)
 
 Always load and follow the `modern-python` skill (`~/.config/opencode/skills/modern-python/SKILL.md`) for all Python scaffolding, dependency management, code edits, and reviews.
@@ -54,14 +59,15 @@ Always load and follow `ci-verify-and-repair` (`~/.config/opencode/skills/ci-ver
 - **Required vs. Best-Effort CI Matrix Policy:** In [`.github/workflows/ci.yml`](.github/workflows/ci.yml) and [`.github/workflows/release.yml`](.github/workflows/release.yml), `ubuntu-latest` and `windows-latest` are required blocking gates; `macos-latest` runs in a decoupled, non-blocking/on-demand job (`macos-ci` / `build-macos-executable`) so GitHub macOS `arm64` runner capacity shortages (`steps: 0` cancellations) never block branch validation, `package-smoke`, or releases.
 
 ### Workflow Integration (EGM + Superpowers)
-1. **EGM Design & Goldfish Review:** Architectural plans must define [pyproject.toml](pyproject.toml) dependency groups and [src/](src/) module boundaries. Zero-context Goldfish reviewers must reject plans proposing `requirements.txt`, `setup.py`, or untyped interfaces.
-2. **Post-Approval Transition & Unimplemented Capabilities:** Immediately after EGM review + `smart-docs`, transition into Superpowers (`writing-plans`) without prompting the user to manually start a new session, checking [docs/adr/0009-wsjf-feature-prioritization-matrix.md](docs/adr/0009-wsjf-feature-prioritization-matrix.md) for unimplemented Capabilities to offer/confirm, and including a **Parallel Execution & Isolation Matrix** in the plan.
-3. **Superpowers Implementation Subagents:** Every TDD task (`writing-plans` / `subagent-driven-development`) must pass this verification gate before completion (plus strict **100% Gherkin BDD AST compliance** — zero standalone `def test_*` functions without `@scenario` — and ASCII-only CLI/script stdout for Windows `cp1252` parity):
+1. **Stage A GUI/UX Intake (`use-case-modeling` / `grill-with-docs`):** Pair Cockburn use cases and decision grilling with `ux-heuristics` and `ux-writing` to validate navigation clarity, cognitive load, just-in-time (JIT) prompts, empty/error states, and terminology.
+2. **Stage C EGM Design & Goldfish Review (`egm-brainstorm` / `egm-draft` / `egm-review`):** Architectural plans must define [pyproject.toml](pyproject.toml) dependency groups and [src/](src/) module boundaries. Zero-context Goldfish reviewers must reject plans proposing `requirements.txt`, `setup.py`, or untyped interfaces. When specifying GUI architecture or views, apply `ui-ux-pro-max` (Material Design / Flutter / accessibility checklists), `refactoring-ui`, `ux-writing`, `imperative-to-declarative-flet` (where component state patterns apply), and `flet-desktop-ui` ([.opencode/skills/flet-desktop-ui/SKILL.md](.opencode/skills/flet-desktop-ui/SKILL.md)).
+3. **Post-Approval Transition & Unimplemented Capabilities:** Immediately after EGM review + `smart-docs`, transition into Superpowers (`writing-plans`) without prompting the user to manually start a new session, checking [docs/adr/0009-wsjf-feature-prioritization-matrix.md](docs/adr/0009-wsjf-feature-prioritization-matrix.md) for unimplemented Capabilities to offer/confirm, and including a **Parallel Execution & Isolation Matrix** in the plan.
+4. **Stage D Superpowers Implementation Subagents (`writing-plans` / `subagent-driven-development`):** Every TDD task must pass this verification gate before completion (plus strict **100% Gherkin BDD AST compliance** — zero standalone `def test_*` functions without `@scenario` — and ASCII-only CLI/script stdout for Windows `cp1252` parity):
    - `uv run pytest`
    - `uv run ty check`
    - `uv run ruff check . && uv run ruff format --check .`
-   Subagents run on `agents.general.model` (`Flash`) without `model` overrides (escalate to `google/gemini-pro-latest` only after `>= 2–3` full fix-and-retest cycles fail on the same root cause); coordinators delegate fixes to fresh scoped subagents instead of editing `src/`/`tests/` directly.
-4. **Superpowers Code Quality Reviewer:** Load `modern-python` during the Stage 2 quality review to reject legacy Python idioms or unpinned dependencies.
+   GUI User Stories must additionally load `flet-desktop-ui` + `ux-heuristics` / `refactoring-ui` / `ux-writing` to enforce passive view boundaries, async/thread safety, scroll/progress invariants, and Playwright semantics. Subagents run on `agents.general.model` (`Flash`) without `model` overrides (escalate to `google/gemini-pro-latest` only after `>= 2–3` full fix-and-retest cycles fail on the same root cause); coordinators delegate fixes to fresh scoped subagents instead of editing `src/`/`tests/` directly.
+5. **Stage D Code Quality Reviewer (`code-review`):** Load `modern-python` during Stage 2 quality reviews to reject legacy Python idioms or unpinned dependencies, and load `flet-desktop-ui` + `ux-heuristics` / `refactoring-ui` / `ux-writing` for any GUI changes.
 
 ## Git Hygiene, Context Handoffs & Execution Modes
 

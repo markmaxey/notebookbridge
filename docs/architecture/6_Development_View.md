@@ -23,7 +23,10 @@ flowchart TD
 
     subgraph Services ["Core Services Layer (services/)"]
         CONSOLIDATION["services.consolidation & bundling"]
-        VALIDATION["services.validation & policy"]
+        SOURCE_LIB["services.source_library [Planned]<br/>(SourceLibraryService & CAS Blobs)"]
+        SYNC_LEDGER["services.sync_ledger [Planned]<br/>(SyncLedgerService & Bipartite Ledger)"]
+        SYNC_COORD["services.notebook_sync_coordinator [Planned]<br/>(NotebookSyncCoordinator)"]
+        VALIDATION["services.validation & policy (6-Probe Health)"]
         RESILIENCE["services.resilience, checkpoint & session_recovery"]
         SECURITY["services.ci_security_gate, cve_audit & ast_security"]
         AUDIO["services.audio_studio & audio_downloader (faster-whisper & passthrough)"]
@@ -45,21 +48,27 @@ flowchart TD
     end
 
     subgraph GUI ["Universal Cross-Platform GUI Layer (gui/)"]
-        UAPP["gui.universal_app (FLET_APP Default + Error/Status Bar)"]
-        GCFG["gui.config (AppConfigStore config.json)"]
-        GVIEWS["gui.views (UC-1..UC-3 + Settings and Tools)"]
-        GSTATE["gui.state (GuiWorkspaceState, UseCaseDestination + NotebookWorkspaceSession)"]
+        UAPP["gui.universal_app (5-Destination NavRail/NavBar)"]
+        THEME_MOD["gui.theme [Planned]<br/>(Material 3 SemanticPalette & Themes)"]
+        GCFG["gui.config (AppConfigStore config.json v2 & platformdirs)"]
+        GVIEWS["gui.views (Update Notebook, Compact, Merge, Settings & Tools)"]
+        SOURCE_LIB_VIEW["gui.views.source_library [Planned]<br/>(SourceLibraryView)"]
+        GSTATE["gui.state (GuiWorkspaceState, 5 Destinations & Session State)"]
         TARGETS["gui.targets (ObsidianTargetProvider, build_target_provider)"]
-        PCOORD["gui.pipeline (PipelineCoordinator + REMOTE_SERVER)"]
-        WORKSPACES["gui.workspaces (AudioStudio retired in Cap 32)"]
+        PCOORD["gui.pipeline (PipelineCoordinator Thread-Safe DTO Marshaling)"]
+        WORKSPACES["gui.workspaces<br/>(Scheduled for removal in Cap 35)"]
         WEBDASH["gui.web_dashboard (POST /api/v1/jobs/ingest)"]
-        HELP_LINKER["gui.help_linker (Multi-Doc Help Linker)"]
+        HELP_LINKER["gui.help_linker (Multi-Doc Help Linker & Local HTML Viewer)"]
     end
 
     subgraph PackagingPresets ["Packaging & Presets (packaging/ & presets/)"]
         SBOM["packaging.sbom (uv.lock Transitive SPDXSBOMGenerator)"]
         DIST["packaging.distribution & utils.packaging"]
-        PRESETS["presets.library, encrypted_vault & virality"]
+        PRESETS["presets.library<br/>(encrypted_vault & virality retired in Cap 34)"]
+    end
+
+    subgraph Testing ["Deterministic Test Corpus (tests/)"]
+        CORPUS_BUILDERS["tests.fixtures.corpus.builders [Planned]<br/>(Synthetic PDF, OCR, DOCX, XLSX, WAV)"]
     end
 
     subgraph Domain ["Pure Core Domain Layer (domain/) -- ZERO Third-Party Dependencies"]
@@ -75,11 +84,13 @@ flowchart TD
     Services --> Domain
     Adapters --> Domain
     Extractors --> Domain
+    GUI --> THEME_MOD
     GUI --> Services
     GUI --> Adapters
     GUI --> TARGETS
     TARGETS --> Domain
     PackagingPresets --> Domain
+    Testing -.-> Services
 ```
 
 ---
@@ -137,7 +148,7 @@ flowchart LR
 Dependencies are managed exclusively via `uv` (`uv add`, `uv sync --all-groups`, [uv.lock](../../uv.lock)):
 
 - **`[build-system]`:** `uv_build`
-- **`[project].dependencies`:** `beautifulsoup4`, `cryptography`, `fastapi`, `flet`, `flet-desktop` *(Cap 32.1)*, `flet-web`, `httpx`, `openpyxl`, `pdfplumber`, `pillow`, `playwright`, `pyinstaller`, `pysocks`, `pytesseract`, `python-docx`, `python-pptx`, `pyyaml`, `tenacity`, `trafilatura`, `uvicorn`, `websockets`
+- **`[project].dependencies`:** `beautifulsoup4`, `cryptography`, `fastapi`, `flet`, `flet-desktop` *(Cap 32.1)*, `flet-web`, `httpx`, `openpyxl`, `pdfplumber`, `pillow`, `platformdirs>=4.3.0` *(Cap 34.2)*, `playwright`, `pyinstaller`, `pysocks`, `pytesseract`, `python-docx`, `python-pptx`, `pyyaml`, `tenacity`, `trafilatura`, `uvicorn`, `websockets`
 - **`[project.optional-dependencies]`:** `stt = ["faster-whisper>=1.1.0"]` (lazy-imported via `importlib.import_module("faster_whisper")`)
 - **`[dependency-groups]`:** `dev` (`lint` + `test` + `audit`), `lint` (`ruff`, `ty`), `test` (`httpx2`, `pytest`, `pytest-bdd`, `pytest-cov`), `audit` (`bandit`, `pip-audit`)
 

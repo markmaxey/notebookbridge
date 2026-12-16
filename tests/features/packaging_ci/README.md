@@ -28,6 +28,7 @@ flowchart LR
     Dom --> F13["quickstart_docs_and_lloc_telemetry.feature"]
     Dom --> F14["standalone_flet_desktop_launch.feature"]
     Dom --> F15["use_case_docs_and_diagrams.feature"]
+    Dom --> F16["git_optimal_test_corpus.feature"]
 ```
 
 ## Feature & Step Binding Matrix
@@ -50,3 +51,4 @@ flowchart LR
 | [quickstart_docs_and_lloc_telemetry.feature](quickstart_docs_and_lloc_telemetry.feature) | 31.3 User-First README, GUI and CLI Quick Starts and LLOC Telemetry | 2 | Capability 31 (31.3) — Completed | [test_quickstart_docs_and_lloc_telemetry.py](../../step_defs/packaging_ci/test_quickstart_docs_and_lloc_telemetry.py) |
 | [standalone_flet_desktop_launch.feature](standalone_flet_desktop_launch.feature) | 32.1 Standalone flet-desktop Window Launch and GUI Audio Studio Removal | 5 | Capability 32 (32.1) — Implemented | [test_standalone_flet_desktop_launch.py](../../step_defs/packaging_ci/test_standalone_flet_desktop_launch.py) |
 | [use_case_docs_and_diagrams.feature](use_case_docs_and_diagrams.feature) | 32.5 High-Level README and Separate Diagrammed GUI and CLI Use-Case Guides | 2 | Capability 32 (32.5) — Implemented | [test_use_case_docs_and_diagrams.py](../../step_defs/packaging_ci/test_use_case_docs_and_diagrams.py) |
+| [git_optimal_test_corpus.feature](git_optimal_test_corpus.feature) | Git-Optimal Multi-Format Test Corpus | 1 | Capability 34 (34.5) — Planned | Planned |

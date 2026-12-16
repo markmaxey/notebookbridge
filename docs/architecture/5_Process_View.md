@@ -5,16 +5,16 @@ The Process View captures the dynamic runtime behavior of the [src/notebookbridg
 ## Table of Contents
 
 - [1. Document Ingestion & Synchronization State Transitions](#1-document-ingestion--synchronization-state-transitions)
-- [2. CLI Preflight Health & Session Authentication Process Flow](#2-cli-preflight-health--session-authentication-process-flow)
+- [2. CLI Preflight Health, Session Authentication & 6-Probe Health Check Flow](#2-cli-preflight-health-session-authentication--6-probe-health-check-flow)
 - [3. Document Consolidation & Composite Hashing Process Flow](#3-document-consolidation--composite-hashing-process-flow)
 - [4. Atomic State Repository Persistence Flow](#4-atomic-state-repository-persistence-flow)
 - [5. Resumable Session Checkpoint & Recovery Process Flow](#5-resumable-session-checkpoint--recovery-process-flow)
 - [6. Ethical Crawling Policy & Fault Tolerance Flow](#6-ethical-crawling-policy--fault-tolerance-flow)
-- [7. Event-Loop-Safe Flet GUI Execution, Global Error Sync & `REMOTE_SERVER` Dispatch (Cap 25 & 26)](#7-event-loop-safe-flet-gui-execution-global-error-sync--remote_server-dispatch-cap-25--26)
+- [7. Thread-Safe Background Execution, Pure I-O DTO Marshaling & UI Loop Updates (Cap 25, 26 & 35)](#7-thread-safe-background-execution-pure-i-o-dto-marshaling--ui-loop-updates-cap-25-26--35)
 - [8. Per-Session Flet Web Isolation & Spawn Parity (Capability 28)](#8-per-session-flet-web-isolation--spawn-parity-capability-28)
 - [9. Watchlist Conditional Change-Detection & Summarization Flow (Capability 27)](#9-watchlist-conditional-change-detection--summarization-flow-capability-27)
-- [10. Logical Idempotency, Version Replacement & Two-Phase Mutation Compaction (Cap 30 & 31)](#10-logical-idempotency-version-replacement--two-phase-mutation-compaction-cap-30--31)
-- [11. Standalone Desktop Launch, Minimal Config and Async UC-1 Scan](#11-standalone-desktop-launch-minimal-config-and-async-uc-1-scan)
+- [10. Two-Phase Selective Pruning, Quota Preflight & Crash Reconciliation (Cap 30, 31 & 33)](#10-two-phase-selective-pruning-quota-preflight--crash-reconciliation-cap-30-31--33)
+- [11. Standalone Desktop Launch, Zero-Blocker Defaults and 5-Destination Shell (Cap 32–35)](#11-standalone-desktop-launch-zero-blocker-defaults-and-5-destination-shell-cap-3235)
 
 ## 1. Document Ingestion & Synchronization State Transitions
 
@@ -59,33 +59,38 @@ stateDiagram-v2
 
 ---
 
-## 2. CLI Preflight Health & Session Authentication Process Flow
+## 2. CLI Preflight Health, Session Authentication & 6-Probe Health Check Flow
 
-When the operator runs `notebookbridge test-health` or `notebookbridge auth`, the CLI validates environment readiness and [Google NotebookLM](https://notebooklm.google.com) persistent Chromium cookies.
+When running health checks or authentication, `PreflightValidator` executes synchronous pure-I/O probes verifying disk space, writable paths, Chromium session cookies, optional [Tesseract](https://github.com/tesseract-ocr/tesseract) OCR, and network reachability.
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor CLIUser as CLI User
-    participant CLI as notebookbridge CLI
+    actor User as CLI / GUI User
+    participant CLI as notebookbridge CLI / GUI
     participant Val as PreflightValidator
     participant PW as PlaywrightNotebookLMGateway
-    participant System as System Chromium Profile
+    participant System as Local System & Chromium Profile
 
-    CLIUser->>CLI: notebookbridge test-health --path . --min-disk-gb 1.0
-    CLI->>Val: check_environment_health(path=".", min_disk_gb=1.0)
-    Val->>System: shutil.disk_usage(resolved_path)
-    System-->>Val: Usage(free, total, used)
-    Val-->>CLI: ValidationResult(is_valid=True/False)
-    CLI-->>CLIUser: Exit code 0 or 1
-
-    CLIUser->>CLI: notebookbridge auth --user-data-dir ~/.config/notebooklm/playwright
-    CLI->>PW: authenticate(timeout_ms=120000)
-    PW->>System: Open interactive Chromium context & wait for session
-    System-->>PW: Saved cookies in user_data_dir
-    PW->>PW: close()
-    PW-->>CLI: True
-    CLI-->>CLIUser: Authentication verified (Exit code 0)
+    alt 6-Probe Health Check
+        User->>CLI: notebookbridge health / Click Run Health Check
+        CLI->>Val: run_health_check() [Synchronous pure I/O]
+        Val->>System: Probe 1 Disk space (<= 500ms)
+        Val->>System: Probe 2 Writable storage paths (workspace/state/downloads)
+        Val->>System: Probe 3 Playwright Chromium profile installation
+        Val->>System: Probe 4 Session cookie health (<= 1.0s)
+        Val->>System: Probe 5 Tesseract OCR subprocess guard (WARN if absent)
+        Val->>System: Probe 6 Network reachability (notebooklm.google.com)
+        Val-->>CLI: SystemHealthReport(probes, overall_status, fix_hints)
+    else Persistent Authentication
+        User->>CLI: notebookbridge auth
+        CLI->>PW: authenticate(timeout_ms=120000)
+        PW->>System: Open interactive Chromium context & persist session
+        System-->>PW: Saved cookies in user_data_dir
+        PW->>PW: close()
+        PW-->>CLI: True
+        CLI-->>User: Authentication verified (Exit code 0)
+    end
 ```
 
 ---
@@ -226,31 +231,39 @@ sequenceDiagram
 
 ---
 
-## 7. Event-Loop-Safe Flet GUI Execution, Global Error Sync & `REMOTE_SERVER` Dispatch (Cap 25 & 26)
+## 7. Thread-Safe Background Execution, Pure I-O DTO Marshaling & UI Loop Updates (Cap 25, 26 & 35)
 
-Because `DynamicWebScraper` and `PlaywrightNotebookLMGateway` use `sync_playwright()` while [Flet](https://flet.dev) runs an active `asyncio` event loop, `PipelineCoordinator` offloads blocking actions to worker threads, bridges `HardenedEventHub` events to `WebDashboard`, and syncs `_error_banner_container` across all 6 workspaces.
+Under Capability 35, `PipelineCoordinator.run_background_task` dispatches worker functions into `asyncio.to_thread` performing pure I/O and returning plain DTOs without touching [Flet](https://flet.dev) controls. Completion callbacks execute on the UI loop and guard control updates with `getattr(ctrl, "page", None) is not None`.
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor User as Flet Desktop/Web User
-    participant WS as Workspace Control Callback
-    participant App as NotebookBridgeUniversalApp
+    actor User as Desktop GUI User
+    participant View as Flet View Controller
     participant Coord as PipelineCoordinator
-    participant Hub as HardenedEventHub
-    participant Web as WebDashboard ASGI Server
+    participant Worker as Background Worker Thread
+    participant State as GuiWorkspaceState
+    participant UI as Flet UI Controls
 
-    User->>WS: Click Action (Crawl / Prune / Sync / Studio)
-    WS->>Coord: run_background_task(fn)
-    alt Active Flet Event Loop (LOCAL_ENGINE)
-        Coord->>Hub: publish_sync(PipelineEvent)
-        Hub->>Web: loop.call_soon_threadsafe(queue.put_nowait, event)
-        Coord-->>WS: Complete or call BaseWorkspace.record_error()
-        WS->>App: _sync_error_banner()
-    else REMOTE_SERVER Mode
-        Coord->>Web: HTTP POST /api/v1/jobs/ingest
-        Web-->>Coord: JSON result or HTTP 400 error
-        Coord-->>App: Update ProgressBar / Global Error Banner
+    User->>View: Click Action (Scan / Export / Compact / Merge)
+    View->>View: Set in-flight busy lock & disable trigger button
+    View->>Coord: run_background_task(pure_io_fn, on_complete, on_error)
+    Coord->>Worker: Dispatch pure_io_fn() [Zero ft.Control touches]
+    Worker->>Worker: Execute I/O, parsing, or network calls
+    Worker-->>Coord: Return plain ResultDTO (or raise Exception)
+    alt Worker Succeeds
+        Coord->>Coord: Marshal to UI event loop
+        Coord->>View: on_complete(result_dto)
+        View->>State: Update workspace state
+        opt Control is still mounted
+            View->>UI: Check getattr(ctrl, page, None) is not None
+            UI->>UI: Update progress bar (0.0) & enable buttons
+            UI->>UI: ctrl.update()
+        end
+    else Worker Raises Exception
+        Coord->>Coord: Marshal to UI event loop
+        Coord->>View: on_error(exc)
+        View->>UI: Render FriendlyErrorTranslator card & reset progress
     end
 ```
 
@@ -271,13 +284,13 @@ sequenceDiagram
 
     ClientA->>FletWeb: WebSocket Connect
     FletWeb->>AppA: Instantiate NotebookBridgeUniversalApp & main(page_a)
-    ClientA->>AppA: Navigate workspaces & mutate state
+    ClientA->>AppA: Navigate views & mutate state
     ClientA->>FletWeb: Disconnect
     FletWeb->>AppA: page_a.on_disconnect invokes _shutdown_session()
 
     ClientB->>FletWeb: WebSocket Connect
     FletWeb->>AppB: Instantiate fresh NotebookBridgeUniversalApp & main(page_b)
-    AppB-->>ClientB: Starts cleanly on Setup & Presets with active Coordinator
+    AppB-->>ClientB: Starts cleanly on Update Notebook with active Coordinator
 ```
 
 ---
@@ -313,68 +326,62 @@ sequenceDiagram
 
 ---
 
-## 10. Logical Idempotency, Version Replacement & Two-Phase Mutation Compaction (Cap 30 & 31)
+## 10. Two-Phase Selective Pruning, Quota Preflight & Crash Reconciliation (Cap 30, 31 & 33)
 
-When any source is added, version-upgraded, or deleted, `DeduplicationService` computes `Logical Content Hash` values and `DocumentVersionInfo` (strictly skipping annual/quarterly reports), and `SingleNotebookCompactionEngine` executes a pre-mutation backup followed by two-phase upload-then-prune across under-capacity bundles.
+Under Capability 33, selective remote pruning executes a safe two-phase upload-before-delete cycle. If interrupted, `reconcile_pending_deletes()` guarantees crash reconciliation by completing Phase 2 deletions and running CAS vacuuming.
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor Operator as GUI / CLI Operator
-    participant Dedup as DeduplicationService
-    participant Compact as SingleNotebookCompactionEngine
-    participant Target as TargetProvider
-    participant Repo as AtomicJsonStateRepository
+    participant Coord as NotebookSyncCoordinator [Planned]
+    participant Ledger as SyncLedgerService [Planned]
+    participant Target as NotebookLMTargetProvider
+    participant Lib as SourceLibraryService [Planned]
 
-    Operator->>Dedup: classify_source_change(doc, state)
-    alt Whitespace/CRLF-only edit matching logical_hash
-        Dedup-->>Operator: UNCHANGED (skip upload)
-    else Annual/Quarterly periodic report
-        Dedup-->>Operator: NEW or MODIFIED (preserve all periods)
-    else Non-periodic newer version or mutation
-        Dedup-->>Operator: VERSION_UPGRADE / ADD / DELETE
-        Operator->>Compact: apply_source_mutations(notebook, mutations)
-        Compact->>Compact: create_local_backup() & bin-pack under-capacity bundles
-        Compact->>Target: Phase 1 upload_document(bundle) -> remote_source_id
-        alt All Phase 1 uploads succeed
-            Compact->>Target: Phase 2 delete_source(notebook_id, obsolete_id)
-            Compact->>Repo: save(state with logical_hash, url, remote_source_id)
-        else Any Phase 1 upload fails
-            Compact-->>Operator: Abort safely (existing remote bundles untouched)
+    opt Startup or CLI Reconcile Check
+        Coord->>Ledger: reconcile_pending_deletes()
+        loop For each bundle with pending_delete=True
+            Coord->>Target: delete_source(old_remote_id) [404 treated as clean]
+            Coord->>Ledger: clear_pending_delete(bundle_id)
+            Coord->>Lib: vacuum(active_ledger)
         end
     end
+
+    Operator->>Coord: remove_sources_from_notebook(slug, target_source_ids)
+    Coord->>Ledger: find_affected_bundles(slug, target_source_ids)
+    Coord->>Lib: resolve_surviving_siblings(bundle)
+    Coord->>Target: Preflight quota check (< 50 sources)
+    Coord->>Target: Phase 1 upload_source(replacement_bundle) yields new_remote_id
+    Coord->>Ledger: mark_pending_delete(old_bundle_id, new_remote_id)
+    Ledger->>Ledger: Persist sync_ledger.json & audit.jsonl
+    Coord->>Target: Phase 2 delete_source(old_remote_id)
+    Coord->>Ledger: commit_bundle_replacement(old_bundle_id, replacement_bundle)
+    Coord->>Lib: vacuum(active_ledger)
+    Coord-->>Operator: Selective pruning completed safely
 ```
 
 ---
 
-## 11. Standalone Desktop Launch, Minimal Config and Async UC-1 Scan
+## 11. Standalone Desktop Launch, Zero-Blocker Defaults and 5-Destination Shell (Cap 32–35)
 
-Under Capability 32, launching `notebookbridge-gui` mounts `ft.AppView.FLET_APP` via `flet-desktop` (falling back to `--web` only on headless/WSL or explicit `--web` flag; CI probes native window startup with `--desktop-smoke-timeout`), routes first-run users with incomplete `config.json` to `ST-1`, and offloads folder/bookmark scans through `PipelineCoordinator.run_background_task` into isolated `NotebookWorkspaceSession` storage.
+Under Capabilities 32–35, launching `notebookbridge-gui` resolves storage paths via `platformdirs` (detecting legacy `~/.notebookbridge/` profiles first), auto-initializes folders without setup screens, lands immediately on `Update Notebook`, and renders the 5-destination Material 3 shell.
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor User as Desktop User / CI Runner
     participant CLI as notebookbridge gui
-    participant App as NotebookBridgeUniversalApp
     participant Cfg as AppConfigStore
-    participant Coord as PipelineCoordinator
-    participant Session as NotebookWorkspaceSession
+    participant App as NotebookBridgeUniversalApp
+    participant Shell as Material 3 Shell
 
     User->>CLI: Launch notebookbridge-gui
-    alt Display active and flet_desktop installed
-        CLI->>App: run_universal_app(view=FLET_APP)
-    else Headless / WSL or --web
-        CLI->>App: run_universal_app(view=WEB_BROWSER)
-    end
-    App->>Cfg: load_config()
-    alt Incomplete config.json
-        App-->>User: Open ST-1 Setup and Preferences (No Email Gate)
-    else Completed config.json
-        App-->>User: Open UC-1 Import, Process and Export
-    end
-    User->>App: Select folder or bookmark export in Step 1
-    App->>Coord: run_background_task(load_candidate_sources_or_bookmarks)
-    Coord-->>Session: Isolate staged sources in sessions[notebook_slug]
-    Session-->>App: Update Unified Bottom Status and Activity Bar
+    CLI->>Cfg: load_config()
+    Cfg->>Cfg: Resolve platformdirs (user_data_dir & user_downloads_dir)
+    Cfg->>Cfg: Detect legacy ~/.notebookbridge/ if present
+    Cfg->>Cfg: Auto-create writable workspace/, state/, downloads/
+    CLI->>App: run_universal_app(view=FLET_APP)
+    App->>Shell: Mount 5-destination NavigationRail / NavigationBar
+    Shell-->>User: Land directly on Update Notebook (Zero setup blocker)
 ```

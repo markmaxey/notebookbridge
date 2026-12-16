@@ -31,15 +31,25 @@ An atomic, vertical slice of implementation work toward a **Feature**, verified 
 
 #### Notebook (Aggregate Root)
 
-A target topic collection in NotebookLM (e.g., `Bible`, `Kingdom Investing`, `Me`). Manages a set of Consolidated Sources and enforces capacity boundaries.
+A target topic collection in [Google NotebookLM](https://notebooklm.google.com) (e.g., `Bible`, `Kingdom Investing`, `Me`). Manages a set of **Compacted Bundle**s packed from the **Source Library**, tracked in the **Sync Mapping Ledger**, and bounded by NotebookLM source-count (50) and size limits.
 
 #### Source Document (Entity)
 
-An individual item extracted from an external provider (e.g., a web article, an email message, an iPhone text thread, or a chapter of the Bible). Identified by a unique `SourceID` (typically derived from origin URI or unique identifier).
+An individual uncompacted item extracted from an external provider (e.g., local file/folder, web article, email message, media transcript) stored in the **Source Library** as normalized Markdown with YAML metadata (`original_timestamp`, `processed_timestamp`, `original_source_location`, `original_content_type`, `author`, `tags`, `word_count`). Identified by a unique `SourceID`.
 
-#### Consolidated Source (Entity / Aggregate)
+#### Source Library (Aggregate / Catalog)
 
-A bundled Markdown file comprising multiple `Source Document`s packaged together to stay within NotebookLM's source size limit (e.g. max ~500,000 words or 200MB limit). Identified by a `ConsolidatedSourceID` and tracked via a content `ContentHash`.
+The shared, uncompacted local repository of **Source Document**s organized by folder/file with queryable metadata, allowing users to filter/sort subsets and populate, update, or prune multiple **Notebook**s independently.
+_Avoid_: `Per-Notebook Blob Store`
+
+#### Compacted Bundle (Entity / Target-Side Package)
+
+A target-side bundled Markdown package combining one or more **Source Document**s specifically at export/sync time to respect a destination **Notebook**'s source-count (50) and size (~500,000 words / 200MB) limits, cached per notebook and tracked via a composite **Content Hash**. Replaces direct pre-compaction of local disk archives (also represented by `ConsolidatedSource`).
+_Avoid_: `Local Compacted Blob`
+
+#### Sync Mapping Ledger (Aggregate / State Store)
+
+The bipartite many-to-many provenance record (`local_source_path + ContentHash <-> target_notebook + remote_source_id / Compacted Bundle`) linking uncompacted local **Source Document**s to remote **Notebook** sources so shared sources can be added across multiple notebooks, removed selectively (re-packing affected bundles), or safely unlinked on local deletion.
 
 #### Content Hash (Value Object)
 
@@ -78,9 +88,9 @@ A content analysis component that groups extracted documents into thematic sub-b
 
 An event-driven relay adapter sending update events, status notifications, and payload hashes to external webhook targets ([Obsidian](https://obsidian.md), Notion, GitHub) upon source consolidation.
 
-#### Encrypted Team Vault & RBAC Engine (Infrastructure Adapter)
+#### Encrypted Team Vault & RBAC Engine (Deprecated / Retired from GUI)
 
-A client-side cryptographic packaging and role-based access control engine for exported preset bundles and shared team workspace configurations.
+A legacy Capability 12 cryptographic preset-sharing and role-based access control adapter ([encrypted_vault.py](src/notebookbridge/presets/encrypted_vault.py)); retired from the desktop GUI surface in favor of single-user local storage.
 
 #### Content Pruning Engine (Domain Service)
 
@@ -108,11 +118,12 @@ The persisted minimal domain state (stored in `state.json`) recording only the e
 
 #### Configuration Profile (Value Object / Aggregate)
 
-An externalized configuration file (`config.json`) storing default storage paths, default export target, optional `Profile Name` (blank by default or anonymous local profile, with no mandatory email upfront), and persisted setup completion state.
+An externalized configuration file (`config.json`) auto-initialized with OS-standard storage directories via `platformdirs` (`workspace`, `state`, `downloads`), optional `Profile Name` and email, and optional overrides editable under **Settings & Tools**.
 
 #### Just-In-Time (JIT) Setup (UX Policy)
 
-A configuration pattern where first-run onboarding collects only universal workspace settings (storage folders, optional profile name, default export target), deferring specialized credentials or folders (remote login/API key, Obsidian vault path, cloud backup directory, IMAP email settings) until the user invokes a **Primary Use Case** that requires them.
+A zero-blocker configuration pattern where the application starts with auto-initialized OS storage defaults and prompts **only** for the specific missing credential, email, target location, or destination creation input at the exact moment a workflow action requires it.
+_Avoid_: `Upfront Mandatory Setup Gate`, `Default Export Target`
 
 #### Dynamic Web Scraper (Infrastructure Adapter)
 
@@ -164,8 +175,8 @@ A curated collection of zero-PII pipeline templates (*Bible Study Vault*, *Gmail
 
 #### One-Click Bug Reporter (GUI Component / Diagnostic)
 
-A GUI menu action and CLI command (`notebookbridge bug-report`) that scrubs PII from diagnostics logs and pre-fills GitHub issue submission forms automatically.
-_Avoid_: `notebooklm bug-report`
+A GUI action (`Create a GitHub Bug Report`) and CLI command (`notebookbridge bug-report`) that automatically builds a PII-scrubbed `diagnostics.zip`, copies the sanitized report to the clipboard, opens the pre-filled GitHub issue URL in the browser, and reveals the archive in the OS file manager (requiring zero `gh` CLI dependency, with `gh` offered only as an optional secondary shortcut if authenticated).
+_Avoid_: `notebooklm bug-report`, `Standalone Diagnostic Archive Button`
 
 #### Source Inspector Dashboard (GUI Component)
 
@@ -311,16 +322,31 @@ _Avoid_: `CustomTkinter Desktop App`, `desktop_app.py`, `Legacy Desktop GUI`
 
 #### Universal Cross-Device GUI Application (GUI Component / UX)
 
-The single canonical [Flet](https://flet.dev)-powered desktop GUI ([universal_app.py](src/notebookbridge/gui/universal_app.py)) launching by default as a standalone native desktop window via `flet-desktop` (`--web` fallback for headless/CI environments). Organizes end-user functionality in a persistent sidebar around three **Primary Use Cases** (**Import, Process & Export** [3-step pipeline], **Compact a Notebook**, **Merge Notebooks**), separates internal operations into a single **Settings & Tools Menu** (**Setup & Preferences**, **Activity Log & Metrics**, **Diagnostics & Bug Report**), and excludes `Audio Studio` proxying.
-_Avoid_: `CustomTkinter Desktop App`, `desktop_app.py`, `6-workspace technical tabs`, `Audio Studio`
+The single canonical [Flet](https://flet.dev)-powered desktop GUI ([universal_app.py](src/notebookbridge/gui/universal_app.py)) launching by default as a standalone native desktop window via `flet-desktop` (`--web` fallback for headless/CI environments) with vertical scrolling on the main content pane and Material 3 **Theme Mode** parity (`System`, `Light`, `Dark`). Organizes user workflows around five primary navigation destinations — **Update Notebook** (3-step pipeline), **Source Library**, **Compact a Notebook**, **Merge Notebooks**, and **Settings & Tools** — and excludes `Quick Ingest`, `Team Vault`, `UC-*` / `ST-*` labels, and `Audio Studio`.
+_Avoid_: `CustomTkinter Desktop App`, `desktop_app.py`, `6-workspace technical tabs`, `Audio Studio`, `Quick Ingest`, `UC-1`, `UC-2`, `UC-3`, `ST-1`, `ST-2`, `ST-3`
 
-#### Primary Use Case (GUI / CLI Navigation Unit)
+#### Primary Workflow (GUI / CLI Navigation Unit)
 
-A top-level, user-goal workflow exposed directly in the main GUI sidebar and mirrored by CLI commands (`Import, Process & Export`, `Compact a Notebook`, `Merge Notebooks`), excluding internal setup, metrics, diagnostics, or bug-reporting tasks.
+A top-level, user-goal destination exposed directly in the main GUI navigation rail and mobile bar (**Update Notebook**, **Source Library**, **Compact a Notebook**, **Merge Notebooks**, **Settings & Tools**) without internal `"Use Case"` or `"UC-*"` labels.
+_Avoid_: `Primary Use Case`, `UC-1`, `UC-2`, `UC-3`, `Import, Process & Export`
 
-#### Settings & Tools Menu (GUI Navigation Unit)
+#### Settings & Tools (GUI Navigation Unit)
 
-A single secondary utility menu separating internal application management (**Setup & Preferences**, **Activity Log & Metrics**, **Diagnostics & Bug Report**) from **Primary Use Cases**, while still prompting **Setup & Preferences** automatically inside the single GUI on first launch if global setup is incomplete.
+The fifth primary GUI destination consolidating optional **Preferences**, **Activity Log & Metrics**, **System Health Check**, and **Create a GitHub Bug Report** with active-tab orientation, never blocking application use on startup.
+_Avoid_: `ST-1`, `ST-2`, `ST-3`, `Hidden Settings Popup Menu`
+
+#### Theme Mode (Value Object / UX Preference)
+
+The user-selectable Material 3 visual appearance setting (`system`, `light`, or `dark`, defaulting to `system`) persisted in `config.json` and applied live across all semantic theme tokens without restarting the application.
+
+#### JIT Destination Creation (UX / Target Provider Pattern)
+
+An inline export-time action (`+ Create New...`) enabling users to provision a missing target destination ([Google NotebookLM](https://notebooklm.google.com) notebook, local folder, [Obsidian](https://obsidian.md) vault, [AnythingLLM](https://anythingllm.com) workspace, or connected cloud storage folder) directly inside the workflow that requires it.
+
+#### System Health Check (Domain Service / Diagnostics)
+
+An expanded preflight diagnostic check (`PreflightValidator`) verifying free disk space, writable storage directories, [Playwright](https://playwright.dev)/Chromium readiness, NotebookLM session validity, [Tesseract](https://github.com/tesseract-ocr/tesseract) OCR availability, and network connectivity with per-check actionable feedback.
+_Avoid_: `Disk-Only Preflight`
 
 #### Web Monitoring Dashboard (GUI Component / Remote Server)
 

@@ -29,6 +29,8 @@ flowchart LR
     Dom --> F14["web_sockets_event_stream.feature"]
     Dom --> F15["webhook_relay.feature"]
     Dom --> F16["os_scheduled_background_sync.feature"]
+    Dom --> F17["consolidated_health_and_bug_report.feature"]
+    Dom --> F18["gui_async_and_service_boundaries.feature"]
 ```
 
 ## Feature & Step Binding Matrix
@@ -52,3 +54,5 @@ flowchart LR
 | [web_dashboard.feature](web_dashboard.feature) | [FastAPI](https://fastapi.tiangolo.com) Web Dashboard & Event Hub Service | 9 | Capability 5 (5.1), Capability 5 (5.1) | [test_web_dashboard.py](../../step_defs/monitoring_diagnostics/test_web_dashboard.py) |
 | [web_sockets_event_stream.feature](web_sockets_event_stream.feature) | WebSockets Event Stream Hub | 3 | Capability 5 (5.2), Capability 5 (5.2) | [test_web_sockets_event_stream.py](../../step_defs/monitoring_diagnostics/test_web_sockets_event_stream.py) |
 | [webhook_relay.feature](webhook_relay.feature) | Multi-Target Webhook Relay Hub | 13 | Capability 12 (12.3), Capability 12 (12.3) | [test_webhook_relay.py](../../step_defs/monitoring_diagnostics/test_webhook_relay.py) |
+| [consolidated_health_and_bug_report.feature](consolidated_health_and_bug_report.feature) | System Health Check and Non-gh GitHub Bug Reporting | 2 | Capability 34 (34.3) — Planned | Planned |
+| [gui_async_and_service_boundaries.feature](gui_async_and_service_boundaries.feature) | Thread-Safe Targeted Updates, Busy States, and Thin View Services | 2 | Capability 35 (35.3) — Planned | Planned |
