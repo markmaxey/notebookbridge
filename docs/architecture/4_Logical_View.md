@@ -6,7 +6,7 @@ The Logical View describes the object-oriented and functional structure of the [
 
 - [1. Domain Class & Entity Model](#1-domain-class--entity-model)
 - [2. Service, Adapter, Packaging & GUI Model](#2-service-adapter-packaging--gui-model)
-  - [2.1 Capability 32 Planned Desktop & Isolation Contracts (`[Planned]`)](#21-capability-32-planned-desktop--isolation-contracts-planned)
+  - [2.1 Capability 32 Planned Desktop & Isolation Contracts](#21-capability-32-planned-desktop--isolation-contracts)
 - [3. State Entity Relationship (ER) Model](#3-state-entity-relationship-er-model)
 - [4. Exception Hierarchy](#4-exception-hierarchy)
 - [5. Architectural Component Summary](#5-architectural-component-summary)
@@ -244,7 +244,7 @@ classDiagram
     NotebookBridgeUniversalApp ..> PlaywrightNotebookLMGateway : default_wired
 ```
 
-### 2.1 Capability 32 Planned Desktop & Isolation Contracts (`[Planned]`)
+### 2.1 Capability 32 Planned Desktop & Isolation Contracts
 
 To support standalone `flet-desktop` execution, minimal `config.json` onboarding, and strict per-notebook disk/state isolation without breaking existing services or callers, `[Planned - Cap 32]` introduces the contracts below:
 

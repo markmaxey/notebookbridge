@@ -240,9 +240,21 @@ def when_select_review_warning_and_run_merge(merge_context: dict[str, Any]) -> N
     arch_id = provider.id_map["Project Architecture"]
     res_id = provider.id_map["Research Papers"]
 
+    # Exercise guard branches (< 2 selections, empty destination name, toggle None)
     view.select_source_notebook(arch_id, selected=True)
+    assert view.is_selection_valid is False
+    assert view.run_merge() is None
+
     view.select_source_notebook(res_id, selected=True)
     assert view.is_selection_valid is True
+    view.select_source_notebook(res_id, selected=None)
+    assert view.is_selection_valid is False
+    view.select_source_notebook(res_id, selected=None)
+    assert view.is_selection_valid is True
+
+    view._dest_name_field.value = ""  # noqa: SLF001
+    view.destination_notebook_name = ""
+    assert view.run_merge() is None
 
     warnings = view.refresh_unextractable_warnings()
     assert len(warnings) >= 1
@@ -254,7 +266,7 @@ def when_select_review_warning_and_run_merge(merge_context: dict[str, Any]) -> N
     is_valid, _ = view.check_destination_collision()
     assert is_valid is True
 
-    result = view.execute_merge()
+    result = view.merge_selected_notebooks(dest_name, allow_overwrite=False)
     assert result is not None
     assert result.status == "success"
 
@@ -360,6 +372,13 @@ def given_sources_and_existing_destination(merge_context: dict[str, Any]) -> Non
     assert view._collision_banner.visible is True  # noqa: SLF001
     assert suggested != dest_name
 
+    # Exercise refresh_notebooks & suggested name fallback before testing overwrite
+    refreshed = view.refresh_notebooks()
+    assert refreshed
+    view.apply_suggested_destination_name()
+    assert view.destination_notebook_name == suggested
+    view.set_destination_name(dest_name)
+
     merge_context["provider"] = provider
     merge_context["view"] = view
     merge_context["dest_name"] = dest_name
@@ -375,8 +394,9 @@ def when_run_merge_with_overwrite_confirmation(merge_context: dict[str, Any]) ->
     assert blocked_result is None
     assert "Destination collision" in view.status_message
 
-    # Confirm overwrite prompt
-    view.set_allow_overwrite(True)
+    # Confirm overwrite prompt via UI event handler
+    view._allow_overwrite_checkbox.value = True  # noqa: SLF001
+    view._on_allow_overwrite_changed()  # noqa: SLF001
     is_valid, _ = view.check_destination_collision()
     assert is_valid is True
     assert view._collision_banner.visible is False  # noqa: SLF001
@@ -496,12 +516,23 @@ def when_run_merge_with_all_export_targets(merge_context: dict[str, Any]) -> Non
     """Enable target backend, Obsidian vault, and Cloud backup exports, then run Merge."""
     view: MergeNotebooksView = merge_context["view"]
     dest_name = "Unified Multiplatform Guidelines"
-    view.set_destination_name(dest_name)
+    view._dest_name_field.value = dest_name  # noqa: SLF001
+    view._on_dest_name_changed()  # noqa: SLF001
 
+    view._target_export_checkbox.value = True  # noqa: SLF001
+    view._on_export_target_changed()  # noqa: SLF001
+    view._obsidian_export_checkbox.value = True  # noqa: SLF001
+    view._on_export_obsidian_changed()  # noqa: SLF001
+    view._backup_export_checkbox.value = True  # noqa: SLF001
+    view._on_export_backup_changed()  # noqa: SLF001
+    view._on_checkbox_toggle(None, next(iter(view.selected_source_ids)))  # noqa: SLF001
+    for nb_id in list(merge_context["provider"].id_map.values()):
+        view.select_source_notebook(nb_id, selected=True)
+
+    # Exercise setter helpers cleanly
     view.set_export_target(True)
     view.set_export_obsidian(True)
     view.set_export_cloud_backup(True)
-
     assert view.export_target_enabled is True
     assert view.export_obsidian_enabled is True
     assert view.export_cloud_backup_enabled is True
@@ -570,3 +601,25 @@ def then_deduplicated_and_exported_to_all_targets(
 
     for cf in cloud_files:
         assert len(cf.read_text(encoding="utf-8")) > 0
+
+    # 5. Exercise register_notebook_sources & session fallback resolution
+    probe_view = MergeNotebooksView(merge_context["app"])
+    probe_view.register_notebook_sources(
+        "Custom Dict Notebook",
+        [{"id": "c1", "title": "Custom 1", "content": "Custom content."}],
+        unextractable=["Audio Item"],
+    )
+    probe_group = probe_view._resolve_single_title_group("Custom Dict Notebook", None)  # noqa: SLF001
+    assert len(probe_group["documents"]) == 1
+    assert probe_group["skipped_unextractable"] == ["Audio Item"]
+
+    session_slug = "session_only_nb"
+    session_obj = probe_view.state.switch_notebook("Session Only NB")
+    session_obj.extracted_documents = [
+        SourceDocument(id="s1", title="SessDoc", content="Session doc content.")
+    ]
+    session_obj.candidate_sources = [{"id": "u1", "title": "Unext", "extractable": "false"}]
+    assert session_slug in probe_view.state.sessions
+    sess_group = probe_view._resolve_single_title_group("Session Only NB", None)  # noqa: SLF001
+    assert len(sess_group["documents"]) == 1
+    assert sess_group["skipped_unextractable"] == ["Unext"]

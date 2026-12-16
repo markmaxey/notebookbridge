@@ -342,20 +342,33 @@ def when_run_compaction_replace_inplace(context: dict[str, Any]) -> None:
     """Review preview, confirm in-place replacement, enable extra exports, and execute."""
     view: CompactNotebookView = context["view"]
 
-    preview_result = view.preview_compaction()
+    view._on_refresh_clicked()  # noqa: SLF001
+    view.notebook_dropdown.value = context.get("notebook_name", view.get_selected_notebook_name())
+    view._on_notebook_dropdown_changed()  # noqa: SLF001
+    view._on_notebook_field_changed()  # noqa: SLF001
+    view.dry_run_checkbox.value = True
+    view._on_dry_run_changed()  # noqa: SLF001
+
+    view._on_preview_clicked()  # noqa: SLF001
+    preview_result = view.last_compaction_result
+    assert preview_result is not None
     assert preview_result.changes_needed is True
     assert preview_result.word_count_savings > 0
 
     view.target_mode_radio.value = CompactionTargetMode.REPLACE_IN_PLACE.value
-    view.target_mode = CompactionTargetMode.REPLACE_IN_PLACE
+    view._on_target_mode_radio_changed()  # noqa: SLF001
     view.confirm_replace_checkbox.value = True
+    view._on_confirm_replace_changed()  # noqa: SLF001
 
     view.keep_local_backup_checkbox.value = True
     view.export_obsidian_checkbox.value = True
+    view._on_export_obsidian_changed()  # noqa: SLF001
     view.obsidian_vault_field.value = str(context["tmp_path"] / "obsidian_vault")
     view.cloud_storage_backup_checkbox.value = True
 
-    result = view.execute_compaction(confirm_replace=True)
+    view._on_execute_clicked()  # noqa: SLF001
+    result = view.last_compaction_result
+    assert result is not None
     context["compaction_result"] = result
 
 
@@ -498,6 +511,31 @@ def when_choose_create_new_and_execute(context: dict[str, Any]) -> None:
     result = view.execute_compaction()
     context["compaction_result"] = result
 
+    # Also verify provider list_sources & candidate_sources fallback resolution paths
+    list_only_provider = FakeTargetProvider()
+    list_only_provider.raw_sources[notebook_name] = [
+        {"id": doc.id, "title": doc.title, "content": doc.content, "extractable": "true"}
+        for doc in context["extractable_docs"]
+    ] + [
+        {"id": f"unext_{idx}", "title": title, "content": "", "extractable": "false"}
+        for idx, title in enumerate(context["unextractable_items"])
+    ]
+    probe_view = CompactNotebookView(app=context["app"], target_provider=list_only_provider)
+    list_docs, list_unext = probe_view.resolve_notebook_sources(notebook_name)
+    assert len(list_docs) == len(context["extractable_docs"])
+    assert len(list_unext) == len(context["unextractable_items"])
+
+    probe_view.target_provider = None
+    probe_view.app.workspace_state.extracted_documents = []
+    cand_file = context["tmp_path"] / "cand_note.txt"
+    cand_file.write_text("Candidate document content for compaction fallback.", encoding="utf-8")
+    probe_view.app.workspace_state.candidate_sources = [
+        {"id": "cand_1", "title": "Cand 1", "path_or_url": str(cand_file), "selected": True}
+    ]
+    cand_docs, _ = probe_view.resolve_notebook_sources("Unregistered Candidate Notebook")
+    assert len(cand_docs) == 1
+    assert "Candidate document content" in cand_docs[0].content
+
 
 @then(
     "pruned and re-packed bundles are written on disk and uploaded to the new NotebookLM notebook "
@@ -581,6 +619,13 @@ def when_run_compaction_without_force_prune(context: dict[str, Any]) -> None:
     """Attempt compaction without force prune confirmation and catch the guardrail error."""
     view: CompactNotebookView = context["view"]
     view.force_prune_checkbox.value = False
+    view._on_force_prune_changed()  # noqa: SLF001
+
+    # Exercise UI click handlers' ContentLossBlockedError recovery branches
+    view._on_preview_clicked()  # noqa: SLF001
+    assert view.guardrail_blocked is True
+    view._on_execute_clicked()  # noqa: SLF001
+    assert view.guardrail_blocked is True
 
     with pytest.raises(ContentLossBlockedError) as exc_info:
         view.execute_compaction(force_prune=False)

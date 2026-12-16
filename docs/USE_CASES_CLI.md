@@ -2,8 +2,6 @@
 
 This guide documents all command-line workflows in `notebookbridge` (`src/notebookbridge/cli/__init__.py`) and demonstrates how every GUI primary use case (`UC-1`–`UC-3`) and `Settings & Tools` helper (`ST-1`–`ST-3`) has full CLI parity ([ADR 16](adr/0016-use-case-driven-desktop-gui-and-cli-parity.md)).
 
-> *Implementation Status:* New verbs (`setup`, `recommend`, `merge`, `backup`) and chained `consolidate` flags (`--bookmarks`, `--to-disk`, `--to-obsidian`, `--backup-dir`) are `Planned` under Feature `32.4` ([cli_use_case_parity.feature](../tests/features/core_domain/cli_use_case_parity.feature)).
-
 ## Table of Contents
 
 - [1. CLI Use-Case & Command Parity Map](#1-cli-use-case--command-parity-map)
@@ -56,14 +54,17 @@ uv run notebookbridge consolidate \
   --to-obsidian ~/ObsidianVault \
   --backup-dir ~/NotebookBridge/backups
 
-# 3. Create an isolated local backup & Obsidian mirror for an existing notebook workspace
+# 3. Extract an existing notebook locally into clean Markdown files
+uv run notebookbridge extract-notebook --notebook "Distributed Systems" --output-dir ~/NotebookBridge/extracted
+
+# 4. Create an isolated local backup & Obsidian mirror for an existing notebook workspace
 uv run notebookbridge backup \
   --notebook "Distributed Systems" \
   --source-dir ~/NotebookBridge/workspace/notebooks/distributed_systems \
   --backup-dir ~/NotebookBridge/backups \
   --to-obsidian ~/ObsidianVault
 
-# 4. Schedule OS background auto-updates (cron / launchd / Task Scheduler)
+# 5. Schedule OS background auto-updates (cron / launchd / Task Scheduler)
 uv run notebookbridge watch --install-schedule --schedule-frequency daily --notebook "Distributed Systems"
 ```
 
@@ -149,8 +150,9 @@ uv run notebookbridge setup --zero-pii --workspace-dir ~/NotebookBridge --defaul
 uv run notebookbridge setup --show
 uv run notebookbridge setup --reset   # Resets config.json only; preserves state.json and notebooks/
 
-# ST-1: Authenticate Playwright browser session when targeting Google NotebookLM
+# ST-1: Authenticate Playwright browser session or launch standalone desktop GUI
 uv run notebookbridge auth --timeout 120
+uv run notebookbridge gui
 
 # ST-2: Launch FastAPI WebDashboard for live WebSocket telemetry
 uv run notebookbridge web-dashboard --host 127.0.0.1 --port 8000 --no-browser

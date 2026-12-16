@@ -1,14 +1,14 @@
 # Universal GUI & WebDashboard (`gui/`)
 
-Unified [Flet](https://flet.dev) cross-platform GUI (6 functional-affinity workspaces), [FastAPI](https://fastapi.tiangolo.com) `WebDashboard`, `PipelineCoordinator`, and `HelpLinker`.
+Unified [Flet](https://flet.dev) cross-platform GUI (3 Use-Case + Settings views), [FastAPI](https://fastapi.tiangolo.com) `WebDashboard`, `PipelineCoordinator`, and `HelpLinker`.
 
 ```mermaid
 flowchart LR
     App["universal_app.py"] --> State["state.py (GuiWorkspaceState)"]
-    App --> WS["workspaces/README.md (6 Affinity Tabs)"]
+    App --> Views["views/README.md (4 UseCaseDestinations)"]
     App --> Pipe["pipeline.py (LOCAL_ENGINE / REMOTE_SERVER)"]
     Pipe --> Web["web_dashboard.py"]
-    App --> Help["help_linker.py (USER_GUIDE.md)"]
+    App --> Help["help_linker.py (USER_GUIDE.md / USE_CASES_GUI.md)"]
 ```
 
 ## Subdirectories
@@ -27,7 +27,7 @@ flowchart LR
 | [dashboard.py](dashboard.py) | `SourceInspectorDashboard` word/token analytics and sync history |
 | [desktop_installer.py](desktop_installer.py) | OS desktop installer and shortcut generator |
 | [diagnostics.py](diagnostics.py) | GUI diagnostics controller wrapper |
-| [help_linker.py](help_linker.py) | Affinity section extractor mapping `HelpTopic` enums to [USER_GUIDE.md](../../../docs/USER_GUIDE.md) |
+| [help_linker.py](help_linker.py) | Section extractor mapping `HelpTopic` enums to [USE_CASES_GUI.md](../../../docs/USE_CASES_GUI.md) and [USER_GUIDE.md](../../../docs/USER_GUIDE.md) |
 | [pipeline.py](pipeline.py) | Background `PipelineCoordinator` supporting `LOCAL_ENGINE` and `REMOTE_SERVER` |
 | [state.py](state.py) | Shared `GuiWorkspaceState`, `WorkspaceName`, and `FriendlyErrorTranslator` |
 | [targets.py](targets.py) | `ObsidianTargetProvider` and `build_target_provider` factory |

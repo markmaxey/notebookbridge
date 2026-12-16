@@ -1423,12 +1423,14 @@ class NotebookBridgeUniversalApp:
                 topic = HelpTopic.SYNC_ERRORS
             elif section == "diagnostics":
                 topic = HelpTopic.PREFLIGHT_HEALTH
+            else:
+                topic = HelpTopic.SETTINGS_TOOLS
         elif self._active_view == UseCaseDestination.IMPORT_PROCESS_EXPORT.value:
-            topic = "import-process-export"
+            topic = HelpTopic.UC1_IMPORT_EXPORT
         elif self._active_view == UseCaseDestination.COMPACT_NOTEBOOK.value:
-            topic = "compact-a-notebook"
+            topic = HelpTopic.UC2_COMPACT
         elif self._active_view == UseCaseDestination.MERGE_NOTEBOOKS.value:
-            topic = "merge-notebooks"
+            topic = HelpTopic.UC3_MERGE
 
         linker.open_help_in_browser(topic)
 

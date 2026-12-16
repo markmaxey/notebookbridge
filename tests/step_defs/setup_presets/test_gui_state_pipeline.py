@@ -997,15 +997,12 @@ def when_clicking_scan_local_path_on_both(scan_hosts_ctx: dict[str, Any]) -> Non
         app.navigate_to_view(UseCaseDestination.IMPORT_PROCESS_EXPORT.value, force=True)
         ui_thread_ids: list[int] = []
         done = threading.Event()
-        update_ui_attr = "_update_ui"
-        orig_update_ui = getattr(app, update_ui_attr)
+        orig_set_status_bar = app.set_status_bar
 
-        def _track_update_ui() -> None:
+        def _track_status_bar(message: str, *, progress: float | None = None) -> None:
             ui_thread_ids.append(threading.get_ident())
-            orig_update_ui()
-            if any(
-                "Scanned sources from" in str(getattr(c, "value", "")) for c in _walk_controls(page)
-            ):
+            orig_set_status_bar(message, progress=progress)
+            if "Scanned sources from" in message:
                 done.set()
 
         scan_dir: Path = scan_hosts_ctx["scan_dir"]
@@ -1016,7 +1013,7 @@ def when_clicking_scan_local_path_on_both(scan_hosts_ctx: dict[str, Any]) -> Non
         )
         path_field.value = str(scan_dir)
 
-        with patch.object(app, "_update_ui", side_effect=_track_update_ui):
+        with patch.object(app, "set_status_bar", side_effect=_track_status_bar):
             scan_btn = next(
                 c
                 for c in _walk_controls(page)

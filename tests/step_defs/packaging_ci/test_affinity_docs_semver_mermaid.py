@@ -16,7 +16,7 @@ from pytest_bdd import given, scenario, then, when
 
 from notebookbridge.cli import COMMAND_HANDLERS
 from notebookbridge.gui.help_linker import HelpLinker, HelpTopic
-from notebookbridge.gui.state import WorkspaceName
+from notebookbridge.gui.state import UseCaseDestination
 
 FEATURE_FILE = "../../features/packaging_ci/affinity_docs_semver_mermaid.feature"
 
@@ -36,19 +36,20 @@ PHANTOM_CLI_COMMANDS = (
 
 @scenario(
     FEATURE_FILE,
-    "Verifying CLI and GUI documentation covers all real subcommands and 6 workspaces "
-    "with examples",
+    "Verifying CLI and GUI documentation covers all real subcommands "
+    "and 4 Use Case Destinations with examples",
 )
 def test_cli_and_gui_docs_cover_real_subcommands_and_workspaces() -> None:
-    pass
+    """Scenario 1: Verify CLI subcommands and GUI UseCaseDestinations are documented."""
 
 
 @scenario(
     FEATURE_FILE,
-    "Verifying HelpLinker topic anchors resolve cleanly to USER_GUIDE.md sections",
+    "Verifying HelpLinker topic anchors resolve cleanly to USER_GUIDE.md "
+    "and USE_CASES_GUI.md sections",
 )
 def test_helplinker_topic_anchors_and_subsection_matching() -> None:
-    pass
+    """Scenario 2: Verify HelpLinker multi-document routing and anchor resolution."""
 
 
 @scenario(
@@ -56,7 +57,7 @@ def test_helplinker_topic_anchors_and_subsection_matching() -> None:
     "Validating all 3rd-party dependencies and consuming target tools are documented accurately",
 )
 def test_3rd_party_dependencies_and_consuming_tools_documented() -> None:
-    pass
+    """Scenario 3: Verify 3rd-party dependencies and target tools documentation."""
 
 
 @scenario(
@@ -64,7 +65,7 @@ def test_3rd_party_dependencies_and_consuming_tools_documented() -> None:
     "Enforcing SemVer 2.0.0 rules and CHANGELOG completeness in sync_version audit",
 )
 def test_semver_and_changelog_completeness_in_sync_version() -> None:
-    pass
+    """Scenario 4: Verify SemVer 2.0.0 validation and CHANGELOG completeness."""
 
 
 @scenario(
@@ -72,7 +73,7 @@ def test_semver_and_changelog_completeness_in_sync_version() -> None:
     "Validating Capability and Feature affinity Mermaid diagrams with validate-mermaid",
 )
 def test_capability_feature_mermaid_atlas_and_architecture_sync() -> None:
-    pass
+    """Scenario 5: Verify Mermaid diagrams and architecture documentation sync."""
 
 
 @pytest.fixture
@@ -80,11 +81,13 @@ def docs_context() -> dict[str, Any]:
     return {}
 
 
-@given("README.md, docs/USER_GUIDE.md, and docs/ACCEPTANCE_TESTING.md")
+@given("README.md, docs/USER_GUIDE.md, docs/USE_CASES_CLI.md, and docs/USE_CASES_GUI.md")
 def given_active_docs(docs_context: dict[str, Any]) -> None:
     docs_context["docs"] = {
         "README.md": Path("README.md").read_text(encoding="utf-8"),
         "docs/USER_GUIDE.md": Path("docs/USER_GUIDE.md").read_text(encoding="utf-8"),
+        "docs/USE_CASES_CLI.md": Path("docs/USE_CASES_CLI.md").read_text(encoding="utf-8"),
+        "docs/USE_CASES_GUI.md": Path("docs/USE_CASES_GUI.md").read_text(encoding="utf-8"),
         "docs/ACCEPTANCE_TESTING.md": Path("docs/ACCEPTANCE_TESTING.md").read_text(
             encoding="utf-8"
         ),
@@ -93,11 +96,11 @@ def given_active_docs(docs_context: dict[str, Any]) -> None:
 
 @when(
     "auditing documented CLI commands and GUI workspaces against "
-    "src/notebookbridge/cli/__init__.py and WorkspaceName"
+    "src/notebookbridge/cli/__init__.py and UseCaseDestination"
 )
 def when_auditing_cli_and_workspaces(docs_context: dict[str, Any]) -> None:
     docs_context["expected_subcommands"] = list(COMMAND_HANDLERS.keys())
-    docs_context["expected_workspaces"] = [ws.value for ws in WorkspaceName]
+    docs_context["expected_workspaces"] = [ws.value for ws in UseCaseDestination]
 
 
 def _github_heading_slug(heading_text: str) -> str:
@@ -136,8 +139,8 @@ def _collect_markdown_anchors(markdown_text: str) -> set[str]:
 
 
 @then(
-    "all 8 real CLI subcommands and all 6 GUI workspaces should be documented "
-    "by functional affinity with zero phantom commands"
+    "all 13 real CLI subcommands and all 4 GUI UseCaseDestinations should be documented "
+    "in canonical order with zero phantom commands and zero broken anchors"
 )
 def then_verify_subcommands_workspaces_and_no_phantoms(
     docs_context: dict[str, Any],
@@ -147,23 +150,30 @@ def then_verify_subcommands_workspaces_and_no_phantoms(
     workspaces: list[str] = docs_context["expected_workspaces"]
 
     assert len(subcommands) == 13
-    assert len(workspaces) == 6
+    assert len(workspaces) == 4
 
-    for doc_name in ("README.md", "docs/USER_GUIDE.md"):
+    assert "docs/USE_CASES_GUI.md" in docs["README.md"]
+    assert "docs/USE_CASES_CLI.md" in docs["README.md"]
+
+    for doc_name in ("docs/USE_CASES_CLI.md", "docs/USER_GUIDE.md"):
         content = docs[doc_name]
         for subcommand in subcommands:
             assert f"notebookbridge {subcommand}" in content, (
                 f"{doc_name} missing CLI example for 'notebookbridge {subcommand}'"
             )
 
+    for doc_name in ("README.md", "docs/USE_CASES_GUI.md", "docs/USER_GUIDE.md"):
+        content = docs[doc_name]
+        toc_idx = content.find("## Table of Contents")
+        body = content[toc_idx:] if toc_idx != -1 else content
         positions: list[int] = []
         for workspace in workspaces:
-            idx = content.find(workspace)
-            assert idx != -1, f"{doc_name} missing workspace '{workspace}'"
+            idx = body.find(workspace)
+            assert idx != -1, f"{doc_name} missing UseCaseDestination '{workspace}'"
             positions.append(idx)
 
         assert positions == sorted(positions), (
-            f"{doc_name} workspaces are not organized in canonical affinity order"
+            f"{doc_name} UseCaseDestinations are not organized in canonical order"
         )
 
     for doc_name, content in docs.items():
@@ -235,12 +245,15 @@ def when_retrieving_help_topics(docs_context: dict[str, Any]) -> None:
     }
 
 
-@then("every HelpTopic should resolve to a non-empty affinity section in docs/USER_GUIDE.md")
+@then(
+    "every HelpTopic should resolve to a non-empty affinity section "
+    "in docs/USER_GUIDE.md or docs/USE_CASES_GUI.md"
+)
 def then_verify_help_topics_and_hardening(docs_context: dict[str, Any]) -> None:
     repo_results: dict[HelpTopic, tuple[str, str]] = docs_context["repo_results"]
     for topic, (url, md) in repo_results.items():
-        anchor = HelpLinker.TOPIC_ANCHORS[topic]
-        assert url.endswith(f"USER_GUIDE.md#{anchor}"), f"Unexpected URL for {topic}: {url}"
+        doc_file, anchor = HelpLinker.TOPIC_TARGETS[topic]
+        assert url.endswith(f"{doc_file}#{anchor}"), f"Unexpected URL for {topic}: {url}"
         assert md.strip(), f"Empty markdown for {topic}"
         assert "No detailed documentation section found" not in md, (
             f"HelpTopic {topic} did not match any section in docs/USER_GUIDE.md"
@@ -463,6 +476,9 @@ def when_running_semver_and_changelog_checks(
         "CHANGELOG.md",
         "docs/README.md",
         "docs/USER_GUIDE.md",
+        "docs/USE_CASES_GUI.md",
+        "docs/USE_CASES_CLI.md",
+        "docs/USE_CASE_TRACEABILITY.md",
         "docs/USE_CASE_TRACEABILITY.md",
         "docs/ACCEPTANCE_TESTING.md",
         "docs/QUICKSTART_GUI.md",
@@ -660,7 +676,7 @@ def then_verify_mermaid_and_architecture_sync(docs_context: dict[str, Any]) -> N
             f"validate-mermaid failed:\n{docs_context.get('validate_mermaid_output', '')}"
         )
 
-    expected_workspaces = [ws.value for ws in WorkspaceName]
+    expected_workspaces = [ws.value for ws in UseCaseDestination]
     atlas_found = False
     for filename, content in arch_contents.items():
         _assert_clean_architecture_content(filename, content)
@@ -668,7 +684,7 @@ def then_verify_mermaid_and_architecture_sync(docs_context: dict[str, Any]) -> N
             atlas_found = True
 
     assert atlas_found, (
-        "Capability-to-Feature affinity Mermaid atlas covering all 6 WorkspaceName "
+        "Capability-to-Feature affinity Mermaid atlas covering all 4 UseCaseDestination "
         f"affinities ({expected_workspaces}) not found in docs/architecture/*.md"
     )
 

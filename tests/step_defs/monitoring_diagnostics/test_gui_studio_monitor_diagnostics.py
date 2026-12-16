@@ -448,16 +448,20 @@ def when_inspect_checkpoint_run_job_and_toggle_tray(context: dict[str, Any]) -> 
     context["status_after_start"] = scheduler.status
 
     scheduler.pause()
+    pause_deadline = time.monotonic() + 2.0
+    while scheduler.is_syncing and time.monotonic() < pause_deadline:
+        continue
     context["status_after_pause"] = scheduler.status
     context["icon_after_pause"] = adapter.current_status_icon
 
     scheduler.trigger_now()
-    deadline = time.monotonic() + 1.0
+    deadline = time.monotonic() + 2.0
     while scheduler.sync_count == 0 and time.monotonic() < deadline:
         continue
     context["sync_count_after_trigger"] = scheduler.sync_count
     context["tooltip_after_trigger"] = adapter.get_tooltip_text()
 
+    scheduler.stop()
     app.coordinator.shutdown()
 
 

@@ -29,7 +29,7 @@
 - **Static Type Checking:** `ty` (`uv run ty check`)
 - **Linting & Formatting:** `ruff` (`uv run ruff check .`, `uv run ruff format --check .`)
 - **Testing & Coverage:** `pytest`, `pytest-cov` (>= 80% coverage requirement)
-- **Key External Runtime Libraries:** `flet` + `flet-web` + `flet-desktop` *(Cap 32.1 `[Planned]`)* (Standalone Desktop & Web Universal GUI), `fastapi` + `uvicorn` (Live WebDashboard), `playwright` (Web automation & `@pytest.mark.gui_e2e` browser E2E), `tenacity` (Retries), `trafilatura` (Boilerplate removal), `pdfplumber` / `python-docx` / `python-pptx` / `openpyxl` (Parsers), `pytesseract` / `pillow` (OCR engine).
+- **Key External Runtime Libraries:** `flet` + `flet-web` + `flet-desktop` (Standalone Desktop & Web Universal GUI), `fastapi` + `uvicorn` (Live WebDashboard), `playwright` (Web automation & `@pytest.mark.gui_e2e` browser E2E), `tenacity` (Retries), `trafilatura` (Boilerplate removal), `pdfplumber` / `python-docx` / `python-pptx` / `openpyxl` (Parsers), `pytesseract` / `pillow` (OCR engine).
 
 ## Project Structure ([src/notebookbridge/](../../src/notebookbridge/))
 
@@ -108,10 +108,10 @@ src/notebookbridge/
 │   ├── universal_app.py       # Canonical Flet 1.1.4 Shell (Migrating to 3-Use-Case Sidebar [Planned - Cap 32.2])
 │   ├── config.py              # [Planned - Cap 32.3] AppConfig & Atomic AppConfigStore (config.json)
 │   ├── views/                 # [Planned - Cap 32.2] Use-Case Views (import_export, compact_notebook, merge_notebooks, settings_tools)
-│   ├── state.py               # GuiWorkspaceState, UseCaseDestination [Planned], NotebookWorkspaceSession [Planned], FriendlyErrorTranslator
+│   ├── state.py               # GuiWorkspaceState, UseCaseDestination , NotebookWorkspaceSession , FriendlyErrorTranslator
 │   ├── pipeline.py            # PipelineCoordinator (LOCAL_ENGINE & REMOTE_SERVER) & Audio Factories
 │   ├── targets.py             # Shared ObsidianTargetProvider & build_target_provider
-│   ├── workspaces/            # Legacy 6 Modular Workspace Builders (AudioStudio retired from GUI in Cap 32.1 [Planned])
+│   ├── workspaces/            # Legacy 6 Modular Workspace Builders (AudioStudio retired from GUI in Cap 32.1 )
 │   ├── web_dashboard.py       # FastAPI + uvicorn Live WebDashboard UI (/api/v1/jobs/ingest)
 │   ├── wizard.py              # First-Run Setup Wizard Controller (Minimal + JIT [Planned - Cap 32.3])
 │   ├── bookmark_wizard.py     # Visual Setup Wizard & Folder/Item Bookmark Checklist [Planned - Cap 32.3]

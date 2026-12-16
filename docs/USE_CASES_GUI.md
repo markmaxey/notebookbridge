@@ -2,8 +2,6 @@
 
 This guide walks through every workflow in the standalone [Flet](https://flet.dev) desktop application (`notebookbridge-gui` / `notebookbridge gui`), structured around **3 Primary Use Cases** (`UC-1`–`UC-3`) and the **`Settings & Tools`** menu (`ST-1`–`ST-3`) defined in [ADR 16](adr/0016-use-case-driven-desktop-gui-and-cli-parity.md).
 
-> *Implementation Status:* Capability 32 (`32.1`–`32.6`) is currently `Planned` for Stage D execution; the Tier 1 E2E specs linked below serve as executable acceptance contracts.
-
 ## Table of Contents
 
 - [1. Desktop Window Launch & Navigation Overview](#1-desktop-window-launch--navigation-overview)
@@ -40,8 +38,17 @@ flowchart TB
     Shell --> FooterMenu
 ```
 
+| Use Case / Tool | Navigation Entry | Key Controls & Options | Canonical Feature Spec |
+| :--- | :--- | :--- | :--- |
+| **UC-1: Import, Process & Export** | Sidebar: *Import, Process & Export* | Sources (Files, Web/Crawl, IMAP, Cloud, Bookmarks Checklist, YouTube & Podcasts), Max Words, Deduplication, Multi-Target Export (`0`, `1`, or `N` destinations), Auto-Update Schedule | [uc_import_process_export_e2e.feature](../tests/features/e2e/uc_import_process_export_e2e.feature) |
+| **UC-2: Compact a Notebook** | Sidebar: *Compact a Notebook* | Source Notebook selector, Dry-Run Preview, Replace Original In-Place (`confirm` + local backup) vs. Create New Compacted Notebook, Unextractable Items Warning | [uc_compact_notebook_e2e.feature](../tests/features/e2e/uc_compact_notebook_e2e.feature) |
+| **UC-3: Merge Notebooks** | Sidebar: *Merge Notebooks* | Multi-select Source Notebooks (`2+`), Destination Name & Collision Guard (`--allow-overwrite`), Deduplication, Optional Obsidian/Cloud Export | [uc_merge_notebooks_e2e.feature](../tests/features/e2e/uc_merge_notebooks_e2e.feature) |
+| **ST-1: Setup & Preferences** | *Settings & Tools* -> *Setup & Preferences* | Minimal `config.json` (optional `Profile Name`, writable directories, default export target), Non-Destructive Delete & Recreate Setup, Collapsed *Advanced* Team Vault | [uc_settings_tools_e2e.feature](../tests/features/e2e/uc_settings_tools_e2e.feature) |
+| **ST-2 / ST-3: Activity & Diagnostics** | *Settings & Tools* -> *Activity Log & Metrics* / *Diagnostics & Bug Report* | Live progress & `WebDashboard` launcher, Preflight Health Check, State Inspector/Retry, PII-Scrubbed `diagnostics.zip`, 1-Click Bug Report | [uc_settings_tools_e2e.feature](../tests/features/e2e/uc_settings_tools_e2e.feature) |
+
 ---
 
+<a id="uc1-import-export"></a>
 ## 2. UC-1: Import, Process & Export (3-Step Pipeline)
 
 **Canonical E2E Spec:** [uc_import_process_export_e2e.feature](../tests/features/e2e/uc_import_process_export_e2e.feature)
@@ -78,6 +85,7 @@ flowchart LR
 
 ---
 
+<a id="uc2-compact"></a>
 ## 3. UC-2: Compact a Notebook
 
 **Canonical E2E Spec:** [uc_compact_notebook_e2e.feature](../tests/features/e2e/uc_compact_notebook_e2e.feature)
@@ -115,6 +123,7 @@ sequenceDiagram
 
 ---
 
+<a id="uc3-merge"></a>
 ## 4. UC-3: Merge Notebooks
 
 **Canonical E2E Spec:** [uc_merge_notebooks_e2e.feature](../tests/features/e2e/uc_merge_notebooks_e2e.feature)
@@ -135,6 +144,7 @@ flowchart LR
 
 ---
 
+<a id="settings-tools"></a>
 ## 5. Settings & Tools Menu (ST-1 to ST-3)
 
 **Canonical E2E Spec:** [uc_settings_tools_e2e.feature](../tests/features/e2e/uc_settings_tools_e2e.feature)

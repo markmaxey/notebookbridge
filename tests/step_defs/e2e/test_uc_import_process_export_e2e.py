@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock, patch
 
+import flet as ft
 import pytest
 from pytest_bdd import given, scenario, then, when
 
@@ -195,18 +196,44 @@ def when_user_completes_step1_step2_step3_notebooklm(context: dict[str, Any]) ->
     view: ImportExportView = context["view"]
     tmp_path: Path = context["tmp_path"]
 
-    # Local file
+    # Validate empty field error paths first
+    view._file_path_field.value = ""  # noqa: SLF001
+    view._on_scan_files_clicked()  # noqa: SLF001
+    assert view._file_path_field.error is not None  # noqa: SLF001
+
+    view._file_path_field.value = str(tmp_path / "does_not_exist_12345.txt")  # noqa: SLF001
+    view._on_scan_files_clicked()  # noqa: SLF001
+    assert view.state.last_error is not None
+
+    view._web_url_field.value = ""  # noqa: SLF001
+    view._on_crawl_web_clicked()  # noqa: SLF001
+    assert view._web_url_field.error is not None  # noqa: SLF001
+
+    # Exercise clear candidates callback on a temporary staged item
+    view.state.merge_candidates([{"id": "temp_clear", "title": "Temp", "selected": True}])
+    view._on_clear_candidates_clicked()  # noqa: SLF001
+    assert not view.state.candidate_sources
+
+    # Switch notebook via UI callbacks
+    view._on_notebook_name_changed(  # noqa: SLF001
+        ft.Event(name="change", control=ft.TextField(value=view.state.active_notebook))
+    )
+    view._on_switch_notebook_clicked()  # noqa: SLF001
+
+    # Local file via UI click handler
     local_file = tmp_path / "sample_doc.txt"
     local_file.write_text("Sample knowledge content for research.", encoding="utf-8")
-    view._scan_files_worker(str(local_file))  # noqa: SLF001
+    view._file_path_field.value = str(local_file)  # noqa: SLF001
+    view._on_scan_files_clicked()  # noqa: SLF001
 
     # Local directory
     docs_dir = tmp_path / "extra_docs"
     docs_dir.mkdir(parents=True, exist_ok=True)
     (docs_dir / "chapter1.md").write_text("Chapter 1: Foundations", encoding="utf-8")
-    view._scan_files_worker(str(docs_dir))  # noqa: SLF001
+    view._file_path_field.value = str(docs_dir)  # noqa: SLF001
+    view._on_scan_files_clicked()  # noqa: SLF001
 
-    # Web URL / crawl seed
+    # Web URL / crawl seed via UI click handler
     crawl_doc = SourceDocument(
         id="crawl_seed_1",
         title="Knowledge Web Hub",
@@ -214,8 +241,11 @@ def when_user_completes_step1_step2_step3_notebooklm(context: dict[str, Any]) ->
         url="https://example.com/research",
         content_hash=ContentHash.from_payload("Recursive crawl seed web text."),
     )
+    view._web_url_field.value = "https://example.com/research"  # noqa: SLF001
+    view._crawl_depth_field.value = "1"  # noqa: SLF001
+    view._crawl_max_pages_field.value = "1"  # noqa: SLF001
     with patch.object(RecursiveUrlCrawler, "crawl", return_value=[crawl_doc]):
-        view._crawl_web_worker("https://example.com/research", depth=1, max_pages=1)  # noqa: SLF001
+        view._on_crawl_web_clicked()  # noqa: SLF001
 
     # Add duplicate document to test deduplication accounting
     dup_doc = SourceDocument(
@@ -227,16 +257,43 @@ def when_user_completes_step1_step2_step3_notebooklm(context: dict[str, Any]) ->
     )
     view.state.extracted_documents.append(dup_doc)
 
-    # Step 2: Process to local disk
-    view.preview_diff()
-    written = view.process_to_local_disk()
+    # Exercise candidate checklist UI handlers cleanly
+    view.build()
+    view._on_deselect_all_candidates_clicked()  # noqa: SLF001
+    view._on_select_all_candidates_clicked()  # noqa: SLF001
+    view._on_toggle_candidate(0, ft.Event(name="change", control=ft.Checkbox(value=True)))  # noqa: SLF001
+    view._on_dedup_changed(ft.Event(name="change", control=ft.Checkbox(value=True)))  # noqa: SLF001
+    view._on_boilerplate_changed(ft.Event(name="change", control=ft.Checkbox(value=True)))  # noqa: SLF001
+    view._on_max_words_changed(ft.Event(name="change", control=ft.TextField(value="500000")))  # noqa: SLF001
+
+    # Step 2: Process to local disk via UI callbacks
+    view._on_preview_diff_clicked()  # noqa: SLF001
+    view._on_process_local_disk_clicked()  # noqa: SLF001
+    written = list(view.last_processed_paths)
     context["written_paths"] = written
 
-    # Step 3: Export to NotebookLM
-    view.dest_notebooklm = True
-    view.dest_disk_only = False
+    # Step 3: Export to NotebookLM via UI callbacks
+    view._on_dest_notebooklm_changed(ft.Event(name="change", control=ft.Checkbox(value=True)))  # noqa: SLF001
+    view._on_dest_disk_changed(ft.Event(name="change", control=ft.Checkbox(value=False)))  # noqa: SLF001
     export_results = view.execute_export()
     context["export_results"] = export_results
+
+    # Exercise standalone fallback scanner & missing-path export guards on an isolated view
+    minimal_app = MagicMock(spec=["workspace_state", "config_store"])
+    minimal_app.workspace_state = view.state.__class__()
+    minimal_app.config_store = context["config_store"]
+    fallback_view = ImportExportView(minimal_app)
+    assert fallback_view.execute_export() == []
+    assert fallback_view.process_to_local_disk() == []
+    assert fallback_view._scan_files_worker(str(docs_dir)) >= 1  # noqa: SLF001
+    fallback_view.dest_disk_only = False
+    fallback_view.dest_obsidian = True
+    fallback_view._obsidian_dir_field.value = ""  # noqa: SLF001
+    assert any("[WARN]" in r for r in fallback_view.execute_export())
+    fallback_view.dest_obsidian = False
+    fallback_view.dest_cloud_backup = True
+    fallback_view._cloud_backup_field.value = ""  # noqa: SLF001
+    assert any("[WARN]" in r for r in fallback_view.execute_export())
 
 
 @then(
@@ -323,7 +380,13 @@ def when_user_imports_bookmarks_checklist_and_exports_disk_only(
     view: ImportExportView = context["view"]
     bm_path: Path = context["bookmark_path"]
 
-    items = view.load_bookmarks(bm_path)
+    view._bookmark_path_field.value = ""  # noqa: SLF001
+    view._on_load_bookmarks_clicked()  # noqa: SLF001
+    assert view._bookmark_path_field.error is not None  # noqa: SLF001
+
+    view._bookmark_path_field.value = str(bm_path)  # noqa: SLF001
+    view._on_load_bookmarks_clicked()  # noqa: SLF001
+    items = list(view._bookmark_items)  # noqa: SLF001
     assert len(items) == 3
 
     view.select_all_bookmarks()
@@ -339,6 +402,7 @@ def when_user_imports_bookmarks_checklist_and_exports_disk_only(
 
     staged_count = view.stage_selected_bookmarks()
     assert staged_count == 2
+    assert len(view.state.candidate_sources) == 2
 
     written = view.process_to_local_disk()
     context["written_paths"] = written
@@ -350,6 +414,7 @@ def when_user_imports_bookmarks_checklist_and_exports_disk_only(
     view.dest_cloud_backup = False
 
     export_results = view.execute_export()
+    view._on_execute_export_clicked()  # noqa: SLF001
     context["export_results"] = export_results
 
 
@@ -535,6 +600,15 @@ def when_user_imports_cloud_and_media_and_exports_to_obsidian(
     view: ImportExportView = context["view"]
     tmp_path: Path = context["tmp_path"]
 
+    # Exercise empty cloud / media URL error paths before valid ingestion
+    view._cloud_url_field.value = ""  # noqa: SLF001
+    view._on_queue_cloud_clicked()  # noqa: SLF001
+    assert view._cloud_url_field.error is not None  # noqa: SLF001
+
+    view._media_url_field.value = ""  # noqa: SLF001
+    view._on_extract_media_clicked()  # noqa: SLF001
+    assert view._media_url_field.error is not None  # noqa: SLF001
+
     # Queue cloud drive item
     view._cloud_url_field.value = context["cloud_url"]  # noqa: SLF001
     view._on_queue_cloud_clicked()  # noqa: SLF001
@@ -553,13 +627,14 @@ def when_user_imports_cloud_and_media_and_exports_to_obsidian(
     written = view.process_to_local_disk()
     context["written_paths"] = written
 
-    # Step 3 JIT Obsidian export
+    # Step 3 JIT Obsidian export via UI callbacks
     vault_dir = tmp_path / "obsidian_vault_media"
     vault_dir.mkdir(parents=True, exist_ok=True)
 
-    view.dest_obsidian = True
+    view._on_dest_obsidian_changed(ft.Event(name="change", control=ft.Checkbox(value=True)))  # noqa: SLF001
     view.dest_disk_only = False
     view._obsidian_dir_field.value = str(vault_dir)  # noqa: SLF001
+    view._on_save_obsidian_preferences_clicked()  # noqa: SLF001
 
     export_results = view.execute_export()
     context["vault_dir"] = vault_dir
@@ -678,11 +753,12 @@ def when_user_discovers_similar_resources_and_exports_multitarget(
     written = view.process_to_local_disk()
     context["written_paths"] = written
 
-    # Step 3 Multi-target export
+    # Step 3 Multi-target export via UI callbacks
     view.dest_notebooklm = True
-    view.dest_cloud_backup = True
+    view._on_dest_cloud_changed(ft.Event(name="change", control=ft.Checkbox(value=True)))  # noqa: SLF001
     view.dest_disk_only = False
     view._cloud_backup_field.value = str(cloud_backup_dir)  # noqa: SLF001
+    view._on_save_cloud_preferences_clicked()  # noqa: SLF001
 
     export_results = view.execute_export()
     context["export_results"] = export_results
@@ -801,8 +877,8 @@ def when_user_imports_imap_jit_and_exports_anythingllm(
     written = view.process_to_local_disk()
     context["written_paths"] = written
 
-    # Step 3 JIT AnythingLLM export
-    view.dest_anythingllm = True
+    # Step 3 JIT AnythingLLM export via UI callbacks
+    view._on_dest_anythingllm_changed(ft.Event(name="change", control=ft.Checkbox(value=True)))  # noqa: SLF001
     view.dest_disk_only = False
     view._anythingllm_endpoint_field.value = "http://localhost:3001/api/v1"  # noqa: SLF001
     view._anythingllm_key_field.value = "sk-anythingllm-secret-key"  # noqa: SLF001
@@ -893,7 +969,15 @@ def when_user_aggregates_existing_notebook_and_exports(
     supp_file: Path = context["supp_file"]
     tmp_path: Path = context["tmp_path"]
 
+    view.build()
+    view._update_existing_notebooks_options()  # noqa: SLF001
     view.switch_notebook("Unified Research")
+
+    # Exercise guard branches before importing existing notebook sources
+    view._existing_notebooks_dd.value = ""  # noqa: SLF001
+    view._on_import_existing_notebook_clicked()  # noqa: SLF001
+    view._existing_notebooks_dd.value = "Unified Research"  # noqa: SLF001
+    view._on_import_existing_notebook_clicked()  # noqa: SLF001
 
     # Import existing notebook sources
     view._existing_notebooks_dd.value = "Existing Notebook Alpha"  # noqa: SLF001
@@ -1072,7 +1156,7 @@ def given_monitored_source_and_destination_registered_for_schedule(
     view._scan_files_worker(str(init_file))  # noqa: SLF001
     view.process_to_local_disk()
 
-    # Register OS scheduler
+    # Register OS scheduler via UI handler
     with patch.object(
         OSSchedulerAdapter,
         "install_schedule",
@@ -1083,8 +1167,9 @@ def given_monitored_source_and_destination_registered_for_schedule(
             command="notebookbridge watch --run-once --notebook default",
         ),
     ):
-        status = view.register_schedule("daily")
-        assert status.installed
+        view._schedule_freq_dd.value = "daily"  # noqa: SLF001
+        view._on_register_schedule_clicked()  # noqa: SLF001
+        assert "daily" in view.status_message
 
     backup_dir = tmp_path / "scheduled_cloud_backup"
     backup_dir.mkdir(parents=True, exist_ok=True)

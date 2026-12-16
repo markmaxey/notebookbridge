@@ -282,6 +282,7 @@ class MergeNotebooksView:
     def select_source_notebook(
         self,
         notebook_id: str,
+        *,
         selected: bool | None = None,
     ) -> None:
         """Toggle or explicitly set selection state for a source notebook."""

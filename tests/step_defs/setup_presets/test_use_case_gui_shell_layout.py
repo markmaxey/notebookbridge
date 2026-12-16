@@ -7,6 +7,7 @@ from pytest_bdd import given, scenario, then, when
 
 from notebookbridge.domain.exceptions import ValidationError
 from notebookbridge.gui.config import AppConfigStore
+from notebookbridge.gui.help_linker import HelpTopic
 from notebookbridge.gui.state import UseCaseDestination
 from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
 from notebookbridge.gui.views.compact_notebook import CompactNotebookView
@@ -189,7 +190,7 @@ def verify_uc1_layout(context: dict[str, Any]) -> None:
 
     with patch("notebookbridge.gui.help_linker.HelpLinker.open_help_in_browser") as mock_open:
         app.open_contextual_guide()
-        mock_open.assert_called_once_with("import-process-export")
+        mock_open.assert_called_once_with(HelpTopic.UC1_IMPORT_EXPORT)
 
 
 @given("an existing NotebookLM notebook containing extractable sources and unextractable items")

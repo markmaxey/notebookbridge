@@ -44,13 +44,13 @@ sequenceDiagram
 
 ### Capability 25 & 26 GUI-Orchestrated Local & `REMOTE_SERVER` Workflow
 
-This sequence diagram illustrates how the 6-workspace [Flet](https://flet.dev) GUI executes end-user workflows safely via `PipelineCoordinator`, either locally or via `REMOTE_SERVER` HTTP/WebSocket dispatch to `WebDashboard`.
+This sequence diagram illustrates how the [Flet](https://flet.dev) Universal GUI (`UseCaseDestination` shell) executes end-user workflows safely via `PipelineCoordinator`, either locally or via `REMOTE_SERVER` HTTP/WebSocket dispatch to `WebDashboard`.
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor User as GUI User
-    participant UI as Flet Six Workspace Shell
+    participant UI as Flet Use-Case Shell
     participant Coord as PipelineCoordinator
     participant Hub as HardenedEventHub
     participant Web as WebDashboard
