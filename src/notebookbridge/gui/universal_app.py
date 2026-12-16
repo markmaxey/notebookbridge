@@ -28,6 +28,8 @@ from notebookbridge.domain.models import (
     sanitize_notebook_slug,
 )
 from notebookbridge.extractors.parsers import CompositeDocumentParser, ParserError
+from notebookbridge.gui.config import AppConfigStore
+from notebookbridge.gui.help_linker import HelpLinker, HelpTopic
 from notebookbridge.gui.pipeline import PipelineCoordinator
 from notebookbridge.gui.state import (
     VIEW_ALIASES,
@@ -51,9 +53,6 @@ from notebookbridge.gui.workspaces import (
 from notebookbridge.utils.metadata import extract_file_metadata
 
 logger = logging.getLogger(__name__)
-
-
-from notebookbridge.gui.config import AppConfigStore
 
 
 class _WorkspaceBuilder(Protocol):
@@ -595,32 +594,18 @@ class NotebookBridgeUniversalApp:
         """Return the list of available canonical workspace names."""
         return list(self._views)
 
-    def navigate_to_view(
-        self,
-        view_name: str,
-        section: str | None = None,
-        force: bool = False,
-    ) -> None:
-        """Navigate to the specified workspace or legacy Capability 24 view alias.
-
-        Args:
-            view_name: Target canonical workspace title or legacy view alias.
-            section: Optional section within the view (e.g. for Settings & Tools).
-            force: Whether to bypass leave setup warnings.
-        """
-        if view_name == WorkspaceName.AUDIO_STUDIO.value:
-            raise ValueError("Audio Studio is no longer available in the GUI.")
-
+    def _resolve_legacy_view_target(
+        self, view_name: str, section: str | None
+    ) -> tuple[str, str | None]:
         resolved_view = view_name
         resolved_section = section
 
-        # Map legacy aliases
         if view_name == WorkspaceName.SETUP_PRESETS.value:
             resolved_view = UseCaseDestination.SETTINGS_TOOLS.value
             resolved_section = section or "setup"
-        elif (
-            view_name == WorkspaceName.SOURCES_DISCOVERY.value
-            or view_name == WorkspaceName.PROCESS_TARGETS.value
+        elif view_name in (
+            WorkspaceName.SOURCES_DISCOVERY.value,
+            WorkspaceName.PROCESS_TARGETS.value,
         ):
             resolved_view = UseCaseDestination.IMPORT_PROCESS_EXPORT.value
         elif view_name == WorkspaceName.MONITOR_EXTRACT.value:
@@ -631,9 +616,9 @@ class NotebookBridgeUniversalApp:
             resolved_section = section or "diagnostics"
         elif view_name in VIEW_ALIASES:
             target_workspace, subtab_idx = VIEW_ALIASES[view_name]
-            if (
-                target_workspace == WorkspaceName.SOURCES_DISCOVERY.value
-                or target_workspace == WorkspaceName.PROCESS_TARGETS.value
+            if target_workspace in (
+                WorkspaceName.SOURCES_DISCOVERY.value,
+                WorkspaceName.PROCESS_TARGETS.value,
             ):
                 resolved_view = UseCaseDestination.IMPORT_PROCESS_EXPORT.value
             elif target_workspace == WorkspaceName.MONITOR_EXTRACT.value:
@@ -641,13 +626,32 @@ class NotebookBridgeUniversalApp:
                 resolved_section = "activity"
             elif target_workspace == WorkspaceName.STATE_SETTINGS_DIAGNOSTICS.value:
                 resolved_view = UseCaseDestination.SETTINGS_TOOLS.value
-                if subtab_idx == 0 or subtab_idx == 2:
-                    resolved_section = "diagnostics"
-                else:
-                    resolved_section = "setup"
+                resolved_section = "diagnostics" if subtab_idx in {0, 2} else "setup"
             elif target_workspace == WorkspaceName.SETUP_PRESETS.value:
                 resolved_view = UseCaseDestination.SETTINGS_TOOLS.value
                 resolved_section = "setup"
+
+        return resolved_view, resolved_section
+
+    def navigate_to_view(  # noqa: C901
+        self,
+        view_name: str,
+        section: str | None = None,
+        *,
+        force: bool = False,
+    ) -> None:
+        """Navigate to the specified workspace or legacy Capability 24 view alias.
+
+        Args:
+            view_name: Target canonical workspace title or legacy view alias.
+            section: Optional section within the view (e.g. for Settings & Tools).
+            force: Whether to bypass leave setup warnings.
+        """
+        if view_name == WorkspaceName.AUDIO_STUDIO.value:
+            msg = "Audio Studio is no longer available in the GUI."
+            raise ValueError(msg)
+
+        resolved_view, resolved_section = self._resolve_legacy_view_target(view_name, section)
 
         if (
             resolved_view not in self._views
@@ -660,11 +664,11 @@ class NotebookBridgeUniversalApp:
             not force
             and self._active_view == UseCaseDestination.SETTINGS_TOOLS.value
             and getattr(self, "_active_section", None) == "setup"
+            and not self.config_store.is_setup_complete_and_writable()
         ):
-            if not self.config_store.is_setup_complete_and_writable():
-                self.pending_leave_warning = True
-                self._show_leave_setup_warning(resolved_view, resolved_section)
-                return
+            self.pending_leave_warning = True
+            self._show_leave_setup_warning(resolved_view, resolved_section)
+            return
 
         self._active_view = resolved_view
         self._active_section = resolved_section
@@ -688,19 +692,20 @@ class NotebookBridgeUniversalApp:
         if self._page is None:
             return
 
-        def _leave_anyway(_e):
+        def _leave_anyway(_e: Any) -> None:  # noqa: ANN401
             self._close_dialog(dialog)
             self.pending_leave_warning = False
             self.navigate_to_view(target_view, target_section, force=True)
 
-        def _stay(_e):
+        def _stay(_e: Any) -> None:  # noqa: ANN401
             self._close_dialog(dialog)
             self.pending_leave_warning = False
 
         dialog = ft.AlertDialog(
             title=ft.Text("Incomplete Setup"),
             content=ft.Text(
-                "Leaving setup without completing it may cause application instability or data loss. Are you sure?"
+                "Leaving setup without completing it may cause application instability or "
+                "data loss. Are you sure?"
             ),
             actions=[
                 ft.TextButton("Stay in Setup", on_click=_stay),
@@ -796,7 +801,7 @@ class NotebookBridgeUniversalApp:
         def _scan_task() -> None:
             self.load_candidate_sources_from_path(source_path, update_ui=False)
 
-        def _on_complete(_res: Any) -> None:
+        def _on_complete(_res: Any) -> None:  # noqa: ANN401
             if update_ui:
                 self._update_ui()
 
@@ -1406,11 +1411,27 @@ class NotebookBridgeUniversalApp:
             self._bottom_progress_bar.value = progress
         self._update_ui()
 
-    def open_contextual_guide(self, _e: Any = None) -> None:
+    def open_contextual_guide(self, _e: Any = None) -> None:  # noqa: ANN401
         """Open the contextual guide for the current view/section."""
-        # Simple placeholder for HelpLinker connection
-        if self._page is not None:
-            self._page.launch_url("https://notebooklm.google.com")
+        linker = HelpLinker()
+        topic: HelpTopic | str = self._active_view
+
+        if self._active_view == UseCaseDestination.SETTINGS_TOOLS.value:
+            section = getattr(self, "_active_section", "setup")
+            if section == "setup":
+                topic = HelpTopic.SETUP_GATED_AUTH
+            elif section == "activity":
+                topic = HelpTopic.SYNC_ERRORS
+            elif section == "diagnostics":
+                topic = HelpTopic.PREFLIGHT_HEALTH
+        elif self._active_view == UseCaseDestination.IMPORT_PROCESS_EXPORT.value:
+            topic = "import-process-export"
+        elif self._active_view == UseCaseDestination.COMPACT_NOTEBOOK.value:
+            topic = "compact-a-notebook"
+        elif self._active_view == UseCaseDestination.MERGE_NOTEBOOKS.value:
+            topic = "merge-notebooks"
+
+        linker.open_help_in_browser(topic)
 
     def _build_unified_status_bar(self) -> ft.Container:
         self._bottom_status_text = ft.Text(self._stage_status_label, size=13, expand=True)
@@ -1511,7 +1532,7 @@ class NotebookBridgeUniversalApp:
             ]
 
             rail = ft.NavigationRail(
-                selected_index=active_index if active_index >= 0 else None,
+                selected_index=max(active_index, 0),
                 destinations=rail_destinations,
                 on_change=self._on_nav_bar_change,
                 expand=True,
@@ -1586,7 +1607,7 @@ class NotebookBridgeUniversalApp:
                 for name in self._views
             ]
             nav_bar = ft.NavigationBar(
-                selected_index=active_index if active_index >= 0 else None,
+                selected_index=max(active_index, 0),
                 destinations=bar_destinations,
                 on_change=self._on_nav_bar_change,
             )
@@ -1629,9 +1650,12 @@ class NotebookBridgeUniversalApp:
             index = 0
         if 0 <= index < len(self._views):
             self.navigate_to_view(self._views[index])
-            if self._page is not None and self.coordinator.is_page_loop_running(self._page):
-                if self._page.drawer is not None:
-                    self._page.run_task(self._page.close_drawer)
+            if (
+                self._page is not None
+                and self.coordinator.is_page_loop_running(self._page)
+                and self._page.drawer is not None
+            ):
+                self._page.run_task(self._page.close_drawer)
 
     def _on_nav_bar_change(self, e: Any = None) -> None:  # noqa: ANN401
         index_str = (

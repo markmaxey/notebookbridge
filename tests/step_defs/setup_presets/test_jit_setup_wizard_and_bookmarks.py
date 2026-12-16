@@ -1,6 +1,8 @@
 from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock
 
+import flet as ft
 import pytest
 from pytest_bdd import given, scenario, then, when
 
@@ -14,6 +16,9 @@ from notebookbridge.gui.bookmark_wizard import (
     toggle_folder,
 )
 from notebookbridge.gui.config import AppConfig, AppConfigStore
+from notebookbridge.gui.state import UseCaseDestination
+from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
+from notebookbridge.gui.views.settings_tools import SettingsToolsView
 from notebookbridge.gui.wizard import SetupWizardController, WizardStep
 
 FEATURE_FILE = "../../features/setup_presets/jit_setup_wizard_and_bookmarks.feature"
@@ -65,55 +70,106 @@ def test_plain_english_labels_and_tooltips() -> None:
 
 
 @given("required storage paths in Setup & Preferences are missing or invalid")
-def given_required_storage_missing(context: dict[str, Any], tmp_path) -> None:
+def given_required_storage_missing(context: dict[str, Any], tmp_path: Any) -> None:
     config_file = tmp_path / "config.json"
     store = AppConfigStore(config_file)
     cfg = store.load()
     cfg.setup_completed = False
+    cfg.workspace_dir = ""  # Invalid path
     store.save(cfg)
-
-    from unittest.mock import MagicMock
-
-    from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
 
     app = NotebookBridgeUniversalApp(form_factor="DESKTOP", config_store=store)
     page = MagicMock()
     page.title = ""
     app.main(page)
     context["app"] = app
+    context["store"] = store
 
 
 @when("the user clicks Complete Setup or tries to navigate away before finishing setup")
 def when_user_tries_leaving_setup(context: dict[str, Any]) -> None:
     app = context["app"]
-    from notebookbridge.gui.state import UseCaseDestination
+    settings_view = SettingsToolsView(app, active_section="setup")
+    settings_view.build()
+
+    settings_view.workspace_dir_field.value = ""
+    app.workspace_dir_field = settings_view.workspace_dir_field
+    context["settings_view"] = settings_view
 
     app.navigate_to_view(UseCaseDestination.IMPORT_PROCESS_EXPORT.value)
 
 
 @then(
-    "a confirmation warning explains the exact functional impact before allowing the user to proceed"
+    "a confirmation warning explains the exact functional impact before allowing the user to proceed"  # noqa: E501
 )
 def then_confirmation_warning_explains_impact(context: dict[str, Any]) -> None:
     app = context["app"]
+    settings_view = context["settings_view"]
+    is_incomplete, warning_text = settings_view.check_incomplete_warning()
+    assert is_incomplete is True
+    assert (
+        "data loss" in warning_text
+        or "application instability" in warning_text
+        or "impact" in warning_text
+        or len(warning_text) > 0
+    )
     assert app.pending_leave_warning is True
+
+    page = app._page  # noqa: SLF001
+    assert page.show_dialog.called
+    dialog = page.show_dialog.call_args[0][0]
+    assert "application instability or data loss" in dialog.content.value
 
 
 @given("Setup & Preferences renders for a new user")
-def given_setup_renders_for_new_user() -> None:
-    pass
+def given_setup_renders_for_new_user(context: dict[str, Any], tmp_path: Any) -> None:
+    config_file = tmp_path / "config.json"
+    store = AppConfigStore(config_file)
+    app = NotebookBridgeUniversalApp(form_factor="DESKTOP", config_store=store)
+    context["app"] = app
 
 
 @when("inspecting form labels, help icons, and secondary sections")
-def when_inspecting_form_labels() -> None:
-    pass
+def when_inspecting_form_labels(context: dict[str, Any]) -> None:
+    app = context["app"]
+    settings_view = SettingsToolsView(app, active_section="setup")
+    built_view = settings_view.build()
+
+    found_tooltips = []
+    found_advanced = []
+
+    def walk_tree(c: Any) -> None:
+        if hasattr(c, "tooltip") and c.tooltip:
+            found_tooltips.append(c.tooltip)
+        if (
+            isinstance(c, ft.ExpansionTile)
+            and getattr(c.title, "value", "") == "Advanced: Team Vault, RBAC & Preset Sharing"
+        ):
+            found_advanced.append(c)
+
+        if hasattr(c, "controls") and getattr(c, "controls", None):
+            for child in c.controls:
+                walk_tree(child)
+        if hasattr(c, "content") and getattr(c, "content", None) is not None:
+            walk_tree(c.content)
+
+    walk_tree(built_view)
+    context["tooltips"] = found_tooltips
+    context["advanced"] = found_advanced
 
 
 @then(
-    'controls display plain-English labels with "?" tooltip guidance and Team Vault, RBAC, and Preset Sharing stay collapsed under Advanced'
+    'controls display plain-English labels with "?" tooltip guidance and Team Vault, RBAC, and Preset Sharing stay collapsed under Advanced'  # noqa: E501
 )
-def then_controls_display_plain_english_labels() -> None:
-    pass
+def then_controls_display_plain_english_labels(context: dict[str, Any]) -> None:
+    tooltips = context["tooltips"]
+    advanced = context["advanced"]
+
+    assert len(tooltips) > 0, "Expected tooltips to be found"
+
+    assert len(advanced) == 1
+    adv_tile = advanced[0]
+    assert adv_tile.initially_expanded is False
 
 
 @given("no completed config.json file exists on startup")

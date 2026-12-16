@@ -17,6 +17,10 @@ from notebookbridge.domain.models import (
     sanitize_notebook_slug,
 )
 from notebookbridge.gui import universal_app
+from notebookbridge.gui.config import AppConfigStore
+from notebookbridge.gui.state import UseCaseDestination
+from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
+from notebookbridge.gui.views.import_export import SOURCE_TYPES
 
 FEATURE_FILE = "../../features/packaging_ci/standalone_flet_desktop_launch.feature"
 
@@ -313,20 +317,30 @@ def verify_web_fallback(context: dict[str, Any]) -> None:
 
 @scenario(
     FEATURE_FILE,
-    "Remove Audio Studio from GUI navigation while keeping media ingestion in Import, Process and Export",
+    "Remove Audio Studio from GUI navigation while keeping media ingestion in Import, Process and Export",  # noqa: E501
 )
 def test_remove_audio_studio() -> None:
-    """Remove Audio Studio from GUI navigation while keeping media ingestion in Import, Process and Export."""
+    """Remove Audio Studio from GUI navigation while keeping media ingestion in Import, Process and Export."""  # noqa: E501
 
 
 @given("the desktop GUI navigation shell is initialized")
-def gui_initialized(context: dict[str, Any]) -> None:
-    pass
+def gui_initialized(context: dict[str, Any], tmp_path: Any) -> None:
+    config_file = tmp_path / "config.json"
+    store = AppConfigStore(config_file)
+    app = NotebookBridgeUniversalApp(form_factor="DESKTOP", config_store=store)
+    page = MagicMock(spec=ft.Page)
+    page.title = ""
+    app.main(page)
+    context["app"] = app
 
 
 @when("inspecting all sidebar destinations, menus, and PyInstaller hidden imports")
 def inspect_destinations(context: dict[str, Any]) -> None:
-    pass
+    app = context["app"]
+
+    # 1. Navigation Shell logic
+    views = app.get_view_names()
+    context["views"] = views
 
 
 @then(
@@ -334,4 +348,19 @@ def inspect_destinations(context: dict[str, Any]) -> None:
     "remains available in Import, Process and Export"
 )
 def verify_audio_studio_removed(context: dict[str, Any]) -> None:
-    pass
+    views = context["views"]
+
+    # Audio Studio absent
+    assert "Audio Studio" not in views
+
+    # Import/Export is present and contains media
+    app = context["app"]
+    app.navigate_to_view(UseCaseDestination.IMPORT_PROCESS_EXPORT.value)
+
+    # Check media ingestion availability
+    media_present = False
+
+    if "YouTube & Podcasts" in SOURCE_TYPES:
+        media_present = True
+
+    assert media_present is True
