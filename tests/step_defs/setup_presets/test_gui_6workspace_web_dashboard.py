@@ -21,6 +21,7 @@ from pytest_bdd import given, parsers, scenario, then, when
 import notebookbridge.cli as cli_module
 from notebookbridge import __version__
 from notebookbridge.cli import COMMAND_HANDLERS, build_parser
+from notebookbridge.gui.config import AppConfig, AppConfigStore
 from notebookbridge.gui.state import UseCaseDestination
 from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
 from notebookbridge.gui.web_dashboard import WebDashboard
@@ -135,13 +136,35 @@ def test_rendering_use_case_adaptive_navigation_shell() -> None:
     """Scenario: Rendering use-case adaptive navigation shell on desktop and mobile form factors."""
 
 
+def _seeded_config_store(tmp_path: Path) -> AppConfigStore:
+    ws_dir = tmp_path / "workspace"
+    state_dir = tmp_path / "state"
+    dl_dir = tmp_path / "downloads"
+    for folder in (ws_dir, state_dir, dl_dir):
+        folder.mkdir(parents=True, exist_ok=True)
+    store = AppConfigStore(config_path=tmp_path / "config.json")
+    store.save(
+        AppConfig(
+            profile_name="Test Profile",
+            default_export_target="disk_only",
+            workspace_dir=str(ws_dir),
+            state_dir=str(state_dir),
+            downloads_dir=str(dl_dir),
+            setup_completed=True,
+        )
+    )
+    return store
+
+
 @given(
     parsers.parse(
         'a NotebookBridgeUniversalApp instance configured for "{form_factor}" form factor'
     )
 )
-def given_app_for_form_factor(context: dict[str, Any], form_factor: str) -> None:
-    context["app"] = NotebookBridgeUniversalApp(form_factor=form_factor)
+def given_app_for_form_factor(context: dict[str, Any], form_factor: str, tmp_path: Path) -> None:
+    context["app"] = NotebookBridgeUniversalApp(
+        form_factor=form_factor, config_store=_seeded_config_store(tmp_path)
+    )
 
 
 @when("the Flet page layout is mounted on a real control tree")
@@ -195,8 +218,12 @@ def then_verify_navigation_shell(context: dict[str, Any], shell_style: str) -> N
 
 
 @when(parsers.parse('the form factor is configured as "{form_factor}" and mounted'))
-def when_configure_and_mount_form_factor(context: dict[str, Any], form_factor: str) -> None:
-    app = NotebookBridgeUniversalApp(form_factor=form_factor)
+def when_configure_and_mount_form_factor(
+    context: dict[str, Any], form_factor: str, tmp_path: Path
+) -> None:
+    app = NotebookBridgeUniversalApp(
+        form_factor=form_factor, config_store=_seeded_config_store(tmp_path)
+    )
     sess, page, _conn = _create_real_flet_session()
     app.main(page)
     patch = sess.get_page_patch()
@@ -219,7 +246,9 @@ def test_navigating_across_primary_use_case_destinations() -> None:
 
 @given("a mounted NotebookBridgeUniversalApp instance with real Flet control trees")
 def given_mounted_universal_app(context: dict[str, Any], tmp_path: Path) -> None:
-    app = NotebookBridgeUniversalApp(form_factor="DESKTOP")
+    app = NotebookBridgeUniversalApp(
+        form_factor="DESKTOP", config_store=_seeded_config_store(tmp_path)
+    )
     app.workspace_state.sync_state_dir(tmp_path / "state")
     app.workspace_state.downloads_dir = tmp_path / "downloads"
     app.workspace_state.target_backend = "Obsidian"
@@ -297,9 +326,11 @@ def test_launching_webdashboard_via_cli_and_settings_tools() -> None:
 
 
 @given("the NotebookBridge CLI parser and mounted Settings & Tools view")
-def given_cli_parser_and_settings_tools_view(context: dict[str, Any]) -> None:
+def given_cli_parser_and_settings_tools_view(context: dict[str, Any], tmp_path: Path) -> None:
     parser = build_parser()
-    app = NotebookBridgeUniversalApp(form_factor="DESKTOP")
+    app = NotebookBridgeUniversalApp(
+        form_factor="DESKTOP", config_store=_seeded_config_store(tmp_path)
+    )
     sess, page, _conn = _create_real_flet_session()
     app.main(page)
     app.navigate_to_view(UseCaseDestination.SETTINGS_TOOLS.value, "activity")

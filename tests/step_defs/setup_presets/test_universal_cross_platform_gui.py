@@ -11,6 +11,7 @@ from flet.messaging.session import Session
 from flet.pubsub import PubSubHub
 from pytest_bdd import given, parsers, scenario, then, when
 
+from notebookbridge.gui.config import AppConfig, AppConfigStore
 from notebookbridge.gui.state import VIEW_ALIASES, UseCaseDestination
 from notebookbridge.gui.universal_app import (
     NotebookBridgeUniversalApp,
@@ -239,9 +240,31 @@ def test_flet_ui_layout_desktop_and_callbacks() -> None:
     """Scenario: Desktop Flet UI layout and callbacks."""
 
 
+def _seeded_config_store(tmp_path: Path) -> AppConfigStore:
+    ws_dir = tmp_path / "workspace"
+    state_dir = tmp_path / "state"
+    dl_dir = tmp_path / "downloads"
+    for folder in (ws_dir, state_dir, dl_dir):
+        folder.mkdir(parents=True, exist_ok=True)
+    store = AppConfigStore(config_path=tmp_path / "config.json")
+    store.save(
+        AppConfig(
+            profile_name="Test Profile",
+            default_export_target="disk_only",
+            workspace_dir=str(ws_dir),
+            state_dir=str(state_dir),
+            downloads_dir=str(dl_dir),
+            setup_completed=True,
+        )
+    )
+    return store
+
+
 @given("a DESKTOP NotebookBridgeUniversalApp mounted on a real Flet Session")
-def given_desktop_app_mounted(context: dict[str, Any]) -> None:
-    app = NotebookBridgeUniversalApp(form_factor="DESKTOP")
+def given_desktop_app_mounted(context: dict[str, Any], tmp_path: Path) -> None:
+    app = NotebookBridgeUniversalApp(
+        form_factor="DESKTOP", config_store=_seeded_config_store(tmp_path)
+    )
     sess, page, _conn = _create_real_flet_session()
     app.main(page)
     context["app"] = app
@@ -312,8 +335,10 @@ def test_flet_ui_layout_mobile_and_callbacks() -> None:
 
 
 @given("a MOBILE NotebookBridgeUniversalApp mounted on a real Flet Session")
-def given_mobile_app_mounted(context: dict[str, Any]) -> None:
-    app = NotebookBridgeUniversalApp(form_factor="MOBILE")
+def given_mobile_app_mounted(context: dict[str, Any], tmp_path: Path) -> None:
+    app = NotebookBridgeUniversalApp(
+        form_factor="MOBILE", config_store=_seeded_config_store(tmp_path)
+    )
     sess, page, _conn = _create_real_flet_session()
     app.main(page)
     context["app"] = app
