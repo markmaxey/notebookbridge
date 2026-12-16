@@ -3,6 +3,8 @@
 ## Table of Contents
 
 - [Core Ingestion & Sync Workflow (Baseline)](#core-ingestion--sync-workflow-baseline)
+- [Capability 29 Pre-Implementation Docs-Only GitHub PR Review Gate](#capability-29-pre-implementation-docs-only-github-pr-review-gate)
+- [Capability 32 Use-Case Desktop Pipeline & JIT Setup (Planned)](#capability-32-use-case-desktop-pipeline--jit-setup-planned)
 - [Workflow Step Summary](#workflow-step-summary)
 
 ## Core Ingestion & Sync Workflow (Baseline)
@@ -133,6 +135,42 @@ sequenceDiagram
     Human->>GitHub: Review diffs, comment, Approve and Merge PR
     GitHub-->>Agent: Docs PR merged to master
     Agent->>Agent: Execute Stage D TDD implementation
+```
+
+---
+
+## Capability 32 Use-Case Desktop Pipeline & JIT Setup (Planned)
+
+Defined in [ADR 0016](../adr/0016-use-case-driven-desktop-gui-and-cli-parity.md), `[Planned - Cap 32]` streamlines desktop onboarding via minimal `config.json` (`AppConfigStore`), routes primary workflows into **3 Use Cases** (`UC-1`–`UC-3`) + **`Settings & Tools`**, and runs heavy scans asynchronously via `PipelineCoordinator.run_background_task` into isolated `notebooks/<notebook_slug>/` directories.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User as Desktop User
+    participant App as NotebookBridgeUniversalApp
+    participant Cfg as AppConfigStore Planned
+    participant Coord as PipelineCoordinator
+    participant Session as NotebookWorkspaceSession Planned
+    participant Target as TargetProvider / Exporters
+
+    User->>App: Launch notebookbridge-gui (FLET_APP)
+    App->>Cfg: load_config()
+    alt config.json incomplete
+        App-->>User: Open ST-1 Setup and Preferences (No Email Required)
+        User->>Cfg: Save writable folders and default target
+    end
+    App-->>User: Open UC-1 Import, Process and Export
+    User->>App: Select files, bookmarks, or URLs (Step 1)
+    App->>Coord: run_background_task(scan_or_parse_bookmarks)
+    Coord-->>Session: Stage candidate_sources for active notebook_slug
+    User->>App: Process onto Isolated Disk (Step 2)
+    App->>Session: Write notebooks/slug/ and scoped state.json
+    User->>App: Export to 0, 1, or N targets (Step 3)
+    opt Selected target lacks credentials or vault path
+        App-->>User: Prompt specialized settings Just-In-Time
+    end
+    App->>Target: Export to Disk, Obsidian, NotebookLM, AnythingLLM, or Cloud
+    Target-->>App: Update Unified Bottom Status and Activity Bar
 ```
 
 ---

@@ -23,6 +23,8 @@ flowchart LR
     Dom --> F8["presets_virality.feature"]
     Dom --> F9["universal_cross_platform_gui.feature"]
     Dom --> F10["gui_cli_parity_and_quick_ingest.feature"]
+    Dom --> F11["use_case_gui_shell_layout.feature"]
+    Dom --> F12["jit_setup_wizard_and_bookmarks.feature"]
 ```
 
 ## Feature & Step Binding Matrix
@@ -40,3 +42,5 @@ flowchart LR
 | [presets_virality.feature](presets_virality.feature) | NotebookBridge Presets Library & Virality Share Engine | 6 | Capability 11 (11.8), Capability 11 (11.8) | [test_presets_virality.py](../../step_defs/setup_presets/test_presets_virality.py) |
 | [universal_cross_platform_gui.feature](universal_cross_platform_gui.feature) | 24.1 [Flet](https://flet.dev) Universal Cross-Platform App & Adaptive Navigation Shell | 13 | Capability 24 (24.1), Capability 24 (24.1) | [test_universal_cross_platform_gui.py](../../step_defs/setup_presets/test_universal_cross_platform_gui.py) |
 | [gui_cli_parity_and_quick_ingest.feature](gui_cli_parity_and_quick_ingest.feature) | 31.2 CLI-to-GUI Parity, Quick Ingest and Dry-Run Diff Preview | 3 | Capability 31 (31.2) — Completed | [test_gui_cli_parity_and_quick_ingest.py](../../step_defs/setup_presets/test_gui_cli_parity_and_quick_ingest.py) |
+| [use_case_gui_shell_layout.feature](use_case_gui_shell_layout.feature) | 32.2 Use-Case Sidebar, Per-Notebook Disk Isolation, Unified Status Bar, and Settings Menu | 3 | Capability 32 (32.2) — Planned | `Planned` |
+| [jit_setup_wizard_and_bookmarks.feature](jit_setup_wizard_and_bookmarks.feature) | 32.3 Minimal config.json, Just-In-Time Setup, Warnings, Tooltips, and Bookmark Checklist | 5 | Capability 32 (32.3) — Planned | `Planned` |
