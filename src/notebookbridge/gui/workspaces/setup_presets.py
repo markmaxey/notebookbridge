@@ -250,8 +250,9 @@ class SetupPresetsWorkspace(BaseWorkspace):
                 self.state.sync_state_dir(resolved_state)
                 self.state.downloads_dir = resolved_dl
                 _refresh_step_labels()
+                email_lbl = cfg.profile.primary_email if cfg.profile else "Anonymous User"
                 self._wizard_status_message = (
-                    f"Setup complete for {cfg.profile.primary_email} "
+                    f"Setup complete for {email_lbl} "
                     f"(state={resolved_state}, downloads={resolved_dl})"
                 )
                 status_text.value = self._wizard_status_message
@@ -300,11 +301,12 @@ class SetupPresetsWorkspace(BaseWorkspace):
                 self._pending_downloads_dir = None
                 self.state.sync_state_dir(cfg.state_dir or target_dir)
                 self.state.downloads_dir = dl_dir
-                name_field.value = cfg.profile.name
-                email_field.value = cfg.profile.primary_email
+                name_field.value = cfg.profile.name if cfg.profile else ""
+                email_field.value = cfg.profile.primary_email if cfg.profile else ""
                 _refresh_step_labels()
+                email_lbl = cfg.profile.primary_email if cfg.profile else "Anonymous User"
                 self._wizard_status_message = (
-                    f"Zero-PII profile active ({cfg.profile.primary_email}) — 100% complete"
+                    f"Zero-PII profile active ({email_lbl}) — 100% complete"
                 )
                 status_text.value = self._wizard_status_message
                 self._sync_app_override("state_dir", str(self.state.state_dir))

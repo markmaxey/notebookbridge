@@ -399,21 +399,24 @@ def given_completed_config_with_profiles_and_sync_history(
 )
 def when_user_switches_profile_or_deletes_setup(context: dict[str, Any]) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
-    store: AppConfigStore = context["store"]
 
-    # 1. Switch active profile via sidebar badge logic
-    cfg = store.load()
-    cfg.profile_name = "Secondary Research Profile"
-    cfg.default_export_target = "Obsidian"
-    store.save(cfg)
-    app._refresh_profile_badge()  # noqa: SLF001
+    # 1. Complete Setup Refreshes Badge Automatically
+    view = SettingsToolsView(app, active_section="setup")
+    view.build()
+    view.profile_name_field.value = "Secondary Research Profile"
+    view.export_target_dropdown.value = "Obsidian"
+    view.complete_setup()
+
     assert app._profile_title_text.value == "Secondary Research Profile"  # noqa: SLF001
     assert app._profile_subtitle_text.value == "Obsidian"  # noqa: SLF001
 
     # 2. Confirms "Delete and Recreate Setup"
-    view = SettingsToolsView(app, active_section="setup")
-    view.build()
     reset_cfg = view.delete_and_recreate_setup()
+
+    # 3. Delete and Recreate Setup also Refreshes Badge
+    assert app._profile_title_text.value == "Anonymous Local"  # noqa: SLF001
+    assert app._profile_subtitle_text.value == "disk_only"  # noqa: SLF001
+
     context["view"] = view
     context["reset_cfg"] = reset_cfg
 

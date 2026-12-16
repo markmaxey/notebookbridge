@@ -18,6 +18,7 @@ from notebookbridge.domain.models import (
     SourceDocument,
     parse_document_version,
     resolve_notebook_dir,
+    sanitize_notebook_slug,
 )
 from notebookbridge.domain.state import StateRepository, normalize_source_id_key
 from notebookbridge.domain.target import TargetProvider
@@ -192,7 +193,7 @@ class SingleNotebookCompactionEngine:
         """Create a local timestamped backup directory containing original Markdown sources."""
         archive_path = Path(archive_dir)
         timestamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S_%f")
-        slug_name = re.sub(r"[^\w\s-]", "", notebook_name.lower()).replace(" ", "_")
+        slug_name = sanitize_notebook_slug(notebook_name)
         backup_dir = archive_path / f"{slug_name}_{timestamp}"
         backup_dir.mkdir(parents=True, exist_ok=True)
 

@@ -262,6 +262,26 @@ def then_dry_run_analysis_and_no_mutation(context: dict[str, Any]) -> None:
     assert len(fake_target.uploaded_docs) == 0
     assert len(fake_target.deleted_sources) == 0
 
+    # Verify BDD fix coverage for `CompactNotebookView`
+    # 1. _resolve_archive_dir reads from config_store when app has no workspace_dir
+    delattr(view.app, "workspace_dir")
+    view.archive_dir_override = None
+    config = view.app.config_store.load()
+    config.workspace_dir = str(context["tmp_path"] / "config_workspace")
+    view.app.config_store.save(config)
+
+    resolved_arch = view._resolve_archive_dir()  # noqa: SLF001
+    assert resolved_arch == Path(config.workspace_dir) / "archives"
+
+    # 2. _export_to_cloud_backup uses cloud_backup_dir + sanitize_notebook_slug
+    config.cloud_backup_dir = str(context["tmp_path"] / "cloud_backups_custom")
+    view.app.config_store.save(config)
+
+    result.target_notebook_name = "My Notebook #1! (Test)"
+    cloud_dir = view._export_to_cloud_backup(result)  # noqa: SLF001
+    assert cloud_dir.parent == Path(config.cloud_backup_dir)
+    assert "my_notebook_" in cloud_dir.name
+
 
 # ============================================================================
 # Scenario 2: Replace In-Place with Confirmation and Backup

@@ -623,6 +623,9 @@ def _load_documents_from_file(path: Path) -> tuple[list[SourceDocument], list[st
         except json.JSONDecodeError as exc:
             msg = f"Invalid JSON in source file '{path}': {exc}"
             raise ValidationError(msg) from exc
+        except (OSError, UnicodeDecodeError) as exc:
+            msg = f"Failed to read input file '{path}': {exc}"
+            raise ValidationError(msg) from exc
 
         if isinstance(raw_data, list):
             return _parse_json_document_items(raw_data)
@@ -646,7 +649,12 @@ def _load_documents_from_file(path: Path) -> tuple[list[SourceDocument], list[st
             return docs, unext
         return [], []
 
-    text = path.read_text(encoding="utf-8")
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        msg = f"Failed to read input file '{path}': {exc}"
+        raise ValidationError(msg) from exc
+
     if not text.strip():
         return [], []
     return [SourceDocument(id=path.stem, title=path.stem, content=text)], []
@@ -708,6 +716,15 @@ def _get_config_store(config_path: str | Path | None = None) -> Any:  # noqa: AN
     return config_mod.AppConfigStore(config_path=config_path)
 
 
+def _load_config_safe() -> tuple[Any, int]:
+    """Safely load AppConfig, returning (None, 1) with stderr diagnostic on failure."""
+    try:
+        return _get_config_store().load(), 0
+    except (StateError, OSError) as exc:
+        print(f"[ERROR] Invalid configuration: {exc}", file=sys.stderr)
+        return None, 1
+
+
 def _load_selected_bookmarks(bm_path: Path) -> list[Any]:
     """Lazily load selected bookmarks without eager GUI package imports."""
     bm_mod = importlib.import_module("notebookbridge.gui.bookmark_wizard")
@@ -723,7 +740,10 @@ def _export_chained_targets(
     if not (options.to_disk or options.to_obsidian or options.backup_dir):
         return
 
-    cfg = _get_config_store().load()
+    cfg, cfg_err = _load_config_safe()
+    if cfg_err != 0 or cfg is None:
+        msg = "Invalid configuration during chained export."
+        raise ValidationError(msg)
     ws_root = options.workspace_dir or cfg.workspace_dir
     target_nb_dir = resolve_notebook_dir(ws_root, notebook_name)
     bundle_docs = _bundles_to_source_documents(bundles)
@@ -797,6 +817,61 @@ def _load_consolidate_inputs(args: argparse.Namespace) -> tuple[list[SourceDocum
     return documents, 0
 
 
+def _run_compact_consolidate_cli(
+    args: argparse.Namespace,
+    documents: list[SourceDocument],
+) -> tuple[CompactionResult | None, str, int]:
+    """Run compaction-mode consolidate with pre-backup traversal and config validation."""
+    cfg, cfg_err = _load_config_safe()
+    if cfg_err != 0 or cfg is None:
+        return None, "", cfg_err
+
+    replace_in_place = bool(getattr(args, "replace_in_place", False))
+    confirm = bool(getattr(args, "confirm", False))
+    new_notebook = getattr(args, "new_notebook", None)
+    backup_dir = getattr(args, "backup_dir", None)
+    workspace_dir = getattr(args, "workspace_dir", None)
+
+    ws_root = workspace_dir or cfg.workspace_dir
+    try:
+        resolve_notebook_dir(ws_root, args.notebook_name)
+        if new_notebook:
+            resolve_notebook_dir(ws_root, new_notebook)
+    except ValidationError as exc:
+        print(f"[ERROR] {exc}", file=sys.stderr)
+        return None, "", 1
+
+    target_mode = (
+        CompactionTargetMode.REPLACE_IN_PLACE
+        if replace_in_place
+        else CompactionTargetMode.CREATE_NEW_NOTEBOOK
+    )
+    archive_root = backup_dir or str(Path(ws_root) / "archives")
+    try:
+        result = SingleNotebookCompactionEngine().compact_notebook(
+            notebook_name=args.notebook_name,
+            sources=documents,
+            max_words=args.max_words,
+            dry_run=not (replace_in_place and confirm),
+            archive_dir=archive_root if (replace_in_place and confirm) else None,
+            target_mode=target_mode,
+            confirm_replace=confirm,
+            new_notebook_name=new_notebook,
+        )
+    except ValidationError as exc:
+        print(f"[ERROR] {exc}", file=sys.stderr)
+        return None, "", 1
+
+    result.mutation_metrics = replace(result.mutation_metrics, added_count=len(documents))
+    effective_notebook = result.target_notebook_name or args.notebook_name
+    print(
+        f"Consolidated {len(documents)} document(s) into "
+        f"{len(result.consolidated_sources)} bundle(s)."
+    )
+    print(result.format_metrics_summary())
+    return result, effective_notebook, 0
+
+
 def handle_consolidate(args: argparse.Namespace) -> int:
     """Handle consolidate subcommand execution with optional chaining and compaction modes."""
     documents, input_err = _load_consolidate_inputs(args)
@@ -819,37 +894,10 @@ def handle_consolidate(args: argparse.Namespace) -> int:
         )
         return 1
 
-    is_compact = bool(getattr(args, "compact", False))
-    if is_compact:
-        target_mode = (
-            CompactionTargetMode.REPLACE_IN_PLACE
-            if replace_in_place
-            else CompactionTargetMode.CREATE_NEW_NOTEBOOK
-        )
-        cfg = _get_config_store().load()
-        archive_root = backup_dir or str(Path(workspace_dir or cfg.workspace_dir) / "archives")
-        engine = SingleNotebookCompactionEngine()
-        try:
-            result = engine.compact_notebook(
-                notebook_name=args.notebook_name,
-                sources=documents,
-                max_words=args.max_words,
-                dry_run=not (replace_in_place and confirm),
-                archive_dir=archive_root if (replace_in_place and confirm) else None,
-                target_mode=target_mode,
-                confirm_replace=confirm,
-                new_notebook_name=new_notebook,
-            )
-        except ValidationError as exc:
-            print(f"[ERROR] {exc}", file=sys.stderr)
-            return 1
-        result.mutation_metrics = replace(result.mutation_metrics, added_count=len(documents))
-        effective_notebook = result.target_notebook_name or args.notebook_name
-        print(
-            f"Consolidated {len(documents)} document(s) into "
-            f"{len(result.consolidated_sources)} bundle(s)."
-        )
-        print(result.format_metrics_summary())
+    if bool(getattr(args, "compact", False)):
+        result, effective_notebook, compact_err = _run_compact_consolidate_cli(args, documents)
+        if compact_err != 0 or result is None:
+            return compact_err
     else:
         effective_notebook = (new_notebook or "").strip() or args.notebook_name
         service = ConsolidationService(default_max_words=args.max_words)
@@ -1328,10 +1376,10 @@ def handle_recommend(args: argparse.Namespace) -> int:
     else:
         print(f"[OK] Found {len(merged)} recommended resource(s):")
         for item in merged:
-            print(
-                f"  - [{item['relevance_score']:.2f}] {item['title']} "
-                f"-> {item['url']} ({item['source']})"
-            )
+            safe_title = str(item["title"]).encode("ascii", errors="replace").decode("ascii")
+            safe_url = str(item["url"]).encode("ascii", errors="replace").decode("ascii")
+            safe_source = str(item["source"]).encode("ascii", errors="replace").decode("ascii")
+            print(f"  - [{item['relevance_score']:.2f}] {safe_title} -> {safe_url} ({safe_source})")
     return 0
 
 
@@ -1351,6 +1399,19 @@ def _load_merge_sources(sources: list[str]) -> tuple[list[dict[str, Any]], int]:
     return payloads, 0
 
 
+def _collect_existing_notebook_titles(
+    ws_root: str | Path, dest_dir: Path, dest_name: str
+) -> list[str]:
+    """Collect existing notebook directory titles under ws_root/notebooks for collision checks."""
+    existing_titles: list[str] = []
+    notebooks_root = Path(ws_root).resolve() / "notebooks"
+    if notebooks_root.is_dir():
+        existing_titles.extend(p.name for p in notebooks_root.iterdir() if p.is_dir())
+    if dest_dir.exists() and dest_name not in existing_titles:
+        existing_titles.append(dest_name)
+    return existing_titles
+
+
 def handle_merge(args: argparse.Namespace) -> int:
     """Handle merge subcommand across 2+ source notebooks with collision and isolation guards."""
     sources: list[str] = list(getattr(args, "source", None) or [])
@@ -1360,7 +1421,9 @@ def handle_merge(args: argparse.Namespace) -> int:
         return 1
 
     dest_name = str(args.dest).strip()
-    cfg = _get_config_store().load()
+    cfg, cfg_err = _load_config_safe()
+    if cfg_err != 0 or cfg is None:
+        return cfg_err
     ws_root = getattr(args, "workspace_dir", None) or cfg.workspace_dir
     vault_root = getattr(args, "vault_dir", None)
 
@@ -1374,13 +1437,7 @@ def handle_merge(args: argparse.Namespace) -> int:
     if err_code != 0:
         return err_code
 
-    existing_titles: list[str] = []
-    notebooks_root = Path(ws_root).resolve() / "notebooks"
-    if notebooks_root.is_dir():
-        existing_titles.extend(p.name for p in notebooks_root.iterdir() if p.is_dir())
-    if dest_dir.exists() and dest_name not in existing_titles:
-        existing_titles.append(dest_name)
-
+    existing_titles = _collect_existing_notebook_titles(ws_root, dest_dir, dest_name)
     try:
         result = MultiNotebookConsolidationEngine().consolidate_multi_notebooks(
             source_notebooks=source_payloads,
@@ -1389,20 +1446,15 @@ def handle_merge(args: argparse.Namespace) -> int:
             allow_overwrite=bool(args.allow_overwrite),
             existing_destination_titles=existing_titles,
         )
-    except (ConsolidationError, ValidationError) as exc:
-        print(f"[ERROR] {exc}", file=sys.stderr)
-        return 1
+        print(
+            f"[OK] Merged {len(sources)} notebook(s) into '{dest_name}': "
+            f"{len(result.original_documents)} source(s) -> {len(result.bundles)} bundle(s) "
+            f"(saved {result.word_count_savings} words, dry_run={result.dry_run})."
+        )
+        for warning in result.unextractable_warnings:
+            print(f"[WARN] {warning}")
 
-    print(
-        f"[OK] Merged {len(sources)} notebook(s) into '{dest_name}': "
-        f"{len(result.original_documents)} source(s) -> {len(result.bundles)} bundle(s) "
-        f"(saved {result.word_count_savings} words, dry_run={result.dry_run})."
-    )
-    for warning in result.unextractable_warnings:
-        print(f"[WARN] {warning}")
-
-    if not args.dry_run:
-        try:
+        if not args.dry_run:
             _export_chained_targets(
                 notebook_name=dest_name,
                 bundles=result.bundles,
@@ -1413,9 +1465,9 @@ def handle_merge(args: argparse.Namespace) -> int:
                     vault_dir=vault_root,
                 ),
             )
-        except ValidationError as exc:
-            print(f"[ERROR] {exc}", file=sys.stderr)
-            return 1
+    except (ConsolidationError, ValidationError) as exc:
+        print(f"[ERROR] {exc}", file=sys.stderr)
+        return 1
 
     return 0
 
@@ -1478,7 +1530,9 @@ def handle_backup(args: argparse.Namespace) -> int:
     if err_code != 0:
         return err_code
 
-    cfg = _get_config_store().load()
+    cfg, cfg_err = _load_config_safe()
+    if cfg_err != 0 or cfg is None:
+        return cfg_err
     backup_root = getattr(args, "backup_dir", None) or cfg.cloud_backup_dir or cfg.workspace_dir
 
     try:

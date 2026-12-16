@@ -4,19 +4,19 @@ from __future__ import annotations
 
 import contextlib
 import logging
-import re
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
 import flet as ft
 
-from notebookbridge.domain.exceptions import ContentLossBlockedError, ValidationError
+from notebookbridge.domain.exceptions import ContentLossBlockedError, StateError, ValidationError
 from notebookbridge.domain.models import (
     ContextMetadata,
     SourceDocument,
     sanitize_notebook_slug,
 )
+from notebookbridge.gui.config import AppConfigStore
 from notebookbridge.gui.pipeline import PipelineCoordinator
 from notebookbridge.gui.state import FriendlyErrorTranslator, GuiWorkspaceState
 from notebookbridge.gui.targets import ObsidianTargetProvider, build_target_provider
@@ -515,7 +515,15 @@ class CompactNotebookView:
             path.mkdir(parents=True, exist_ok=True)
             return path
         ws_dir = getattr(self.app, "workspace_dir", None)
-        base = Path(ws_dir) if ws_dir is not None else Path(self.state.state_dir)
+        if isinstance(ws_dir, str | Path):
+            base = Path(ws_dir)
+        else:
+            config_store = getattr(self.app, "config_store", None) or AppConfigStore()
+            try:
+                base = Path(config_store.load().workspace_dir)
+            except (StateError, OSError):
+                base = Path(self.state.state_dir)
+
         archive_dir = base / "archives"
         archive_dir.mkdir(parents=True, exist_ok=True)
         return archive_dir
@@ -631,10 +639,19 @@ class CompactNotebookView:
 
     def _export_to_cloud_backup(self, result: CompactionResult) -> Path:
         """Create cloud backup archive directory containing compacted bundles."""
-        cloud_root = self.state.downloads_dir / "cloud_backups"
+        try:
+            config_store = getattr(self.app, "config_store", None) or AppConfigStore()
+            cfg_cloud_dir = config_store.load().cloud_backup_dir
+        except (StateError, OSError):
+            cfg_cloud_dir = ""
+
+        cloud_root = (
+            Path(cfg_cloud_dir) if cfg_cloud_dir else self.state.downloads_dir / "cloud_backups"
+        )
+
         timestamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
         target_nb = result.target_notebook_name or result.notebook_name
-        clean_name = re.sub(r"[^\w\s-]", "", target_nb.lower()).replace(" ", "_")
+        clean_name = sanitize_notebook_slug(target_nb)
         cloud_dir = cloud_root / f"{clean_name}_{timestamp}"
         cloud_dir.mkdir(parents=True, exist_ok=True)
         for idx, bundle in enumerate(result.consolidated_sources, 1):

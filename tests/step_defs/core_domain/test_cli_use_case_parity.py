@@ -10,6 +10,10 @@ import pytest
 from pytest_bdd import given, scenario, then, when
 
 from notebookbridge.cli import COMMAND_HANDLERS, main
+from notebookbridge.services.resource_recommender import (
+    ResourceRecommendation,
+    ResourceRecommendationEngine,
+)
 
 FEATURE_FILE = "../../features/core_domain/cli_use_case_parity.feature"
 
@@ -30,6 +34,14 @@ def test_chained_consolidate_and_recommend_merge_backup_cli() -> None:
     """Verify chained consolidate and standalone recommend, merge, and backup CLI commands."""
 
 
+@scenario(
+    FEATURE_FILE,
+    "Safely handle malformed config, traversal payloads, and non-ASCII inputs",
+)
+def test_safely_handle_malformed_config_traversal_payloads() -> None:
+    """Verify safe handling of malformed config, traversal inputs, and non-ASCII titles."""
+
+
 @pytest.fixture
 def cli_ctx(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """Provide isolated config and filesystem context for CLI parity scenarios."""
@@ -47,7 +59,10 @@ def _run_cli(
     capsys: pytest.CaptureFixture[str],
 ) -> tuple[int, str, str]:
     """Invoke CLI main() and capture exit code, stdout, and stderr."""
-    code = main(args)
+    try:
+        code = main(args)
+    except SystemExit as exc:
+        code = exc.code if isinstance(exc.code, int) else (0 if exc.code is None else 1)
     captured = capsys.readouterr()
     return code, captured.out, captured.err
 
@@ -616,3 +631,109 @@ def then_verify_consolidate_recommend_merge_backup(cli_ctx: dict[str, Any]) -> N
     assert "[ERROR]" in runs["backup_missing"][2]
     assert runs["backup_traversal"][0] == 1
     assert "[ERROR]" in runs["backup_traversal"][2]
+
+
+@given(
+    "malformed config.json, non-UTF-8 --source-file, traversal notebook name, "
+    "or non-ASCII recommend titles"
+)
+def given_malformed_inputs(cli_ctx: dict[str, Any]) -> None:
+    tmp_path: Path = cli_ctx["tmp_path"]
+
+    config_file: Path = cli_ctx["config_file"]
+    config_file.parent.mkdir(parents=True, exist_ok=True)
+    config_file.write_text("{bad json", encoding="utf-8")
+
+    bad_utf8 = tmp_path / "bad.txt"
+    bad_utf8.write_bytes(b"\xff\xfe\xff")
+
+    non_ascii_src = tmp_path / "non_ascii.json"
+    non_ascii_src.write_text(
+        json.dumps([{"title": "Caff\u00e9", "url": "http://caffe", "content": "Content"}]),
+        encoding="utf-8",
+    )
+
+    cli_ctx.update(
+        {
+            "bad_utf8_file": bad_utf8,
+            "non_ascii_file": non_ascii_src,
+        }
+    )
+
+
+@when("the user invokes affected CLI commands")
+def when_user_invokes_affected_commands(
+    cli_ctx: dict[str, Any],
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runs: dict[str, tuple[int, str, str]] = cli_ctx["runs"]
+
+    runs["malformed_config"] = _run_cli(["consolidate", "--compact"], capsys)
+    cli_ctx["config_file"].write_text("{}", encoding="utf-8")
+    runs["bad_utf8"] = _run_cli(
+        [
+            "consolidate",
+            "--notebook-name",
+            "test-nb",
+            "--source-file",
+            str(cli_ctx["bad_utf8_file"]),
+        ],
+        capsys,
+    )
+    runs["traversal_compact"] = _run_cli(
+        [
+            "consolidate",
+            "--notebook-name",
+            "../../../etc/passwd",
+            "--compact",
+            "--replace-in-place",
+            "--confirm",
+        ],
+        capsys,
+    )
+    monkeypatch.setattr(
+        ResourceRecommendationEngine,
+        "recommend_resources",
+        lambda *_args, **_kwargs: [
+            ResourceRecommendation(
+                url="https://example.org/caffe",
+                title="Caff\u00e9 \u2014 Guide",
+                snippet="Summary",
+                relevance_score=0.95,
+                auto_approved=True,
+                source="web",
+            )
+        ],
+    )
+    runs["non_ascii_recommend"] = _run_cli(
+        ["recommend", "--source-file", str(cli_ctx["non_ascii_file"])],
+        capsys,
+    )
+
+
+@then(
+    "the CLI exits cleanly with exit code 1, prints ASCII-safe [ERROR] to stderr, "
+    "and raises zero unhandled exceptions"
+)
+def then_cli_exits_cleanly_on_errors(cli_ctx: dict[str, Any]) -> None:
+    runs: dict[str, tuple[int, str, str]] = cli_ctx["runs"]
+
+    code1, _out1, err1 = runs["malformed_config"]
+    assert code1 == 1
+    assert "[ERROR] Invalid configuration" in err1
+
+    code2, _out2, err2 = runs["bad_utf8"]
+    assert code2 == 1
+    assert "[ERROR]" in err2
+    assert "Failed to read input file" in err2
+
+    code3, _out3, err3 = runs["traversal_compact"]
+    assert code3 == 1
+    assert "[ERROR]" in err3
+    assert "Path traversal detected" in err3 or "invalid" in err3.lower()
+
+    code4, out4, _err4 = runs["non_ascii_recommend"]
+    assert code4 == 0
+    assert out4.isascii()
+    assert "Caff? ? Guide" in out4

@@ -161,12 +161,13 @@ class NotebookBridgeUniversalApp:
         self.config_store: AppConfigStore = config_store or AppConfigStore()
 
         self._views: list[str] = list(VIEW_NAMES)
-        if self.config_store.is_setup_complete_and_writable():
-            self._active_view: str = UseCaseDestination.IMPORT_PROCESS_EXPORT.value
-            self._active_section: str | None = None
-        else:
-            self._active_view = UseCaseDestination.SETTINGS_TOOLS.value
-            self._active_section = "setup"
+        setup_ok = self.config_store.is_setup_complete_and_writable()
+        self._active_view: str = (
+            UseCaseDestination.IMPORT_PROCESS_EXPORT.value
+            if setup_ok
+            else UseCaseDestination.SETTINGS_TOOLS.value
+        )
+        self._active_section: str | None = None if setup_ok else "setup"
 
         self._page: ft.Page | None = None
         self._error_banner_container: ft.Container | None = None
@@ -201,6 +202,8 @@ class NotebookBridgeUniversalApp:
         self._server_endpoint: str = "http://localhost:8000"
         self._job_progress: int = 0
         self._stage_status_label: str = "Idle"
+
+        self._desktop_rail: ft.NavigationRail | None = None
 
         # Modular legacy workspace builders (Audio Studio retired in Cap 32 Wave 3)
         self._workspaces: dict[str, _WorkspaceBuilder] = {
@@ -674,11 +677,15 @@ class NotebookBridgeUniversalApp:
         if resolved_view in self._views:
             active_idx = self._views.index(resolved_view)
             if self._page is not None:
+                if self._desktop_rail is not None:
+                    self._desktop_rail.selected_index = active_idx
                 if self._page.drawer is not None:
                     self._page.drawer.selected_index = active_idx
                 if self._page.navigation_bar is not None:
                     self._page.navigation_bar.selected_index = active_idx
         elif self._page is not None:
+            if self._desktop_rail is not None:
+                self._desktop_rail.selected_index = None
             if self._page.drawer is not None:
                 self._page.drawer.selected_index = -1
             if self._page.navigation_bar is not None:
@@ -1507,14 +1514,16 @@ class NotebookBridgeUniversalApp:
             ],
         )
 
-    def _refresh_profile_badge(self) -> None:
-        if not hasattr(self, "_profile_title_text") or self._profile_title_text is None:
-            return
-        cfg = self.config_store.load()
-        self._profile_title_text.value = cfg.profile_name or "Anonymous Local"
-        self._profile_subtitle_text.value = cfg.default_export_target or "Local Export"
-        if self._page is not None:
-            self._page.update()
+    def refresh_profile_badge(self) -> None:
+        """Update the sidebar profile badge text to reflect active AppConfig settings."""
+        if hasattr(self, "_profile_title_text") and hasattr(self, "_profile_subtitle_text"):
+            cfg = self.config_store.load()
+            self._profile_title_text.value = cfg.profile_name or "Anonymous Local"
+            self._profile_subtitle_text.value = cfg.default_export_target or "Local Export"
+            if self._page is not None:
+                self._page.update()
+
+    _refresh_profile_badge = refresh_profile_badge
 
     def main(self, page: ft.Page) -> None:
         """Flet entrypoint method for building the application layout.
@@ -1542,12 +1551,17 @@ class NotebookBridgeUniversalApp:
             ]
 
             rail = ft.NavigationRail(
-                selected_index=max(active_index, 0),
+                selected_index=(
+                    None
+                    if self._active_view == UseCaseDestination.SETTINGS_TOOLS.value
+                    else max(active_index, 0)
+                ),
                 destinations=rail_destinations,
                 on_change=self._on_nav_bar_change,
                 expand=True,
                 group_alignment=-0.9,
             )
+            self._desktop_rail = rail
 
             cfg = self.config_store.load()
             self._profile_title_text = ft.Text(
@@ -1569,6 +1583,11 @@ class NotebookBridgeUniversalApp:
                     ]
                 ),
                 padding=10,
+                ink=True,
+                tooltip="Open Setup & Profile Preferences",
+                on_click=lambda _e: self.navigate_to_view(
+                    UseCaseDestination.SETTINGS_TOOLS.value, "setup", force=True
+                ),
             )
 
             sidebar = ft.Container(

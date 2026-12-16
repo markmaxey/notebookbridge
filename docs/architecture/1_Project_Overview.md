@@ -37,8 +37,8 @@
 src/notebookbridge/
 ├── __init__.py
 ├── cli/                       # Entrypoint Dispatcher & Bug Reporter
-│   ├── __init__.py            # 9 Subcommands: test-health, consolidate, sync-state, bug-report, extract-notebook, gui, web-dashboard, auth, watch
-│   │                          # (Cap 32.4 adds setup, recommend, merge, backup)
+│   ├── __init__.py            # 13 Subcommands: test-health, consolidate, sync-state, bug-report,
+│   │                          # extract-notebook, gui, web-dashboard, auth, watch, setup, recommend, merge, backup
 │   ├── __main__.py
 │   └── bug_reporter.py        # 1-Click PII-Scrubbed GitHub Bug Reporter
 ├── packaging/                 # Package Distribution & Transitive SBOM Generation

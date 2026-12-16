@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -54,8 +55,9 @@ def test_viewport_sweep_e2e() -> None:
 @pytest.fixture(autouse=True)
 def _isolate_app_config() -> Any:
     """Ensure tests start without completed config.json and restore state on teardown."""
-    config_path = Path.home() / ".notebookbridge" / "config.json"
-    backup_path = Path.home() / ".notebookbridge" / "config.json.e2e_bak"
+    env_cfg = os.environ.get("NOTEBOOKBRIDGE_CONFIG_PATH")
+    config_path = Path(env_cfg) if env_cfg else Path.home() / ".notebookbridge" / "config.json"
+    backup_path = config_path.with_name(config_path.name + ".e2e_bak")
 
     if config_path.exists():
         with contextlib.suppress(Exception):

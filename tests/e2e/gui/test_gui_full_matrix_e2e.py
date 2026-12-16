@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import re
+import tempfile
 import threading
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 import flet as ft
@@ -19,10 +22,12 @@ from notebookbridge.adapters.atomic_json_state import AtomicJsonStateRepository
 from notebookbridge.domain.exceptions import ValidationError
 from notebookbridge.domain.models import ContentHash, ContextMetadata, SourceDocument
 from notebookbridge.domain.state import IngestionState
+from notebookbridge.gui.config import AppConfig, AppConfigStore
 from notebookbridge.gui.dashboard import SourceInspectorDashboard
 from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
 from notebookbridge.gui.views.import_export import ImportExportView
 from notebookbridge.gui.workspaces.state_diagnostics import StateDiagnosticsWorkspace
+from tests.e2e.gui.conftest import _allocate_free_port, managed_server_subprocess
 from tests.e2e.gui.flet_helpers import (
     _FLET_BOOT_TIMEOUT_MS,
     _SAMPLE_SOURCES_DIR,
@@ -38,8 +43,7 @@ from tests.e2e.gui.flet_helpers import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-    from pathlib import Path
+    from collections.abc import Callable, Generator
 
     from playwright.sync_api import Page
 
@@ -154,6 +158,53 @@ def _select_flet_dropdown(page: Page, option_text: str, *, index: int = 0) -> No
     option.click()
 
 
+@pytest.fixture(scope="module")
+def seeded_flet_desktop_server_url(
+    chromium_e2e_ready: None,  # noqa: ARG001
+) -> Generator[str, None, None]:
+    """Launch Flet Universal App with a pre-completed ephemeral AppConfig."""
+    port = _allocate_free_port()
+    base_url = f"http://127.0.0.1:{port}"
+    with tempfile.TemporaryDirectory(prefix="nb_e2e_matrix_") as matrix_dir:
+        matrix_root = Path(matrix_dir)
+        cfg_path = matrix_root / "config.json"
+        ws_dir = matrix_root / "workspace"
+        state_dir = matrix_root / "state"
+        dl_dir = matrix_root / "downloads"
+        for folder in (ws_dir, state_dir, dl_dir):
+            folder.mkdir(parents=True, exist_ok=True)
+        AppConfigStore(config_path=cfg_path).save(
+            AppConfig(
+                profile_name="Matrix E2E User",
+                default_export_target="disk_only",
+                workspace_dir=str(ws_dir),
+                state_dir=str(state_dir),
+                downloads_dir=str(dl_dir),
+                setup_completed=True,
+            )
+        )
+        sub_env = os.environ.copy()
+        sub_env["NOTEBOOKLM_USER_DATA_DIR"] = str(matrix_root / "user_data")
+        sub_env["NOTEBOOKBRIDGE_CONFIG_PATH"] = str(cfg_path)
+        with managed_server_subprocess(
+            [
+                "uv",
+                "run",
+                "notebookbridge",
+                "gui",
+                "--web",
+                "--no-browser",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(port),
+            ],
+            ready_url=f"{base_url}/",
+            env=sub_env,
+        ):
+            yield base_url
+
+
 @pytest.fixture
 def context() -> dict[str, Any]:
     """Shared scenario context dictionary."""
@@ -175,11 +226,11 @@ def test_full_use_cases_playwright_browser_e2e() -> None:
 @given("a live Flet web server running NotebookBridgeUniversalApp on an ephemeral localhost port")
 def given_flet_desktop_server_for_matrix(
     context: dict[str, Any],
-    flet_desktop_server_url: str,
+    seeded_flet_desktop_server_url: str,
     browser_page: Page,
     tmp_path: Path,
 ) -> None:
-    context["url"] = flet_desktop_server_url
+    context["url"] = seeded_flet_desktop_server_url
     context["page"] = browser_page
     context["tmp_path"] = tmp_path
 
@@ -256,10 +307,10 @@ def test_launch_web_dashboard_from_monitor_workspace_e2e() -> None:
 @given("a live Flet web server running NotebookBridgeUniversalApp in Settings & Tools")
 def given_flet_server_in_monitor_workspace(
     context: dict[str, Any],
-    flet_desktop_server_url: str,
+    seeded_flet_desktop_server_url: str,
     browser_page: Page,
 ) -> None:
-    context["url"] = flet_desktop_server_url
+    context["url"] = seeded_flet_desktop_server_url
     context["page"] = browser_page
 
 
@@ -518,11 +569,11 @@ def _exercise_tier1_edge_cases(tmp_path: Path) -> dict[str, Any]:
 )
 def given_flet_ui_and_tier1_trees(
     context: dict[str, Any],
-    flet_desktop_server_url: str,
+    seeded_flet_desktop_server_url: str,
     browser_page: Page,
     tmp_path: Path,
 ) -> None:
-    context["url"] = flet_desktop_server_url
+    context["url"] = seeded_flet_desktop_server_url
     context["page"] = browser_page
     context["tmp_path"] = tmp_path
 

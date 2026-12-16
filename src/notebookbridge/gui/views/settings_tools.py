@@ -77,10 +77,10 @@ class IncompleteWarningResult(tuple[bool, str]):
 class SettingsToolsView:
     """View managing Setup & Preferences, Activity & Metrics, and Diagnostics & Bug Reporting."""
 
-    def __init__(self, app: Any, active_section: str = "setup") -> None:  # noqa: ANN401
+    def __init__(self, app: Any, active_section: str | None = "setup") -> None:  # noqa: ANN401
         """Initialize SettingsToolsView with application reference and active section."""
         self.app: Any = app
-        self.active_section: str = active_section.strip().lower()
+        self.active_section: str = (active_section or "setup").strip().lower()
 
         # Resolve config store and config
         if app is not None and hasattr(app, "config_store") and app.config_store is not None:
@@ -474,6 +474,10 @@ class SettingsToolsView:
         self.config.setup_completed = True
 
         self.config_store.save(self.config)
+
+        if self.app is not None and callable(getattr(self.app, "refresh_profile_badge", None)):
+            self.app.refresh_profile_badge()
+
         self.show_status("Setup completed successfully. Configuration saved.")
         return True
 
@@ -493,6 +497,9 @@ class SettingsToolsView:
             "Setup has been reset (setup_completed=False). "
             "Existing state.json and notebooks/ on disk have been preserved."
         )
+        if self.app is not None and callable(getattr(self.app, "refresh_profile_badge", None)):
+            self.app.refresh_profile_badge()
+
         self.show_status(msg)
         self.append_log("Setup deleted and recreated (non-destructive reset).")
         return reset_cfg

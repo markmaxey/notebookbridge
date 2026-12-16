@@ -72,9 +72,10 @@ def inspect_navigation_rail(context: dict[str, Any]) -> None:
     rail = None
     settings_menu = None
     profile_badge = None
+    profile_badge_container = None
 
     def walk_tree(controls: list[Any]) -> None:
-        nonlocal rail, settings_menu, profile_badge
+        nonlocal rail, settings_menu, profile_badge, profile_badge_container
         for c in controls:
             if isinstance(c, ft.NavigationRail):
                 rail = c
@@ -83,6 +84,11 @@ def inspect_navigation_rail(context: dict[str, Any]) -> None:
                 and getattr(c, "tooltip", "") == "Settings & Tools"
             ):
                 settings_menu = c
+            elif (
+                isinstance(c, ft.Container)
+                and getattr(c, "tooltip", "") == "Open Setup & Profile Preferences"
+            ):
+                profile_badge_container = c
             elif isinstance(c, ft.Text) and c.value == "Anonymous Local":
                 profile_badge = c
 
@@ -95,6 +101,7 @@ def inspect_navigation_rail(context: dict[str, Any]) -> None:
     context["rail"] = rail
     context["settings_menu"] = settings_menu
     context["profile_badge"] = profile_badge
+    context["profile_badge_container"] = profile_badge_container
 
 
 @then(
@@ -121,6 +128,20 @@ def verify_sidebar_items(context: dict[str, Any]) -> None:
         UseCaseDestination.COMPACT_NOTEBOOK.value,
         UseCaseDestination.MERGE_NOTEBOOKS.value,
     ]
+
+    # Verify BDD fix coverage for NavigationRail and Profile Badge
+    app.navigate_to_view(UseCaseDestination.SETTINGS_TOOLS.value, "setup")
+    assert app._desktop_rail is not None  # noqa: SLF001
+    assert app._desktop_rail.selected_index is None  # noqa: SLF001
+    app.navigate_to_view(UseCaseDestination.COMPACT_NOTEBOOK.value)
+    assert app._desktop_rail.selected_index == 1  # noqa: SLF001
+    badge_container = context["profile_badge_container"]
+    assert badge_container is not None
+    assert badge_container.on_click is not None
+    badge_container.on_click(None)
+    assert app.active_view == UseCaseDestination.SETTINGS_TOOLS.value
+    assert app._active_section == "setup"  # noqa: SLF001
+    assert app._desktop_rail.selected_index is None  # noqa: SLF001
 
     assert app.get_view_names() == [
         UseCaseDestination.IMPORT_PROCESS_EXPORT.value,

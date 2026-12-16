@@ -24,6 +24,7 @@ flowchart LR
 | :--- | :--- |
 | [__init__.py](__init__.py) | GUI package marker |
 | [bookmark_wizard.py](bookmark_wizard.py) | Browser bookmark HTML importer and visual selector |
+| [config.py](config.py) | `AppConfig` and atomic `AppConfigStore` for minimal `config.json` persistence |
 | [dashboard.py](dashboard.py) | `SourceInspectorDashboard` word/token analytics and sync history |
 | [desktop_installer.py](desktop_installer.py) | OS desktop installer and shortcut generator |
 | [diagnostics.py](diagnostics.py) | GUI diagnostics controller wrapper |

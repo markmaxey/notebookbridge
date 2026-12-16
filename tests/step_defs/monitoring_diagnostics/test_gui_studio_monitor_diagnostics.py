@@ -449,7 +449,9 @@ def when_inspect_checkpoint_run_job_and_toggle_tray(context: dict[str, Any]) -> 
 
     scheduler.pause()
     pause_deadline = time.monotonic() + 2.0
-    while scheduler.is_syncing and time.monotonic() < pause_deadline:
+    while (
+        adapter.current_status_icon == TrayStatusIcon.SYNCING and time.monotonic() < pause_deadline
+    ):
         continue
     context["status_after_pause"] = scheduler.status
     context["icon_after_pause"] = adapter.current_status_icon
