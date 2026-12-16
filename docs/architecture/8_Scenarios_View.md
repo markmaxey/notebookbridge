@@ -5,7 +5,7 @@ The +1 Scenarios View binds together the Logical, Process, Development, and Phys
 ## Table of Contents
 
 - [1. Capability→Feature Affinity Atlas (Cap 0–31)](#1-capabilityfeature-affinity-atlas-cap-031)
-  - [1.1 Capability 32 Planned Use-Case Architecture Mapping (Cap 32 Planned)](#11-use-case-architecture-mapping)
+  - [1.1 Use-Case Architecture Mapping](#11-use-case-architecture-mapping)
 - [2. Comprehensive System Use-Case Model](#2-comprehensive-system-use-case-model)
 - [3. End-to-End Execution Trace: Scenario 1 — Pre-flight Health Check & Authentication](#3-end-to-end-execution-trace-scenario-1--pre-flight-health-check--authentication)
 - [4. End-to-End Execution Trace: Scenario 2 — Extraction, Consolidation & `REMOTE_SERVER` Sync](#4-end-to-end-execution-trace-scenario-2--extraction-consolidation--remote_server-sync)
@@ -329,4 +329,4 @@ sequenceDiagram
 | **[Mermaid](https://mermaid.js.org) Diagram Syntax** | 0 parse errors | `validate-mermaid docs/architecture/*.md` |
 | **Folder READMEs, TOCs & 3rd-Party Links** | 100% tracked folders indexed; active docs `>= 80` lines / `>= 4` headings have TOC | `scripts/verify_docs_integrity.py` (Cap 29.1) |
 | **Gherkin 9-Domain Parity & Drift Guard** | 0 root `.feature` / `test_*.py` files; 1:1 domain parity (`Planned` exempted) | `scripts/verify_docs_integrity.py` (Cap 29.2) |
-| **Capability -> Feature -> Gherkin Traceability** | 100% Cap 0–32 mapping verified in `tests/features/README.md` | `scripts/verify_docs_integrity.py` (Cap 29.3 / Cap 32 `Planned`) |
+| **Capability -> Feature -> Gherkin Traceability** | 100% Cap 0–32 mapping verified in `tests/features/README.md` | `scripts/verify_docs_integrity.py` (Cap 29.3 / Cap 32) |

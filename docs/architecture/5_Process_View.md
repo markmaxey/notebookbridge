@@ -14,7 +14,7 @@ The Process View captures the dynamic runtime behavior of the [src/notebookbridg
 - [8. Per-Session Flet Web Isolation & Spawn Parity (Capability 28)](#8-per-session-flet-web-isolation--spawn-parity-capability-28)
 - [9. Watchlist Conditional Change-Detection & Summarization Flow (Capability 27)](#9-watchlist-conditional-change-detection--summarization-flow-capability-27)
 - [10. Logical Idempotency, Version Replacement & Two-Phase Mutation Compaction (Cap 30 & 31)](#10-logical-idempotency-version-replacement--two-phase-mutation-compaction-cap-30--31)
-- [11. Standalone Desktop Launch, Minimal Config and Async UC-1 Scan (Cap 32 Planned)](#11-standalone-desktop-launch-minimal-config-and-async-uc-1-scan-cap-32-planned)
+- [11. Standalone Desktop Launch, Minimal Config and Async UC-1 Scan](#11-standalone-desktop-launch-minimal-config-and-async-uc-1-scan)
 
 ## 1. Document Ingestion & Synchronization State Transitions
 
@@ -347,9 +347,9 @@ sequenceDiagram
 
 ---
 
-## 11. Standalone Desktop Launch, Minimal Config and Async UC-1 Scan (Cap 32 Planned)
+## 11. Standalone Desktop Launch, Minimal Config and Async UC-1 Scan
 
-Under `[Planned - Cap 32]`, launching `notebookbridge-gui` mounts `ft.AppView.FLET_APP` via `flet-desktop` (falling back to `--web` only on headless/WSL or explicit `--web` flag; CI probes native window startup with `--desktop-smoke-timeout`), routes first-run users with incomplete `config.json` to `ST-1`, and offloads folder/bookmark scans through `PipelineCoordinator.run_background_task` into isolated `NotebookWorkspaceSession` storage.
+Under Capability 32, launching `notebookbridge-gui` mounts `ft.AppView.FLET_APP` via `flet-desktop` (falling back to `--web` only on headless/WSL or explicit `--web` flag; CI probes native window startup with `--desktop-smoke-timeout`), routes first-run users with incomplete `config.json` to `ST-1`, and offloads folder/bookmark scans through `PipelineCoordinator.run_background_task` into isolated `NotebookWorkspaceSession` storage.
 
 ```mermaid
 sequenceDiagram
@@ -357,9 +357,9 @@ sequenceDiagram
     actor User as Desktop User / CI Runner
     participant CLI as notebookbridge gui
     participant App as NotebookBridgeUniversalApp
-    participant Cfg as AppConfigStore Planned
+    participant Cfg as AppConfigStore
     participant Coord as PipelineCoordinator
-    participant Session as NotebookWorkspaceSession Planned
+    participant Session as NotebookWorkspaceSession
 
     User->>CLI: Launch notebookbridge-gui
     alt Display active and flet_desktop installed

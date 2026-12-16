@@ -105,18 +105,18 @@ src/notebookbridge/
 │   ├── web_clipper.py         # Lightweight Web Clipper Endpoint
 │   └── web/routers/           # FastAPI WebSocket & Metrics Routers
 ├── gui/                       # Universal Flet GUI & Remote WebDashboard
-│   ├── universal_app.py       # Canonical Flet 1.1.4 Shell (Migrating to 3-Use-Case Sidebar [Planned - Cap 32.2])
-│   ├── config.py              # [Planned - Cap 32.3] AppConfig & Atomic AppConfigStore (config.json)
-│   ├── views/                 # [Planned - Cap 32.2] Use-Case Views (import_export, compact_notebook, merge_notebooks, settings_tools)
+│   ├── universal_app.py       # Canonical Flet 1.1.4 Shell (3-Use-Case Sidebar)
+│   ├── config.py              # AppConfig & Atomic AppConfigStore (config.json)
+│   ├── views/                 # Use-Case Views (import_export, compact_notebook, merge_notebooks, settings_tools)
 │   ├── state.py               # GuiWorkspaceState, UseCaseDestination , NotebookWorkspaceSession , FriendlyErrorTranslator
 │   ├── pipeline.py            # PipelineCoordinator (LOCAL_ENGINE & REMOTE_SERVER) & Audio Factories
 │   ├── targets.py             # Shared ObsidianTargetProvider & build_target_provider
-│   ├── workspaces/            # Legacy 6 Modular Workspace Builders (AudioStudio retired from GUI in Cap 32.1 )
+│   ├── workspaces/            # Legacy 6 Modular Workspace Builders (AudioStudio retired from GUI)
 │   ├── web_dashboard.py       # FastAPI + uvicorn Live WebDashboard UI (/api/v1/jobs/ingest)
-│   ├── wizard.py              # First-Run Setup Wizard Controller (Minimal + JIT [Planned - Cap 32.3])
-│   ├── bookmark_wizard.py     # Visual Setup Wizard & Folder/Item Bookmark Checklist [Planned - Cap 32.3]
+│   ├── wizard.py              # First-Run Setup Wizard Controller (Minimal + JIT)
+│   ├── bookmark_wizard.py     # Visual Setup Wizard & Folder/Item Bookmark Checklist
 │   ├── dashboard.py           # Source Inspector & Sync History Dashboard
-│   └── help_linker.py         # Multi-Document Help Linker (USER_GUIDE & USE_CASES_GUI [Planned - Cap 32.5])
+│   └── help_linker.py         # Multi-Document Help Linker (USER_GUIDE & USE_CASES_GUI)
 └── utils/                     # Diagnostic & Packaging Utilities
     ├── diagnostics.py         # Diagnostic Bundle Exporter & PII Sanitizer
     ├── metadata.py            # ContextMetadata Extractor

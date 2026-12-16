@@ -18,7 +18,7 @@ The package follows the `src/` layout pattern ([src/notebookbridge/](../../src/n
 ```mermaid
 flowchart TD
     subgraph CLI ["Entrypoint Application Layer"]
-        CLI_PY["notebookbridge.cli<br/>(9 Subcommands + Planned setup, recommend, merge, backup)"]
+        CLI_PY["notebookbridge.cli<br/>(13 Subcommands)"]
     end
 
     subgraph Services ["Core Services Layer (services/)"]
@@ -45,15 +45,15 @@ flowchart TD
     end
 
     subgraph GUI ["Universal Cross-Platform GUI Layer (gui/)"]
-        UAPP["gui.universal_app (FLET_APP Default Planned + Error/Status Bar)"]
-        GCFG["gui.config (Planned: AppConfigStore config.json)"]
-        GVIEWS["gui.views (Planned: UC-1..UC-3 + Settings and Tools)"]
-        GSTATE["gui.state (GuiWorkspaceState, Planned UseCaseDestination + NotebookWorkspaceSession)"]
+        UAPP["gui.universal_app (FLET_APP Default + Error/Status Bar)"]
+        GCFG["gui.config (AppConfigStore config.json)"]
+        GVIEWS["gui.views (UC-1..UC-3 + Settings and Tools)"]
+        GSTATE["gui.state (GuiWorkspaceState, UseCaseDestination + NotebookWorkspaceSession)"]
         TARGETS["gui.targets (ObsidianTargetProvider, build_target_provider)"]
         PCOORD["gui.pipeline (PipelineCoordinator + REMOTE_SERVER)"]
-        WORKSPACES["gui.workspaces (Legacy 6 Builders; AudioStudio retiring in Cap 32 Planned)"]
+        WORKSPACES["gui.workspaces (AudioStudio retired in Cap 32)"]
         WEBDASH["gui.web_dashboard (POST /api/v1/jobs/ingest)"]
-        HELP_LINKER["gui.help_linker (Multi-Doc Help Linker Planned)"]
+        HELP_LINKER["gui.help_linker (Multi-Doc Help Linker)"]
     end
 
     subgraph PackagingPresets ["Packaging & Presets (packaging/ & presets/)"]

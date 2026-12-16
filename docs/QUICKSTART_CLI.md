@@ -2,6 +2,8 @@
 
 Welcome to the command-line interface (CLI) for **NotebookBridge**. This guide is designed for developers, system administrators, and automation pipelines looking to run headless, scriptable knowledge ingestion into **[Google NotebookLM](https://notebooklm.google.com)**, **[AnythingLLM](https://anythingllm.com)**, **LocalRAG**, and **[Obsidian](https://obsidian.md) / [Logseq](https://logseq.com)**.
 
+For full CLI flow sequence diagrams and use case definitions, refer to **[USE_CASES_CLI.md](USE_CASES_CLI.md)** and **[USE_CASE_TRACEABILITY.md](USE_CASE_TRACEABILITY.md)**. If you prefer a visual walkthrough, see **[QUICKSTART_GUI.md](QUICKSTART_GUI.md)**.
+
 ---
 
 ## Table of Contents
@@ -224,6 +226,8 @@ uv run notebookbridge extract-notebook \
 
 ## 6. Next Steps & Detailed Documentation
 
+- **[USE_CASES_CLI.md](USE_CASES_CLI.md)**: Full [Mermaid](https://mermaid.js.org) sequence diagrams and UC-1/UC-2/UC-3/ST-1..ST-3 CLI flows.
+- **[USE_CASE_TRACEABILITY.md](USE_CASE_TRACEABILITY.md)**: Traceability matrix mapping CLI commands to core use cases.
 - **[QUICKSTART_GUI.md](QUICKSTART_GUI.md)**: Visual walkthrough for desktop application users.
 - **[USER_GUIDE.md](USER_GUIDE.md)**: Complete manual covering all CLI flags, GUI workspaces, and configuration options.
 - **[ACCEPTANCE_TESTING.md](ACCEPTANCE_TESTING.md)**: Zero-PII acceptance testing scope and validation instructions.
