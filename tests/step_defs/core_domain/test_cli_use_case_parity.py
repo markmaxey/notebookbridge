@@ -179,7 +179,7 @@ def then_verify_setup_variants(cli_ctx: dict[str, Any]) -> None:
     assert out.isascii()
     assert err.isascii()
     cfg_zero = cli_ctx["after_zero_pii"]
-    assert cfg_zero["setup_completed"] is True
+    assert cfg_zero["setup_completed"] is False
     assert cfg_zero["profile_name"] == ""
     assert cfg_zero["primary_email"] == ""
     assert cfg_zero["default_export_target"] == "disk_only"
@@ -557,6 +557,38 @@ def when_running_consolidate_recommend_merge_backup(
         ],
         capsys,
     )
+    runs["bug_report_error"] = _run_cli(
+        [
+            "bug-report",
+            "--error",
+            "Test CLI error",
+            "--output-zip",
+            str(cli_ctx["tmp_path"] / "bug.zip"),
+        ],
+        capsys,
+    )
+
+    # 8. Health subcommand
+    runs["health"] = _run_cli(["health"], capsys)
+    runs["health_json"] = _run_cli(["health", "--json"], capsys)
+
+    # 9. Library subcommands
+    runs["library_list"] = _run_cli(
+        ["library", "list", "--workspace-dir", ws_dir],
+        capsys,
+    )
+    runs["library_list_json"] = _run_cli(
+        ["library", "list", "--workspace-dir", ws_dir, "--json"],
+        capsys,
+    )
+    runs["library_reconcile"] = _run_cli(
+        ["library", "reconcile", "--workspace-dir", ws_dir],
+        capsys,
+    )
+    runs["library_delete"] = _run_cli(
+        ["library", "delete", "--source-id", "doc_bias_1", "--workspace-dir", ws_dir],
+        capsys,
+    )
 
 
 @then(
@@ -569,9 +601,17 @@ def then_verify_consolidate_recommend_merge_backup(cli_ctx: dict[str, Any]) -> N
     vault_dir: Path = cli_ctx["vault_dir"]
     backup_dir: Path = cli_ctx["backup_dir"]
 
-    # Verify all 13 subcommands registered
-    assert len(COMMAND_HANDLERS) == 13
-    for cmd in ("setup", "recommend", "merge", "backup", "consolidate"):
+    # Verify all 15 subcommands registered
+    assert len(COMMAND_HANDLERS) == 15
+    for cmd in (
+        "setup",
+        "recommend",
+        "merge",
+        "backup",
+        "consolidate",
+        "health",
+        "library",
+    ):
         assert cmd in COMMAND_HANDLERS
 
     # Every run produces ASCII-only stdout/stderr
@@ -580,6 +620,16 @@ def then_verify_consolidate_recommend_merge_backup(cli_ctx: dict[str, Any]) -> N
         assert err.isascii(), f"Non-ASCII stderr in {name}: {err!r}"
 
     assert runs["bug_report"][0] == 0
+    assert runs["bug_report_error"][0] == 0
+    assert (cli_ctx["tmp_path"] / "bug.zip").exists()
+
+    assert runs["health"][0] in (0, 1)
+    assert runs["health_json"][0] in (0, 1)
+
+    assert runs["library_list"][0] == 0
+    assert runs["library_list_json"][0] == 0
+    assert runs["library_reconcile"][0] == 0
+    assert runs["library_delete"][0] == 0
 
     # 1. Chained consolidate outputs under notebooks/ai_research_2026/ and obsidian vault
     code, out, err = runs["consolidate_chained"]

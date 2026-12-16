@@ -9,6 +9,7 @@ This guide documents all command-line workflows in `notebookbridge` (`src/notebo
 - [3. UC-2 CLI Flow: Compact a Notebook (`consolidate --compact`)](#3-uc-2-cli-flow-compact-a-notebook-consolidate---compact)
 - [4. UC-3 CLI Flow: Merge Notebooks (`merge`)](#4-uc-3-cli-flow-merge-notebooks-merge)
 - [5. ST-1 to ST-3 CLI Flows: Setup, Metrics & Diagnostics](#5-st-1-to-st-3-cli-flows-setup-metrics--diagnostics)
+- [6. Source Library CLI Flows: Manage, Filter, Prune & Reconcile (`library`)](#6-source-library-cli-flows-manage-filter-prune--reconcile-library)
 
 ---
 
@@ -21,7 +22,8 @@ This guide documents all command-line workflows in `notebookbridge` (`src/notebo
 | **UC-3 Merge Notebooks** | `merge` | `--source` (2+), `--dest`, `--allow-overwrite`, `--to-disk`, `--to-obsidian` | [uc_merge_notebooks_e2e.feature](../tests/features/e2e/uc_merge_notebooks_e2e.feature) |
 | **ST-1 Setup & Auth** | `setup`, `auth` | `--zero-pii`, `--show`, `--reset`, `--workspace-dir` | [uc_settings_tools_e2e.feature](../tests/features/e2e/uc_settings_tools_e2e.feature) |
 | **ST-2 Activity & Metrics** | `web-dashboard` | `--host`, `--port`, `--no-browser` | [uc_settings_tools_e2e.feature](../tests/features/e2e/uc_settings_tools_e2e.feature) |
-| **ST-3 Diagnostics & State** | `test-health`, `sync-state`, `bug-report` | `--path`, `--state-file`, `--out` | [uc_settings_tools_e2e.feature](../tests/features/e2e/uc_settings_tools_e2e.feature) |
+| **ST-3 Diagnostics & State** | `health`, `test-health`, `sync-state`, `bug-report` | `--json`, `--workspace-dir`, `--path`, `--state-file`, `--error`, `--output-zip` | [uc_settings_tools_e2e.feature](../tests/features/e2e/uc_settings_tools_e2e.feature), [consolidated_health_and_bug_report.feature](../tests/features/monitoring_diagnostics/consolidated_health_and_bug_report.feature) |
+| **Source Library** | `library` (`list`, `prune`, `delete`, `reconcile`) | `--query`, `--location`, `--type`, `--notebook`, `--source-id`, `--delete-full-bundle`, `--remove-remote` | [source_library_metadata.feature](../tests/features/sources_discovery/source_library_metadata.feature), [cli_use_case_parity.feature](../tests/features/core_domain/cli_use_case_parity.feature) |
 
 ```mermaid
 flowchart LR
@@ -29,10 +31,12 @@ flowchart LR
     CLI --> UC1["consolidate / recommend / extract-notebook / backup / watch (UC-1)"]
     CLI --> UC2["consolidate --compact (UC-2)"]
     CLI --> UC3["merge (UC-3)"]
-    CLI --> Ops["web-dashboard / test-health / sync-state / bug-report (ST-2 & ST-3)"]
+    CLI --> Lib["library list / prune / delete / reconcile"]
+    CLI --> Ops["web-dashboard / health / test-health / sync-state / bug-report (ST-2 & ST-3)"]
     UC1 --> Disk["notebooks/<notebook_slug>/ + state.json"]
     UC2 --> Disk
     UC3 --> Disk
+    Lib --> Disk
 ```
 
 ---
@@ -157,8 +161,33 @@ uv run notebookbridge gui
 # ST-2: Launch FastAPI WebDashboard for live WebSocket telemetry
 uv run notebookbridge web-dashboard --host 127.0.0.1 --port 8000 --no-browser
 
+# ST-3: Unified system preflight health and disk checks (ASCII summary or JSON)
+uv run notebookbridge health
+uv run notebookbridge health --json --workspace-dir ~/NotebookBridge
+
 # ST-3: Health check, state inspection, and PII-scrubbed GitHub bug report
 uv run notebookbridge test-health --path . --min-disk-gb 1.0
 uv run notebookbridge sync-state --state-file state.json
 uv run notebookbridge bug-report --message "Sync issue" --out ./bug_report.md
+```
+
+---
+
+## 6. Source Library CLI Flows: Manage, Filter, Prune & Reconcile (`library`)
+
+Manage uncompacted source documents in the shared Source Library, query metadata, prune remote notebooks losslessly, delete local sources, and reconcile pending cleanup:
+
+```bash
+# List and filter local source library documents by query, location, type, or linked notebook
+uv run notebookbridge library list --query "distributed" --type markdown
+uv run notebookbridge library list --notebook "Distributed Systems" --json
+
+# Selectively prune sources from a notebook, re-packing composite bundles losslessly
+uv run notebookbridge library prune --notebook "Distributed Systems" --source-id doc-001 doc-002
+
+# Safely delete local sources and vacuum unreferenced CAS blobs (optionally remove from remote)
+uv run notebookbridge library delete --source-id doc-001 --remove-remote
+
+# Reconcile interrupted pending deletions and vacuum orphaned CAS blobs
+uv run notebookbridge library reconcile --notebook "Distributed Systems"
 ```

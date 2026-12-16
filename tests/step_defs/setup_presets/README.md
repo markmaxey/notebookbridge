@@ -15,6 +15,7 @@ First-run setup wizard, HelpLinker, storage configuration, bookmarks, presets, a
 | [test_gui_state_pipeline.py](test_gui_state_pipeline.py) | [gui_state_pipeline.feature](../../features/setup_presets/gui_state_pipeline.feature) |
 | [test_gui_storage_config.py](test_gui_storage_config.py) | [gui_storage_config.feature](../../features/setup_presets/gui_storage_config.feature) |
 | [test_gui_wizard.py](test_gui_wizard.py) | [gui_wizard.feature](../../features/setup_presets/gui_wizard.feature) |
+| [test_jit_destination_creation.py](test_jit_destination_creation.py) | [jit_destination_creation.feature](../../features/setup_presets/jit_destination_creation.feature) |
 | [test_jit_setup_wizard_and_bookmarks.py](test_jit_setup_wizard_and_bookmarks.py) | [jit_setup_wizard_and_bookmarks.feature](../../features/setup_presets/jit_setup_wizard_and_bookmarks.feature) |
 | [test_universal_cross_platform_gui.py](test_universal_cross_platform_gui.py) | [universal_cross_platform_gui.feature](../../features/setup_presets/universal_cross_platform_gui.feature) |
 | [test_use_case_gui_shell_layout.py](test_use_case_gui_shell_layout.py) | [use_case_gui_shell_layout.feature](../../features/setup_presets/use_case_gui_shell_layout.feature) |
