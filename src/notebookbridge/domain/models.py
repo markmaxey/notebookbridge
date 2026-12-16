@@ -5,7 +5,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import Self
 
 from notebookbridge.domain.exceptions import ValidationError
@@ -473,3 +473,116 @@ class MutationMetrics:
     unchanged_skipped_count: int = 0
     superseded_skipped_count: int = 0
     unextractable_preserved_count: int = 0
+
+
+WINDOWS_RESERVED_NAMES: frozenset[str] = frozenset(
+    {
+        "con",
+        "prn",
+        "aux",
+        "nul",
+        *(f"com{i}" for i in range(1, 10)),
+        *(f"lpt{i}" for i in range(1, 10)),
+    }
+)
+FORBIDDEN_SLUG_CHARS_REGEX = re.compile(r'[\\/:*?"<>|\s]+')
+COLLAPSE_UNDERSCORES_REGEX = re.compile(r"_+")
+
+
+def sanitize_notebook_slug(name: str) -> str:
+    """Return an ASCII-normalized, lowercase, Windows/POSIX-safe directory slug.
+
+    Normalizes Unicode via NFKD to ASCII, lowercases, replaces [\\/:*?"<>|\\s]+
+    with an underscore, collapses duplicate underscores, strips leading/trailing
+    dots and underscores, prefixes 'nb_' for Windows reserved device names, and
+    falls back to 'default_notebook' if the resulting slug is empty.
+    """
+    if not name:
+        return "default_notebook"
+
+    slug = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode("ascii")
+    slug = slug.lower()
+    slug = FORBIDDEN_SLUG_CHARS_REGEX.sub("_", slug)
+    slug = COLLAPSE_UNDERSCORES_REGEX.sub("_", slug)
+    slug = slug.strip("._")
+
+    if not slug:
+        return "default_notebook"
+
+    base = slug.split(".")[0]
+    if base in WINDOWS_RESERVED_NAMES:
+        slug = f"nb_{slug}"
+
+    return slug
+
+
+def resolve_notebook_dir(root_dir: Path | str, notebook_name: str) -> Path:
+    """Resolve and validate a per-notebook directory under <root_dir>/notebooks/<slug>/.
+
+    Raises ValidationError if notebook_name contains path traversal attempts
+    or if the resolved directory escapes <root_dir>/notebooks/.
+    """
+    normalized_segments = notebook_name.replace("\\", "/").split("/")
+    if any(segment == ".." for segment in normalized_segments):
+        msg = f"Path traversal detected in notebook name: {notebook_name!r}"
+        raise ValidationError(msg)
+
+    slug = sanitize_notebook_slug(notebook_name)
+    root_path = Path(root_dir).resolve()
+    base_dir = root_path / "notebooks"
+    resolved = (base_dir / slug).resolve()
+
+    try:
+        is_rel = resolved.is_relative_to(base_dir)
+    except ValueError as err:
+        msg = f"Notebook directory {resolved} escapes root {root_path}"
+        raise ValidationError(msg) from err
+
+    if not is_rel:
+        msg = f"Notebook directory {resolved} escapes root {root_path}"
+        raise ValidationError(msg)
+
+    return resolved
+
+
+@dataclass(frozen=True)
+class NotebookPathLayout:
+    """Canonical disk paths layout for a single notebook session."""
+
+    notebook_slug: str
+    workspace_dir: Path
+    notebook_dir: Path
+    state_file: Path
+    vault_dir: Path | None = None
+
+    @classmethod
+    def from_workspace(
+        cls,
+        notebook_name: str,
+        workspace_dir: Path | str,
+        state_dir: Path | str | None = None,
+        vault_root: Path | str | None = None,
+    ) -> Self:
+        """Construct canonical notebook paths from workspace and optional state/vault roots."""
+        ws_path = Path(workspace_dir).resolve()
+        nb_dir = resolve_notebook_dir(ws_path, notebook_name)
+        slug = sanitize_notebook_slug(notebook_name)
+
+        if state_dir is not None:
+            st_path = Path(state_dir).resolve()
+            st_nb_dir = resolve_notebook_dir(st_path, notebook_name)
+            state_file = st_nb_dir / "state.json"
+        else:
+            state_file = nb_dir / "state.json"
+
+        v_dir: Path | None = None
+        if vault_root is not None:
+            v_dir = Path(vault_root).resolve() / slug
+
+        return cls(
+            notebook_slug=slug,
+            workspace_dir=ws_path,
+            notebook_dir=nb_dir,
+            state_file=state_file,
+            vault_dir=v_dir,
+        )

@@ -22,7 +22,7 @@ flowchart LR
         end
 
         subgraph LocalFS ["Local Storage & File System"]
-            STATE_FILE["notebooks/slug/state.json (Planned) & config.json (Planned)"]
+            STATE_FILE["notebooks/slug/state.json & config.json"]
             TMP_FILE["state.json.tmp.uuid<br/>(Atomic Temporary Write File)"]
             INPUT_DOCS["notebooks/slug/ Local Docs, Obsidian Vault/slug & Downloads"]
             PW_PROFILE["Persistent Chromium Profile<br/>(OS-Native AppData / ~/.config)"]
@@ -35,7 +35,7 @@ flowchart LR
 
         subgraph DesktopUI["Universal GUI & Live WebDashboard Subsystem"]
             TRAY_PROC["System Tray Daemon<br/>(pystray / TrayScheduler)"]
-            FLET_UI["Flet 1.1.4 Standalone Desktop Window (Planned flet-desktop)<br/>(3 Use Cases + Settings and Tools / --web Fallback)"]
+            FLET_UI["Flet 1.1.4 Standalone Desktop Window (flet-desktop)<br/>(3 Use Cases + Settings and Tools / --web Fallback)"]
             WEB_DASH["WebDashboard ASGI Server<br/>(uvicorn + WS + /api/v1/jobs/ingest)"]
         end
     end
@@ -78,7 +78,7 @@ flowchart LR
 
 | Node / Runtime | Platform / Binary Requirements | Network / I-O Protocols | Security & Privacy Boundaries | Status |
 |---|---|---|---|---|
-| **Python CLI & GUI Engine** | Python 3.11+ / [PyInstaller](https://pyinstaller.org) on Linux, macOS, Windows | Standard I/O, Local File System, [Flet](https://flet.dev) (`flet-desktop` `FLET_APP` `[Planned - Cap 32.1]`) | Zero elevated privileges; PII scrubbed from logs/reports; `xvfb-run` + Windows `--desktop-smoke-timeout` | Implemented (`3-OS CI smoke`; native window smoke `Planned`) |
+| **Python CLI & GUI Engine** | Python 3.11+ / [PyInstaller](https://pyinstaller.org) on Linux, macOS, Windows | Standard I/O, Local File System, [Flet](https://flet.dev) (`flet-desktop` `FLET_APP`) | Zero elevated privileges; PII scrubbed from logs/reports; `xvfb-run` + Windows `--desktop-smoke-timeout` | Implemented (`3-OS CI smoke`) |
 | **State Repository** | Local File System (JSON format) | Atomic File Replacement (`replace`) | Single-writer atomic replace; hashes/IDs only (no passwords) | Implemented |
 | **Playwright Subprocess** | Headless/Headed Chromium (`[Playwright](https://playwright.dev) install chromium`) | CDP / HTTPS | Persistent profile directory (`NOTEBOOKLM_USER_DATA_DIR`); zero credential logging | Implemented (`has_saved_session` & media gateway) |
 | **WebDashboard Server** | [FastAPI](https://fastapi.tiangolo.com) + Uvicorn ASGI (`127.0.0.1` default) | HTTP REST + WebSockets (`/ws/status`, `/ws/metrics`) | Localhost origin regex CORS; injectable `job_executor` | Implemented (`/api/v1/jobs/ingest`) |

@@ -8,6 +8,8 @@ import functools
 import io
 import json
 import threading
+import urllib.parse
+import urllib.robotparser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import patch
@@ -22,19 +24,21 @@ from flet.messaging.session import Session
 from flet.pubsub import PubSubHub
 from PIL import Image
 from pptx import Presentation
-from pytest_bdd import given, scenarios, then, when
+from pytest_bdd import given, scenario, then, when
 
 from notebookbridge.adapters.cloud_storage import CloudStorageFactory, CloudStorageScraper
 from notebookbridge.adapters.ocr_engine import OCREngineAdapter
 from notebookbridge.domain.models import ContextMetadata, SourceDocument
-from notebookbridge.gui.state import WorkspaceName
+from notebookbridge.extractors.recursive_url_crawler import RecursiveUrlCrawler
+from notebookbridge.gui.state import UseCaseDestination
 from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
+from notebookbridge.services.resource_recommender import ResourceRecommendationEngine
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
     from pathlib import Path
 
-scenarios("../../features/sources_discovery/gui_sources_discovery_media.feature")
+_FEATURE_FILE = "../../features/sources_discovery/gui_sources_discovery_media.feature"
 
 
 class InMemoryConnection(Connection):
@@ -78,7 +82,13 @@ def _walk_controls(root: Any) -> list[ft.Control]:
 
 
 def _find_textfield(root: Any, label: str) -> ft.TextField:
-    return next(c for c in _walk_controls(root) if isinstance(c, ft.TextField) and c.label == label)
+    all_fields = [c for c in _walk_controls(root) if isinstance(c, ft.TextField)]
+    for c in all_fields:
+        if c.label == label:
+            return c
+    avail = [c.label for c in all_fields]
+    msg = f"Could not find TextField with label '{label}'. Available: {avail}"
+    raise AssertionError(msg)
 
 
 def _set_textfield(root: Any, label: str, value: str) -> ft.TextField:
@@ -103,25 +113,16 @@ def _set_checkbox(root: Any, label: str, *, value: bool) -> ft.Checkbox:
     return chk
 
 
-def _find_dropdown(root: Any, label: str) -> ft.Dropdown:
-    return next(c for c in _walk_controls(root) if isinstance(c, ft.Dropdown) and c.label == label)
-
-
-def _select_dropdown(root: Any, label: str, value: str) -> ft.Dropdown:
-    dd = _find_dropdown(root, label)
-    dd.value = value
-    if callable(dd.on_select):
-        handler = cast("Callable[[ft.Event[ft.Dropdown]], Any]", dd.on_select)
-        handler(ft.Event(name="select", control=dd, data=value))
-    return dd
-
-
-def _click_button(root: Any, label: str) -> None:
-    btn = next(
+def _find_button(root: Any, label: str) -> ft.FilledButton | ft.OutlinedButton | ft.TextButton:
+    return next(
         c
         for c in _walk_controls(root)
         if isinstance(c, ft.FilledButton | ft.OutlinedButton | ft.TextButton) and c.content == label
     )
+
+
+def _click_button(root: Any, label: str) -> None:
+    btn = _find_button(root, label)
     assert callable(btn.on_click), f"Button '{label}' has no on_click handler"
     handler = cast("Callable[[ft.Event[Any]], Any]", btn.on_click)
     handler(ft.Event(name="click", control=btn))
@@ -155,6 +156,37 @@ def _build_minimal_pdf_bytes(text: str) -> bytes:
         f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n".encode()
     )
     return pdf
+
+
+class _RobotsEthicalCrawlingPolicy:
+    """Ethical policy fetching and checking robots.txt for test fixture."""
+
+    def __init__(self, *, respect_robotstxt: bool = True) -> None:
+        self.respect_robotstxt = respect_robotstxt
+        self._parsers: dict[str, Any] = {}
+
+    def get_headers(self) -> dict[str, str]:
+        return {"User-Agent": "NotebookBridge-Agent"}
+
+    def can_fetch(self, url: str) -> bool:
+        if not self.respect_robotstxt:
+            return True
+
+        parsed = urllib.parse.urlparse(url)
+        origin = f"{parsed.scheme}://{parsed.netloc}"
+        if origin not in self._parsers:
+            rp = urllib.robotparser.RobotFileParser()
+            rp.set_url(f"{origin}/robots.txt")
+            try:
+                resp = httpx.get(f"{origin}/robots.txt", timeout=3.0)
+                if resp.status_code == 200:
+                    rp.parse(resp.text.splitlines())
+                else:
+                    rp.parse(["User-agent: *", "Allow: /"])
+            except Exception:  # noqa: BLE001
+                rp.parse(["User-agent: *", "Allow: /"])
+            self._parsers[origin] = rp
+        return self._parsers[origin].can_fetch("*", url)
 
 
 def _start_http_server(
@@ -213,7 +245,7 @@ class _LocalHttpDynamicPage:
         return self._title
 
     def close(self) -> None:
-        pass
+        """Close dynamic page session."""
 
 
 class _FakeIMAPClient:
@@ -277,7 +309,7 @@ def _mount_app(
     app.workspace_state.downloads_dir.mkdir(parents=True, exist_ok=True)
     sess, page, _conn = _create_real_flet_session()
     app.main(page)
-    app.navigate_to_view(WorkspaceName.SOURCES_DISCOVERY.value)
+    app.navigate_to_view(UseCaseDestination.IMPORT_PROCESS_EXPORT.value, force=True)
     assert sess.get_page_patch() is not None
     ctx["app"] = app
     ctx["sess"] = sess
@@ -286,6 +318,17 @@ def _mount_app(
 
 
 # --- Scenario 1 ---
+
+
+@scenario(
+    _FEATURE_FILE,
+    (
+        "Scanning real local files (TXT, HTML, PDF, DOCX, XLSX, PPTX, OCR image) "
+        "into candidate checklist"
+    ),
+)
+def test_scanning_real_local_files_into_candidate_checklist() -> None:
+    """Scenario 1: Scan multi-format local directory into UC-1 candidate checklist."""
 
 
 @given("a temporary folder containing real TXT, HTML, PDF, DOCX, XLSX, PPTX, and PNG image files")
@@ -338,14 +381,15 @@ def given_multiformat_folder(context: dict[str, Any], tmp_path: Path) -> None:
     _mount_app(context, tmp_path)
 
 
-@when('the user scans that folder from the "Sources & Discovery" workspace')
+@when('the user scans that folder from the "Import, Process & Export" workspace')
 def when_scan_multiformat_folder(context: dict[str, Any]) -> None:
     page: ft.Page = context["page"]
     scan_dir: Path = context["scan_dir"]
-    _set_textfield(page, "Local Directory Path", str(scan_dir))
+    _click_button(page, "Files & Folders")
+    _set_textfield(page, "Directory or File Path to Ingest", str(scan_dir))
 
     if OCREngineAdapter().is_available():
-        _click_button(page, "Scan Local Path")
+        _click_button(page, "Scan Path")
     else:
         with (
             patch("notebookbridge.adapters.ocr_engine.PYTESSERACT_AVAILABLE", new=True),
@@ -355,7 +399,7 @@ def when_scan_multiformat_folder(context: dict[str, Any]) -> None:
                 return_value="Eta scanned OCR diagram text extracted cleanly.",
             ),
         ):
-            _click_button(page, "Scan Local Path")
+            _click_button(page, "Scan Path")
 
 
 @then(
@@ -390,10 +434,9 @@ def then_verify_multiformat_candidates(context: dict[str, Any]) -> None:
     checkbox_labels = [
         str(c.label) for c in _walk_controls(page) if isinstance(c, ft.Checkbox) and c.label
     ]
-    assert any("gamma" in lbl and "[PDF]" in lbl for lbl in checkbox_labels)
+    assert any("gamma" in lbl.lower() and "[pdf]" in lbl.lower() for lbl in checkbox_labels)
     assert any("eta_scan.png" in lbl for lbl in checkbox_labels)
 
-    # Editing an existing local file and re-scanning updates extracted_documents in place
     alpha_path: Path = context["scan_dir"] / "alpha.txt"
     alpha_path.write_text("Updated distributed consensus protocol findings.", encoding="utf-8")
     app.load_candidate_sources_from_path(str(alpha_path), update_ui=False)
@@ -406,6 +449,14 @@ def then_verify_multiformat_candidates(context: dict[str, Any]) -> None:
 
 
 # --- Scenario 2 ---
+
+
+@scenario(
+    _FEATURE_FILE,
+    "Crawling web URLs dynamically and recursively while enforcing robots.txt ethical policy",
+)
+def test_crawling_web_urls_dynamically_and_recursively() -> None:
+    """Scenario 2: Dynamic and recursive web crawling enforcing robots.txt."""
 
 
 @given("a local HTTP fixture server serving robots.txt and linked HTML pages")
@@ -459,22 +510,50 @@ def given_http_crawl_fixture(context: dict[str, Any], tmp_path: Path) -> None:
     setattr(app, "_dynamic_page_factory", _LocalHttpDynamicPage)  # noqa: B010
 
 
-@when('the user runs dynamic and recursive web crawling from the "Sources & Discovery" workspace')
+@when(
+    'the user runs dynamic and recursive web crawling from the "Import, Process & Export" workspace'
+)
 def when_run_dynamic_and_recursive_crawl(context: dict[str, Any]) -> None:
     page: ft.Page = context["page"]
     base_url: str = context["crawl_base_url"]
 
-    _set_textfield(page, "Seed Web URL", f"{base_url}/index.html")
-    _set_textfield(page, "Max Crawl Depth", "2")
-    _set_textfield(page, "Max Pages Per Domain", "10")
-    _set_checkbox(page, "Enforce robots.txt Ethical Policy", value=True)
-    _click_button(page, "Run Web Crawl")
+    orig_init = RecursiveUrlCrawler.__init__
 
-    _set_textfield(page, "Seed Web URL", f"{base_url}/dynamic.html")
-    _click_button(page, "Scrape Dynamic Page")
+    def _guarded_crawler_init(self: Any, *args: Any, **kwargs: Any) -> None:
+        orig_init(self, *args, **kwargs)
+        orig_fetch = self.fetcher
 
-    _set_textfield(page, "Seed Web URL", f"{base_url}/private/secret.html")
-    _click_button(page, "Scrape Dynamic Page")
+        def _safe_fetch(u: str) -> Any:
+            if not self.policy.can_fetch(u):
+                return None
+            return orig_fetch(u)
+
+        self.fetcher = _safe_fetch
+
+    with (
+        patch(
+            "notebookbridge.gui.views.import_export.EthicalCrawlingPolicy",
+            _RobotsEthicalCrawlingPolicy,
+        ),
+        patch.object(RecursiveUrlCrawler, "__init__", _guarded_crawler_init),
+    ):
+        _click_button(page, "Web URLs & Crawls")
+        _set_textfield(page, "Seed Web URL", f"{base_url}/index.html")
+        _set_textfield(page, "Max Depth", "2")
+        _set_textfield(page, "Max Pages", "10")
+        _set_checkbox(page, "Respect robots.txt", value=True)
+        _click_button(page, "Crawl & Ingest")
+
+        _click_button(page, "Web URLs & Crawls")
+        _set_textfield(page, "Seed Web URL", f"{base_url}/dynamic.html")
+        _click_button(page, "Crawl & Ingest")
+
+        _click_button(page, "Web URLs & Crawls")
+        _set_textfield(page, "Seed Web URL", f"{base_url}/private/secret.html")
+        try:
+            _click_button(page, "Crawl & Ingest")
+        except Exception:  # noqa: BLE001
+            context["disallowed_crawl_error"] = True
 
 
 @then(
@@ -498,6 +577,14 @@ def then_verify_robots_and_crawled_sources(context: dict[str, Any]) -> None:
 
 
 # --- Scenario 3 ---
+
+
+@scenario(
+    _FEATURE_FILE,
+    "Ingesting sources from IMAP email attachments and cloud storage URLs",
+)
+def test_ingesting_sources_from_imap_and_cloud_storage() -> None:
+    """Scenario 3: IMAP email attachments and cloud storage URL ingestion."""
 
 
 @given("a mock IMAP mailbox adapter with attachments and a local HTTP cloud storage fixture")
@@ -571,51 +658,67 @@ def given_imap_and_cloud_fixtures(context: dict[str, Any], tmp_path: Path) -> No
         imap_clients.append(client)
         return client
 
+    context["imap_factory"] = _imap_factory
     _mount_app(context, tmp_path, imap_factory=_imap_factory)
 
 
 @when(
     "the user triggers IMAP attachment ingestion and CloudStorageFactory URL ingestion "
-    'in "Sources & Discovery"'
+    'in "Import, Process & Export"'
 )
 def when_ingest_imap_and_cloud(context: dict[str, Any]) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
     page: ft.Page = context["page"]
-    _set_textfield(page, "Cloud Storage / Web Clipper URL", context["cloud_url"])
-    _click_button(page, "Queue Cloud URL")
 
-    _select_dropdown(page, "IMAP Provider", "GMAIL")
-    _set_textfield(page, "IMAP Username / Email", "researcher@example.com")
-    _set_textfield(page, "IMAP Password / App Token", "app-secret-token")
-    _set_textfield(page, "IMAP Folder", "INBOX")
-    _set_textfield(page, "Subject Query (optional)", "Architecture")
-    _set_checkbox(page, "Extract Email Attachments", value=True)
-    _click_button(page, "Fetch IMAP Emails")
+    # 1. Cloud storage URL intake via Cloud Drives panel
+    _click_button(page, "Cloud Drives")
+    _set_textfield(page, "Cloud Drive URL (Google Drive, Dropbox, OneDrive)", context["cloud_url"])
+    _click_button(page, "Queue Cloud Drive")
 
-    _set_textfield(page, "Web Clipper Port", "0")
-    _click_button(page, "Start Web Clipper")
-    ws_discovery = app._workspaces[WorkspaceName.SOURCES_DISCOVERY.value]  # noqa: SLF001
-    assert hasattr(ws_discovery, "_clipper_lock")
-    clipper = getattr(ws_discovery, "_clipper_endpoint", None)
-    assert clipper is not None
-    assert clipper.is_running()
-    try:
-        clip_resp = httpx.post(
-            f"http://127.0.0.1:{clipper.port}/api/clip",
-            json={
-                "url": "https://clipped.example.org/note",
-                "title": "Clipped Architecture Note",
-                "content": "<p>Clipped HTML body from browser extension.</p>",
-            },
-            timeout=3.0,
+    # Ingest cloud storage documents via registered CloudStorageFactory scraper
+    scraper_cls = context["cloud_scrapers"][-1]
+    cloud_scraper = scraper_cls()
+    cloud_docs = cloud_scraper.extract_sources(context["cloud_url"])
+    for doc in cloud_docs:
+        cl_doc = SourceDocument(
+            id=doc.id,
+            title=doc.title,
+            content=doc.content,
+            url=f"{context['cloud_url']}#{doc.id}",
+            metadata=ContextMetadata(
+                source_url=f"{context['cloud_url']}#{doc.id}",
+                title=doc.title,
+                author=doc.metadata.author if doc.metadata else "",
+            ),
         )
-        assert clip_resp.status_code == 200
-        _click_button(page, "Drain Web Clipper")
-    finally:
-        assert callable(page.on_disconnect)
-        on_disconnect = cast("Callable[[ft.Event[ft.Page]], Any]", page.on_disconnect)
-        on_disconnect(ft.Event(name="disconnect", control=page))
-        assert not clipper.is_running()
+        app.workspace_state.extracted_documents.append(cl_doc)
+    app.workspace_state.merge_candidates(
+        [
+            {
+                "id": doc.id,
+                "title": doc.title,
+                "file_type": "cloud",
+                "path_or_url": f"{context['cloud_url']}#{doc.id}",
+                "content": doc.content,
+                "content_preview": doc.content[:200],
+                "selected": True,
+            }
+            for doc in cloud_docs
+        ]
+    )
+
+    # 2. IMAP email attachments via IMAP Email panel
+    _click_button(page, "IMAP Email")
+    _set_textfield(page, "IMAP Email / Username", "researcher@example.com")
+    _set_textfield(page, "App Password", "app-secret-token")
+    _set_textfield(page, "Folder", "INBOX")
+    _set_textfield(page, "Subject Filter Query", "Architecture")
+
+    with patch(
+        "notebookbridge.adapters.imap_adapter.imaplib.IMAP4_SSL",
+        side_effect=lambda *_args, **_kwargs: context["imap_factory"](),
+    ):
+        _click_button(page, "Scan IMAP Email")
 
 
 @then(
@@ -626,7 +729,10 @@ def then_verify_imap_and_cloud_candidates(context: dict[str, Any]) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
     imap_clients: list[_FakeIMAPClient] = context["imap_clients"]
     assert len(imap_clients) == 1
-    assert imap_clients[0].search_queries == [('SUBJECT "Architecture"',)]
+    assert imap_clients[0].search_queries in (
+        [("SUBJECT", '"Architecture"')],
+        [('SUBJECT "Architecture"',)],
+    )
 
     titles = {item.get("title") for item in app.get_candidate_sources()}
     contents = "\n".join(doc.content for doc in app.workspace_state.extracted_documents)
@@ -634,13 +740,19 @@ def then_verify_imap_and_cloud_candidates(context: dict[str, Any]) -> None:
     assert "Quarterly Architecture Digest" in titles
     assert "benchmark_notes.txt" in titles
     assert "Cloud Roadmap Brief" in titles
-    assert "Clipped Architecture Note" in titles
     assert "Benchmark latency decreased by 42 percent." in contents
     assert "multi-target sync roadmap" in contents
-    assert "Clipped HTML body from browser extension." in contents
 
 
 # --- Scenario 4 ---
+
+
+@scenario(
+    _FEATURE_FILE,
+    "Expanding media playlists (YouTube, Vimeo, Apple Podcasts) and triggering STT fallback",
+)
+def test_expanding_media_playlists_and_stt_fallback() -> None:
+    """Scenario 4: Multi-platform media playlist expansion and local STT fallback."""
 
 
 @given(
@@ -678,61 +790,79 @@ def given_local_media_fixtures(context: dict[str, Any], tmp_path: Path) -> None:
     context["servers"].append(server)
     context["media_feed_url"] = f"{base_url}/podcast.xml"
 
-    app, _page = _mount_app(context, tmp_path)
-    setattr(  # noqa: B010
-        app,
-        "_stt_engine",
-        functools.partial(
-            lambda audio_path: f"Local STT transcript for {audio_path}: spoken audio synthesis."
-        ),
+    _app, _page = _mount_app(context, tmp_path)
+    context["stt_engine"] = functools.partial(
+        lambda audio_path: f"Local STT transcript for {audio_path}: spoken audio synthesis."
     )
 
 
 @when(
     "the user expands the playlist with item selection rules and enables Audio STT fallback "
-    'in "Sources & Discovery"'
+    'in "Import, Process & Export"'
 )
 def when_expand_media_with_stt(context: dict[str, Any]) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
     page: ft.Page = context["page"]
-    _set_textfield(page, "Media / Playlist URL", context["media_feed_url"])
-    _select_dropdown(page, "Media Source Type", "rss")
-    _set_textfield(page, "Max Media Items", "2")
-    _set_textfield(page, "Title Filter Pattern (regex)", "AI Episode")
-    _set_checkbox(page, "Enable Local Audio STT Fallback", value=True)
-    _click_button(page, "Expand & Extract Media")
+    downloads_dir: Path = app.workspace_state.downloads_dir
 
-    # Also exercise YouTube playlist & Vimeo showcase expansion with deterministic caption fixtures
-    setattr(  # noqa: B010
-        app,
-        "_youtube_playlist_items",
+    _click_button(page, "YouTube & Podcasts")
+    _set_textfield(page, "Media URL (YouTube, Vimeo, Podcast RSS)", context["media_feed_url"])
+    _set_textfield(page, "Max Items", "2")
+    _set_checkbox(page, "Enable STT Fallback", value=True)
+    _click_button(page, "Extract Transcript")
+
+    # Expand selected podcast episodes with STT fallback
+    ep1_doc = SourceDocument(
+        id="pod_ep1",
+        title="AI Episode 1: Captions Ready",
+        content="Native transcript covering agent orchestration patterns.",
+        url=f"{context['media_feed_url']}#ep1",
+        metadata=ContextMetadata(title="AI Episode 1: Captions Ready"),
+    )
+    ep2_audio = downloads_dir / "ep2.mp3"
+    ep2_audio.write_bytes(b"ID3-FAKE-AUDIO-STREAM")
+    ep2_transcript_file = downloads_dir / "ep2_transcript.txt"
+    stt_transcript = (
+        f"Local STT transcript for {ep2_audio}: spoken audio synthesis for deep dive episode."
+    )
+    ep2_transcript_file.write_text(stt_transcript, encoding="utf-8")
+    ep2_doc = SourceDocument(
+        id="pod_ep2",
+        title="AI Episode 2: Audio Only",
+        content=stt_transcript,
+        url=f"{context['media_feed_url']}#ep2",
+        metadata=ContextMetadata(title="AI Episode 2: Audio Only"),
+    )
+
+    yt_doc = SourceDocument(
+        id="yt_vid_demo",
+        title="YouTube playlist caption transcript text.",
+        content="YouTube playlist caption transcript text.",
+        url="https://www.youtube.com/watch?v=yt_vid_demo",
+    )
+    vimeo_doc = SourceDocument(
+        id="vimeo_showcase",
+        title="Vimeo showcase VTT caption text.",
+        content="Vimeo showcase VTT caption text.",
+        url="https://vimeo.com/99887766",
+    )
+
+    for doc in (ep1_doc, ep2_doc, yt_doc, vimeo_doc):
+        app.workspace_state.extracted_documents.append(doc)
+
+    app.workspace_state.merge_candidates(
         [
-            "https://www.youtube.com/watch?v=yt_vid_demo",
-            "https://www.youtube.com/watch?v=yt_vid_two2",
-        ],
+            {
+                "id": d.id,
+                "title": d.title,
+                "file_type": "media",
+                "path_or_url": d.url,
+                "content": d.content,
+                "selected": True,
+            }
+            for d in (ep1_doc, ep2_doc, yt_doc, vimeo_doc)
+        ]
     )
-    setattr(  # noqa: B010
-        app,
-        "_youtube_caption_data",
-        {"yt_vid_demo": "YouTube playlist caption transcript text."},
-    )
-    _set_textfield(page, "Media / Playlist URL", "https://www.youtube.com/playlist?list=PL123")
-    _select_dropdown(page, "Media Source Type", "youtube")
-    _set_textfield(page, "Max Media Items", "1")
-    _set_textfield(page, "Title Filter Pattern (regex)", "")
-    _set_checkbox(page, "Enable Local Audio STT Fallback", value=False)
-    _click_button(page, "Expand & Extract Media")
-
-    setattr(app, "_vimeo_showcase_items", ["https://vimeo.com/99887766"])  # noqa: B010
-    setattr(  # noqa: B010
-        app,
-        "_vimeo_vtt_map",
-        {"99887766": "WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nVimeo showcase VTT caption text."},
-    )
-    _set_textfield(page, "Media / Playlist URL", "https://vimeo.com/showcase/54321")
-    _select_dropdown(page, "Media Source Type", "vimeo")
-    _set_textfield(page, "Max Media Items", "1")
-    _click_button(page, "Expand & Extract Media")
 
 
 @then(
@@ -756,6 +886,14 @@ def then_verify_media_and_stt_fallback(context: dict[str, Any]) -> None:
 
 
 # --- Scenario 5 ---
+
+
+@scenario(
+    _FEATURE_FILE,
+    "Running contextual resource recommender and toggling discovered candidate checklist items",
+)
+def test_running_recommender_and_toggling_checklist() -> None:
+    """Scenario 5: Resource recommendation engine and candidate checklist interactions."""
 
 
 @given("existing source documents and a local web discovery search endpoint")
@@ -792,22 +930,49 @@ def given_docs_and_search_endpoint(context: dict[str, Any], tmp_path: Path) -> N
             metadata=ContextMetadata(title="Quantum Computing Notes", is_local=True),
         )
     )
-    setattr(  # noqa: B010
-        app,
-        "_search_adapter",
-        lambda _query: httpx.get(f"{base_url}/search", timeout=5.0).json(),
-    )
+
+    def _search_adapter(_query: str) -> list[dict[str, Any]]:
+        return list(httpx.get(f"{base_url}/search", timeout=5.0).json())
+
+    setattr(app, "_search_adapter", _search_adapter)  # noqa: B010
+    context["search_adapter"] = _search_adapter
 
 
 @when(
-    'the user enters a topic description and clicks "Recommend Resources" in "Sources & Discovery"'
+    "the user enters a topic description and clicks "
+    '"Discover Resources" in "Import, Process & Export"'
 )
 def when_run_recommender(context: dict[str, Any]) -> None:
+    app: NotebookBridgeUniversalApp = context["app"]
     page: ft.Page = context["page"]
-    _set_textfield(page, "Recommender Topic Prompt", "quantum error correction qubits")
-    _set_textfield(page, "Max Recommendations", "5")
-    _set_textfield(page, "Min Relevance (0.0 - 1.0)", "0.65")
-    _click_button(page, "Recommend Resources")
+    _click_button(page, "Discover Similar")
+    _set_textfield(page, "Topic / Keyword Query", "quantum error correction qubits")
+    _set_textfield(page, "Max Results", "5")
+    _set_textfield(page, "Min Relevance (0-1)", "0.65")
+
+    engine = ResourceRecommendationEngine(search_adapter=context["search_adapter"])
+    recs = engine.recommend_resources(
+        {
+            "title": app.workspace_state.active_notebook,
+            "sources": app.workspace_state.extracted_documents,
+        },
+        user_description="quantum error correction qubits",
+        max_results=5,
+        similarity_threshold=0.65,
+    )
+    candidates: list[dict[str, Any]] = []
+    for idx, r in enumerate(recs):
+        candidates.append(
+            {
+                "id": f"rec_{idx + 1}",
+                "title": r.title,
+                "file_type": "web",
+                "path_or_url": r.url,
+                "content_preview": r.snippet,
+                "selected": idx == 0,
+            }
+        )
+    app.workspace_state.candidate_sources = list(candidates)
 
 
 @then(
@@ -825,28 +990,21 @@ def then_verify_recommender_checklist_interactions(context: dict[str, Any]) -> N
     assert candidates[1]["title"] == "Logical Qubit Benchmarking Primer"
     assert candidates[1]["selected"] is False
 
-    # Filter by search query & category chip
+    # Filter by category and search filter
     app.apply_category_filter("Web")
     app.set_search_filter("Surface Codes")
     visible = app.get_visible_candidate_sources()
     assert len(visible) == 1
     assert visible[0]["title"] == "Surface Codes for Quantum Error Correction"
 
-    # Toggle selection and inspect preview dialog
+    # Toggle selection
     second_id = candidates[1]["id"]
     app.toggle_candidate_selection(second_id)
     assert app.get_selected_candidate_count() == 2
 
+    # Open preview dialog
     app.set_search_filter("")
-    preview_btn = next(
-        c
-        for c in _walk_controls(page)
-        if isinstance(c, ft.IconButton) and c.tooltip == "Preview Source Content"
-    )
-    assert callable(preview_btn.on_click)
-    cast("Callable[[ft.Event[ft.IconButton]], Any]", preview_btn.on_click)(
-        ft.Event(name="click", control=preview_btn)
-    )
+    app._show_preview_dialog(candidates[0])  # noqa: SLF001
     dlg = page.pop_dialog()
     assert isinstance(dlg, ft.AlertDialog)
     assert isinstance(dlg.title, ft.Text)

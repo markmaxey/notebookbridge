@@ -4,7 +4,7 @@
 
 - [Core Ingestion & Sync Workflow (Baseline)](#core-ingestion--sync-workflow-baseline)
 - [Capability 29 Pre-Implementation Docs-Only GitHub PR Review Gate](#capability-29-pre-implementation-docs-only-github-pr-review-gate)
-- [Capability 32 Use-Case Desktop Pipeline & JIT Setup (Planned)](#capability-32-use-case-desktop-pipeline--jit-setup-planned)
+- [Capability 32 Use-Case Desktop Pipeline & JIT Setup](#capability-32-use-case-desktop-pipeline--jit-setup)
 - [Workflow Step Summary](#workflow-step-summary)
 
 ## Core Ingestion & Sync Workflow (Baseline)
@@ -44,13 +44,13 @@ sequenceDiagram
 
 ### Capability 25 & 26 GUI-Orchestrated Local & `REMOTE_SERVER` Workflow
 
-This sequence diagram illustrates how the 6-workspace [Flet](https://flet.dev) GUI executes end-user workflows safely via `PipelineCoordinator`, either locally or via `REMOTE_SERVER` HTTP/WebSocket dispatch to `WebDashboard`.
+This sequence diagram illustrates how the [Flet](https://flet.dev) Universal GUI (`UseCaseDestination` shell) executes end-user workflows safely via `PipelineCoordinator`, either locally or via `REMOTE_SERVER` HTTP/WebSocket dispatch to `WebDashboard`.
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor User as GUI User
-    participant UI as Flet Six Workspace Shell
+    participant UI as Flet Use-Case Shell
     participant Coord as PipelineCoordinator
     participant Hub as HardenedEventHub
     participant Web as WebDashboard
@@ -139,18 +139,18 @@ sequenceDiagram
 
 ---
 
-## Capability 32 Use-Case Desktop Pipeline & JIT Setup (Planned)
+## Capability 32 Use-Case Desktop Pipeline & JIT Setup
 
-Defined in [ADR 0016](../adr/0016-use-case-driven-desktop-gui-and-cli-parity.md), `[Planned - Cap 32]` streamlines desktop onboarding via minimal `config.json` (`AppConfigStore`), routes primary workflows into **3 Use Cases** (`UC-1`–`UC-3`) + **`Settings & Tools`**, and runs heavy scans asynchronously via `PipelineCoordinator.run_background_task` into isolated `notebooks/<notebook_slug>/` directories.
+Defined in [ADR 0016](../adr/0016-use-case-driven-desktop-gui-and-cli-parity.md), Capability 32 streamlines desktop onboarding via minimal `config.json` (`AppConfigStore`), routes primary workflows into **3 Use Cases** (`UC-1`–`UC-3`) + **`Settings & Tools`**, and runs heavy scans asynchronously via `PipelineCoordinator.run_background_task` into isolated `notebooks/<notebook_slug>/` directories.
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor User as Desktop User
     participant App as NotebookBridgeUniversalApp
-    participant Cfg as AppConfigStore Planned
+    participant Cfg as AppConfigStore
     participant Coord as PipelineCoordinator
-    participant Session as NotebookWorkspaceSession Planned
+    participant Session as NotebookWorkspaceSession
     participant Target as TargetProvider / Exporters
 
     User->>App: Launch notebookbridge-gui (FLET_APP)

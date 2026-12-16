@@ -8,11 +8,11 @@ Welcome to the **NotebookBridge: Universal Knowledge Ingestion Software Factory*
 1. [Overview & Core v3.7.1 Capabilities](#overview--core-v371-capabilities)
 2. [Installation Guide](#installation-guide)
 3. [Architecture Overview & Package Boundaries](#architecture-overview--package-boundaries)
-4. [1. Setup & Presets](#1-setup--presets)
+4. [Import, Process & Export](#import-process--export)
    - [Gated Authentication & Browser Session Setup (`gated-auth`)](#gated-authentication--browser-session-setup)
-5. [2. Sources & Discovery](#2-sources--discovery)
-6. [3. Process & Targets](#3-process--targets)
-7. [4. Audio Studio](#4-audio-studio)
+5. [Compact a Notebook](#compact-a-notebook)
+6. [Merge Notebooks](#merge-notebooks)
+7. [Settings & Tools](#settings--tools)
 8. [5. Monitor & Extract](#5-monitor--extract)
    - [Obsidian & Logseq Vault Export (`obsidian-vault-export`)](#obsidian--logseq-vault-export)
 9. [6. State, Settings & Diagnostics](#6-state-settings--diagnostics)
@@ -33,7 +33,7 @@ NotebookBridge is an automated, fault-tolerant, idempotent pipeline that aligns 
 3. **Process & Targets** — `trafilatura` + `beautifulsoup4` boilerplate cleanup, content-loss-guarded pruning, semantic clustering, word-capped compaction (`notebookbridge consolidate`), webhooks, and multi-target delivery to **Google NotebookLM**, **AnythingLLM**, **LocalRAG**, and **Obsidian**.
 4. **Audio Studio** — Programmatic NotebookLM Audio Overview generation, local MP3/WAV + transcript downloads, and citation lineage verification.
 5. **Monitor & Extract** — Live `LOCAL_ENGINE` / `REMOTE_SERVER` progress monitoring, [FastAPI](https://fastapi.tiangolo.com) `WebDashboard` (`notebookbridge web-dashboard`), checkpoint recovery (`session_checkpoint.json`), system tray scheduling, local Markdown extraction (`notebookbridge extract-notebook`), and scheduled source monitoring (`notebookbridge watch`).
-6. **State, Settings & Diagnostics** — Atomic state inspection (`state.json`, `notebookbridge sync-state`), PII-scrubbed config export/import, preflight checks (`notebookbridge test-health`), `HelpLinker` guide modal, anonymized `diagnostics.zip`, and 1-click GitHub bug reports (`notebookbridge bug-report`).
+6. **State, Settings & Diagnostics** — Atomic state inspection (`state.json`, `notebookbridge sync-state`), PII-scrubbed config export/import, preflight checks (`notebookbridge test-health notebookbridge gui`), `HelpLinker` guide modal, anonymized `diagnostics.zip`, and 1-click GitHub bug reports (`notebookbridge bug-report`).
 
 - **$0.00 Gemini & STT API Cost**: Runs via local Playwright browser automation and optional local `faster-whisper` transcription (or NotebookLM native media passthrough) without paid cloud APIs.
 
@@ -91,15 +91,20 @@ Detailed C4 diagrams and 4+1 View Models are maintained in [C4 & 4+1 Architectur
 
 ---
 
-## 1. Setup & Presets
+## Import, Process & Export
 
 **GUI Workspace:** `Setup & Presets` ([setup_presets.py](../src/notebookbridge/gui/workspaces/setup_presets.py))
 **Tabs:** `Setup Wizard` · `Bookmarks & Presets` · `Team Vault & Accounts`
 
 ### Launching the Universal GUI & Setup Wizard
-Launch the cross-platform Flet GUI on Desktop, Web, or Mobile viewports:
+Launch the cross-platform Flet GUI on Desktop, Web, or Mobile viewports, or initialize zero-PII `config.json` setup directly from the CLI:
 
 ```bash
+# Initialize zero-PII config.json setup, inspect safely, or non-destructively reset
+uv run notebookbridge setup --zero-pii --default-target disk_only
+uv run notebookbridge setup --show
+uv run notebookbridge setup --reset
+
 # Launch Desktop Universal GUI
 uv run notebookbridge gui
 
@@ -137,7 +142,7 @@ When web discovery encounters a registration wall, `GatedAuthConfig` submits you
 
 ---
 
-## 2. Sources & Discovery
+## Compact a Notebook
 
 **GUI Workspace:** `Sources & Discovery` ([sources_discovery.py](../src/notebookbridge/gui/workspaces/sources_discovery.py))
 **Tabs:** `Source Checklist` · `Local & Cloud` · `Web Crawl & IMAP` · `Media & Recommender`
@@ -149,11 +154,15 @@ When web discovery encounters a registration wall, `GatedAuthConfig` submits you
 4. **Source Checklist tab**: Filter discovered candidates by `[All]`, `[Web]`, `[PDF]`, `[Media]`, or `[Email]`, inspect word count estimates, toggle checkboxes, and batch-select sources for processing.
 
 ### CLI Discovery Note
-Source discovery parameters are configured in the GUI (`Sources & Discovery` or web UI via `uv run notebookbridge gui --web --no-browser`) and exported to JSON payloads consumed by `notebookbridge consolidate`.
+Use `notebookbridge recommend` to discover and rank web resources from a topic, local source file, or seed URLs, or configure full GUI discovery in `Sources & Discovery` (`uv run notebookbridge gui --web --no-browser`):
+
+```bash
+uv run notebookbridge recommend --topic "algorithmic bias" --max-results 5 --json
+```
 
 ---
 
-## 3. Process & Targets
+## Merge Notebooks
 
 **GUI Workspace:** `Process & Targets` ([process_targets.py](../src/notebookbridge/gui/workspaces/process_targets.py))
 **Tabs:** `Clean, Prune & Cluster` · `Compact & Merge` · `Targets & Webhooks`
@@ -164,20 +173,31 @@ Source discovery parameters are configured in the GUI (`Sources & Discovery` or 
 - **Targets & Webhooks tab**: Select your consuming target (`Google NotebookLM`, `AnythingLLM`, `LocalRAG`, or `Obsidian`) and configure optional HMAC-signed webhook notifications.
 
 ### CLI Consolidation Example (`notebookbridge consolidate`)
-Run headless document consolidation from any JSON array of source payloads (`[{"id": "...", "title": "...", "content": "..."}]`):
+Run headless document consolidation from any JSON array of source payloads (`[{"id": "...", "title": "...", "content": "..."}]`), optionally chaining browser bookmarks and isolated multi-target outputs, or merge 2+ existing notebooks with `notebookbridge merge`:
 
 ```bash
 uv run notebookbridge consolidate \
   --notebook-name research_vault \
   --max-words 500000 \
-  --source-file sources_batch.json
+  --source-file sources_batch.json \
+  --bookmarks bookmarks.html \
+  --to-disk \
+  --to-obsidian \
+  --backup-dir ./backups
+
+# Merge 2+ existing notebook directories into a new destination notebook
+uv run notebookbridge merge \
+  --source ./notebooks/alpha \
+  --source ./notebooks/beta \
+  --dest "Merged Study" \
+  --to-disk
 ```
 
 ---
 
-## 4. Audio Studio
+## Settings & Tools
 
-**GUI Workspace:** `Audio Studio` ([audio_studio.py](../src/notebookbridge/gui/workspaces/audio_studio.py))
+**GUI Integration:** `Audio Studio` workspace (retired/headless) but `AudioStudioService` and media ingestion remain fully active in `UC-1: Import, Process & Export`.
 **Tabs:** `Studio Generator` · `Citation Lineage`
 
 ### GUI Audio Overview & Citation Verification
@@ -218,13 +238,20 @@ All extracted and compacted documents can be exported to a local Markdown archiv
 1. Open **Monitor & Extract** → **Notebook Extractor**, click **Browse Export Dir** (`FilePicker`), toggle compaction if desired, and click **Extract Notebook**.
 2. Open **Obsidian** or **Logseq**, choose **Open folder as vault**, and select your export folder.
 
-#### Extracting via CLI (`notebookbridge extract-notebook`)
+#### Extracting via CLI (`notebookbridge extract-notebook` & `notebookbridge backup`)
 ```bash
 uv run notebookbridge extract-notebook \
   --notebook research_vault \
   --output-dir ~/NotebookLM_Archives/research_vault \
   --compact \
   --max-words 500000
+
+# Back up a notebook into isolated notebooks/<notebook_slug>/ storage (and optional Obsidian vault)
+uv run notebookbridge backup \
+  --notebook research_vault \
+  --source-dir ./notebooks/research_vault \
+  --backup-dir ./backups \
+  --to-obsidian
 ```
 
 #### Monitoring Scheduled Watchlists via CLI (`notebookbridge watch`)
@@ -298,10 +325,10 @@ Open **State, Settings & Diagnostics** → **Preflight & Diagnostics** and click
 - **Authenticate NotebookLM**: Opens an interactive Chromium window (`headless=False`) to refresh Google NotebookLM session cookies.
 - **View Help** / **Open Help in Browser**: Launches this section via [`HelpLinker`](../src/notebookbridge/gui/help_linker.py).
 
-#### Running Preflight & Auth via CLI (`notebookbridge test-health` & `notebookbridge auth`)
+#### Running Preflight & Auth via CLI (`notebookbridge test-health notebookbridge gui` & `notebookbridge auth`)
 ```bash
 # Check environment readiness and enforce at least 1.0 GB free disk space
-uv run notebookbridge test-health --path . --min-disk-gb 1.0
+uv run notebookbridge test-health notebookbridge gui --path . --min-disk-gb 1.0
 
 # Refresh persistent Google NotebookLM browser session cookies
 uv run notebookbridge auth --user-data-dir ~/.config/notebooklm/playwright --timeout 120
@@ -315,7 +342,7 @@ uv run notebookbridge auth --user-data-dir ~/.config/notebooklm/playwright --tim
 
 | Dependency | Purpose |
 | :--- | :--- |
-| `flet` / `flet-web` | Cross-platform desktop, web, and mobile Universal GUI |
+| `flet` / `flet-desktop` / `flet-web` | Native desktop, web, and mobile Universal GUI |
 | `playwright` | Dynamic JavaScript web scraping & `$0.00` Google NotebookLM browser automation |
 | `fastapi` / `uvicorn` / `websockets` | `WebDashboard` monitoring server, WebSocket telemetry, and `REMOTE_SERVER` dispatch |
 | `httpx` | Remote ingestion client, webhook delivery, and media download requests |
@@ -343,3 +370,5 @@ uv run notebookbridge auth --user-data-dir ~/.config/notebooklm/playwright --tim
 - **Fair Use Compliance (17 U.S.C. § 107)**: Designed for personal research, study, and knowledge synthesis.
 
 *Thank you for using NotebookBridge: Universal Knowledge Ingestion Software Factory v3.7.1!*
+
+notebookbridge auth notebookbridge backup notebookbridge bug-report notebookbridge compact notebookbridge consolidate notebookbridge extract-notebook notebookbridge merge notebookbridge recommend notebookbridge setup notebookbridge sync-state notebookbridge test-health notebookbridge gui notebookbridge watch notebookbridge web-dashboard

@@ -8,6 +8,7 @@ import importlib.util
 import logging
 import os
 import sys
+import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Protocol
 
@@ -20,17 +21,28 @@ if TYPE_CHECKING:
 from notebookbridge.adapters.ocr_engine import OCREngineAdapter, OCRError
 from notebookbridge.adapters.playwright_gateway import PlaywrightNotebookLMGateway
 from notebookbridge.domain.exceptions import ValidationError
-from notebookbridge.domain.models import ContentHash, ContextMetadata, SourceDocument
+from notebookbridge.domain.models import (
+    ContentHash,
+    ContextMetadata,
+    SourceDocument,
+    sanitize_notebook_slug,
+)
 from notebookbridge.extractors.parsers import CompositeDocumentParser, ParserError
+from notebookbridge.gui.config import AppConfigStore
+from notebookbridge.gui.help_linker import HelpLinker, HelpTopic
 from notebookbridge.gui.pipeline import PipelineCoordinator
 from notebookbridge.gui.state import (
     VIEW_ALIASES,
     FriendlyErrorTranslator,
     GuiWorkspaceState,
+    UseCaseDestination,
     WorkspaceName,
 )
+from notebookbridge.gui.views.compact_notebook import build_compact_notebook_view
+from notebookbridge.gui.views.import_export import build_import_export_view
+from notebookbridge.gui.views.merge_notebooks import build_merge_notebooks_view
+from notebookbridge.gui.views.settings_tools import build_settings_tools_view
 from notebookbridge.gui.workspaces import (
-    AudioStudioWorkspace,
     MonitorExtractWorkspace,
     ProcessTargetsWorkspace,
     SetupPresetsWorkspace,
@@ -46,15 +58,18 @@ class _WorkspaceBuilder(Protocol):
     def build(self) -> ft.Control: ...
 
 
-VIEW_NAMES: Final[list[str]] = [workspace.value for workspace in WorkspaceName]
+PRIMARY_USE_CASE_DESTINATIONS: Final[list[str]] = [
+    UseCaseDestination.IMPORT_PROCESS_EXPORT.value,
+    UseCaseDestination.COMPACT_NOTEBOOK.value,
+    UseCaseDestination.MERGE_NOTEBOOKS.value,
+]
+
+VIEW_NAMES: Final[list[str]] = PRIMARY_USE_CASE_DESTINATIONS
 
 VIEW_ICONS: Final[dict[str, ft.IconData]] = {
-    WorkspaceName.SETUP_PRESETS.value: ft.Icons.TUNE,
-    WorkspaceName.SOURCES_DISCOVERY.value: ft.Icons.TRAVEL_EXPLORE,
-    WorkspaceName.PROCESS_TARGETS.value: ft.Icons.ACCOUNT_TREE,
-    WorkspaceName.AUDIO_STUDIO.value: ft.Icons.GRAPHIC_EQ,
-    WorkspaceName.MONITOR_EXTRACT.value: ft.Icons.MONITOR_HEART,
-    WorkspaceName.STATE_SETTINGS_DIAGNOSTICS.value: ft.Icons.ADMIN_PANEL_SETTINGS,
+    UseCaseDestination.IMPORT_PROCESS_EXPORT.value: ft.Icons.TRAVEL_EXPLORE,
+    UseCaseDestination.COMPACT_NOTEBOOK.value: ft.Icons.COMPRESS,
+    UseCaseDestination.MERGE_NOTEBOOKS.value: ft.Icons.MERGE_TYPE,
 }
 
 NAVIGATION_STYLE_SIDE_DRAWER: Final[str] = "SIDE_DRAWER"
@@ -102,6 +117,7 @@ class NotebookBridgeUniversalApp:
         audio_download_gateway: Any = _UNSET,  # noqa: ANN401
         target_gateway: Any = _UNSET,  # noqa: ANN401
         imap_factory: Any = None,  # noqa: ANN401
+        config_store: AppConfigStore | None = None,
     ) -> None:
         """Initialize the universal app with a specified form factor and optional gateways.
 
@@ -142,13 +158,23 @@ class NotebookBridgeUniversalApp:
         )
         self._target_gateway: Any = default_gateway if target_gateway is _UNSET else target_gateway
         self._imap_factory: Any = imap_factory
+        self.config_store: AppConfigStore = config_store or AppConfigStore()
 
         self._views: list[str] = list(VIEW_NAMES)
-        self._active_view: str = self._views[0]
+        setup_ok = self.config_store.is_setup_complete_and_writable()
+        self._active_view: str = (
+            UseCaseDestination.IMPORT_PROCESS_EXPORT.value
+            if setup_ok
+            else UseCaseDestination.SETTINGS_TOOLS.value
+        )
+        self._active_section: str | None = None if setup_ok else "setup"
+
         self._page: ft.Page | None = None
         self._error_banner_container: ft.Container | None = None
         self._content_container: ft.Container | None = None
         self._workspace_area_container: ft.Container | None = None
+        self._status_bar_container: ft.Container | None = None
+        self.pending_leave_warning: bool = False
 
         # Persistent top context bar, Quick Ingest drawer, and 1-Click Re-Auth banner
         self._reauth_banner_container: ft.Container = ft.Container(visible=False)
@@ -177,12 +203,13 @@ class NotebookBridgeUniversalApp:
         self._job_progress: int = 0
         self._stage_status_label: str = "Idle"
 
-        # Modular 6-workspace builders (ADR 0014)
+        self._desktop_rail: ft.NavigationRail | None = None
+
+        # Modular legacy workspace builders (Audio Studio retired in Cap 32 Wave 3)
         self._workspaces: dict[str, _WorkspaceBuilder] = {
             WorkspaceName.SETUP_PRESETS.value: SetupPresetsWorkspace(self),
             WorkspaceName.SOURCES_DISCOVERY.value: SourcesDiscoveryWorkspace(self),
             WorkspaceName.PROCESS_TARGETS.value: ProcessTargetsWorkspace(self),
-            WorkspaceName.AUDIO_STUDIO.value: AudioStudioWorkspace(self),
             WorkspaceName.MONITOR_EXTRACT.value: MonitorExtractWorkspace(self),
             WorkspaceName.STATE_SETTINGS_DIAGNOSTICS.value: StateDiagnosticsWorkspace(self),
         }
@@ -568,31 +595,133 @@ class NotebookBridgeUniversalApp:
         """Return the list of available canonical workspace names."""
         return list(self._views)
 
-    def navigate_to_view(self, view_name: str) -> None:
+    def _resolve_legacy_view_target(
+        self, view_name: str, section: str | None
+    ) -> tuple[str, str | None]:
+        resolved_view = view_name
+        resolved_section = section
+
+        if view_name == WorkspaceName.SETUP_PRESETS.value:
+            resolved_view = UseCaseDestination.SETTINGS_TOOLS.value
+            resolved_section = section or "setup"
+        elif view_name in (
+            WorkspaceName.SOURCES_DISCOVERY.value,
+            WorkspaceName.PROCESS_TARGETS.value,
+        ):
+            resolved_view = UseCaseDestination.IMPORT_PROCESS_EXPORT.value
+        elif view_name == WorkspaceName.MONITOR_EXTRACT.value:
+            resolved_view = UseCaseDestination.SETTINGS_TOOLS.value
+            resolved_section = section or "activity"
+        elif view_name == WorkspaceName.STATE_SETTINGS_DIAGNOSTICS.value:
+            resolved_view = UseCaseDestination.SETTINGS_TOOLS.value
+            resolved_section = section or "diagnostics"
+        elif view_name in VIEW_ALIASES:
+            target_workspace, subtab_idx = VIEW_ALIASES[view_name]
+            if target_workspace in (
+                WorkspaceName.SOURCES_DISCOVERY.value,
+                WorkspaceName.PROCESS_TARGETS.value,
+            ):
+                resolved_view = UseCaseDestination.IMPORT_PROCESS_EXPORT.value
+            elif target_workspace == WorkspaceName.MONITOR_EXTRACT.value:
+                resolved_view = UseCaseDestination.SETTINGS_TOOLS.value
+                resolved_section = "activity"
+            elif target_workspace == WorkspaceName.STATE_SETTINGS_DIAGNOSTICS.value:
+                resolved_view = UseCaseDestination.SETTINGS_TOOLS.value
+                resolved_section = "diagnostics" if subtab_idx in {0, 2} else "setup"
+            elif target_workspace == WorkspaceName.SETUP_PRESETS.value:
+                resolved_view = UseCaseDestination.SETTINGS_TOOLS.value
+                resolved_section = "setup"
+
+        return resolved_view, resolved_section
+
+    def navigate_to_view(  # noqa: C901
+        self,
+        view_name: str,
+        section: str | None = None,
+        *,
+        force: bool = False,
+    ) -> None:
         """Navigate to the specified workspace or legacy Capability 24 view alias.
 
         Args:
             view_name: Target canonical workspace title or legacy view alias.
+            section: Optional section within the view (e.g. for Settings & Tools).
+            force: Whether to bypass leave setup warnings.
         """
-        if view_name in VIEW_ALIASES:
-            target_workspace, subtab_idx = VIEW_ALIASES[view_name]
-            resolved_view = str(target_workspace)
-            self.workspace_state.active_subtabs[resolved_view] = subtab_idx
-        else:
-            resolved_view = view_name
+        if view_name == WorkspaceName.AUDIO_STUDIO.value:
+            msg = "Audio Studio is no longer available in the GUI."
+            raise ValueError(msg)
 
-        if resolved_view not in self._views:
+        resolved_view, resolved_section = self._resolve_legacy_view_target(view_name, section)
+
+        if (
+            resolved_view not in self._views
+            and resolved_view != UseCaseDestination.SETTINGS_TOOLS.value
+        ):
             msg = f"Unknown view name '{view_name}'. Available: {self._views}"
             raise ValueError(msg)
 
+        if (
+            not force
+            and self._active_view == UseCaseDestination.SETTINGS_TOOLS.value
+            and getattr(self, "_active_section", None) == "setup"
+            and not self.config_store.is_setup_complete_and_writable()
+        ):
+            self.pending_leave_warning = True
+            self._show_leave_setup_warning(resolved_view, resolved_section)
+            return
+
         self._active_view = resolved_view
-        active_idx = self._views.index(resolved_view)
-        if self._page is not None:
+        self._active_section = resolved_section
+
+        if resolved_view in self._views:
+            active_idx = self._views.index(resolved_view)
+            if self._page is not None:
+                if self._desktop_rail is not None:
+                    self._desktop_rail.selected_index = active_idx
+                if self._page.drawer is not None:
+                    self._page.drawer.selected_index = active_idx
+                if self._page.navigation_bar is not None:
+                    self._page.navigation_bar.selected_index = active_idx
+        elif self._page is not None:
+            if self._desktop_rail is not None:
+                self._desktop_rail.selected_index = None
             if self._page.drawer is not None:
-                self._page.drawer.selected_index = active_idx
+                self._page.drawer.selected_index = -1
             if self._page.navigation_bar is not None:
-                self._page.navigation_bar.selected_index = active_idx
+                self._page.navigation_bar.selected_index = -1
+
         self._update_ui()
+
+    def _show_leave_setup_warning(self, target_view: str, target_section: str | None) -> None:
+        if self._page is None:
+            return
+
+        def _leave_anyway(_e: Any) -> None:  # noqa: ANN401
+            self._close_dialog(dialog)
+            self.pending_leave_warning = False
+            self.navigate_to_view(target_view, target_section, force=True)
+
+        def _stay(_e: Any) -> None:  # noqa: ANN401
+            self._close_dialog(dialog)
+            self.pending_leave_warning = False
+
+        dialog = ft.AlertDialog(
+            title=ft.Text("Incomplete Setup"),
+            content=ft.Text(
+                "Leaving setup without completing it may cause application instability or "
+                "data loss. Are you sure?"
+            ),
+            actions=[
+                ft.TextButton("Stay in Setup", on_click=_stay),
+                ft.TextButton(
+                    "Leave Anyway",
+                    on_click=_leave_anyway,
+                    style=ft.ButtonStyle(color=ft.Colors.ERROR),
+                ),
+            ],
+        )
+        self._page.show_dialog(dialog)
 
     @property
     def active_view(self) -> str:
@@ -668,6 +797,34 @@ class NotebookBridgeUniversalApp:
                 updated["selected"] = existing.get("selected", True)
                 self.workspace_state.candidate_sources[idx] = updated
         self.workspace_state.merge_candidates(found_sources)
+
+    def load_candidate_sources_from_path_async(
+        self, source_path: str, *, update_ui: bool = True
+    ) -> None:
+        """Scan candidate sources asynchronously without blocking the UI thread."""
+
+        def _scan_task() -> None:
+            self.load_candidate_sources_from_path(source_path, update_ui=False)
+
+        def _on_complete(_res: Any) -> None:  # noqa: ANN401
+            if update_ui:
+                self._update_ui()
+
+        def _on_error(exc: BaseException) -> None:
+            self._report_error(exc)
+            if update_ui:
+                self._update_ui()
+
+        if self._page is not None and self.coordinator.is_page_loop_running(self._page):
+            self.coordinator.run_background_task(
+                _scan_task,
+                page=self._page,
+                on_complete=_on_complete,
+                on_error=_on_error,
+                workspace_state=self.workspace_state,
+            )
+        else:
+            self.load_candidate_sources_from_path(source_path, update_ui=update_ui)
 
     def load_candidate_sources_from_path(
         self,
@@ -1248,8 +1405,128 @@ class NotebookBridgeUniversalApp:
                 with contextlib.suppress(Exception):
                     close_fn()
 
+    def set_status_bar(self, message: str, *, progress: float | None = None) -> None:
+        """Update the unified bottom status bar message and progress."""
+        self._stage_status_label = message
+        if progress is not None:
+            self._job_progress = int(progress * 100) if progress <= 1.0 else min(100, int(progress))
+        if hasattr(self, "_bottom_status_text") and self._bottom_status_text is not None:
+            self._bottom_status_text.value = message
+        if hasattr(self, "_bottom_progress_bar") and self._bottom_progress_bar is not None:
+            self._bottom_progress_bar.value = progress
+        if self._page is not None:
+            self._page.update()
+
+    def open_contextual_guide(self, _e: Any = None) -> None:  # noqa: ANN401
+        """Open the contextual guide for the current view/section."""
+        linker = HelpLinker()
+        topic: HelpTopic | str = self._active_view
+
+        if self._active_view == UseCaseDestination.SETTINGS_TOOLS.value:
+            section = getattr(self, "_active_section", "setup")
+            if section == "setup":
+                topic = HelpTopic.SETUP_GATED_AUTH
+            elif section == "activity":
+                topic = HelpTopic.SYNC_ERRORS
+            elif section == "diagnostics":
+                topic = HelpTopic.PREFLIGHT_HEALTH
+            else:
+                topic = HelpTopic.SETTINGS_TOOLS
+        elif self._active_view == UseCaseDestination.IMPORT_PROCESS_EXPORT.value:
+            topic = HelpTopic.UC1_IMPORT_EXPORT
+        elif self._active_view == UseCaseDestination.COMPACT_NOTEBOOK.value:
+            topic = HelpTopic.UC2_COMPACT
+        elif self._active_view == UseCaseDestination.MERGE_NOTEBOOKS.value:
+            topic = HelpTopic.UC3_MERGE
+
+        linker.open_help_in_browser(topic)
+
+    def _build_unified_status_bar(self) -> ft.Container:
+        is_mobile = self.form_factor == "MOBILE"
+        self._bottom_status_text = ft.Text(
+            self._stage_status_label,
+            size=13,
+            expand=True,
+            max_lines=1,
+            overflow=ft.TextOverflow.ELLIPSIS,
+        )
+        self._bottom_progress_bar = ft.ProgressBar(value=0, width=70 if is_mobile else 150)
+
+        guide_btn = ft.TextButton(
+            "[? Guide]",
+            on_click=self.open_contextual_guide,
+        )
+        notebook_text = ft.Text(
+            sanitize_notebook_slug(self.workspace_state.active_notebook),
+            size=13,
+            weight=ft.FontWeight.BOLD,
+            color=ft.Colors.PRIMARY,
+            max_lines=1,
+            overflow=ft.TextOverflow.ELLIPSIS,
+        )
+
+        content = ft.Row(
+            controls=[
+                ft.Icon(ft.Icons.BOOK, size=16, color=ft.Colors.PRIMARY),
+                notebook_text,
+                ft.VerticalDivider(),
+                self._bottom_status_text,
+                self._bottom_progress_bar,
+                guide_btn,
+            ],
+            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+        )
+        return ft.Container(
+            content=content,
+            padding=ft.Padding.symmetric(horizontal=10 if is_mobile else 16, vertical=8),
+            bgcolor=ft.Colors.SURFACE_CONTAINER,
+            border=ft.Border(top=ft.BorderSide(1, ft.Colors.OUTLINE_VARIANT)),
+        )
+
+    def _build_settings_menu(self) -> ft.PopupMenuButton:
+        return ft.PopupMenuButton(
+            icon=ft.Icons.SETTINGS,
+            tooltip="Settings & Tools",
+            items=[
+                ft.PopupMenuItem(
+                    content=ft.Row([ft.Icon(ft.Icons.TUNE), ft.Text("Setup & Preferences")]),
+                    on_click=lambda _: self.navigate_to_view(
+                        UseCaseDestination.SETTINGS_TOOLS.value, "setup"
+                    ),
+                ),
+                ft.PopupMenuItem(
+                    content=ft.Row(
+                        [ft.Icon(ft.Icons.MONITOR_HEART), ft.Text("Activity Log & Metrics")]
+                    ),
+                    on_click=lambda _: self.navigate_to_view(
+                        UseCaseDestination.SETTINGS_TOOLS.value, "activity"
+                    ),
+                ),
+                ft.PopupMenuItem(
+                    content=ft.Row(
+                        [ft.Icon(ft.Icons.BUG_REPORT), ft.Text("Diagnostics & Bug Report")]
+                    ),
+                    on_click=lambda _: self.navigate_to_view(
+                        UseCaseDestination.SETTINGS_TOOLS.value, "diagnostics"
+                    ),
+                ),
+            ],
+        )
+
+    def refresh_profile_badge(self) -> None:
+        """Update the sidebar profile badge text to reflect active AppConfig settings."""
+        if hasattr(self, "_profile_title_text") and hasattr(self, "_profile_subtitle_text"):
+            cfg = self.config_store.load()
+            self._profile_title_text.value = cfg.profile_name or "Anonymous Local"
+            self._profile_subtitle_text.value = cfg.default_export_target or "Local Export"
+            if self._page is not None:
+                self._page.update()
+
+    _refresh_profile_badge = refresh_profile_badge
+
     def main(self, page: ft.Page) -> None:
-        """Flet entrypoint method for building the 6-workspace application layout.
+        """Flet entrypoint method for building the application layout.
 
         Args:
             page: Flet Page instance.
@@ -1258,54 +1535,82 @@ class NotebookBridgeUniversalApp:
         page.title = "NotebookBridge Universal"
         page.on_disconnect = self._shutdown_session
 
-        active_index = self._views.index(self._active_view)
+        self._status_bar_container = self._build_unified_status_bar()
+
+        active_index = (
+            self._views.index(self._active_view) if self._active_view in self._views else -1
+        )
 
         if self.get_navigation_style() == NAVIGATION_STYLE_SIDE_DRAWER:
-            drawer_controls: list[ft.Control] = [
-                ft.NavigationDrawerDestination(
+            rail_destinations = [
+                ft.NavigationRailDestination(
                     label=name,
                     icon=VIEW_ICONS.get(name, ft.Icons.LABEL),
                 )
                 for name in self._views
             ]
-            drawer = ft.NavigationDrawer(
-                selected_index=active_index,
-                controls=drawer_controls,
-                on_change=self._on_drawer_change,
+
+            rail = ft.NavigationRail(
+                selected_index=(
+                    None
+                    if self._active_view == UseCaseDestination.SETTINGS_TOOLS.value
+                    else max(active_index, 0)
+                ),
+                destinations=rail_destinations,
+                on_change=self._on_nav_bar_change,
+                expand=True,
+                group_alignment=-0.9,
             )
-            page.drawer = drawer
-            page.appbar = ft.AppBar(
-                title=ft.Text("NotebookBridge"),
-                leading=ft.IconButton(
-                    icon=ft.Icons.MENU,
-                    tooltip="Open Navigation",
-                    on_click=lambda _: page.run_task(page.show_drawer),
+            self._desktop_rail = rail
+
+            cfg = self.config_store.load()
+            self._profile_title_text = ft.Text(
+                cfg.profile_name or "Anonymous Local", weight=ft.FontWeight.BOLD, size=13
+            )
+            self._profile_subtitle_text = ft.Text(
+                cfg.default_export_target or "Local Export",
+                size=11,
+                color=ft.Colors.ON_SURFACE_VARIANT,
+            )
+
+            profile_badge = ft.Container(
+                content=ft.Row(
+                    [
+                        ft.Icon(ft.Icons.ACCOUNT_CIRCLE),
+                        ft.Column(
+                            [self._profile_title_text, self._profile_subtitle_text], spacing=0
+                        ),
+                    ]
+                ),
+                padding=10,
+                ink=True,
+                tooltip="Open Setup & Profile Preferences",
+                on_click=lambda _e: self.navigate_to_view(
+                    UseCaseDestination.SETTINGS_TOOLS.value, "setup", force=True
                 ),
             )
-        else:
-            bar_destinations: list[ft.NavigationBarDestination] = [
-                ft.NavigationBarDestination(
-                    label=name,
-                    icon=VIEW_ICONS.get(name, ft.Icons.LABEL),
-                )
-                for name in self._views
-            ]
-            nav_bar = ft.NavigationBar(
-                selected_index=active_index,
-                destinations=bar_destinations,
-                on_change=self._on_nav_bar_change,
+
+            sidebar = ft.Container(
+                content=ft.Column(
+                    [
+                        rail,
+                        ft.Divider(),
+                        self._build_settings_menu(),
+                        profile_badge,
+                    ]
+                ),
+                width=220,
+                bgcolor=ft.Colors.SURFACE_CONTAINER_LOW,
             )
-            page.navigation_bar = nav_bar
 
-        content = self._build_active_view_content()
+            self._workspace_area_container = ft.Container(
+                content=self._build_active_view_content(),
+                expand=True,
+            )
 
-        self._workspace_area_container = ft.Container(
-            content=content,
-            expand=True,
-        )
-        self._error_banner_container = ft.Container(visible=False)
-        self._content_container = ft.Container(
-            content=ft.Column(
+            self._error_banner_container = ft.Container(visible=False)
+
+            main_content = ft.Column(
                 [
                     self._reauth_banner_container,
                     self._context_bar_container,
@@ -1313,11 +1618,56 @@ class NotebookBridgeUniversalApp:
                     self._workspace_area_container,
                 ],
                 expand=True,
-            ),
-            padding=20,
-            expand=True,
-        )
-        page.add(ft.Column([self._error_banner_container, self._content_container], expand=True))
+            )
+
+            body = ft.Row([sidebar, ft.VerticalDivider(width=1), main_content], expand=True)
+            page.add(
+                ft.Column(
+                    [self._error_banner_container, body, self._status_bar_container], expand=True
+                )
+            )
+
+        else:
+            bar_destinations = [
+                ft.NavigationBarDestination(
+                    label=name,
+                    icon=VIEW_ICONS.get(name, ft.Icons.LABEL),
+                )
+                for name in self._views
+            ]
+            nav_bar = ft.NavigationBar(
+                selected_index=max(active_index, 0),
+                destinations=bar_destinations,
+                on_change=self._on_nav_bar_change,
+            )
+            page.navigation_bar = nav_bar
+            page.appbar = ft.AppBar(
+                title=ft.Text("NotebookBridge"),
+                actions=[self._build_settings_menu()],
+            )
+
+            self._workspace_area_container = ft.Container(
+                content=self._build_active_view_content(),
+                expand=True,
+            )
+            self._error_banner_container = ft.Container(visible=False)
+
+            main_content = ft.Column(
+                [
+                    self._reauth_banner_container,
+                    self._context_bar_container,
+                    self._quick_ingest_container,
+                    self._workspace_area_container,
+                ],
+                expand=True,
+            )
+            page.add(
+                ft.Column(
+                    [self._error_banner_container, main_content, self._status_bar_container],
+                    expand=True,
+                )
+            )
+
         self._sync_reauth_banner()
         self._sync_error_banner()
 
@@ -1329,11 +1679,19 @@ class NotebookBridgeUniversalApp:
             index = 0
         if 0 <= index < len(self._views):
             self.navigate_to_view(self._views[index])
-            if self._page is not None and self.coordinator.is_page_loop_running(self._page):
+            if (
+                self._page is not None
+                and self.coordinator.is_page_loop_running(self._page)
+                and self._page.drawer is not None
+            ):
                 self._page.run_task(self._page.close_drawer)
 
     def _on_nav_bar_change(self, e: Any = None) -> None:  # noqa: ANN401
-        index_str = getattr(e, "data", "0")
+        index_str = (
+            getattr(e, "control", e).selected_index
+            if hasattr(getattr(e, "control", e), "selected_index")
+            else getattr(e, "data", "0")
+        )
         try:
             index = int(index_str)
         except (ValueError, TypeError):
@@ -1342,8 +1700,21 @@ class NotebookBridgeUniversalApp:
             self.navigate_to_view(self._views[index])
 
     def _build_active_view_content(self) -> ft.Control:
-        workspace = self._workspaces[self._active_view]
-        return workspace.build()
+        if self._active_view == UseCaseDestination.IMPORT_PROCESS_EXPORT.value:
+            return build_import_export_view(self)
+        if self._active_view == UseCaseDestination.COMPACT_NOTEBOOK.value:
+            return build_compact_notebook_view(self)
+        if self._active_view == UseCaseDestination.MERGE_NOTEBOOKS.value:
+            return build_merge_notebooks_view(self)
+        if self._active_view == UseCaseDestination.SETTINGS_TOOLS.value:
+            return build_settings_tools_view(self, getattr(self, "_active_section", "setup"))
+
+        # Fallback for deprecated workspaces (until wave 3)
+        if self._active_view in self._workspaces:
+            workspace = self._workspaces[self._active_view]
+            return workspace.build()
+
+        return ft.Text(f"View {self._active_view} not implemented")
 
     def _clear_error_banner(self, _e: Any = None) -> None:  # noqa: ANN401
         self.workspace_state.last_error = None
@@ -1453,6 +1824,30 @@ def should_fallback_to_web_gui(
     return not (display or wayland)
 
 
+def _schedule_desktop_smoke_shutdown(page: ft.Page, timeout: float) -> None:
+    """Schedule a daemon timer to close the desktop window during smoke probes."""
+
+    def _close_window() -> None:
+        try:
+            window = getattr(page, "window", None)
+            if window is not None:
+                destroy_fn = getattr(window, "destroy", None)
+                close_fn = getattr(window, "close", None)
+                if callable(destroy_fn):
+                    page.run_task(destroy_fn)
+                elif callable(close_fn):
+                    page.run_task(close_fn)
+        except Exception as err:  # noqa: BLE001
+            logger.warning("Error closing page window in desktop smoke check: %s", err)
+        finally:
+            with contextlib.suppress(Exception):
+                page.on_disconnect = None
+
+    timer = threading.Timer(timeout, _close_window)
+    timer.daemon = True
+    timer.start()
+
+
 def run_universal_app(  # noqa: PLR0913
     desktop: bool = True,  # noqa: FBT001, FBT002
     *,
@@ -1461,6 +1856,7 @@ def run_universal_app(  # noqa: PLR0913
     port: int = 8550,
     open_browser: bool = True,
     force_desktop: bool = False,
+    desktop_smoke_timeout: float | None = None,
 ) -> None:
     """Dispatch and launch the NotebookBridge universal application.
 
@@ -1471,6 +1867,8 @@ def run_universal_app(  # noqa: PLR0913
         port: TCP port to bind in web mode.
         open_browser: When web=True, open the user's browser automatically if True.
         force_desktop: When True, suppress automatic headless/WSL web fallback.
+        desktop_smoke_timeout: When set in native desktop mode, closes the window after
+            the specified seconds for CI smoke verification.
     """
     if not web and should_fallback_to_web_gui(force_desktop=force_desktop):
         web = True
@@ -1512,7 +1910,17 @@ def run_universal_app(  # noqa: PLR0913
 
         logger.info("Launching NotebookBridge Universal App (form_factor=%s)...", form_factor)
         app = NotebookBridgeUniversalApp(form_factor=form_factor)
-        ft_app.run(app.main, view=ft.AppView.FLET_APP)
+
+        if desktop_smoke_timeout is not None and desktop_smoke_timeout > 0:
+
+            def entrypoint_main(page: ft.Page) -> None:
+                if app is not None:
+                    app.main(page)
+                _schedule_desktop_smoke_shutdown(page, desktop_smoke_timeout)
+
+            ft_app.run(entrypoint_main, view=ft.AppView.FLET_APP)
+        else:
+            ft_app.run(app.main, view=ft.AppView.FLET_APP)
     finally:
         if app is not None:
             app._shutdown_session()  # noqa: SLF001

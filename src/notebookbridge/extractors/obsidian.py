@@ -6,7 +6,11 @@ from typing import Any
 
 import yaml
 
-from notebookbridge.domain.models import ConsolidatedSource, SourceDocument
+from notebookbridge.domain.models import (
+    ConsolidatedSource,
+    SourceDocument,
+    sanitize_notebook_slug,
+)
 
 
 class ObsidianExporter:
@@ -109,9 +113,18 @@ class ObsidianExporter:
         documents: list[SourceDocument | ConsolidatedSource],
         vault_dir: Path | str,
         generate_index: bool = True,  # noqa: FBT001, FBT002
+        notebook_name: str | None = None,
     ) -> list[Path]:
-        """Export multiple documents to vault directory and optionally generate index."""
-        vault_path = Path(vault_dir)
+        """Export multiple documents to vault directory and optionally generate index.
+
+        If notebook_name is provided, exports into a sanitized notebook subfolder
+        within vault_dir; otherwise exports flat into vault_dir.
+        """
+        if notebook_name is not None:
+            slug = sanitize_notebook_slug(notebook_name)
+            vault_path = Path(vault_dir) / slug
+        else:
+            vault_path = Path(vault_dir)
         vault_path.mkdir(parents=True, exist_ok=True)
 
         exported_paths: list[Path] = []

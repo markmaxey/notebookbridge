@@ -63,6 +63,8 @@ class MultiNotebookConsolidationResult:
     status: str = "success"
     message: str = ""
     uploaded_doc_ids: list[str] = field(default_factory=list)
+    skipped_unextractable: list[str] = field(default_factory=list)
+    unextractable_warnings: list[str] = field(default_factory=list)
 
     def get(self, key: str, default: object = None) -> object:
         """Dictionary-like get access for result properties."""
@@ -88,23 +90,36 @@ class MultiNotebookConsolidationEngine:
         self.consolidation_service = consolidation_service or ConsolidationService()
         self.redundancy_pruning_service = redundancy_pruning_service or RedundancyPruningService()
 
-    def _extract_documents(self, source_notebooks: Sequence[object]) -> list[SourceDocument]:
-        """Extract all SourceDocument objects from input notebooks."""
+    def _extract_documents(
+        self, source_notebooks: Sequence[object]
+    ) -> tuple[list[SourceDocument], list[str]]:
+        """Extract all SourceDocument objects and unextractable names from input notebooks."""
         extracted: list[SourceDocument] = []
+        unextractable: list[str] = []
         for item in source_notebooks:
-            extracted.extend(self._extract_from_item(item))
-        return extracted
+            docs, unext = self._extract_from_item(item)
+            extracted.extend(docs)
+            for u in unext:
+                if u not in unextractable:
+                    unextractable.append(u)
+        return extracted, unextractable
 
-    def _extract_from_item(self, item: object) -> list[SourceDocument]:
-        """Extract documents from a single notebook item."""
+    def _extract_from_item(  # noqa: C901, PLR0912
+        self, item: object
+    ) -> tuple[list[SourceDocument], list[str]]:
+        """Extract documents and unextractables from a single notebook item."""
         if isinstance(item, SourceDocument):
-            return [item]
+            return [item], []
         if isinstance(item, Notebook):
-            return [self._to_source_document(src) for src in item.sources]
+            return [self._to_source_document(src) for src in item.sources], []
 
         docs: list[object] = []
+        unextractable: list[str] = []
         if isinstance(item, dict):
             docs = item.get("documents") or item.get("sources") or item.get("docs") or []
+            unext = item.get("skipped_unextractable") or item.get("unextractable_sources")
+            if isinstance(unext, list | tuple):
+                unextractable.extend(str(u) for u in unext if u)
         elif isinstance(item, list | tuple):
             docs = list(item)
         elif hasattr(item, "documents"):
@@ -116,7 +131,24 @@ class MultiNotebookConsolidationEngine:
             if isinstance(raw_sources, list | tuple):
                 docs = list(raw_sources)
 
-        return [self._to_source_document(doc) for doc in docs]
+        if hasattr(item, "skipped_unextractable"):
+            unext = getattr(item, "skipped_unextractable", None)
+            if isinstance(unext, list | tuple):
+                unextractable.extend(str(u) for u in unext if u)
+
+        extracted_docs: list[SourceDocument] = []
+        for doc in docs:
+            if isinstance(doc, dict):
+                ext_val = str(doc.get("extractable", "true")).strip().lower()
+                content_val = str(doc.get("content") or "").strip()
+                if ext_val == "false" or not content_val:
+                    name = str(doc.get("title") or doc.get("id") or "unextractable")
+                    if name not in unextractable:
+                        unextractable.append(name)
+                    continue
+            extracted_docs.append(self._to_source_document(doc))
+
+        return extracted_docs, unextractable
 
     def _to_source_document(self, item: object) -> SourceDocument:
         """Convert a document or source representation to SourceDocument."""
@@ -144,12 +176,16 @@ class MultiNotebookConsolidationEngine:
         url_str = str(raw_url) if raw_url else ""
         return SourceDocument(id=doc_id, title=title, content=content, url=url_str)
 
-    def consolidate_multi_notebooks(
+    def consolidate_multi_notebooks(  # noqa: C901, PLR0912, PLR0913, PLR0915
         self,
         source_notebooks: Sequence[object],
         target_notebook_name: str,
         target_provider: Any = None,  # noqa: ANN401
         dry_run: bool = False,  # noqa: FBT001, FBT002
+        *,
+        allow_overwrite: bool | None = None,
+        existing_destination_titles: Sequence[str] | None = None,
+        skipped_unextractable: Sequence[str] | None = None,
     ) -> MultiNotebookConsolidationResult:
         """Deduplicate and compact multiple source notebooks into consolidated bundles.
 
@@ -158,17 +194,74 @@ class MultiNotebookConsolidationEngine:
             target_notebook_name: Name of the target notebook.
             target_provider: Optional TargetProvider backend instance.
             dry_run: If True, preview stats without mutating remote target or local state.
+            allow_overwrite: If True, allow overwriting existing destination notebook.
+                If False, strictly reject collision against source titles.
+                If None, skips implicit collision guard unless existing_destination_titles is set.
+            existing_destination_titles: Optional existing titles to check for collisions.
+            skipped_unextractable: Optional list of unextractable source names across inputs.
 
         Returns:
             MultiNotebookConsolidationResult containing stats, bundles, and execution status.
 
         Raises:
-            ConsolidationError: If source notebooks contain no documents.
+            ConsolidationError: If source notebooks contain no documents or on destination
+                collision.
         """
-        raw_documents = self._extract_documents(source_notebooks)
+        source_titles: list[str] = []
+        for item in source_notebooks:
+            if isinstance(item, SourceDocument | ConsolidatedSource):
+                continue
+            if isinstance(item, Notebook):
+                source_titles.append(item.name)
+            elif isinstance(item, dict):
+                t = item.get("title") or item.get("name")
+                if t:
+                    source_titles.append(str(t))
+            else:
+                title_attr = getattr(item, "title", None)
+                if title_attr:
+                    source_titles.append(str(title_attr))
+                else:
+                    name_attr = getattr(item, "name", None)
+                    if name_attr:
+                        source_titles.append(str(name_attr))
+
+        should_check_collision = (
+            existing_destination_titles is not None or allow_overwrite is not None
+        )
+        if should_check_collision:
+            titles_to_check: list[str] = (
+                list(existing_destination_titles) if existing_destination_titles is not None else []
+            )
+            is_valid, suggested_name = validate_merge_destination_name(
+                dest_name=target_notebook_name,
+                selected_source_titles=source_titles,
+                existing_titles=titles_to_check,
+                allow_overwrite=bool(allow_overwrite),
+            )
+            if not is_valid:
+                msg = (
+                    f"Destination notebook name collision: '{target_notebook_name}' already exists "
+                    f"or collides with source titles. Suggested: '{suggested_name}'. "
+                    "Pass allow_overwrite=True to overwrite."
+                )
+                raise ConsolidationError(msg)
+
+        raw_documents, item_unextractable = self._extract_documents(source_notebooks)
         if not raw_documents:
             msg = "No source documents found across provided source notebooks"
             raise ConsolidationError(msg)
+
+        aggregated_unextractable: list[str] = list(skipped_unextractable or [])
+        for u in item_unextractable:
+            if u not in aggregated_unextractable:
+                aggregated_unextractable.append(u)
+
+        unextractable_warnings: list[str] = [
+            f"Unextractable source '{name}' remaining in original notebook was omitted "
+            f"from merged notebook '{target_notebook_name}'."
+            for name in aggregated_unextractable
+        ]
 
         initial_word_count = sum(len(doc.content.split()) for doc in raw_documents)
 
@@ -234,4 +327,6 @@ class MultiNotebookConsolidationEngine:
             status="success",
             message=f"Consolidated {len(raw_documents)} documents into {len(bundles)} bundles",
             uploaded_doc_ids=uploaded_doc_ids,
+            skipped_unextractable=aggregated_unextractable,
+            unextractable_warnings=unextractable_warnings,
         )

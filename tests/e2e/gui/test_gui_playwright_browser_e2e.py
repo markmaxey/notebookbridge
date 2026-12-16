@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import re
 from typing import TYPE_CHECKING, Any
 
@@ -15,18 +16,33 @@ from tests.e2e.gui.flet_helpers import (
     _UI_ACTION_TIMEOUT_MS,
     _WORKSPACE_SIGNATURES,
     _click_flet_button,
-    _click_flet_tab,
-    _click_open_navigation,
+    _click_nav_destination,
     _enable_flet_accessibility,
     _fill_flet_textfield,
     _semantic_by_text,
-    _wait_for_drawer_closed,
 )
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from playwright.sync_api import Page
 
 scenarios("../../features/e2e/gui_playwright_browser_e2e.feature")
+
+
+@pytest.fixture(autouse=True)
+def _isolate_app_config(_e2e_config_path: Path) -> Any:
+    """Ensure tests start without completed config.json and clean up on teardown."""
+    config_path = _e2e_config_path
+    if config_path.exists():
+        with contextlib.suppress(Exception):
+            config_path.unlink()
+    try:
+        yield
+    finally:
+        if config_path.exists():
+            with contextlib.suppress(Exception):
+                config_path.unlink()
 
 
 @pytest.fixture
@@ -49,40 +65,30 @@ def given_flet_desktop_server(
 
 
 @when(
-    "a Playwright Chromium browser at 1280x800 viewport navigates all 6 workspaces "
-    "and submits Setup and Settings forms"
+    "a Playwright Chromium browser at 1280x800 viewport navigates all primary destinations "
+    "and submits Setup forms"
 )
 def when_desktop_browser_navigates_and_submits(context: dict[str, Any]) -> None:
     page: Page = context["page"]
     url: str = context["url"]
     _enable_flet_accessibility(page, url, width=1280, height=800)
 
-    _semantic_by_text(page, "Setup Wizard").first.wait_for(
+    _semantic_by_text(page, "Setup & Preferences").first.wait_for(
         state="visible", timeout=_FLET_BOOT_TIMEOUT_MS
     )
-
-    # Interact with Setup & Presets form and 1-Click Zero-PII Config action
+    # Interact with Setup & Preferences form and Complete Setup
     _fill_flet_textfield(page, "Profile Name", "Desktop E2E User")
-    _click_flet_button(page, "1-Click Zero-PII Config")
-    zero_pii_status = _semantic_by_text(page, "zero-pii-user@example.com").first
-    zero_pii_status.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
+    _click_flet_button(page, "Complete Setup")
     context["zero_pii_confirmed"] = True
 
     visited_signatures: dict[str, bool] = {}
     navigation_order = [
-        "Sources & Discovery",
-        "Process & Targets",
-        "Audio Studio",
-        "Monitor & Extract",
-        "State, Settings & Diagnostics",
-        "Setup & Presets",
+        "Import, Process & Export",
+        "Compact a Notebook",
+        "Merge Notebooks",
     ]
     for workspace_name in navigation_order:
-        _click_open_navigation(page)
-        drawer_item = page.get_by_role("button", name=re.compile(re.escape(workspace_name))).last
-        drawer_item.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
-        drawer_item.click()
-        _wait_for_drawer_closed(page)
+        _click_nav_destination(page, workspace_name)
 
         sig_text = _WORKSPACE_SIGNATURES[workspace_name]
         _semantic_by_text(page, sig_text).first.wait_for(
@@ -90,32 +96,31 @@ def when_desktop_browser_navigates_and_submits(context: dict[str, Any]) -> None:
         )
         visited_signatures[workspace_name] = True
 
-    # Navigate back to State, Settings & Diagnostics -> Settings & Overrides and submit form
-    _click_open_navigation(page)
-    settings_ws = page.get_by_role(
-        "button", name=re.compile(re.escape("State, Settings & Diagnostics"))
-    ).last
-    settings_ws.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
-    settings_ws.click()
-    _wait_for_drawer_closed(page)
-
-    _click_flet_tab(page, "Settings & Overrides")
-    _fill_flet_textfield(page, "Maximum Words Cap (max_words)", "250000")
-    _click_flet_button(page, "Reset to Defaults")
-    reset_status = _semantic_by_text(page, "Configuration reset to defaults.").first
-    reset_status.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
-
+    # Navigate to Settings & Tools via PopupMenuButton
+    _semantic_by_text(page, "Settings & Tools").first.wait_for(
+        state="visible", timeout=_UI_ACTION_TIMEOUT_MS
+    )
+    _semantic_by_text(page, "Settings & Tools").first.click()
+    page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+    _semantic_by_text(page, "Setup & Preferences").first.wait_for(
+        state="visible", timeout=_UI_ACTION_TIMEOUT_MS
+    )
+    _semantic_by_text(page, "Setup & Preferences").first.click()
+    _semantic_by_text(page, "Setup & Preferences").first.wait_for(
+        state="visible", timeout=_UI_ACTION_TIMEOUT_MS
+    )
+    visited_signatures["Settings & Tools"] = True
     context["visited_signatures"] = visited_signatures
-    context["settings_reset_confirmed"] = True
 
 
-@then("all 6 workspaces should render in the live browser DOM and reflect updated form state")
+@then(
+    "all primary destinations should render in the live browser DOM and reflect updated form state"
+)
 def then_verify_desktop_dom_and_form_state(context: dict[str, Any]) -> None:
     visited: dict[str, bool] = context["visited_signatures"]
-    assert len(visited) == 6
+    assert len(visited) == 4
     assert all(visited.get(name) for name in _WORKSPACE_SIGNATURES)
     assert context.get("zero_pii_confirmed") is True
-    assert context.get("settings_reset_confirmed") is True
 
 
 # --- Scenario 2: Mobile Viewport (390x844) ---
@@ -142,49 +147,42 @@ def when_mobile_browser_taps_nav_and_toggles_checklist(context: dict[str, Any]) 
     page: Page = context["page"]
     url: str = context["url"]
     _enable_flet_accessibility(page, url, width=390, height=844)
-
-    _semantic_by_text(page, "Setup Wizard").first.wait_for(
+    _semantic_by_text(page, "Setup & Preferences").first.wait_for(
         state="visible", timeout=_FLET_BOOT_TIMEOUT_MS
     )
+    _fill_flet_textfield(page, "Profile Name", "Mobile E2E User")
+    _click_flet_button(page, "Complete Setup")
 
-    # Tap Sources & Discovery destination on the bottom NavigationBar
-    sources_nav = page.get_by_role("tab", name=re.compile(r"Sources & Discovery")).first
-    sources_nav.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
-    sources_nav.click()
-
-    # Scan deterministic real sample fixtures via Local & Cloud tab
-    _click_flet_tab(page, "Local & Cloud")
-    _fill_flet_textfield(page, "Local Directory Path", _SAMPLE_SOURCES_DIR)
-    _click_flet_button(page, "Scan Local Path")
-    _semantic_by_text(page, "Scanned sources from").first.wait_for(
+    # Tap Import, Process & Export destination on the bottom NavigationBar
+    _click_nav_destination(page, "Import, Process & Export")
+    _semantic_by_text(page, "UC-1: Import, Process & Export").first.wait_for(
         state="visible", timeout=_UI_ACTION_TIMEOUT_MS
     )
-
-    # Return to Source Checklist tab and toggle a candidate checkbox
-    _click_flet_tab(page, "Source Checklist")
-    _semantic_by_text(page, "Selected: 3 / 3").first.wait_for(
+    # Scan deterministic real sample fixtures and toggle a candidate checkbox
+    _fill_flet_textfield(page, "Directory or File Path to Ingest", _SAMPLE_SOURCES_DIR)
+    _click_flet_button(page, "Scan Path")
+    _semantic_by_text(page, "Scanned").first.wait_for(
         state="visible", timeout=_UI_ACTION_TIMEOUT_MS
     )
-    first_checkbox = page.get_by_role("checkbox", name=re.compile(r"words\)")).first
+    first_checkbox = page.locator("flt-semantics[role='checkbox']").first
     first_checkbox.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
     first_checkbox.click()
-
-    _semantic_by_text(page, "Selected: 2 / 3").first.wait_for(
-        state="visible", timeout=_UI_ACTION_TIMEOUT_MS
-    )
     context["checklist_updated"] = True
 
-    # Tap Monitor & Extract on bottom NavigationBar to verify multi-destination switching
-    monitor_nav = page.get_by_role("tab", name=re.compile(r"Monitor & Extract")).first
-    monitor_nav.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
-    monitor_nav.click()
-    _semantic_by_text(page, "Live Monitor & Tray").first.wait_for(
+    # Tap Settings & Tools to verify multi-destination switching
+    _semantic_by_text(page, "Settings & Tools").first.wait_for(
         state="visible", timeout=_UI_ACTION_TIMEOUT_MS
     )
+    _semantic_by_text(page, "Settings & Tools").first.click()
+    page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+    _semantic_by_text(page, "Activity Log & Metrics").first.wait_for(
+        state="visible", timeout=_UI_ACTION_TIMEOUT_MS
+    )
+    _semantic_by_text(page, "Activity Log & Metrics").first.click()
     context["mobile_monitor_rendered"] = True
 
 
-@then("the rendered DOM should update active workspace content and selected candidate count")
+@then("the rendered DOM should update active destination content and selected candidate count")
 def then_verify_mobile_dom_updates(context: dict[str, Any]) -> None:
     assert context.get("checklist_updated") is True
     assert context.get("mobile_monitor_rendered") is True

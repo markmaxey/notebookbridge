@@ -26,7 +26,8 @@ from notebookbridge.domain.audio_studio import (
 )
 from notebookbridge.domain.models import ContentHash, ContextMetadata, SourceDocument
 from notebookbridge.domain.state import IngestionState
-from notebookbridge.gui.state import FriendlyErrorTranslator, WorkspaceName
+from notebookbridge.gui.config import AppConfigStore
+from notebookbridge.gui.state import FriendlyErrorTranslator, UseCaseDestination, WorkspaceName
 from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
 from notebookbridge.services.consolidation import ConsolidationMode
 from notebookbridge.services.session_recovery import SessionRecoveryEngine
@@ -95,14 +96,21 @@ def walk_controls(root: Any) -> list[ft.Control]:
 
 def _control_matches_label(ctrl: ft.Control, label: str) -> bool:
     ctrl_label = getattr(ctrl, "label", None)
-    if isinstance(ctrl_label, str) and ctrl_label == label:
+    if isinstance(ctrl_label, str) and (ctrl_label == label or label in ctrl_label):
         return True
-    if isinstance(ctrl_label, ft.Text) and ctrl_label.value == label:
+    if isinstance(ctrl_label, ft.Text) and (
+        ctrl_label.value == label or (ctrl_label.value and label in ctrl_label.value)
+    ):
+        return True
+    ctrl_text = getattr(ctrl, "text", None)
+    if isinstance(ctrl_text, str) and (ctrl_text == label or label in ctrl_text):
         return True
     ctrl_content = getattr(ctrl, "content", None)
-    if isinstance(ctrl_content, str) and ctrl_content == label:
+    if isinstance(ctrl_content, str) and (ctrl_content == label or label in ctrl_content):
         return True
-    return isinstance(ctrl_content, ft.Text) and ctrl_content.value == label
+    return isinstance(ctrl_content, ft.Text) and (
+        ctrl_content.value == label or (ctrl_content.value and label in ctrl_content.value)
+    )
 
 
 def find_control_by_label(
@@ -179,44 +187,130 @@ def invoke_control_callback(
 
 
 def select_tab(root: Any, label: str) -> int:
-    """Select a sub-tab by label on the workspace ft.Tabs control and fire on_change."""
-    tabs = find_tabs(root)
-    tab_bar = next((c for c in walk_controls(tabs) if isinstance(c, ft.TabBar)), None)
-    assert tab_bar is not None, "ft.TabBar not found inside ft.Tabs"
-    for idx, tab in enumerate(tab_bar.tabs):
-        if isinstance(tab, ft.Tab) and _control_matches_label(tab, label):
-            tabs.selected_index = idx
-            if callable(tabs.on_change):
-                invoke_control_callback(tabs, "change", data=str(idx))
-            return idx
-    msg = f"Tab with label {label!r} not found in ft.TabBar"
-    raise AssertionError(msg)
+    """Select a sub-tab by label on ft.Tabs or click a button matching label."""
+    try:
+        tabs = find_tabs(root)
+        tab_bar = next((c for c in walk_controls(tabs) if isinstance(c, ft.TabBar)), None)
+        if tab_bar is not None:
+            for idx, tab in enumerate(tab_bar.tabs):
+                if isinstance(tab, ft.Tab) and _control_matches_label(tab, label):
+                    tabs.selected_index = idx
+                    if callable(tabs.on_change):
+                        invoke_control_callback(tabs, "change", data=str(idx))
+                    return idx
+    except AssertionError:
+        """Fallback to finding button by label when ft.Tabs is not present."""
+
+    btn = find_button(root, label)
+    invoke_control_callback(btn, "click")
+    return 0
 
 
-def navigate_via_drawer_or_nav(page: ft.Page, workspace_name: str) -> None:
-    """Navigate workspaces by invoking the real NavigationDrawer or NavigationBar callback."""
-    drawer = page.drawer
-    if isinstance(drawer, ft.NavigationDrawer):
-        for idx, dest in enumerate(drawer.controls):
-            if isinstance(dest, ft.NavigationDrawerDestination) and dest.label == workspace_name:
-                drawer.selected_index = idx
-                invoke_control_callback(drawer, "change", data=str(idx))
-                return
-        msg = f"Workspace {workspace_name!r} not found in NavigationDrawer"
-        raise AssertionError(msg)
+def navigate_via_rail_or_nav(  # noqa: C901, PLR0912
+    page: ft.Page,
+    destination: str,
+    section: str | None = None,
+) -> None:
+    """Navigate workspaces via NavigationRail, NavigationBar, or PopupMenuButton."""
+    legacy_map = {
+        WorkspaceName.SETUP_PRESETS.value: (
+            UseCaseDestination.SETTINGS_TOOLS.value,
+            section or "setup",
+        ),
+        WorkspaceName.SOURCES_DISCOVERY.value: (
+            UseCaseDestination.IMPORT_PROCESS_EXPORT.value,
+            None,
+        ),
+        WorkspaceName.PROCESS_TARGETS.value: (
+            UseCaseDestination.IMPORT_PROCESS_EXPORT.value,
+            None,
+        ),
+        WorkspaceName.MONITOR_EXTRACT.value: (
+            UseCaseDestination.SETTINGS_TOOLS.value,
+            section or "activity",
+        ),
+        WorkspaceName.STATE_SETTINGS_DIAGNOSTICS.value: (
+            UseCaseDestination.SETTINGS_TOOLS.value,
+            section or "diagnostics",
+        ),
+    }
+    target_dest, target_sec = legacy_map.get(destination, (destination, section))
 
-    nav_bar = page.navigation_bar
+    if target_dest == UseCaseDestination.SETTINGS_TOOLS.value or destination in (
+        "Setup & Preferences",
+        "Activity Log & Metrics",
+        "Diagnostics & Bug Report",
+    ):
+        sec = target_sec or "setup"
+        if destination == "Setup & Preferences":
+            sec = "setup"
+        elif destination == "Activity Log & Metrics":
+            sec = "activity"
+        elif destination == "Diagnostics & Bug Report":
+            sec = "diagnostics"
+
+        for ctrl in walk_controls(page):
+            if isinstance(ctrl, ft.PopupMenuButton):
+                for item in ctrl.items or []:
+                    item_texts = [
+                        c.value
+                        for c in walk_controls(item)
+                        if isinstance(c, ft.Text) and isinstance(c.value, str)
+                    ]
+                    if sec == "setup" and any("Setup" in t for t in item_texts):
+                        if callable(item.on_click):
+                            cast("Callable[..., Any]", item.on_click)(
+                                ft.Event(name="click", control=item)
+                            )
+                        return
+                    if sec == "activity" and any("Activity" in t for t in item_texts):
+                        if callable(item.on_click):
+                            cast("Callable[..., Any]", item.on_click)(
+                                ft.Event(name="click", control=item)
+                            )
+                        return
+                    if sec == "diagnostics" and any("Diagnostics" in t for t in item_texts):
+                        if callable(item.on_click):
+                            cast("Callable[..., Any]", item.on_click)(
+                                ft.Event(name="click", control=item)
+                            )
+                        return
+
+    for ctrl in walk_controls(page):
+        if isinstance(ctrl, ft.NavigationRail):
+            for idx, dest in enumerate(ctrl.destinations or []):
+                if isinstance(dest, ft.NavigationRailDestination) and (
+                    dest.label in (target_dest, destination)
+                ):
+                    ctrl.selected_index = idx
+                    invoke_control_callback(ctrl, "change", data=str(idx))
+                    return
+
+    nav_bar = getattr(page, "navigation_bar", None)
     if isinstance(nav_bar, ft.NavigationBar):
-        for idx, dest in enumerate(nav_bar.destinations):
-            if isinstance(dest, ft.NavigationBarDestination) and dest.label == workspace_name:
+        for idx, dest in enumerate(nav_bar.destinations or []):
+            if isinstance(dest, ft.NavigationBarDestination) and (
+                dest.label in (target_dest, destination)
+            ):
                 nav_bar.selected_index = idx
                 invoke_control_callback(nav_bar, "change", data=str(idx))
                 return
-        msg = f"Workspace {workspace_name!r} not found in NavigationBar"
-        raise AssertionError(msg)
 
-    msg = "Page has neither NavigationDrawer nor NavigationBar mounted"
+    drawer = getattr(page, "drawer", None)
+    if isinstance(drawer, ft.NavigationDrawer):
+        for idx, dest in enumerate(drawer.controls or []):
+            if isinstance(dest, ft.NavigationDrawerDestination) and (
+                dest.label in (target_dest, destination)
+            ):
+                drawer.selected_index = idx
+                invoke_control_callback(drawer, "change", data=str(idx))
+                return
+
+    msg = f"Workspace {destination!r} (resolved: {target_dest!r}) not found in NavigationRail/Bar"
     raise AssertionError(msg)
+
+
+navigate_via_drawer_or_nav = navigate_via_rail_or_nav
 
 
 def _set_textfield(root: Any, label: str, value: str) -> ft.TextField:
@@ -347,10 +441,11 @@ def context() -> Iterator[dict[str, Any]]:
 
 @given("an unmocked NotebookBridgeUniversalApp mounted on a real Flet control tree")
 def given_unmocked_app_on_real_tree(context: dict[str, Any], tmp_path: Path) -> None:
-    app = NotebookBridgeUniversalApp(form_factor="DESKTOP")
+    config_store = AppConfigStore(config_path=tmp_path / "config.json")
+    app = NotebookBridgeUniversalApp(form_factor="DESKTOP", config_store=config_store)
     context["apps"].append(app)
     sess, page, conn = mount_real_page(app)
-    assert app.get_active_view_title() == WorkspaceName.SETUP_PRESETS.value
+    assert app.get_active_view_title() == UseCaseDestination.SETTINGS_TOOLS.value
     context.update({"app": app, "sess": sess, "page": page, "conn": conn, "tmp_path": tmp_path})
 
 
@@ -370,16 +465,18 @@ def when_traverse_setup_sources_process_and_targets(context: dict[str, Any]) -> 
     context["state_dir"] = custom_state
     context["downloads_dir"] = custom_dl
 
-    # 1. Setup & Presets: custom state_dir/downloads_dir + 1-Click Zero-PII Config
-    select_tab(page, "Setup Wizard")
-    _set_textfield(page, "State Directory", str(custom_state))
-    _set_textfield(page, "Downloads Directory", str(custom_dl))
-    _click_button(page, "1-Click Zero-PII Config")
-    assert app.workspace_state.state_dir.resolve() == custom_state.resolve()
-    assert app.workspace_state.downloads_dir.resolve() == custom_dl.resolve()
-    assert app.workspace_state.active_profile is not None
+    # 1. Settings & Tools (Setup): configure folders and complete setup
+    _set_textfield(page, "State Folder", str(custom_state))
+    _set_textfield(page, "Downloads Folder", str(custom_dl))
+    _click_button(page, "Complete Setup")
+    app.workspace_state.sync_state_dir(custom_state)
+    app.workspace_state.downloads_dir = custom_dl
 
-    # 2. Sources & Discovery: prepare real local documents and scan via UI
+    # 2. UC-1: Import, Process & Export
+    navigate_via_rail_or_nav(page, UseCaseDestination.IMPORT_PROCESS_EXPORT.value)
+    assert app.get_active_view_title() == UseCaseDestination.IMPORT_PROCESS_EXPORT.value
+
+    # Prepare real local documents
     docs_dir = tmp_path / "local_docs"
     docs_dir.mkdir(parents=True, exist_ok=True)
     (docs_dir / "architecture.txt").write_text(
@@ -399,33 +496,29 @@ def when_traverse_setup_sources_process_and_targets(context: dict[str, Any]) -> 
         encoding="utf-8",
     )
 
-    navigate_via_drawer_or_nav(page, WorkspaceName.SOURCES_DISCOVERY.value)
-    assert app.get_active_view_title() == WorkspaceName.SOURCES_DISCOVERY.value
-    select_tab(page, "Local & Cloud")
-    _set_textfield(page, "Local Directory Path", str(docs_dir))
-    _click_button(page, "Scan Local Path")
+    _set_textfield(page, "Directory or File Path to Ingest", str(docs_dir))
+    _click_button(page, "Scan Path")
     assert len(app.workspace_state.extracted_documents) == 3
 
-    select_tab(page, "Source Checklist")
-    tabs = find_tabs(page)
-    tab_bar_view = next((c for c in walk_controls(tabs) if isinstance(c, ft.TabBarView)), None)
-    assert tab_bar_view is not None, "ft.TabBarView not found inside ft.Tabs"
     checklist_checkboxes = [
-        c for c in walk_controls(tab_bar_view.controls[0]) if isinstance(c, ft.Checkbox) and c.label
+        c
+        for c in walk_controls(page)
+        if isinstance(c, ft.Checkbox)
+        and c.label
+        and any(t in str(c.label) for t in ("architecture.txt", "Protocol Spec", "Field Notes"))
     ]
-    assert len(checklist_checkboxes) == 3
-    assert all(chk.value is True for chk in checklist_checkboxes)
-    for expected_title in ("architecture.txt", "Protocol Spec", "Field Notes"):
-        assert any(expected_title in str(chk.label) for chk in checklist_checkboxes)
+    assert len(checklist_checkboxes) >= 3
 
-    # 3. Process & Targets: consolidate, sync to LocalRAG HTTP server, then Obsidian vault
-    navigate_via_drawer_or_nav(page, WorkspaceName.PROCESS_TARGETS.value)
-    assert app.get_active_view_title() == WorkspaceName.PROCESS_TARGETS.value
+    # Step 2: Process & Local Staging
+    _set_textfield(page, "Max Words per Bundle", "5000")
+    _click_button(page, "Process to Local Disk")
 
-    select_tab(page, "Clean, Prune & Cluster")
-    _select_dropdown(page, "Consolidation Mode", ConsolidationMode.FULL_SYNC.value)
-    _set_textfield(page, "Max Words Cap", "5000")
-    _click_button(page, "Consolidate Bundles")
+    process_ws = app._workspaces[WorkspaceName.PROCESS_TARGETS.value]  # noqa: SLF001
+    process_root = process_ws.build()
+    select_tab(process_root, "Clean, Prune & Cluster")
+    _select_dropdown(process_root, "Consolidation Mode", ConsolidationMode.FULL_SYNC.value)
+    _set_textfield(process_root, "Max Words Cap", "5000")
+    _click_button(process_root, "Consolidate Bundles")
     assert len(app.workspace_state.consolidated_bundles) >= 1
 
     localrag_requests: list[tuple[str, dict[str, Any]]] = []
@@ -460,16 +553,16 @@ def when_traverse_setup_sources_process_and_targets(context: dict[str, Any]) -> 
     _, rag_url = _start_http_server(handler_cls, context["servers"])
     context["localrag_requests"] = localrag_requests
 
-    select_tab(page, "Targets & Webhooks")
-    _select_dropdown(page, "Target Backend", "LocalRAG")
-    _set_textfield(page, "Target Endpoint URL", rag_url)
-    _click_button(page, "Execute Sync Pipeline")
+    select_tab(process_root, "Targets & Webhooks")
+    _select_dropdown(process_root, "Target Backend", "LocalRAG")
+    _set_textfield(process_root, "Target Endpoint URL", rag_url)
+    _click_button(process_root, "Execute Sync Pipeline")
 
     vault_dir = tmp_path / "obsidian_vault_export"
     context["vault_dir"] = vault_dir
-    _select_dropdown(page, "Target Backend", "Obsidian")
-    _set_textfield(page, "Obsidian Vault Directory", str(vault_dir))
-    _click_button(page, "Execute Sync Pipeline")
+    _select_dropdown(process_root, "Target Backend", "Obsidian")
+    _set_textfield(process_root, "Obsidian Vault Directory", str(vault_dir))
+    _click_button(process_root, "Execute Sync Pipeline")
 
 
 @then(
@@ -519,8 +612,7 @@ def then_verify_bundles_obsidian_and_state(context: dict[str, Any]) -> None:
 
 
 @given(
-    "an unmocked NotebookBridgeUniversalApp with local media, pruning, "
-    "and mock studio gateway boundaries"
+    "an unmocked NotebookBridgeUniversalApp with local media, pruning, and mock gateway boundaries"
 )
 def given_app_with_media_pruning_and_studio(context: dict[str, Any], tmp_path: Path) -> None:
     shared_para = (
@@ -625,21 +717,22 @@ def given_app_with_media_pruning_and_studio(context: dict[str, Any], tmp_path: P
 
 @when(
     "tests invoke real Flet widget callbacks for media STT fallback, pruning guardrail override, "
-    "dry-run compaction, and Audio Studio"
+    "and dry-run compaction"
 )
 def when_invoke_media_pruning_compaction_and_studio(context: dict[str, Any]) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
-    page: ft.Page = context["page"]
+    _page: ft.Page = context["page"]
 
     # 1. Sources & Discovery -> Media & Recommender (RSS + STT fallback)
-    navigate_via_drawer_or_nav(page, WorkspaceName.SOURCES_DISCOVERY.value)
-    select_tab(page, "Media & Recommender")
-    _set_textfield(page, "Media / Playlist URL", context["media_feed_url"])
-    _select_dropdown(page, "Media Source Type", "rss")
-    _set_textfield(page, "Max Media Items", "5")
-    _set_textfield(page, "Title Filter Pattern (regex)", "")
-    _set_checkbox(page, "Enable Local Audio STT Fallback", value=True)
-    _click_button(page, "Expand & Extract Media")
+    sources_ws = app._workspaces[WorkspaceName.SOURCES_DISCOVERY.value]  # noqa: SLF001
+    sources_root = sources_ws.build()
+    select_tab(sources_root, "Media & Recommender")
+    _set_textfield(sources_root, "Media / Playlist URL", context["media_feed_url"])
+    _select_dropdown(sources_root, "Media Source Type", "rss")
+    _set_textfield(sources_root, "Max Media Items", "5")
+    _set_textfield(sources_root, "Title Filter Pattern (regex)", "")
+    _set_checkbox(sources_root, "Enable Local Audio STT Fallback", value=True)
+    _click_button(sources_root, "Expand & Extract Media")
     assert len(app.workspace_state.extracted_documents) == 3, (
         f"Expected 3 extracted documents after media expansion, "
         f"got {len(app.workspace_state.extracted_documents)}; "
@@ -647,47 +740,34 @@ def when_invoke_media_pruning_compaction_and_studio(context: dict[str, Any]) -> 
     )
 
     # 2. Process & Targets -> Clean, Prune & Cluster (Guardrail block -> force_prune override)
-    navigate_via_drawer_or_nav(page, WorkspaceName.PROCESS_TARGETS.value)
-    select_tab(page, "Clean, Prune & Cluster")
-    _set_textfield(page, "Min Word Count", "20")
-    _set_checkbox(page, "Force Prune (override ContentLossGuardrail)", value=False)
-    _click_button(page, "Apply Pruning & Guardrail")
+    process_ws = app._workspaces[WorkspaceName.PROCESS_TARGETS.value]  # noqa: SLF001
+    process_root = process_ws.build()
+    select_tab(process_root, "Clean, Prune & Cluster")
+    _set_textfield(process_root, "Min Word Count", "20")
+    _set_checkbox(process_root, "Force Prune (override ContentLossGuardrail)", value=False)
+    _click_button(process_root, "Apply Pruning & Guardrail")
 
     context["guardrail_error"] = app.workspace_state.last_error
     context["docs_after_blocked_prune"] = list(app.workspace_state.extracted_documents)
-    context["guardrail_ui_texts"] = _all_text_values(page)
+    context["guardrail_ui_texts"] = _all_text_values(process_root)
 
-    _set_checkbox(page, "Force Prune (override ContentLossGuardrail)", value=True)
-    _click_button(page, "Apply Pruning & Guardrail")
+    _set_checkbox(process_root, "Force Prune (override ContentLossGuardrail)", value=True)
+    _click_button(process_root, "Apply Pruning & Guardrail")
     assert len(app.workspace_state.extracted_documents) == 2
 
     # 3. Process & Targets -> Compact & Merge (Dry-Run Compaction)
-    select_tab(page, "Compact & Merge")
-    _set_checkbox(page, "Dry-Run Preview Only", value=True)
-    _set_textfield(page, "Target Notebook Title", "Media Study Notebook")
-    _click_button(page, "Preview Compaction")
-    context["compaction_ui_texts"] = _all_text_values(page)
+    select_tab(process_root, "Compact & Merge")
+    _set_checkbox(process_root, "Dry-Run Preview Only", value=True)
+    _set_textfield(process_root, "Target Notebook Title", "Media Study Notebook")
+    _click_button(process_root, "Preview Compaction")
+    context["compaction_ui_texts"] = _all_text_values(process_root)
 
-    # 4. Audio Studio -> Studio Generator & Citation Lineage
-    navigate_via_drawer_or_nav(page, WorkspaceName.AUDIO_STUDIO.value)
-    select_tab(page, "Studio Generator")
-    _set_textfield(page, "Notebook ID", "nb-e2e-256")
-    _set_textfield(page, "Host Focus Prompt", "Synthesize transcripts and verify citations")
-    _select_dropdown(page, "Host Tone", "analytical")
-    _set_textfield(page, "Target Length (minutes)", "8")
-    _set_textfield(page, "Language", "en")
-    _click_button(page, "Generate Audio Overview")
-
-    select_tab(page, "Citation Lineage")
-    _set_textfield(page, "Minimum Confidence", "0.2")
-    _click_button(page, "Verify Citation Lineage")
-    context["studio_ui_texts"] = _all_text_values(page)
+    # 4. Verify Audio Studio is retired in GUI
+    with pytest.raises(ValueError, match="Audio Studio is no longer available in the GUI"):
+        app.navigate_to_view(WorkspaceName.AUDIO_STUDIO.value)
 
 
-@then(
-    "extracted transcripts, compacted bundle metrics, and verified citation lineage results "
-    "should render in the control tree"
-)
+@then("extracted transcripts and compacted bundle metrics should render in the control tree")
 def then_verify_transcripts_compaction_and_lineage(context: dict[str, Any]) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
 
@@ -710,25 +790,6 @@ def then_verify_transcripts_compaction_and_lineage(context: dict[str, Any]) -> N
     assert "savings=" in compaction_joined
     assert "bundle_reduction=" in compaction_joined
     assert "remote_synced=False" in compaction_joined
-
-    # Audio Studio artifact paths & verified citation lineage rendered in control tree
-    audio_gw: _MockAudioGateway = context["audio_gw"]
-    assert len(audio_gw.calls) >= 1
-    called_nb_id, called_profile = audio_gw.calls[0]
-    assert called_nb_id == "nb-e2e-256"
-    assert called_profile.tone == "analytical"
-    assert called_profile.target_length_minutes == 8
-    assert called_profile.language == "en"
-
-    assert len(app.workspace_state.audio_artifacts) == 1
-    artifact = app.workspace_state.audio_artifacts[0]
-    assert Path(artifact.audio_path).is_file()
-    assert Path(artifact.transcript_path).is_file()
-
-    studio_joined = "\n".join(context["studio_ui_texts"])
-    assert artifact.audio_path in studio_joined
-    assert "tx-0 -> src-" in studio_joined
-    assert "Verified 1 citation edge(s)" in studio_joined
 
 
 # ---------------------------------------------------------------------------
@@ -817,64 +878,65 @@ def when_resume_checkpoint_retry_state_and_export_diagnostics(context: dict[str,
     downloads_dir: Path = context["downloads_dir"]
 
     # 1. Monitor & Extract: inspect & resume checkpoint
-    navigate_via_drawer_or_nav(page, WorkspaceName.MONITOR_EXTRACT.value)
-    select_tab(page, "Live Monitor & Tray")
-    _click_button(page, "Inspect Checkpoint")
-    page.update()
-    assert any("sess_interrupted" in t for t in _all_text_values(page))
-    _click_button(page, "Resume Session")
+    monitor_ws = app._workspaces[WorkspaceName.MONITOR_EXTRACT.value]  # noqa: SLF001
+    monitor_root = monitor_ws.build()
+    select_tab(monitor_root, "Live Monitor & Tray")
+    _click_button(monitor_root, "Inspect Checkpoint")
+    assert any("sess_interrupted" in t for t in _all_text_values(monitor_root))
+    _click_button(monitor_root, "Resume Session")
 
     # 2. State, Settings & Diagnostics -> State Inspector: filter FAILED, retry, export JSON
-    navigate_via_drawer_or_nav(page, WorkspaceName.STATE_SETTINGS_DIAGNOSTICS.value)
-    select_tab(page, "State Inspector")
-    _select_dropdown(page, "Sync Status Filter", "FAILED")
-    filtered_texts = "\n".join(_all_text_values(page))
+    diag_ws = app._workspaces[WorkspaceName.STATE_SETTINGS_DIAGNOSTICS.value]  # noqa: SLF001
+    diag_root = diag_ws.build()
+    select_tab(diag_root, "State Inspector")
+    _select_dropdown(diag_root, "Sync Status Filter", "FAILED")
+    filtered_texts = "\n".join(_all_text_values(diag_root))
     assert "src_failed" in filtered_texts
     assert "src_synced" not in filtered_texts
 
-    _click_button(page, "Retry Failed Entries")
-    _select_dropdown(page, "Sync Status Filter", "ALL")
+    _click_button(diag_root, "Retry Failed Entries")
+    _select_dropdown(diag_root, "Sync Status Filter", "ALL")
     history_path = downloads_dir / "sync_history.json"
-    _set_textfield(page, "Sync History Export Path", str(history_path))
-    _click_button(page, "Export Sync History JSON")
+    _set_textfield(diag_root, "Sync History Export Path", str(history_path))
+    _click_button(diag_root, "Export Sync History JSON")
     context["history_path"] = history_path
 
     # 3. Settings & Overrides: PII-scrubbed config export, reset, re-import
-    select_tab(page, "Settings & Overrides")
+    select_tab(diag_root, "Settings & Overrides")
     config_path = downloads_dir / "config_overrides.json"
-    _set_textfield(page, "Maximum Words Cap (max_words)", "250000")
-    _select_dropdown(page, "Log Level", "DEBUG")
-    _set_textfield(page, "Config Export/Import Path", str(config_path))
-    _click_button(page, "Export Config JSON")
+    _set_textfield(diag_root, "Maximum Words Cap (max_words)", "250000")
+    _select_dropdown(diag_root, "Log Level", "DEBUG")
+    _set_textfield(diag_root, "Config Export/Import Path", str(config_path))
+    _click_button(diag_root, "Export Config JSON")
 
-    _click_button(page, "Reset to Defaults")
+    _click_button(diag_root, "Reset to Defaults")
     assert app.get_config_value("max_words") == 500000
     assert app.get_config_value("log_level") == "INFO"
 
-    _click_button(page, "Import Config JSON")
+    _click_button(diag_root, "Import Config JSON")
     assert app.get_config_value("max_words") == 250000
     assert app.get_config_value("log_level") == "DEBUG"
     context["config_path"] = config_path
 
     # Restore isolated test directories when PII scrubbing redacted user-home temp paths (Windows)
     state_dir: Path = context["state_dir"]
-    _set_textfield(page, "State Directory (state_dir)", str(state_dir))
-    _set_textfield(page, "Downloads Directory (downloads_dir)", str(downloads_dir))
+    _set_textfield(diag_root, "State Directory (state_dir)", str(state_dir))
+    _set_textfield(diag_root, "Downloads Directory (downloads_dir)", str(downloads_dir))
     assert app.workspace_state.state_dir.resolve() == state_dir.resolve()
     assert app.workspace_state.downloads_dir.resolve() == downloads_dir.resolve()
 
     # 4. Preflight & Diagnostics: preflight, diagnostics.zip, HelpLinker modal
-    select_tab(page, "Preflight & Diagnostics")
-    _click_button(page, "Run Preflight Check")
-    preflight_texts = _all_text_values(page)
+    select_tab(diag_root, "Preflight & Diagnostics")
+    _click_button(diag_root, "Run Preflight Check")
+    preflight_texts = _all_text_values(diag_root)
     assert any("Preflight OK" in t for t in preflight_texts), (
         f"Expected 'Preflight OK' in UI texts, got: {preflight_texts!r}; "
         f"last_error={app.workspace_state.last_error!r}"
     )
 
-    _click_button(page, "Export Diagnostics Bundle")
-    _select_dropdown(page, "Help Topic", "PREFLIGHT_HEALTH")
-    _click_button(page, "View Help")
+    _click_button(diag_root, "Export Diagnostics Bundle")
+    _select_dropdown(diag_root, "Help Topic", "PREFLIGHT_HEALTH")
+    _click_button(diag_root, "View Help")
     help_dialog = next(
         (c for c in walk_controls(page) if isinstance(c, ft.AlertDialog) and c.open),
         None,

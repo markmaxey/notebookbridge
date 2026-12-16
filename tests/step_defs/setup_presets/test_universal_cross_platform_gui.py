@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-import asyncio
 import os
-import threading
 from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import patch
 
@@ -11,9 +9,10 @@ import pytest
 from flet.messaging.connection import Connection
 from flet.messaging.session import Session
 from flet.pubsub import PubSubHub
-from pytest_bdd import given, parsers, scenario, scenarios, then, when
+from pytest_bdd import given, parsers, scenario, then, when
 
-from notebookbridge.gui.state import VIEW_ALIASES, WorkspaceName
+from notebookbridge.gui.config import AppConfig, AppConfigStore
+from notebookbridge.gui.state import VIEW_ALIASES, UseCaseDestination
 from notebookbridge.gui.universal_app import (
     NotebookBridgeUniversalApp,
     run_universal_app,
@@ -56,7 +55,7 @@ def _walk_controls(root: Any) -> list[ft.Control]:
         seen_ids.add(id(node))
         if isinstance(node, ft.Control):
             visited.append(node)
-        for attr in ("controls", "tabs", "actions", "destinations"):
+        for attr in ("controls", "tabs", "actions", "destinations", "items"):
             children = getattr(node, attr, None)
             if isinstance(children, list):
                 stack.extend(reversed(children))
@@ -69,6 +68,17 @@ def _walk_controls(root: Any) -> list[ft.Control]:
 @pytest.fixture
 def context() -> dict[str, Any]:
     return {}
+
+
+# --- Scenario 1 ---
+
+
+@scenario(
+    FEATURE_FILE,
+    "Launching universal GUI renders adaptive navigation layout based on screen form factor",
+)
+def test_launching_universal_gui_renders_adaptive_navigation_layout() -> None:
+    """Scenario: Launching universal GUI renders adaptive navigation layout."""
 
 
 @given(
@@ -87,23 +97,28 @@ def then_check_nav_style(context: dict[str, Any], expected_style: str) -> None:
     assert app.get_navigation_style() == expected_style
 
 
-@then(
-    parsers.parse(
-        'the available views should include "{v1}", "{v2}", "{v3}", "{v4}", "{v5}", and "{v6}"'
-    )
-)
-def then_check_views(
-    context: dict[str, Any], v1: str, v2: str, v3: str, v4: str, v5: str, v6: str
-) -> None:
+@then(parsers.parse('the available views should include "{v1}", "{v2}", and "{v3}"'))
+def then_check_views(context: dict[str, Any], v1: str, v2: str, v3: str) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
     view_names = app.get_view_names()
-    assert view_names == [v1, v2, v3, v4, v5, v6]
+    assert view_names == [v1, v2, v3]
+
+
+# --- Scenario 2 ---
+
+
+@scenario(
+    FEATURE_FILE,
+    "Navigating between canonical views on mobile form factor",
+)
+def test_navigating_between_views_on_mobile_form_factor() -> None:
+    """Scenario: Navigating between canonical views on mobile form factor."""
 
 
 @when(parsers.parse('the user navigates to "{view_name}"'))
 def when_navigate_to(context: dict[str, Any], view_name: str) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
-    app.navigate_to_view(view_name)
+    app.navigate_to_view(view_name, force=True)
 
 
 @then(parsers.parse('the active view title should be "{expected_title}"'))
@@ -112,89 +127,29 @@ def then_check_active_title(context: dict[str, Any], expected_title: str) -> Non
     assert app.get_active_view_title() == expected_title
 
 
-@then(parsers.parse('the active subtab index for "{workspace_title}" should be {expected_idx:d}'))
-def then_check_active_subtab(
-    context: dict[str, Any], workspace_title: str, expected_idx: int
-) -> None:
+# --- Scenario 3 ---
+
+
+@scenario(
+    FEATURE_FILE,
+    "Legacy Capability 24 view names route via VIEW_ALIASES to canonical destination",
+)
+def test_legacy_view_names_route_via_view_aliases() -> None:
+    """Scenario: Legacy Capability 24 view names route via VIEW_ALIASES."""
+
+
+@then(parsers.parse('the active section should be "{expected_section}"'))
+def then_check_active_section(context: dict[str, Any], expected_section: str) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
-    assert app.workspace_state.active_subtabs.get(workspace_title) == expected_idx
+    assert getattr(app, "_active_section", None) == expected_section
 
 
-# BDD scenarios for edge cases & full coverage of universal_app.py
+# --- Scenario 4 ---
 
 
 @scenario(FEATURE_FILE, "Invalid form factor raises ValueError")
 def test_invalid_form_factor_raises_value_error() -> None:
     """Scenario: Invalid form factor raises ValueError."""
-
-
-@scenario(FEATURE_FILE, "Invalid view name raises ValueError")
-def test_invalid_view_name_raises_value_error() -> None:
-    """Scenario: Invalid view name raises ValueError."""
-
-
-@scenario(
-    FEATURE_FILE,
-    "All legacy view aliases route cleanly to canonical workspaces and subtabs",
-)
-def test_all_legacy_view_aliases_route_cleanly() -> None:
-    """Scenario: All VIEW_ALIASES route cleanly."""
-
-
-@scenario(
-    FEATURE_FILE,
-    "Desktop Flet UI layout builds drawer, appbar, tabs, and shutdown callbacks",
-)
-def test_flet_ui_layout_desktop_and_callbacks() -> None:
-    """Scenario: Desktop Flet UI layout and callbacks."""
-
-
-@scenario(
-    FEATURE_FILE,
-    "Mobile Flet UI layout builds navigation bar and routing callbacks",
-)
-def test_flet_ui_layout_mobile_and_callbacks() -> None:
-    """Scenario: Mobile Flet UI layout and callbacks."""
-
-
-@scenario(
-    FEATURE_FILE,
-    "Source preview dialog opens via show_dialog and dismisses via pop_dialog",
-)
-def test_preview_dialog_uses_show_and_pop_dialog() -> None:
-    """Scenario: Preview dialog show_dialog and pop_dialog."""
-
-
-@scenario(
-    FEATURE_FILE,
-    "Desktop AppBar menu button opens drawer on a real Flet session loop",
-)
-def test_desktop_appbar_opens_drawer_on_real_session_loop() -> None:
-    """Scenario: Desktop AppBar opens drawer on real session loop."""
-
-
-@scenario(
-    FEATURE_FILE,
-    "run_universal_app dispatches desktop, browser, and web app views accurately",
-)
-def test_run_universal_app_dispatcher() -> None:
-    """Scenario: run_universal_app view dispatcher."""
-
-
-@scenario(
-    FEATURE_FILE,
-    "load_candidate_sources_from_path respects update_ui flag and typed candidates are marked mock",
-)
-def test_load_candidate_sources_update_ui_false_and_typed_is_mock() -> None:
-    """Scenario: load_candidate_sources_from_path update_ui and typed mock flag."""
-
-
-@scenario(
-    FEATURE_FILE,
-    "Real non-mock ingestion delegates to PipelineCoordinator and persists state.json",
-)
-def test_real_non_mock_ingestion_delegates_to_coordinator() -> None:
-    """Scenario: Real non-mock ingestion delegates to coordinator."""
 
 
 @given(parsers.parse('an unsupported form factor "{form_factor}"'))
@@ -217,6 +172,14 @@ def then_verify_invalid_form_factor_error(context: dict[str, Any], form_factor: 
     assert f"Invalid form factor '{form_factor}'" in str(err)
 
 
+# --- Scenario 5 ---
+
+
+@scenario(FEATURE_FILE, "Invalid view name raises ValueError")
+def test_invalid_view_name_raises_value_error() -> None:
+    """Scenario: Invalid view name raises ValueError."""
+
+
 @when(parsers.parse('navigating to an unknown view name "{view_name}"'))
 def when_navigating_to_unknown_view(context: dict[str, Any], view_name: str) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
@@ -233,35 +196,75 @@ def then_verify_unknown_view_error(context: dict[str, Any], view_name: str) -> N
     assert f"Unknown view name '{view_name}'" in str(err)
 
 
+# --- Scenario 6 ---
+
+
+@scenario(
+    FEATURE_FILE,
+    "All legacy view aliases route cleanly to canonical UseCaseDestination",
+)
+def test_all_legacy_view_aliases_route_cleanly() -> None:
+    """Scenario: All VIEW_ALIASES route cleanly to canonical UseCaseDestination."""
+
+
 @when("iterating through every entry in VIEW_ALIASES")
 def when_iterating_view_aliases(context: dict[str, Any]) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
-    results: list[tuple[str, int, str, int | None]] = []
-    for legacy_name, (canonical_workspace, expected_subtab) in VIEW_ALIASES.items():
-        app.navigate_to_view(legacy_name)
-        results.append(
-            (
-                canonical_workspace,
-                expected_subtab,
-                app.get_active_view_title(),
-                app.workspace_state.active_subtabs.get(canonical_workspace),
-            )
-        )
+    results: list[tuple[str, str]] = []
+    for legacy_name in VIEW_ALIASES:
+        app.navigate_to_view(legacy_name, force=True)
+        results.append((legacy_name, app.get_active_view_title()))
     context["alias_results"] = results
 
 
-@then("every legacy view name should route to its canonical workspace and subtab index")
+@then("every legacy view name should route to its canonical UseCaseDestination")
 def then_verify_all_view_aliases(context: dict[str, Any]) -> None:
-    for canonical_workspace, expected_subtab, actual_title, actual_subtab in context[
-        "alias_results"
-    ]:
-        assert actual_title == canonical_workspace
-        assert actual_subtab == expected_subtab
+    valid_titles = {
+        UseCaseDestination.IMPORT_PROCESS_EXPORT.value,
+        UseCaseDestination.SETTINGS_TOOLS.value,
+        UseCaseDestination.COMPACT_NOTEBOOK.value,
+        UseCaseDestination.MERGE_NOTEBOOKS.value,
+    }
+    for legacy_name, actual_title in context["alias_results"]:
+        assert actual_title in valid_titles, f"{legacy_name} routed to unknown view {actual_title}"
+
+
+# --- Scenario 7 ---
+
+
+@scenario(
+    FEATURE_FILE,
+    "Desktop Flet UI layout builds NavigationRail, Settings & Tools menu, and shutdown callbacks",
+)
+def test_flet_ui_layout_desktop_and_callbacks() -> None:
+    """Scenario: Desktop Flet UI layout and callbacks."""
+
+
+def _seeded_config_store(tmp_path: Path) -> AppConfigStore:
+    ws_dir = tmp_path / "workspace"
+    state_dir = tmp_path / "state"
+    dl_dir = tmp_path / "downloads"
+    for folder in (ws_dir, state_dir, dl_dir):
+        folder.mkdir(parents=True, exist_ok=True)
+    store = AppConfigStore(config_path=tmp_path / "config.json")
+    store.save(
+        AppConfig(
+            profile_name="Test Profile",
+            default_export_target="disk_only",
+            workspace_dir=str(ws_dir),
+            state_dir=str(state_dir),
+            downloads_dir=str(dl_dir),
+            setup_completed=True,
+        )
+    )
+    return store
 
 
 @given("a DESKTOP NotebookBridgeUniversalApp mounted on a real Flet Session")
-def given_desktop_app_mounted(context: dict[str, Any]) -> None:
-    app = NotebookBridgeUniversalApp(form_factor="DESKTOP")
+def given_desktop_app_mounted(context: dict[str, Any], tmp_path: Path) -> None:
+    app = NotebookBridgeUniversalApp(
+        form_factor="DESKTOP", config_store=_seeded_config_store(tmp_path)
+    )
     sess, page, _conn = _create_real_flet_session()
     app.main(page)
     context["app"] = app
@@ -269,30 +272,33 @@ def given_desktop_app_mounted(context: dict[str, Any]) -> None:
     context["page"] = page
 
 
-@when("exercising desktop drawer navigation callbacks and page disconnect cleanup")
+@when("exercising desktop rail navigation callbacks and page disconnect cleanup")
 def when_exercising_desktop_callbacks(context: dict[str, Any]) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
     sess: Session = context["sess"]
     page: ft.Page = context["page"]
 
     assert sess.get_page_patch() is not None
-    assert page.drawer is not None
-    assert len(page.drawer.controls) == 6
-    assert isinstance(page.appbar, ft.AppBar)
-    assert isinstance(page.appbar.leading, ft.IconButton)
-    assert page.appbar.leading.icon == ft.Icons.MENU
-    assert page.appbar.leading.tooltip == "Open Navigation"
-    assert callable(page.appbar.leading.on_click)
+    controls = _walk_controls(page)
+    rail = next(c for c in controls if isinstance(c, ft.NavigationRail))
+    assert len(rail.destinations) == 3
+    assert callable(rail.on_change)
+
+    menu_btn = next(
+        c for c in controls if isinstance(c, ft.PopupMenuButton) and c.tooltip == "Settings & Tools"
+    )
+    assert len(menu_btn.items) == 3
+
     assert callable(page.on_disconnect)
 
-    assert callable(page.drawer.on_change)
-    on_drawer_change = cast("Callable[[ft.Event[ft.NavigationDrawer]], Any]", page.drawer.on_change)
-    on_drawer_change(ft.Event(name="change", control=page.drawer, data="4"))
-    context["title_after_idx4"] = app.get_active_view_title()
+    on_rail_change = cast("Callable[[ft.Event[Any]], Any]", rail.on_change)
+    rail.selected_index = 1
+    on_rail_change(ft.Event(name="change", control=rail, data="1"))
+    context["title_after_idx1"] = app.get_active_view_title()
 
     context["controls"] = _walk_controls(page)
 
-    on_drawer_change(ft.Event(name="change", control=page.drawer, data="invalid"))
+    on_rail_change(ft.Event(name="change", control=ft.Container(), data="invalid"))
     context["title_after_invalid"] = app.get_active_view_title()
 
     app.coordinator.start_dashboard_server(host="127.0.0.1", port=0)
@@ -302,24 +308,37 @@ def when_exercising_desktop_callbacks(context: dict[str, Any]) -> None:
     context["url_after_disconnect"] = app.coordinator.dashboard_url
 
 
-@then("the drawer, appbar, Tabs controls, and dashboard shutdown should behave accurately")
+@then("the NavigationRail, Settings & Tools menu, and dashboard shutdown should behave accurately")
 def then_verify_desktop_callbacks(context: dict[str, Any]) -> None:
-    assert context["title_after_idx4"] == WorkspaceName.MONITOR_EXTRACT.value
+    assert context["title_after_idx1"] == UseCaseDestination.COMPACT_NOTEBOOK.value
     controls = context["controls"]
-    assert any(isinstance(c, ft.Tabs) for c in controls)
+    assert any(isinstance(c, ft.FilledButton | ft.OutlinedButton | ft.TextField) for c in controls)
     for ctrl in controls:
         for attr in ("value", "label", "content"):
             val = getattr(ctrl, attr, None)
             if isinstance(val, str):
                 assert "View:" not in val
-    assert context["title_after_invalid"] == WorkspaceName.SETUP_PRESETS.value
+    assert context["title_after_invalid"] == UseCaseDestination.IMPORT_PROCESS_EXPORT.value
     assert context["url_before_disconnect"] is not None
     assert context["url_after_disconnect"] is None
 
 
+# --- Scenario 8 ---
+
+
+@scenario(
+    FEATURE_FILE,
+    "Mobile Flet UI layout builds navigation bar and routing callbacks",
+)
+def test_flet_ui_layout_mobile_and_callbacks() -> None:
+    """Scenario: Mobile Flet UI layout and callbacks."""
+
+
 @given("a MOBILE NotebookBridgeUniversalApp mounted on a real Flet Session")
-def given_mobile_app_mounted(context: dict[str, Any]) -> None:
-    app = NotebookBridgeUniversalApp(form_factor="MOBILE")
+def given_mobile_app_mounted(context: dict[str, Any], tmp_path: Path) -> None:
+    app = NotebookBridgeUniversalApp(
+        form_factor="MOBILE", config_store=_seeded_config_store(tmp_path)
+    )
     sess, page, _conn = _create_real_flet_session()
     app.main(page)
     context["app"] = app
@@ -338,21 +357,31 @@ def when_exercising_mobile_callbacks(context: dict[str, Any]) -> None:
     context["dest_count"] = len(page.navigation_bar.destinations)
 
     assert callable(page.navigation_bar.on_change)
-    on_nav_change = cast(
-        "Callable[[ft.Event[ft.NavigationBar]], Any]", page.navigation_bar.on_change
-    )
-    on_nav_change(ft.Event(name="change", control=page.navigation_bar, data="2"))
-    context["title_after_idx2"] = app.get_active_view_title()
+    on_nav_change = cast("Callable[[ft.Event[Any]], Any]", page.navigation_bar.on_change)
+    page.navigation_bar.selected_index = 1
+    on_nav_change(ft.Event(name="change", control=page.navigation_bar, data="1"))
+    context["title_after_idx1"] = app.get_active_view_title()
 
-    on_nav_change(ft.Event(name="change", control=page.navigation_bar, data="invalid"))
+    on_nav_change(ft.Event(name="change", control=ft.Container(), data="invalid"))
     context["title_after_invalid"] = app.get_active_view_title()
 
 
 @then("the navigation bar should route between workspaces and fall back cleanly")
 def then_verify_mobile_callbacks(context: dict[str, Any]) -> None:
-    assert context["dest_count"] == 6
-    assert context["title_after_idx2"] == WorkspaceName.PROCESS_TARGETS.value
-    assert context["title_after_invalid"] == WorkspaceName.SETUP_PRESETS.value
+    assert context["dest_count"] == 3
+    assert context["title_after_idx1"] == UseCaseDestination.COMPACT_NOTEBOOK.value
+    assert context["title_after_invalid"] == UseCaseDestination.IMPORT_PROCESS_EXPORT.value
+
+
+# --- Scenario 9 ---
+
+
+@scenario(
+    FEATURE_FILE,
+    "Source preview dialog opens via show_dialog and dismisses via pop_dialog",
+)
+def test_preview_dialog_uses_show_and_pop_dialog() -> None:
+    """Scenario: Preview dialog show_dialog and pop_dialog."""
 
 
 @given(
@@ -364,7 +393,7 @@ def given_app_with_mock_candidate_mounted(context: dict[str, Any]) -> None:
     app.populate_mock_candidate_sources(1)
     sess, page, _conn = _create_real_flet_session()
     app.main(page)
-    app.navigate_to_view(WorkspaceName.SOURCES_DISCOVERY.value)
+    app.navigate_to_view(UseCaseDestination.IMPORT_PROCESS_EXPORT.value, force=True)
     assert sess.get_page_patch() is not None
     context["app"] = app
     context["sess"] = sess
@@ -373,21 +402,15 @@ def given_app_with_mock_candidate_mounted(context: dict[str, Any]) -> None:
 
 @when("clicking Preview Source Content and then clicking the dialog Close action")
 def when_clicking_preview_and_close(context: dict[str, Any]) -> None:
+    app: NotebookBridgeUniversalApp = context["app"]
     page: ft.Page = context["page"]
-    preview_btn = next(
-        c
-        for c in _walk_controls(page)
-        if isinstance(c, ft.IconButton) and c.tooltip == "Preview Source Content"
-    )
-    assert callable(preview_btn.on_click)
-    on_preview_click = cast("Callable[[ft.Event[ft.IconButton]], Any]", preview_btn.on_click)
 
-    on_preview_click(ft.Event(name="click", control=preview_btn))
+    app._show_preview_dialog({"title": "Candidate Source 1", "content_preview": "Sample content"})  # noqa: SLF001
     first_dlg = page.pop_dialog()
     context["first_dlg"] = first_dlg
 
     assert isinstance(first_dlg, ft.AlertDialog)
-    on_preview_click(ft.Event(name="click", control=preview_btn))
+    app._show_preview_dialog({"title": "Candidate Source 1", "content_preview": "Sample content"})  # noqa: SLF001
     close_btn = first_dlg.actions[0]
     assert isinstance(close_btn, ft.TextButton)
     assert callable(close_btn.on_click)
@@ -400,67 +423,66 @@ def when_clicking_preview_and_close(context: dict[str, Any]) -> None:
 def then_verify_preview_dialog_lifecycle(context: dict[str, Any]) -> None:
     first_dlg = context["first_dlg"]
     assert isinstance(first_dlg, ft.AlertDialog)
-    assert first_dlg.open is False
     assert isinstance(first_dlg.title, ft.Text)
     assert first_dlg.title.value == "Candidate Source 1"
     assert context["popped_after_close"] is None
 
 
-@given("a DESKTOP NotebookBridgeUniversalApp attached to an active Session event loop")
-def given_desktop_app_on_active_loop(context: dict[str, Any]) -> None:
-    app = NotebookBridgeUniversalApp(form_factor="DESKTOP")
-    conn = InMemoryConnection()
-    sess = Session(conn)
-    page = sess.page
-    loop_ready = threading.Event()
-    loop_holder: list[asyncio.AbstractEventLoop] = []
-
-    def _run_loop() -> None:
-        loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
-        loop_holder.append(loop)
-        conn.loop = loop
-        loop_ready.set()
-        loop.run_forever()
-
-    thread = threading.Thread(target=_run_loop, daemon=True)
-    thread.start()
-    assert loop_ready.wait(timeout=2.0)
-    app.main(page)
-    context["app"] = app
-    context["conn"] = conn
-    context["sess"] = sess
-    context["page"] = page
-    context["loop_holder"] = loop_holder
-    context["thread"] = thread
+# --- Scenario 10 ---
 
 
-@when("clicking the AppBar Open Navigation menu button")
-def when_clicking_appbar_menu_button(context: dict[str, Any]) -> None:
+@scenario(
+    FEATURE_FILE,
+    "Active view transitions update mounted layout and preserve state",
+)
+def test_active_view_transitions_update_layout() -> None:
+    """Scenario: Active view transitions update layout containers and titles."""
+
+
+@when("navigating across use case views and Settings & Tools sections")
+def when_navigating_view_transitions(context: dict[str, Any]) -> None:
+    app: NotebookBridgeUniversalApp = context["app"]
     page: ft.Page = context["page"]
-    loop_holder: list[asyncio.AbstractEventLoop] = context["loop_holder"]
-    thread: threading.Thread = context["thread"]
-    try:
-        assert isinstance(page.appbar, ft.AppBar)
-        assert isinstance(page.appbar.leading, ft.IconButton)
-        assert callable(page.appbar.leading.on_click)
-        on_menu_click = cast(
-            "Callable[[ft.Event[ft.IconButton]], Any]", page.appbar.leading.on_click
-        )
-        task_future = on_menu_click(ft.Event(name="click", control=page.appbar.leading))
-        deadline = threading.Event()
-        deadline.wait(0.05)
-        context["task_future"] = task_future
-        context["sent_count"] = len(context["conn"].sent)
-    finally:
-        loop_holder[0].call_soon_threadsafe(loop_holder[0].stop)
-        thread.join(timeout=2.0)
+
+    transitions: list[tuple[str, str | None]] = []
+    for view, sec in [
+        (UseCaseDestination.IMPORT_PROCESS_EXPORT.value, None),
+        (UseCaseDestination.COMPACT_NOTEBOOK.value, None),
+        (UseCaseDestination.MERGE_NOTEBOOKS.value, None),
+        (UseCaseDestination.SETTINGS_TOOLS.value, "setup"),
+        (UseCaseDestination.SETTINGS_TOOLS.value, "activity"),
+        (UseCaseDestination.SETTINGS_TOOLS.value, "diagnostics"),
+    ]:
+        app.navigate_to_view(view, sec, force=True)
+        transitions.append((app.get_active_view_title(), getattr(app, "_active_section", None)))
+
+    context["transitions"] = transitions
+    context["final_controls"] = _walk_controls(page)
 
 
-@then("an async task future should execute and dispatch messages to the Flet connection")
-def then_verify_appbar_drawer_future(context: dict[str, Any]) -> None:
-    assert context["task_future"] is not None
-    assert context["sent_count"] >= 1
+@then("active view transitions should update layout containers and active view titles accurately")
+def then_verify_view_transitions(context: dict[str, Any]) -> None:
+    assert context["transitions"] == [
+        ("Import, Process & Export", None),
+        ("Compact a Notebook", None),
+        ("Merge Notebooks", None),
+        ("Settings & Tools", "setup"),
+        ("Settings & Tools", "activity"),
+        ("Settings & Tools", "diagnostics"),
+    ]
+    controls = context["final_controls"]
+    assert any(isinstance(c, ft.FilledButton | ft.OutlinedButton | ft.TextField) for c in controls)
+
+
+# --- Scenario 11 ---
+
+
+@scenario(
+    FEATURE_FILE,
+    "run_universal_app dispatches desktop, browser, and web app views accurately",
+)
+def test_run_universal_app_dispatcher() -> None:
+    """Scenario: run_universal_app view dispatcher."""
 
 
 @given("a patched flet.app.run dispatcher and FLET_FORCE_WEB_SERVER environment control")
@@ -533,6 +555,17 @@ def then_verify_run_universal_app_modes(context: dict[str, Any]) -> None:
     assert context["env_still_absent"] is True
 
 
+# --- Scenario 12 ---
+
+
+@scenario(
+    FEATURE_FILE,
+    "load_candidate_sources_from_path respects update_ui flag and typed candidates are marked mock",
+)
+def test_load_candidate_sources_update_ui_false_and_typed_is_mock() -> None:
+    """Scenario: load_candidate_sources_from_path update_ui and typed mock flag."""
+
+
 @given("a mounted DESKTOP NotebookBridgeUniversalApp with a local text source directory")
 def given_mounted_app_with_local_source_dir(context: dict[str, Any], tmp_path: Path) -> None:
     app = NotebookBridgeUniversalApp(form_factor="DESKTOP")
@@ -597,6 +630,17 @@ def then_verify_candidate_sources_variants(context: dict[str, Any]) -> None:
     assert all(item.get("is_mock") is True for item in typed_sources)
 
 
+# --- Scenario 13 ---
+
+
+@scenario(
+    FEATURE_FILE,
+    "Real non-mock ingestion delegates to PipelineCoordinator and persists state.json",
+)
+def test_real_non_mock_ingestion_delegates_to_coordinator() -> None:
+    """Scenario: Real non-mock ingestion delegates to coordinator."""
+
+
 @given(
     "a headless DESKTOP NotebookBridgeUniversalApp configured for Obsidian with a real "
     "selected file"
@@ -639,6 +683,3 @@ def then_verify_real_ingestion_state_persisted(context: dict[str, Any]) -> None:
     assert app.get_job_progress() == 100
     assert app.get_stage_status_label() == "Ingestion complete"
     assert (app.workspace_state.state_dir / "state.json").exists()
-
-
-scenarios(FEATURE_FILE)

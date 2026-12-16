@@ -19,7 +19,7 @@ graph TB
     WebSources["External Web / Feeds / IMAP / Media / Cloud<br/>(HTTP / RSS / IMAPS)"]
     LocalVault["Local Markdown Archive / Obsidian Vault<br/>& state.json"]
 
-    User -->|Runs Standalone Flet Desktop GUI Planned, WebDashboard, or CLI| System
+    User -->|Runs Standalone Flet Desktop GUI, WebDashboard, or CLI| System
     System -->|Uploads consolidated bundles & native media via TargetProvider| NotebookLM
     System -->|Crawls pages, feeds, email, & media| WebSources
     System -->|Exports isolated notebooks/slug, Obsidian Markdown, & state.json| LocalVault
@@ -29,16 +29,16 @@ graph TB
 
 ## Container Architecture (C4 Level 2)
 
-The Container diagram depicts the high-level boundary containers and execution environments within the software factory, including the transitioning [Flet](https://flet.dev) GUI shell (moving from 6 workspaces to 3 Primary Use Cases + `Settings & Tools` via `flet-desktop` `[Planned - Cap 32]`), live `WebDashboard` server (`REMOTE_SERVER` dispatch), `notebookbridge auth`, transitive `uv.lock` SBOM, `pip-audit`/`bandit` security scanning, and `$0.00` local `faster-whisper` STT / NotebookLM native media passthrough.
+The Container diagram depicts the high-level boundary containers and execution environments within the software factory, including the transitioning [Flet](https://flet.dev) GUI shell (moving from 6 workspaces to 3 Primary Use Cases + `Settings & Tools` via `flet-desktop`), live `WebDashboard` server (`REMOTE_SERVER` dispatch), `notebookbridge auth`, transitive `uv.lock` SBOM, `pip-audit`/`bandit` security scanning, and `$0.00` local `faster-whisper` STT / NotebookLM native media passthrough.
 
 ```mermaid
 graph TB
     subgraph ClientEnv["Client Environment (Desktop / Mobile / Localhost)"]
-        CLI["NotebookBridge CLI Dispatcher<br/>(cli/__init__.py + auth + Planned setup/recommend/merge/backup)"]
-        FletGUI["Flet 1.1.4 Standalone Desktop GUI<br/>(gui/universal_app.py + Planned views/ + config.py)"]
+        CLI["NotebookBridge CLI Dispatcher<br/>(cli/__init__.py + auth + setup/recommend/merge/backup)"]
+        FletGUI["Flet 1.1.4 Standalone Desktop GUI<br/>(gui/universal_app.py + views/ + config.py)"]
         WebDash["Live WebDashboard ASGI Server<br/>(gui/web_dashboard.py + /api/v1/jobs/ingest)"]
-        DomainCore["Core Ingestion, Compaction & Merge Services<br/>(domain/ & services/ + Planned PathLayout)"]
-        StateStore["AtomicJsonStateRepository<br/>(Planned notebooks/slug/state.json)"]
+        DomainCore["Core Ingestion, Compaction & Merge Services<br/>(domain/ & services/ + PathLayout)"]
+        StateStore["AtomicJsonStateRepository<br/>(notebooks/slug/state.json)"]
         Diagnostics["Diagnostic Exporter, Bug Reporter & Security/SBOM<br/>(diagnostics.py, ci_security_gate.py, sbom.py)"]
     end
 
@@ -76,13 +76,13 @@ The Component diagram breaks down the module relationships within [src/notebookb
 ```mermaid
 graph TB
     subgraph DomainLayer["Domain Layer (Zero External Runtime Imports)"]
-        Models["models.py<br/>(Notebook, SourceDocument, Planned NotebookPathLayout)"]
+        Models["models.py<br/>(Notebook, SourceDocument, NotebookPathLayout)"]
         State["state.py<br/>(IngestionState, StateRepository Protocol)"]
         Protocols["protocols.py<br/>(NotebookLMGateway, AudioDownloadGatewayProtocol)"]
     end
 
     subgraph ServiceLayer["Service Layer"]
-        Consolidation["consolidation.py<br/>(ConsolidationService & Planned Merge/Compaction Modes)"]
+        Consolidation["consolidation.py<br/>(ConsolidationService & Merge/Compaction Modes)"]
         Validation["validation.py<br/>(PreflightValidator)"]
         Policy["policy.py<br/>(EthicalCrawlingPolicy)"]
         Checkpoint["checkpoint.py & session_recovery.py"]
@@ -96,7 +96,7 @@ graph TB
         DynScraper["dynamic_scraper.py & html_cleaner.py"]
         IMAPAdapter["imap_adapter.py & gmail_scraper.py"]
         CloudStorage["cloud_storage.py"]
-        GuiShell["gui/universal_app.py, targets.py & Planned views/ + config.py<br/>(flet-desktop FLET_APP, NotebookWorkspaceSession, BookmarkChecklist)"]
+        GuiShell["gui/universal_app.py, targets.py & views/ + config.py<br/>(flet-desktop FLET_APP, NotebookWorkspaceSession, BookmarkChecklist)"]
         WebDashComp["gui/web_dashboard.py<br/>(POST /api/v1/jobs/ingest)"]
         HelpLinker["gui/help_linker.py<br/>(Multi-Doc Help Linker)"]
         SBOMGenerator["packaging/sbom.py<br/>(uv.lock Transitive SPDXSBOMGenerator)"]
@@ -128,4 +128,4 @@ graph TB
 2. **Dependency-First WSJF Roadmap ([ADR 0009](../adr/0009-wsjf-feature-prioritization-matrix.md)):** Capabilities 0–31 (including Capability 30 in `v3.6.0` and Capability 31 `Live NotebookLM Workspace Sync, GUI Parity, User-First Quick Start Docs & LLOC Telemetry` in `v3.7.0`) are implemented and verified (see the 6-affinity atlas in [8_Scenarios_View.md](8_Scenarios_View.md)).
 3. **Modern Python Toolchain Standard (`modern-python`):** Enforces `uv`, Python 3.11+, strict `uv run ty check` typing, `ruff` formatting/linting, `pytest-bdd` (>=80% coverage), and `Pillow` image preprocessing (`PIL`).
 4. **Unified Flet GUI & Two-Tier E2E ([ADR 0014](../adr/0014-unified-flet-gui-and-e2e-verification-architecture.md)):** Six adaptive workspaces (`WorkspaceName`) share synchronized `GuiWorkspaceState`, event-loop-safe `PipelineCoordinator`, and decoupled [src/notebookbridge/gui/targets.py](../../src/notebookbridge/gui/targets.py) target factories.
-5. **Standalone Desktop & Use-Case Architecture `[Planned]` ([ADR 0016](../adr/0016-use-case-driven-desktop-gui-and-cli-parity.md)):** Transitions to native `flet-desktop` (`ft.AppView.FLET_APP`), persistent 3-Use-Case `NavigationRail` (`UC-1`–`UC-3` + `Settings & Tools`, retiring GUI `Audio Studio`), strict per-notebook disk/state isolation (`notebooks/<notebook_slug>/`), minimal `config.json` + JIT prompts, and full CLI parity (`setup`, `recommend`, `merge`, `backup`, chained `consolidate`).
+5. **Standalone Desktop & Use-Case Architecture ([ADR 0016](../adr/0016-use-case-driven-desktop-gui-and-cli-parity.md)):** Transitions to native `flet-desktop` (`ft.AppView.FLET_APP`), persistent 3-Use-Case `NavigationRail` (`UC-1`–`UC-3` + `Settings & Tools`, retiring GUI `Audio Studio`), strict per-notebook disk/state isolation (`notebooks/<notebook_slug>/`), minimal `config.json` + JIT prompts, and full CLI parity (`setup`, `recommend`, `merge`, `backup`, chained `consolidate`).

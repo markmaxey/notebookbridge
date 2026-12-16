@@ -311,9 +311,26 @@ def browser_page(
         context.close()
 
 
+@pytest.fixture(scope="module", autouse=True)
+def _e2e_config_path() -> Generator[Path, None, None]:
+    """Provide a shared module-scoped ephemeral config.json path for Flet E2E servers."""
+    with tempfile.TemporaryDirectory(prefix="nb_e2e_cfg_") as cfg_dir:
+        temp_cfg = Path(cfg_dir) / "config.json"
+        old_cfg = os.environ.get("NOTEBOOKBRIDGE_CONFIG_PATH")
+        os.environ["NOTEBOOKBRIDGE_CONFIG_PATH"] = str(temp_cfg)
+        try:
+            yield temp_cfg
+        finally:
+            if old_cfg is None:
+                os.environ.pop("NOTEBOOKBRIDGE_CONFIG_PATH", None)
+            else:
+                os.environ["NOTEBOOKBRIDGE_CONFIG_PATH"] = old_cfg
+
+
 @pytest.fixture(scope="module")
 def flet_desktop_server_url(
     chromium_e2e_ready: None,  # noqa: ARG001
+    _e2e_config_path: Path,
 ) -> Generator[str, None, None]:
     """Launch Flet Universal App in desktop web mode on an ephemeral port."""
     port = _allocate_free_port()
@@ -321,6 +338,8 @@ def flet_desktop_server_url(
     with tempfile.TemporaryDirectory(prefix="nb_e2e_pw_desktop_") as pw_dir:
         sub_env = os.environ.copy()
         sub_env["NOTEBOOKLM_USER_DATA_DIR"] = pw_dir
+        sub_env["NOTEBOOKBRIDGE_CONFIG_PATH"] = str(_e2e_config_path)
+
         with managed_server_subprocess(
             [
                 "uv",
@@ -343,6 +362,7 @@ def flet_desktop_server_url(
 @pytest.fixture(scope="module")
 def flet_mobile_server_url(
     chromium_e2e_ready: None,  # noqa: ARG001
+    _e2e_config_path: Path,
 ) -> Generator[str, None, None]:
     """Launch Flet Universal App in mobile web mode on an ephemeral port."""
     port = _allocate_free_port()
@@ -350,6 +370,8 @@ def flet_mobile_server_url(
     with tempfile.TemporaryDirectory(prefix="nb_e2e_pw_mobile_") as pw_dir:
         sub_env = os.environ.copy()
         sub_env["NOTEBOOKLM_USER_DATA_DIR"] = pw_dir
+        sub_env["NOTEBOOKBRIDGE_CONFIG_PATH"] = str(_e2e_config_path)
+
         with managed_server_subprocess(
             [
                 "uv",

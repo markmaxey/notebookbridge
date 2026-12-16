@@ -5,7 +5,7 @@ The +1 Scenarios View binds together the Logical, Process, Development, and Phys
 ## Table of Contents
 
 - [1. Capability→Feature Affinity Atlas (Cap 0–31)](#1-capabilityfeature-affinity-atlas-cap-031)
-  - [1.1 Capability 32 Planned Use-Case Architecture Mapping (Cap 32 Planned)](#11-capability-32-planned-use-case-architecture-mapping-cap-32-planned)
+  - [1.1 Use-Case Architecture Mapping](#11-use-case-architecture-mapping)
 - [2. Comprehensive System Use-Case Model](#2-comprehensive-system-use-case-model)
 - [3. End-to-End Execution Trace: Scenario 1 — Pre-flight Health Check & Authentication](#3-end-to-end-execution-trace-scenario-1--pre-flight-health-check--authentication)
 - [4. End-to-End Execution Trace: Scenario 2 — Extraction, Consolidation & `REMOTE_SERVER` Sync](#4-end-to-end-execution-trace-scenario-2--extraction-consolidation--remote_server-sync)
@@ -119,9 +119,23 @@ flowchart TB
     AffinityDiagnostics -.-> AffinityProcess
 ```
 
-### 1.1 Capability 32 Planned Use-Case Architecture Mapping (Cap 32 Planned)
+### 1.1 Use-Case Architecture Mapping
 
-Per [ADR 0016](../adr/0016-use-case-driven-desktop-gui-and-cli-parity.md) (`[Planned - Cap 32]`), GUI navigation consolidates from the legacy 6-workspace layout above into **3 Primary Use Cases** (`UC-1 Import, Process & Export`, `UC-2 Compact a Notebook`, `UC-3 Merge Notebooks`) plus **`Settings & Tools`** (`ST-1`–`ST-3`), retiring GUI `Audio Studio` while keeping media ingestion inside `UC-1`. See [USE_CASE_TRACEABILITY.md](../USE_CASE_TRACEABILITY.md) and [tests/features/README.md](../../tests/features/README.md) for the complete Cap `0`–`32` mapping, dedicated GUI/CLI use-case guides, and Tier 1 E2E `.feature` contracts.
+```mermaid
+flowchart TB
+    subgraph UseCases ["4 Primary Use Cases (Cap 32)"]
+        UC1["Import, Process & Export"]
+        UC2["Compact a Notebook"]
+        UC3["Merge Notebooks"]
+        ST["Settings & Tools"]
+    end
+    UC1 --> UC2
+    UC2 --> UC3
+    ST -.-> UC1
+```
+
+
+Per [ADR 0016](../adr/0016-use-case-driven-desktop-gui-and-cli-parity.md) (Capability 32), GUI navigation consolidates from the legacy 6-workspace layout into **3 Primary Use Cases** (`UC-1 Import, Process & Export`, `UC-2 Compact a Notebook`, `UC-3 Merge Notebooks`) plus **`Settings & Tools`** (`ST-1`–`ST-3`), retiring GUI `Audio Studio` while keeping media ingestion inside `UC-1`. See [USE_CASE_TRACEABILITY.md](../USE_CASE_TRACEABILITY.md) and [tests/features/README.md](../../tests/features/README.md) for the complete Cap `0`–`32` mapping, dedicated GUI/CLI use-case guides, and Tier 1 E2E `.feature` contracts.
 
 ---
 
@@ -315,4 +329,4 @@ sequenceDiagram
 | **[Mermaid](https://mermaid.js.org) Diagram Syntax** | 0 parse errors | `validate-mermaid docs/architecture/*.md` |
 | **Folder READMEs, TOCs & 3rd-Party Links** | 100% tracked folders indexed; active docs `>= 80` lines / `>= 4` headings have TOC | `scripts/verify_docs_integrity.py` (Cap 29.1) |
 | **Gherkin 9-Domain Parity & Drift Guard** | 0 root `.feature` / `test_*.py` files; 1:1 domain parity (`Planned` exempted) | `scripts/verify_docs_integrity.py` (Cap 29.2) |
-| **Capability -> Feature -> Gherkin Traceability** | 100% Cap 0–32 mapping verified in `tests/features/README.md` | `scripts/verify_docs_integrity.py` (Cap 29.3 / Cap 32 `Planned`) |
+| **Capability -> Feature -> Gherkin Traceability** | 100% Cap 0–32 mapping verified in `tests/features/README.md` | `scripts/verify_docs_integrity.py` (Cap 29.3 / Cap 32) |

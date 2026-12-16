@@ -43,10 +43,43 @@ class HelpTopic(Enum):
     SYNC_ERRORS = auto()
     OBSIDIAN_EXPORT = auto()
     PREFLIGHT_HEALTH = auto()
+    UC1_IMPORT_EXPORT = auto()
+    UC2_COMPACT = auto()
+    UC3_MERGE = auto()
+    SETTINGS_TOOLS = auto()
 
 
 class HelpLinker:
     """Linker mapping GUI interface elements and help codes to documentation."""
+
+    TOPIC_TARGETS: ClassVar[dict[HelpTopic | str, tuple[str, str]]] = {
+        HelpTopic.SETUP_GATED_AUTH: ("USER_GUIDE.md", "gated-auth"),
+        HelpTopic.STATE_STORAGE: ("USER_GUIDE.md", "state-storage"),
+        HelpTopic.SYNC_ERRORS: ("USER_GUIDE.md", "troubleshooting-sync"),
+        HelpTopic.OBSIDIAN_EXPORT: ("USER_GUIDE.md", "obsidian-vault-export"),
+        HelpTopic.PREFLIGHT_HEALTH: ("USER_GUIDE.md", "preflight-health-checks"),
+        HelpTopic.UC1_IMPORT_EXPORT: ("USE_CASES_GUI.md", "uc1-import-export"),
+        HelpTopic.UC2_COMPACT: ("USE_CASES_GUI.md", "uc2-compact"),
+        HelpTopic.UC3_MERGE: ("USE_CASES_GUI.md", "uc3-merge"),
+        HelpTopic.SETTINGS_TOOLS: ("USE_CASES_GUI.md", "settings-tools"),
+        "SETUP_GATED_AUTH": ("USER_GUIDE.md", "gated-auth"),
+        "STATE_STORAGE": ("USER_GUIDE.md", "state-storage"),
+        "SYNC_ERRORS": ("USER_GUIDE.md", "troubleshooting-sync"),
+        "OBSIDIAN_EXPORT": ("USER_GUIDE.md", "obsidian-vault-export"),
+        "PREFLIGHT_HEALTH": ("USER_GUIDE.md", "preflight-health-checks"),
+        "UC1_IMPORT_EXPORT": ("USE_CASES_GUI.md", "uc1-import-export"),
+        "UC2_COMPACT": ("USE_CASES_GUI.md", "uc2-compact"),
+        "UC3_MERGE": ("USE_CASES_GUI.md", "uc3-merge"),
+        "SETTINGS_TOOLS": ("USE_CASES_GUI.md", "settings-tools"),
+        "import-process-export": ("USE_CASES_GUI.md", "uc1-import-export"),
+        "compact-a-notebook": ("USE_CASES_GUI.md", "uc2-compact"),
+        "merge-notebooks": ("USE_CASES_GUI.md", "uc3-merge"),
+        "settings-tools": ("USE_CASES_GUI.md", "settings-tools"),
+        "Import, Process & Export": ("USE_CASES_GUI.md", "uc1-import-export"),
+        "Compact a Notebook": ("USE_CASES_GUI.md", "uc2-compact"),
+        "Merge Notebooks": ("USE_CASES_GUI.md", "uc3-merge"),
+        "Settings & Tools": ("USE_CASES_GUI.md", "settings-tools"),
+    }
 
     TOPIC_ANCHORS: ClassVar[dict[HelpTopic | str, str]] = {
         HelpTopic.SETUP_GATED_AUTH: "gated-auth",
@@ -54,11 +87,27 @@ class HelpLinker:
         HelpTopic.SYNC_ERRORS: "troubleshooting-sync",
         HelpTopic.OBSIDIAN_EXPORT: "obsidian-vault-export",
         HelpTopic.PREFLIGHT_HEALTH: "preflight-health-checks",
+        HelpTopic.UC1_IMPORT_EXPORT: "uc1-import-export",
+        HelpTopic.UC2_COMPACT: "uc2-compact",
+        HelpTopic.UC3_MERGE: "uc3-merge",
+        HelpTopic.SETTINGS_TOOLS: "settings-tools",
         "SETUP_GATED_AUTH": "gated-auth",
         "STATE_STORAGE": "state-storage",
         "SYNC_ERRORS": "troubleshooting-sync",
         "OBSIDIAN_EXPORT": "obsidian-vault-export",
         "PREFLIGHT_HEALTH": "preflight-health-checks",
+        "UC1_IMPORT_EXPORT": "uc1-import-export",
+        "UC2_COMPACT": "uc2-compact",
+        "UC3_MERGE": "uc3-merge",
+        "SETTINGS_TOOLS": "settings-tools",
+        "import-process-export": "uc1-import-export",
+        "compact-a-notebook": "uc2-compact",
+        "merge-notebooks": "uc3-merge",
+        "settings-tools": "settings-tools",
+        "Import, Process & Export": "uc1-import-export",
+        "Compact a Notebook": "uc2-compact",
+        "Merge Notebooks": "uc3-merge",
+        "Settings & Tools": "settings-tools",
     }
 
     def __init__(
@@ -70,21 +119,29 @@ class HelpLinker:
         self.user_guide_path = self.docs_dir / "USER_GUIDE.md"
         self._browser_opener = browser_opener or webbrowser.open
 
-    def _resolve_anchor(self, topic: HelpTopic | str) -> str:
+    def _resolve_target(self, topic: HelpTopic | str) -> tuple[str, str]:
         if isinstance(topic, HelpTopic):
-            return self.TOPIC_ANCHORS.get(topic, topic.name.lower().replace("_", "-"))
-        if topic in self.TOPIC_ANCHORS:
-            return self.TOPIC_ANCHORS[topic]
+            return self.TOPIC_TARGETS.get(
+                topic, ("USER_GUIDE.md", topic.name.lower().replace("_", "-"))
+            )
+        if topic in self.TOPIC_TARGETS:
+            return self.TOPIC_TARGETS[topic]
         try:
             enum_val = HelpTopic[topic.upper()]
-            return self.TOPIC_ANCHORS.get(enum_val, topic.lower().replace("_", "-"))
+            return self.TOPIC_TARGETS.get(
+                enum_val, ("USER_GUIDE.md", topic.lower().replace("_", "-"))
+            )
         except KeyError:
-            return topic.lower().replace("_", "-")
+            return "USER_GUIDE.md", topic.lower().replace("_", "-")
+
+    def _resolve_anchor(self, topic: HelpTopic | str) -> str:
+        return self._resolve_target(topic)[1]
 
     def get_documentation_url(self, topic: HelpTopic | str) -> str:
         """Return file URL with anchor tag for specified topic."""
-        anchor = self._resolve_anchor(topic)
-        return f"{self.user_guide_path.as_posix()}#{anchor}"
+        doc_filename, anchor = self._resolve_target(topic)
+        doc_path = self.docs_dir / doc_filename
+        return f"{doc_path.as_posix()}#{anchor}"
 
     @staticmethod
     def _scan_headings(lines: list[str]) -> list[_HeadingInfo]:
@@ -174,12 +231,13 @@ class HelpLinker:
 
     def get_help_markdown(self, topic: HelpTopic | str) -> str:
         """Extract markdown section text for help modal display."""
-        anchor = self._resolve_anchor(topic)
-        if not self.user_guide_path.exists():
-            return f"# Help: {anchor}\n\nDocumentation file not found at {self.user_guide_path}."
+        doc_filename, anchor = self._resolve_target(topic)
+        doc_path = self.docs_dir / doc_filename
+        if not doc_path.exists():
+            return f"# Help: {anchor}\n\nDocumentation file not found at {doc_path}."
 
         try:
-            content = self.user_guide_path.read_text(encoding="utf-8")
+            content = doc_path.read_text(encoding="utf-8")
         except OSError as exc:
             return f"# Help: {anchor}\n\nError reading documentation file: {exc}"
 

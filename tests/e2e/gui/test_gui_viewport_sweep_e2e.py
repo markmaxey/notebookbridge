@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import contextlib
 from typing import TYPE_CHECKING, Any
 
 import pytest
 from pytest_bdd import given, scenario, then, when
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from playwright.sync_api import Browser, Locator, Page
 
 _FLET_BOOT_TIMEOUT_MS = 60_000
@@ -49,6 +52,21 @@ def test_viewport_sweep_e2e() -> None:
     """Scenario 4: Multi-viewport rendering sweep across desktop and mobile."""
 
 
+@pytest.fixture(autouse=True)
+def _isolate_app_config(_e2e_config_path: Path) -> Any:
+    """Ensure tests start without completed config.json and clean up on teardown."""
+    config_path = _e2e_config_path
+    if config_path.exists():
+        with contextlib.suppress(Exception):
+            config_path.unlink()
+    try:
+        yield
+    finally:
+        if config_path.exists():
+            with contextlib.suppress(Exception):
+                config_path.unlink()
+
+
 @pytest.fixture
 def context() -> dict[str, Any]:
     return {}
@@ -79,8 +97,8 @@ def when_chromium_opens_viewports(context: dict[str, Any]) -> None:
             page = ctx.new_page()
             _enable_flet_accessibility(page, server_url, width=width, height=height)
 
-            # Condition-based wait for Setup Wizard headline or banner
-            wizard_locator = _semantic_by_text(page, "Setup Wizard").first
+            # Condition-based wait for Setup & Preferences headline or banner
+            wizard_locator = _semantic_by_text(page, "Setup & Preferences").first
             wizard_locator.wait_for(state="visible", timeout=_FLET_BOOT_TIMEOUT_MS)
 
             # Verify navigation controls exist (buttons, tabs, or drawer triggers)
@@ -114,7 +132,7 @@ def when_chromium_opens_viewports(context: dict[str, Any]) -> None:
 
 
 @then(
-    "each viewport renders Setup Wizard with visible navigation "
+    "each viewport renders Setup & Preferences with visible navigation "
     "controls and zero horizontal overflow"
 )
 def then_each_viewport_renders_cleanly(context: dict[str, Any]) -> None:
@@ -123,6 +141,6 @@ def then_each_viewport_renders_cleanly(context: dict[str, Any]) -> None:
 
     for item in results:
         w, h = item["width"], item["height"]
-        assert item["wizard_visible"] is True, f"Setup Wizard not visible at {w}x{h}"
+        assert item["wizard_visible"] is True, f"Setup & Preferences not visible at {w}x{h}"
         assert item["has_nav_controls"] is True, f"Navigation controls missing at {w}x{h}"
         assert item["no_overflow"] is True, f"Horizontal overflow detected at {w}x{h}"

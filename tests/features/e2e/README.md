@@ -26,10 +26,10 @@ One canonical feature per Primary Use Case (`UC-1`–`UC-3`) plus `Settings & To
 
 | Feature File | Feature Title | Scenarios | Capability / Feature | Bound Test Module(s) |
 | :--- | :--- | :---: | :--- | :--- |
-| [uc_compact_notebook_e2e.feature](uc_compact_notebook_e2e.feature) | UC-2 End-to-End Compact a Notebook Workflows | 4 | Capability 32 (32.6) | `Planned` |
-| [uc_import_process_export_e2e.feature](uc_import_process_export_e2e.feature) | UC-1 End-to-End Import, Process, and Export Workflows | 9 | Capability 32 (32.6) | `Planned` |
-| [uc_merge_notebooks_e2e.feature](uc_merge_notebooks_e2e.feature) | UC-3 End-to-End Merge Notebooks Workflows | 3 | Capability 32 (32.6) | `Planned` |
-| [uc_settings_tools_e2e.feature](uc_settings_tools_e2e.feature) | Settings and Tools End-to-End Lifecycle and Desktop Launch | 6 | Capability 32 (32.6) | `Planned` |
+| [uc_compact_notebook_e2e.feature](uc_compact_notebook_e2e.feature) | UC-2 End-to-End Compact a Notebook Workflows | 4 | Capability 32 (32.6) | [test_uc_compact_notebook_e2e.py](../../step_defs/e2e/test_uc_compact_notebook_e2e.py) |
+| [uc_import_process_export_e2e.feature](uc_import_process_export_e2e.feature) | UC-1 End-to-End Import, Process, and Export Workflows | 9 | Capability 32 (32.6) | [test_uc_import_process_export_e2e.py](../../step_defs/e2e/test_uc_import_process_export_e2e.py) |
+| [uc_merge_notebooks_e2e.feature](uc_merge_notebooks_e2e.feature) | UC-3 End-to-End Merge Notebooks Workflows | 3 | Capability 32 (32.6) | [test_uc_merge_notebooks_e2e.py](../../step_defs/e2e/test_uc_merge_notebooks_e2e.py) |
+| [uc_settings_tools_e2e.feature](uc_settings_tools_e2e.feature) | Settings and Tools End-to-End Lifecycle and Desktop Launch | 6 | Capability 32 (32.6) | [test_uc_settings_tools_e2e.py](../../step_defs/e2e/test_uc_settings_tools_e2e.py), [test_uc_gui_playwright_e2e.py](../../../tests/e2e/gui/test_uc_gui_playwright_e2e.py) |
 
 ## Tier 2: Supporting Infrastructure, Performance, Cross-OS & Smoke Gates
 

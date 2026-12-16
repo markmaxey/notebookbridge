@@ -9,7 +9,7 @@ Welcome to the **[Flet](https://flet.dev)**-powered Universal GUI for **Notebook
 - [1. Standalone Downloads & Installation](#1-standalone-downloads--installation)
 - [2. WSL & Headless Web Fallback (--web)](#2-wsl--headless-web-fallback---web)
 - [3. First-Run Guided Walkthrough](#3-first-run-guided-walkthrough)
-- [4. Six Affinity Workspaces Overview](#4-six-affinity-workspaces-overview)
+- [4. Three Primary Use Cases & Settings Overview](#4-three-primary-use-cases--settings-overview)
 - [5. Next Steps & Detailed Documentation](#5-next-steps--detailed-documentation)
 
 ---
@@ -37,7 +37,7 @@ If you are running inside Windows Subsystem for Linux (WSL / WSL2), an SSH termi
 notebookbridge gui --web --no-browser --host 127.0.0.1 --port 8550
 ```
 
-Once running, open your preferred web browser to `http://127.0.0.1:8550` to interact with the full 6-workspace desktop interface.
+Once running, open your preferred web browser to `http://127.0.0.1:8550` to interact with the full desktop interface.
 
 ---
 
@@ -46,59 +46,55 @@ Once running, open your preferred web browser to `http://127.0.0.1:8550` to inte
 Follow this 5-minute visual walkthrough to complete your first ingestion cycle:
 
 ### Step 1: Launch the Universal GUI
-Launch the application by double-clicking your downloaded executable or executing:
+Launch the standalone desktop application (`flet-desktop`) by double-clicking your downloaded executable or executing:
 ```bash
 notebookbridge gui
 ```
 
-### Step 2: One-Time Google NotebookLM Authentication
-1. Navigate to the **Setup & Presets** workspace (first icon in the left navigation rail).
-2. Click **Authenticate NotebookLM** (or open **Preflight & Diagnostics** in **State, Settings & Diagnostics**).
-3. A managed **[Playwright](https://playwright.dev)** browser window opens. Log in to your Google Account once.
-4. Your authenticated session cookies are saved securely to your local user data profile for future automated, unattended runs.
+### Step 2: Minimal Global Setup & One-Time Auth (`Settings & Tools`)
+1. On initial launch without a saved `config.json`, **Settings & Tools -> Setup & Preferences** opens automatically.
+2. Enter your optional **Profile Name** (no email required upfront), review your workspace/downloads directories, and click **Complete Setup**.
+3. When exporting to **Google NotebookLM**, click **Authenticate NotebookLM** in **Diagnostics & Bug Report** (or run `notebookbridge auth`) to capture persistent browser cookies once via **[Playwright](https://playwright.dev)**.
 
-### Step 3: Select Your Input Sources
-1. Switch to the **Sources & Discovery** workspace.
-2. In the **Local & Cloud** or **Source Checklist** tabs:
-   - Click **Browse Scan Dir** to select a folder containing PDFs, slide decks, spreadsheets, or Markdown notes.
-   - Or paste web URLs into **Web Crawl & IMAP** for dynamic JavaScript extraction.
-   - Supported cloud adapters also allow pulling from **[Google Drive](https://drive.google.com)**, **[Microsoft OneDrive](https://www.microsoft.com/microsoft-365/onedrive/online-cloud-storage)**, and **[Dropbox](https://www.dropbox.com)**.
-   - Image text is automatically extracted using **[Tesseract](https://github.com/tesseract-ocr/tesseract)** with **[Pillow](https://python-pillow.org)** preprocessing.
+### Step 3: Select Your Input Sources (`UC-1: Import, Process & Export`)
+1. Select **Import, Process & Export** in the persistent left navigation rail.
+2. In **Step 1: Import**:
+   - Click **Files & Folders** and **Browse...** to select PDFs, slide decks, spreadsheets, or Markdown notes.
+   - Or choose **Web & Crawl**, **IMAP Email**, **Cloud Storage** (**[Google Drive](https://drive.google.com)**, **[Microsoft OneDrive](https://www.microsoft.com/microsoft-365/onedrive/online-cloud-storage)**, **[Dropbox](https://www.dropbox.com)**), **Bookmarks**, or **YouTube & Podcasts**.
+   - Image text is extracted using **[Tesseract](https://github.com/tesseract-ocr/tesseract)** with **[Pillow](https://python-pillow.org)** preprocessing, and uncaptioned media supports optional **[faster-whisper](https://github.com/SYSTRAN/faster-whisper)** transcription.
 
-### Step 4: Preview Cleaning & Compaction
-1. Switch to the **Process & Targets** workspace.
-2. Review the **Clean, Prune & Cluster** tab to observe automated boilerplate removal.
-3. In **Compact & Merge**, verify that large document sets are consolidated into word-budget bundles (e.g., 500,000 words per notebook).
-4. In **Targets & Webhooks**, select your destination:
+### Step 4: Preview Cleaning, Deduplication & Target Export
+1. In **Step 2: Process**, configure boilerplate stripping, pruning guardrails, and max-word bundling (e.g., 500,000 words per notebook).
+2. In **Step 3: Export**, select your destination(s):
+   - **Local Disk** (isolated under `notebooks/<notebook_slug>/`)
+   - **Obsidian** (export Markdown files with YAML front matter and `[[wikilinks]]`)
    - **Google NotebookLM** (direct browser automation upload)
    - **AnythingLLM** (workspace REST API delivery)
    - **LocalRAG** (local vector store ingest)
-   - **Obsidian** (export Markdown files with front matter and wikilinks)
 
-### Step 5: Start Ingestion & Monitor Progress
-1. Click **Start Ingestion Pipeline**.
-2. Switch to the **Monitor & Extract** workspace to observe live progress counters, active document stages, and checkpoint state.
-3. Completed sources and mutations are recorded idempotently in `state.json`.
+### Step 5: Execute & Monitor Progress
+1. Click **Run Import, Process & Export**.
+2. Observe live stage progress in the unified bottom status bar or open **Settings & Tools -> Activity Log & Metrics** (including **[FastAPI](https://fastapi.tiangolo.com)** `WebDashboard` telemetry).
+3. Completed sources and mutations are recorded idempotently in per-notebook `state.json`.
 
 ---
 
-## 4. Six Affinity Workspaces Overview
+## 4. Three Primary Use Cases & Settings Overview
 
-NotebookBridge organizes its features into 6 workspaces aligned with [`WorkspaceName`](../src/notebookbridge/gui/state.py):
+NotebookBridge organizes its desktop interface into 3 Primary Use Cases plus **Settings & Tools** aligned with [`UseCaseDestination`](../src/notebookbridge/gui/state.py):
 
-1. **Setup & Presets**: Guided setup wizard, Chrome/Firefox bookmark import, share-link preset decoding, credential vault, and interactive session auth.
-2. **Sources & Discovery**: Local document scanning (PDF, DOCX, PPTX, XLSX, HTML, images), cloud scrapers, dynamic web crawlers, IMAP email sync, OCR, and optional audio transcription using **[faster-whisper](https://github.com/SYSTRAN/faster-whisper)**.
-3. **Process & Targets**: HTML boilerplate stripping, content-loss-guarded pruning, semantic clustering, notebook compaction, and multi-target delivery.
-4. **Audio Studio**: Programmatic NotebookLM Audio Overview generation with host focus prompts, local MP3/WAV + transcript downloads, and citation lineage tracking.
-5. **Monitor & Extract**: Real-time progress monitoring, **[FastAPI](https://fastapi.tiangolo.com)** WebDashboard telemetry, session checkpoint recovery (`session_checkpoint.json`), system tray scheduling, and local Markdown extraction.
-6. **State, Settings & Diagnostics**: Atomic state inspection (`state.json`), PII-scrubbed config export/import, preflight health verification, contextual help modal, and 1-click bug reporting.
+1. **Import, Process & Export**: 3-step ingestion wizard supporting local files, web crawlers, IMAP email, cloud folders, bookmark checklists, YouTube/podcast media, boilerplate stripping, deduplication, and multi-target export.
+2. **Compact a Notebook**: Shrink oversized notebooks via dry-run word-count preview, unextractable source warnings, and confirmed in-place replacement (with automatic backup) or new-notebook creation.
+3. **Merge Notebooks**: Combine two or more existing notebooks with duplicate removal, collision guards, and optional target export.
+4. **Settings & Tools**: Minimal `config.json` Setup & Preferences (with non-destructive Delete & Recreate), Activity Log & Metrics (`WebDashboard` + System Tray), and Diagnostics & Bug Report (preflight health checks, PII-scrubbed ZIP archive, 1-click GitHub issue URL).
 
 ---
 
 ## 5. Next Steps & Detailed Documentation
 
+- **[USE_CASES_GUI.md](USE_CASES_GUI.md)**: Diagrammed walkthrough of every GUI use case and `Settings & Tools` view.
 - **[QUICKSTART_CLI.md](QUICKSTART_CLI.md)**: Developer quick start for terminal users, headless automation, and `uv`.
-- **[USER_GUIDE.md](USER_GUIDE.md)**: Comprehensive reference manual covering all workspaces, settings, and workflows.
+- **[USER_GUIDE.md](USER_GUIDE.md)**: Comprehensive reference manual covering all workflows, settings, and integrations.
 - **[ACCEPTANCE_TESTING.md](ACCEPTANCE_TESTING.md)**: Offline and live smoke verification procedures.
 - **[../README.md](../README.md)**: Project overview, architectural diagrams, and repository navigation.
 - **[../CHANGELOG.md](../CHANGELOG.md)**: Release notes and version history.

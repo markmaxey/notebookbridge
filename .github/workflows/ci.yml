@@ -88,11 +88,15 @@ jobs:
         run: |
           ./dist/notebookbridge --help
           ./dist/notebookbridge gui --smoke-check
+          xvfb-run -a ./dist/notebookbridge gui --desktop-smoke-timeout 2.0
+          ./dist/notebookbridge gui --web --smoke-check
       - name: Execute Startup Smoke Probe (Windows)
         if: runner.os == 'Windows'
         run: |
           ./dist/notebookbridge.exe --help
           ./dist/notebookbridge.exe gui --smoke-check
+          ./dist/notebookbridge.exe gui --desktop-smoke-timeout 2.0
+          ./dist/notebookbridge.exe gui --web --smoke-check
 
   macos-ci:
     name: On-Demand macOS Quality Gates & Package Smoke

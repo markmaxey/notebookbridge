@@ -9,6 +9,7 @@ Core domain models, state aggregates, consolidation, validation, crawl policy, C
 | [__init__.py](__init__.py) | Package marker |
 | [test_atomic_state_store.py](test_atomic_state_store.py) | [atomic_state_store.feature](../../features/core_domain/atomic_state_store.feature) |
 | [test_cli_dispatcher.py](test_cli_dispatcher.py) | [cli_dispatcher.feature](../../features/core_domain/cli_dispatcher.feature) |
+| [test_cli_use_case_parity.py](test_cli_use_case_parity.py) | [cli_use_case_parity.feature](../../features/core_domain/cli_use_case_parity.feature) |
 | [test_consolidation.py](test_consolidation.py) | [consolidation.feature](../../features/core_domain/consolidation.feature) |
 | [test_domain_models.py](test_domain_models.py) | [domain_models.feature](../../features/core_domain/domain_models.feature) |
 | [test_domain_state.py](test_domain_state.py) | [domain_state.feature](../../features/core_domain/domain_state.feature) |

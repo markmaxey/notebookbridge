@@ -150,6 +150,8 @@ class TrayScheduler:
             ):
                 try:
                     with self._lock:
+                        if self._pause_event.is_set() or self._stop_event.is_set():
+                            continue
                         self._is_syncing = True
                         self._last_error = None
                     self.sync_callback()

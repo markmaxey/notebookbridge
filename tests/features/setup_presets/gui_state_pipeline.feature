@@ -1,9 +1,10 @@
-Feature: 25.1a Shared GUI State, Error Translation, PipelineCoordinator, and 6-Workspace Builders
+Feature: 25.1a Shared GUI State, Error Translation, PipelineCoordinator, and Active View Builders
 
-  Scenario: WorkspaceName taxonomy and VIEW_ALIASES resolve all 6 canonical workspaces and legacy aliases
-    Given the GUI state module constants WorkspaceName and VIEW_ALIASES
-    When inspecting all 6 WorkspaceName values and legacy Capability 24 view aliases
-    Then WorkspaceName should expose all 6 canonical ADR 0014 workspace titles
+  Scenario: WorkspaceName taxonomy, UseCaseDestination, and VIEW_ALIASES resolve destinations and legacy aliases
+    Given the GUI state module constants WorkspaceName, UseCaseDestination, and VIEW_ALIASES
+    When inspecting UseCaseDestination, WorkspaceName, and NotebookWorkspaceSession
+    Then UseCaseDestination should expose all 4 use-case destinations
+    And NotebookWorkspaceSession should isolate per-notebook workspace state
     And VIEW_ALIASES should route every legacy Capability 24 title to its canonical workspace and subtab index
 
   Scenario: GuiWorkspaceState synchronizes state_dir from state.json and deduplicates merged candidates
@@ -31,10 +32,10 @@ Feature: 25.1a Shared GUI State, Error Translation, PipelineCoordinator, and 6-W
     Then run_ingestion should persist state.json, export bundles, emit 100 percent progress events, and purge the session checkpoint
     And the in-process WebDashboard should respond HTTP 200 on "/health" and shut down cleanly
 
-  Scenario: All 6 workspace builders mount on a real Flet 1.1.4 Session without placeholder stubs
+  Scenario: Active workspace and use-case view builders mount on a real Flet Session without placeholder stubs
     Given a lightweight app host backed by GuiWorkspaceState and PipelineCoordinator mounted on a real Flet Session
-    When building and mounting all 6 workspace builders onto the Flet Page
-    Then every workspace control tree should mount cleanly via get_page_patch with Flet 1.1.4 Tabs and zero "View:" stubs
+    When building and mounting active workspace and use-case builders onto the Flet Page
+    Then every mounted control tree should mount cleanly via get_page_patch with interactive controls and zero "View:" stubs
     And MonitorExtractWorkspace should expose ProgressBar, stage label, runtime mode, endpoint, Execute Ingestion Job, and Launch WebDashboard
 
   Scenario: MonitorExtractWorkspace preserves live endpoint and runtime mode across sequential callbacks
@@ -44,12 +45,12 @@ Feature: 25.1a Shared GUI State, Error Translation, PipelineCoordinator, and 6-W
     When the user rebuilds MonitorExtractWorkspace, switches Runtime Mode first, and then updates Remote Server Endpoint
     Then the app should preserve both the switched runtime mode and updated endpoint URL
 
-  Scenario: SourcesDiscoveryWorkspace async scan updates UI thread and falls back cleanly on minimal host
+  Scenario: SourcesDiscoveryWorkspace and ImportExportView async scan updates UI thread and falls back cleanly on minimal host
     Given a minimal host without source loader and a live NotebookBridgeUniversalApp on a session loop
-    When clicking "Scan Local Path" on both hosts
+    When clicking "Scan Local Path" and running async candidate scan on both hosts
     Then the minimal host should show a not available message and the live app should scan on the worker and update UI on the loop thread
 
-  Scenario: MonitorExtractWorkspace executes fallback coordinator ingestion and live async loop ingestion
+  Scenario: MonitorExtractWorkspace and UniversalApp execute fallback coordinator ingestion and live async loop ingestion
     Given a fallback host without async ingestion and a live NotebookBridgeUniversalApp on a session loop
-    When clicking "Execute Ingestion Job" on both hosts
+    When clicking "Execute Ingestion Job" and running async ingestion on both hosts
     Then both hosts should transition to 100 percent progress and "Ingestion complete" status

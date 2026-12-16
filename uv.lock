@@ -845,6 +845,19 @@ wheels = [
 ]
 
 [[package]]
+name = "flet-desktop"
+version = "1.1.4"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "flet" },
+    { name = "rich" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/58/58/9529faf2728f598f96f6da59897e54cca0f2d988b920caef0cf1d6396dcf/flet_desktop-1.1.4.tar.gz", hash = "sha256:913238e1c726b7bf956f4477c8ac4f9da8f2226232811c600a8f5bb76bbb9b1f", size = 22087, upload-time = "2026-11-26T20:42:50.396Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/85/9c/6a99e84fe15654f3a5f2e653c7b833a17170237789cf671d17330bc18c6a/flet_desktop-1.1.4-py3-none-any.whl", hash = "sha256:d02c45966e5e53a93991f0f3377098fd3454727d28d96fb30dc01e3edaebb59a", size = 19946, upload-time = "2026-11-26T20:42:49.667Z" },
+]
+
+[[package]]
 name = "flet-web"
 version = "1.1.4"
 source = { registry = "https://pypi.org/simple" }
@@ -1626,6 +1639,7 @@ dependencies = [
     { name = "cryptography" },
     { name = "fastapi" },
     { name = "flet" },
+    { name = "flet-desktop" },
     { name = "flet-web" },
     { name = "httpx" },
     { name = "openpyxl" },
@@ -1688,6 +1702,7 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.166.0" },
     { name = "faster-whisper", marker = "extra == 'stt'", specifier = ">=1.1.0" },
     { name = "flet", specifier = ">=1.1.4" },
+    { name = "flet-desktop", specifier = ">=1.1.4" },
     { name = "flet-web", specifier = ">=1.1.4" },
     { name = "httpx", specifier = ">=0.29.0" },
     { name = "openpyxl", specifier = ">=3.1.5" },

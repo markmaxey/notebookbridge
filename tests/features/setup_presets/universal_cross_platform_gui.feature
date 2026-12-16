@@ -3,19 +3,19 @@ Feature: 24.1 Flet Universal Cross-Platform App & Adaptive Navigation Shell
   Scenario: Launching universal GUI renders adaptive navigation layout based on screen form factor
     Given a NotebookBridgeUniversalApp instance initialized for form factor "DESKTOP"
     Then the navigation shell style should be "SIDE_DRAWER"
-    And the available views should include "Setup & Presets", "Sources & Discovery", "Process & Targets", "Audio Studio", "Monitor & Extract", and "State, Settings & Diagnostics"
+    And the available views should include "Import, Process & Export", "Compact a Notebook", and "Merge Notebooks"
 
-  Scenario: Navigating between canonical 6-workspace views on mobile form factor
+  Scenario: Navigating between canonical views on mobile form factor
     Given a NotebookBridgeUniversalApp instance initialized for form factor "MOBILE"
-    When the user navigates to "State, Settings & Diagnostics"
+    When the user navigates to "Compact a Notebook"
     Then the navigation shell style should be "BOTTOM_NAV_BAR"
-    And the active view title should be "State, Settings & Diagnostics"
+    And the active view title should be "Compact a Notebook"
 
-  Scenario: Legacy Capability 24 view names route via VIEW_ALIASES to canonical workspace and subtab
+  Scenario: Legacy Capability 24 view names route via VIEW_ALIASES to canonical destination
     Given a NotebookBridgeUniversalApp instance initialized for form factor "DESKTOP"
     When the user navigates to "Settings & Overrides"
-    Then the active view title should be "State, Settings & Diagnostics"
-    And the active subtab index for "State, Settings & Diagnostics" should be 1
+    Then the active view title should be "Settings & Tools"
+    And the active section should be "setup"
 
   Scenario: Invalid form factor raises ValueError
     Given an unsupported form factor "TABLET"
@@ -27,15 +27,15 @@ Feature: 24.1 Flet Universal Cross-Platform App & Adaptive Navigation Shell
     When navigating to an unknown view name "NonExistentView"
     Then ValueError should be raised for unknown view name "NonExistentView"
 
-  Scenario: All legacy view aliases route cleanly to canonical workspaces and subtabs
+  Scenario: All legacy view aliases route cleanly to canonical UseCaseDestination
     Given a NotebookBridgeUniversalApp instance initialized for form factor "DESKTOP"
     When iterating through every entry in VIEW_ALIASES
-    Then every legacy view name should route to its canonical workspace and subtab index
+    Then every legacy view name should route to its canonical UseCaseDestination
 
-  Scenario: Desktop Flet UI layout builds drawer, appbar, tabs, and shutdown callbacks
+  Scenario: Desktop Flet UI layout builds NavigationRail, Settings & Tools menu, and shutdown callbacks
     Given a DESKTOP NotebookBridgeUniversalApp mounted on a real Flet Session
-    When exercising desktop drawer navigation callbacks and page disconnect cleanup
-    Then the drawer, appbar, Tabs controls, and dashboard shutdown should behave accurately
+    When exercising desktop rail navigation callbacks and page disconnect cleanup
+    Then the NavigationRail, Settings & Tools menu, and dashboard shutdown should behave accurately
 
   Scenario: Mobile Flet UI layout builds navigation bar and routing callbacks
     Given a MOBILE NotebookBridgeUniversalApp mounted on a real Flet Session
@@ -47,10 +47,10 @@ Feature: 24.1 Flet Universal Cross-Platform App & Adaptive Navigation Shell
     When clicking Preview Source Content and then clicking the dialog Close action
     Then AlertDialog should open with the source title and dismiss cleanly via pop_dialog
 
-  Scenario: Desktop AppBar menu button opens drawer on a real Flet session loop
-    Given a DESKTOP NotebookBridgeUniversalApp attached to an active Session event loop
-    When clicking the AppBar Open Navigation menu button
-    Then an async task future should execute and dispatch messages to the Flet connection
+  Scenario: Active view transitions update mounted layout and preserve state
+    Given a DESKTOP NotebookBridgeUniversalApp mounted on a real Flet Session
+    When navigating across use case views and Settings & Tools sections
+    Then active view transitions should update layout containers and active view titles accurately
 
   Scenario: run_universal_app dispatches desktop, browser, and web app views accurately
     Given a patched flet.app.run dispatcher and FLET_FORCE_WEB_SERVER environment control

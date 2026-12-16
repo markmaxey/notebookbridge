@@ -18,7 +18,7 @@ The package follows the `src/` layout pattern ([src/notebookbridge/](../../src/n
 ```mermaid
 flowchart TD
     subgraph CLI ["Entrypoint Application Layer"]
-        CLI_PY["notebookbridge.cli<br/>(9 Subcommands + Planned setup, recommend, merge, backup)"]
+        CLI_PY["notebookbridge.cli<br/>(13 Subcommands)"]
     end
 
     subgraph Services ["Core Services Layer (services/)"]
@@ -45,15 +45,15 @@ flowchart TD
     end
 
     subgraph GUI ["Universal Cross-Platform GUI Layer (gui/)"]
-        UAPP["gui.universal_app (FLET_APP Default Planned + Error/Status Bar)"]
-        GCFG["gui.config (Planned: AppConfigStore config.json)"]
-        GVIEWS["gui.views (Planned: UC-1..UC-3 + Settings and Tools)"]
-        GSTATE["gui.state (GuiWorkspaceState, Planned UseCaseDestination + NotebookWorkspaceSession)"]
+        UAPP["gui.universal_app (FLET_APP Default + Error/Status Bar)"]
+        GCFG["gui.config (AppConfigStore config.json)"]
+        GVIEWS["gui.views (UC-1..UC-3 + Settings and Tools)"]
+        GSTATE["gui.state (GuiWorkspaceState, UseCaseDestination + NotebookWorkspaceSession)"]
         TARGETS["gui.targets (ObsidianTargetProvider, build_target_provider)"]
         PCOORD["gui.pipeline (PipelineCoordinator + REMOTE_SERVER)"]
-        WORKSPACES["gui.workspaces (Legacy 6 Builders; AudioStudio retiring in Cap 32 Planned)"]
+        WORKSPACES["gui.workspaces (AudioStudio retired in Cap 32)"]
         WEBDASH["gui.web_dashboard (POST /api/v1/jobs/ingest)"]
-        HELP_LINKER["gui.help_linker (Multi-Doc Help Linker Planned)"]
+        HELP_LINKER["gui.help_linker (Multi-Doc Help Linker)"]
     end
 
     subgraph PackagingPresets ["Packaging & Presets (packaging/ & presets/)"]
@@ -137,7 +137,7 @@ flowchart LR
 Dependencies are managed exclusively via `uv` (`uv add`, `uv sync --all-groups`, [uv.lock](../../uv.lock)):
 
 - **`[build-system]`:** `uv_build`
-- **`[project].dependencies`:** `beautifulsoup4`, `cryptography`, `fastapi`, `flet`, `flet-desktop` *(Cap 32.1 `[Planned]`)*, `flet-web`, `httpx`, `openpyxl`, `pdfplumber`, `pillow`, `playwright`, `pyinstaller`, `pysocks`, `pytesseract`, `python-docx`, `python-pptx`, `pyyaml`, `tenacity`, `trafilatura`, `uvicorn`, `websockets`
+- **`[project].dependencies`:** `beautifulsoup4`, `cryptography`, `fastapi`, `flet`, `flet-desktop` *(Cap 32.1)*, `flet-web`, `httpx`, `openpyxl`, `pdfplumber`, `pillow`, `playwright`, `pyinstaller`, `pysocks`, `pytesseract`, `python-docx`, `python-pptx`, `pyyaml`, `tenacity`, `trafilatura`, `uvicorn`, `websockets`
 - **`[project.optional-dependencies]`:** `stt = ["faster-whisper>=1.1.0"]` (lazy-imported via `importlib.import_module("faster_whisper")`)
 - **`[dependency-groups]`:** `dev` (`lint` + `test` + `audit`), `lint` (`ruff`, `ty`), `test` (`httpx2`, `pytest`, `pytest-bdd`, `pytest-cov`), `audit` (`bandit`, `pip-audit`)
 
@@ -157,6 +157,6 @@ To monitor codebase size independently of whitespace, comments, docstrings, and 
 
 | Scope | Path | Logical Lines of Code (LLOC) | Notes |
 | :--- | :--- | :---: | :--- |
-| **Production Source** | [src/notebookbridge/](../../src/notebookbridge/) | 13,997 | Excludes blank lines, comments, formatting, and docstrings |
-| **Test Suites** | [tests/](../../tests/) | 18,843 | BDD step definitions, fixtures, and E2E suites |
+| **Production Source** | [src/notebookbridge/](../../src/notebookbridge/) | 17,091 | Excludes blank lines, comments, formatting, and docstrings |
+| **Test Suites** | [tests/](../../tests/) | 21,619 | BDD step definitions, fixtures, and E2E suites |
 | **Automation Scripts** | [scripts/](../../scripts/) | 924 | Build, docs integrity, and CI helper utilities |

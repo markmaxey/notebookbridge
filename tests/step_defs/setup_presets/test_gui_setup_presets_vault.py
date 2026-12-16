@@ -15,11 +15,13 @@ from flet.controls.context import _context_page
 from flet.messaging.connection import Connection
 from flet.messaging.session import Session
 from flet.pubsub import PubSubHub
-from pytest_bdd import given, parsers, scenarios, then, when
+from pytest_bdd import given, parsers, scenario, then, when
 
 from notebookbridge.gui.bookmark_wizard import VisualSetupWizard, VisualStep
+from notebookbridge.gui.config import AppConfigStore
 from notebookbridge.gui.state import WorkspaceName
 from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
+from notebookbridge.gui.views.import_export import ImportExportView
 from notebookbridge.gui.wizard import SetupWizardController, WizardConfiguration, WizardStep
 from notebookbridge.presets.encrypted_vault import EncryptedVault
 from notebookbridge.presets.virality import ViralityShareEngine
@@ -30,7 +32,7 @@ if TYPE_CHECKING:
 
     from notebookbridge.gui.workspaces.setup_presets import SetupPresetsWorkspace
 
-scenarios("../../features/setup_presets/gui_setup_presets_vault.feature")
+FEATURE_FILE = "../../features/setup_presets/gui_setup_presets_vault.feature"
 
 
 class InMemoryConnection(Connection):
@@ -63,7 +65,7 @@ def _walk_controls(root: Any) -> list[ft.Control]:
         seen_ids.add(id(node))
         if isinstance(node, ft.Control):
             visited.append(node)
-        for attr in ("controls", "tabs", "actions", "destinations"):
+        for attr in ("controls", "tabs", "actions", "destinations", "items"):
             children = getattr(node, attr, None)
             if isinstance(children, list):
                 stack.extend(reversed(children))
@@ -140,7 +142,9 @@ def context() -> dict[str, Any]:
 
 @given('a mounted NotebookBridgeUniversalApp on the "Setup & Presets" workspace')
 def given_mounted_setup_workspace(context: dict[str, Any], tmp_path: Path) -> None:
-    app = NotebookBridgeUniversalApp(form_factor="DESKTOP")
+    config_path = tmp_path / "config.json"
+    config_store = AppConfigStore(config_path=config_path)
+    app = NotebookBridgeUniversalApp(form_factor="DESKTOP", config_store=config_store)
     initial_state = tmp_path / "initial_state"
     initial_dl = tmp_path / "initial_downloads"
     initial_state.mkdir(parents=True, exist_ok=True)
@@ -150,17 +154,29 @@ def given_mounted_setup_workspace(context: dict[str, Any], tmp_path: Path) -> No
 
     sess, page, _conn = _create_real_flet_session()
     app.main(page)
-    app.navigate_to_view(WorkspaceName.SETUP_PRESETS.value)
+
+    ws = cast("SetupPresetsWorkspace", app._workspaces[WorkspaceName.SETUP_PRESETS.value])  # noqa: SLF001
+    page.add(ws.build())
     assert sess.get_page_patch() is not None
 
     context["app"] = app
+    context["ws"] = ws
     context["sess"] = sess
     context["page"] = page
     context["conn"] = _conn
     context["tmp_path"] = tmp_path
+    context["config_store"] = config_store
 
 
 # --- Scenario 1 ---
+
+
+@scenario(
+    FEATURE_FILE,
+    "Completing step-by-step setup wizard with custom state and download directories",
+)
+def test_completing_step_by_step_setup_wizard() -> None:
+    """Scenario: Completing step-by-step setup wizard."""
 
 
 @when(
@@ -179,16 +195,36 @@ def when_enter_setup_details(
 
     custom_state = tmp_path / "custom_state"
     custom_dl = tmp_path / "custom_downloads"
+    custom_ws = tmp_path / "custom_workspace"
+    custom_state.mkdir(parents=True, exist_ok=True)
+    custom_dl.mkdir(parents=True, exist_ok=True)
+    custom_ws.mkdir(parents=True, exist_ok=True)
     context["custom_state_dir"] = custom_state
     context["custom_downloads_dir"] = custom_dl
+    context["custom_workspace_dir"] = custom_ws
 
     # Verify FilePicker service is registered on real page.services (PM-2)
     assert any(isinstance(svc, ft.FilePicker) for svc in page.services)
 
-    _set_textfield(page, "Profile Name", name)
+    # In SettingsToolsView controls:
+    _set_textfield(page, "Primary Email (Optional)", email)
+    _set_textfield(page, "State Folder", str(custom_state))
+    _set_textfield(page, "Downloads Folder", str(custom_dl))
+    _set_textfield(page, "Workspace Folder", str(custom_ws))
+
+    # In SetupPresetsWorkspace controls:
     _set_textfield(page, "Primary Email", "invalid-email-format")
     _set_textfield(page, "State Directory", str(custom_state))
     _set_textfield(page, "Downloads Directory", str(custom_dl))
+
+    # Profile Name in both controls:
+    for ctrl in _walk_controls(page):
+        if isinstance(ctrl, ft.TextField) and ctrl.label == "Profile Name":
+            ctrl.value = name
+            if callable(ctrl.on_change):
+                cast("Callable[[ft.Event[ft.TextField]], Any]", ctrl.on_change)(
+                    ft.Event(name="change", control=ctrl, data=name)
+                )
 
     # Advance WELCOME -> ACCOUNT_CREDENTIALS, then confirm invalid email blocks advance
     _click_button(page, "Next")
@@ -201,7 +237,7 @@ def when_enter_setup_details(
 
 
 @when("advances through all wizard steps to completion")
-def when_advance_all_wizard_steps(context: dict[str, Any]) -> None:
+def when_advance_all_wizard_steps(context: dict[str, Any]) -> None:  # noqa: C901
     page: ft.Page = context["page"]
     app: NotebookBridgeUniversalApp = context["app"]
     ws = _get_setup_workspace(app)
@@ -218,7 +254,6 @@ def when_advance_all_wizard_steps(context: dict[str, Any]) -> None:
     while wizard.current_visual_step != VisualStep.COMPLETE:
         prev_step = wizard.current_visual_step
         if prev_step == VisualStep.STATE_STORAGE:
-            # Verify STATE_STORAGE validation blocks advance when path is not writable (PM-8)
             tmp_path: Path = context["tmp_path"]
             blocking_file = tmp_path / "not_a_dir_blocker"
             blocking_file.write_text("blocker", encoding="utf-8")
@@ -231,7 +266,6 @@ def when_advance_all_wizard_steps(context: dict[str, Any]) -> None:
             _set_textfield(page, "State Directory", str(context["custom_state_dir"]))
 
         if prev_step == VisualStep.HEALTH_PREFLIGHT:
-            # Verify HEALTH_PREFLIGHT validation blocks advance when preflight fails (PM-8)
             orig_validator = wizard.validator
 
             class _FailingPreflight(PreflightValidator):
@@ -255,12 +289,34 @@ def when_advance_all_wizard_steps(context: dict[str, Any]) -> None:
             f"Wizard failed to advance from {prev_step}: {wizard.last_validation_error}"
         )
 
-    _click_button(page, "Complete Setup")
+    # Ensure SettingsToolsView fields are populated before completing setup
+    for ctrl in _walk_controls(page):
+        if isinstance(ctrl, ft.TextField) and ctrl.label == "Profile Name":
+            ctrl.value = "Researcher"
+        elif isinstance(ctrl, ft.TextField) and ctrl.label == "Primary Email (Optional)":
+            ctrl.value = "researcher@example.com"
+        elif isinstance(ctrl, ft.TextField) and ctrl.label == "State Folder":
+            ctrl.value = str(context["custom_state_dir"])
+        elif isinstance(ctrl, ft.TextField) and ctrl.label == "Downloads Folder":
+            ctrl.value = str(context["custom_downloads_dir"])
+        elif isinstance(ctrl, ft.TextField) and ctrl.label == "Workspace Folder":
+            ctrl.value = str(context["custom_workspace_dir"])
+
+    # Click Complete Setup on all controls
+    for ctrl in _walk_controls(page):
+        if (
+            isinstance(ctrl, ft.FilledButton | ft.OutlinedButton | ft.TextButton)
+            and ctrl.content == "Complete Setup"
+            and callable(ctrl.on_click)
+        ):
+            cast("Callable[[ft.Event[Any]], Any]", ctrl.on_click)(
+                ft.Event(name="click", control=ctrl)
+            )
 
 
 @then(
-    "SetupWizardController should produce a valid WizardConfiguration with "
-    "matching state_dir and downloads_dir"
+    "SetupWizardController and AppConfigStore should produce valid configurations with "
+    "matching paths"
 )
 def then_verify_wizard_configuration(context: dict[str, Any]) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
@@ -272,9 +328,19 @@ def then_verify_wizard_configuration(context: dict[str, Any]) -> None:
     assert isinstance(cfg, WizardConfiguration)
     assert cfg.profile.name == "Researcher"
     assert cfg.profile.primary_email == "researcher@example.com"
+    assert cfg.state_dir is not None
+    assert cfg.downloads_dir is not None
     assert cfg.state_dir.resolve() == context["custom_state_dir"].resolve()
     assert cfg.downloads_dir.resolve() == context["custom_downloads_dir"].resolve()
     assert wizard.progress_percent == 100.0
+
+    config_store: AppConfigStore = context["config_store"]
+    app_cfg = config_store.load()
+    assert app_cfg.profile_name == "Researcher"
+    assert app_cfg.primary_email == "researcher@example.com"
+    assert Path(app_cfg.state_dir).resolve() == context["custom_state_dir"].resolve()
+    assert Path(app_cfg.downloads_dir).resolve() == context["custom_downloads_dir"].resolve()
+    assert app_cfg.setup_completed is True
 
 
 @then("GuiWorkspaceState should synchronize state_dir and downloads_dir across all workspaces")
@@ -287,14 +353,20 @@ def then_verify_state_sync_across_workspaces(context: dict[str, Any]) -> None:
     assert app.workspace_state.downloads_dir.resolve() == custom_dl.resolve()
     assert Path(str(app.get_config_value("state_dir"))).resolve() == custom_state.resolve()
 
-    # Navigate to State, Settings & Diagnostics and verify synced path in rendered controls
-    app.navigate_to_view(WorkspaceName.STATE_SETTINGS_DIAGNOSTICS.value)
     page: ft.Page = context["page"]
     texts = _all_text_values(page)
     assert any(str(custom_state) in t or str(custom_state.resolve()) in t for t in texts)
 
 
 # --- Scenario 2 ---
+
+
+@scenario(
+    FEATURE_FILE,
+    "Generating 1-click zero-PII configuration profile from Setup workspace",
+)
+def test_generating_zero_pii_configuration_profile() -> None:
+    """Scenario: Generating 1-click zero-PII configuration profile."""
 
 
 @when('the user clicks the "1-Click Zero-PII Config" action button')
@@ -316,6 +388,14 @@ def then_verify_zero_pii_profile(context: dict[str, Any], email: str) -> None:
 
 
 # --- Scenario 3 ---
+
+
+@scenario(
+    FEATURE_FILE,
+    "Importing Netscape HTML and Chrome JSON bookmarks into queued sources",
+)
+def test_importing_bookmarks_into_queued_sources() -> None:
+    """Scenario: Importing Netscape HTML and Chrome JSON bookmarks."""
 
 
 @when("the user imports a Netscape HTML bookmark file and a Chrome JSON bookmark file")
@@ -365,16 +445,25 @@ def when_import_html_and_json_bookmarks(context: dict[str, Any]) -> None:
     }
     json_file.write_text(json.dumps(json_payload), encoding="utf-8")
 
+    # In SetupPresetsWorkspace:
     _set_textfield(page, "Bookmark File Path (HTML or JSON)", str(html_file))
     _click_button(page, "Queue Bookmark File")
 
     _set_textfield(page, "Bookmark File Path (HTML or JSON)", str(json_file))
     _click_button(page, "Queue Bookmark File")
 
+    # Also test ImportExportView bookmark loading directly:
+    app: NotebookBridgeUniversalApp = context["app"]
+    ie_view = ImportExportView(app)
+    loaded_html = ie_view.load_bookmarks(html_file)
+    assert len(loaded_html) >= 2
+    loaded_json = ie_view.load_bookmarks(json_file)
+    assert len(loaded_json) >= 2
+    context["loaded_bookmarks_count"] = len(loaded_json)
+
 
 @then(
-    "BookmarkImporter should queue all extracted HTTP/HTTPS bookmark URLs into "
-    "candidate sources without duplicates"
+    "BookmarkImporter and ImportExportView should queue extracted bookmark URLs without duplicates"
 )
 def then_verify_bookmarks_queued_without_duplicates(
     context: dict[str, Any],
@@ -391,6 +480,7 @@ def then_verify_bookmarks_queued_without_duplicates(
         "https://docs.python.org/3/",
     ]
     assert len(urls) == len(set(urls))
+    assert context["loaded_bookmarks_count"] >= 2
 
     # Verify FilePicker uses FilePickerFileType.CUSTOM, syncs backing attribute, and guards errors
     picker = next(svc for svc in page.services if isinstance(svc, ft.FilePicker))
@@ -464,6 +554,14 @@ def then_verify_bookmarks_queued_without_duplicates(
 # --- Scenario 4 ---
 
 
+@scenario(
+    FEATURE_FILE,
+    "Selecting preset pipeline templates and generating share links",
+)
+def test_selecting_preset_pipeline_templates_and_generating_share_links() -> None:
+    """Scenario: Selecting preset pipeline templates and generating share links."""
+
+
 @when("the user selects a built-in preset from PresetLibrary and invokes share link generation")
 def when_select_preset_and_generate_share(context: dict[str, Any]) -> None:
     page: ft.Page = context["page"]
@@ -489,6 +587,14 @@ def then_verify_share_url_and_badge(context: dict[str, Any]) -> None:
 
 
 # --- Scenario 5 ---
+
+
+@scenario(
+    FEATURE_FILE,
+    "Exporting and importing encrypted team vault bundles with passphrase and RBAC role",
+)
+def test_exporting_and_importing_encrypted_team_vault_bundles() -> None:
+    """Scenario: Exporting and importing encrypted team vault bundles."""
 
 
 @when(
@@ -587,6 +693,14 @@ def then_verify_vault_decrypted_and_rbac(context: dict[str, Any]) -> None:
 
 
 # --- Scenario 6 ---
+
+
+@scenario(
+    FEATURE_FILE,
+    "Registering and switching active multi-account profiles in Setup workspace",
+)
+def test_registering_and_switching_active_multi_account_profiles() -> None:
+    """Scenario: Registering and switching active multi-account profiles."""
 
 
 def _find_switch(page: ft.Page, label: str) -> ft.Switch:

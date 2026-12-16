@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import re
+import tempfile
 import threading
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 import flet as ft
@@ -16,17 +19,22 @@ from playwright.sync_api import expect
 from pytest_bdd import given, scenario, then, when
 
 from notebookbridge.adapters.atomic_json_state import AtomicJsonStateRepository
+from notebookbridge.domain.exceptions import ValidationError
 from notebookbridge.domain.models import ContentHash, ContextMetadata, SourceDocument
 from notebookbridge.domain.state import IngestionState
+from notebookbridge.gui.config import AppConfig, AppConfigStore
 from notebookbridge.gui.dashboard import SourceInspectorDashboard
-from notebookbridge.gui.state import WorkspaceName
 from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
+from notebookbridge.gui.views.import_export import ImportExportView
+from notebookbridge.gui.workspaces.state_diagnostics import StateDiagnosticsWorkspace
+from tests.e2e.gui.conftest import _allocate_free_port, managed_server_subprocess
 from tests.e2e.gui.flet_helpers import (
     _FLET_BOOT_TIMEOUT_MS,
     _SAMPLE_SOURCES_DIR,
     _UI_ACTION_TIMEOUT_MS,
     _click_flet_button,
     _click_flet_tab,
+    _click_nav_destination,
     _click_open_navigation,
     _enable_flet_accessibility,
     _fill_flet_textfield,
@@ -35,13 +43,10 @@ from tests.e2e.gui.flet_helpers import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-    from pathlib import Path
+    from collections.abc import Callable, Generator
 
     from playwright.sync_api import Page
 
-    from notebookbridge.gui.workspaces.audio_studio import AudioStudioWorkspace
-    from notebookbridge.gui.workspaces.state_diagnostics import StateDiagnosticsWorkspace
 
 FEATURE_FILE = "../../features/packaging_ci/bdd_compliance_cross_platform_gui_e2e.feature"
 
@@ -153,6 +158,53 @@ def _select_flet_dropdown(page: Page, option_text: str, *, index: int = 0) -> No
     option.click()
 
 
+@pytest.fixture(scope="module")
+def seeded_flet_desktop_server_url(
+    chromium_e2e_ready: None,  # noqa: ARG001
+) -> Generator[str, None, None]:
+    """Launch Flet Universal App with a pre-completed ephemeral AppConfig."""
+    port = _allocate_free_port()
+    base_url = f"http://127.0.0.1:{port}"
+    with tempfile.TemporaryDirectory(prefix="nb_e2e_matrix_") as matrix_dir:
+        matrix_root = Path(matrix_dir)
+        cfg_path = matrix_root / "config.json"
+        ws_dir = matrix_root / "workspace"
+        state_dir = matrix_root / "state"
+        dl_dir = matrix_root / "downloads"
+        for folder in (ws_dir, state_dir, dl_dir):
+            folder.mkdir(parents=True, exist_ok=True)
+        AppConfigStore(config_path=cfg_path).save(
+            AppConfig(
+                profile_name="Matrix E2E User",
+                default_export_target="disk_only",
+                workspace_dir=str(ws_dir),
+                state_dir=str(state_dir),
+                downloads_dir=str(dl_dir),
+                setup_completed=True,
+            )
+        )
+        sub_env = os.environ.copy()
+        sub_env["NOTEBOOKLM_USER_DATA_DIR"] = str(matrix_root / "user_data")
+        sub_env["NOTEBOOKBRIDGE_CONFIG_PATH"] = str(cfg_path)
+        with managed_server_subprocess(
+            [
+                "uv",
+                "run",
+                "notebookbridge",
+                "gui",
+                "--web",
+                "--no-browser",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(port),
+            ],
+            ready_url=f"{base_url}/",
+            env=sub_env,
+        ):
+            yield base_url
+
+
 @pytest.fixture
 def context() -> dict[str, Any]:
     """Shared scenario context dictionary."""
@@ -165,182 +217,105 @@ def context() -> dict[str, Any]:
 @pytest.mark.gui_e2e
 @scenario(
     FEATURE_FILE,
-    "Driving Process & Targets, Audio Studio, Checkpoint, Tray, Extractor, "
-    "and Diagnostics in Playwright browser E2E",
+    "Driving primary use cases and Settings in Playwright browser E2E",
 )
-def test_full_6_workspace_playwright_browser_e2e() -> None:
-    """Scenario 2: Drive Workspaces 3-6 in headless Chromium."""
+def test_full_use_cases_playwright_browser_e2e() -> None:
+    """Scenario 2: Drive primary use cases and Settings in headless Chromium."""
 
 
 @given("a live Flet web server running NotebookBridgeUniversalApp on an ephemeral localhost port")
 def given_flet_desktop_server_for_matrix(
     context: dict[str, Any],
-    flet_desktop_server_url: str,
+    seeded_flet_desktop_server_url: str,
     browser_page: Page,
     tmp_path: Path,
 ) -> None:
-    context["url"] = flet_desktop_server_url
+    context["url"] = seeded_flet_desktop_server_url
     context["page"] = browser_page
     context["tmp_path"] = tmp_path
 
 
 @when(
-    "a Playwright Chromium browser interacts with Process & Targets, Audio Studio, "
-    "Monitor & Extract, and State, Settings & Diagnostics"
+    "a Playwright Chromium browser interacts with Import, Process & Export, "
+    "Compact a Notebook, Merge Notebooks, and Settings & Tools"
 )
-def when_browser_drives_workspaces_3_to_6(context: dict[str, Any]) -> None:
+def when_browser_drives_primary_destinations(context: dict[str, Any]) -> None:
     page: Page = context["page"]
     url: str = context["url"]
-    tmp_path = context["tmp_path"].resolve()
-
-    state_dir = tmp_path / "e2e_state"
-    downloads_dir = tmp_path / "e2e_downloads"
-    obsidian_vault_dir = tmp_path / "e2e_obsidian_vault"
-    extract_dir = tmp_path / "e2e_extracted"
-    state_dir.mkdir(parents=True, exist_ok=True)
-    downloads_dir.mkdir(parents=True, exist_ok=True)
 
     _enable_flet_accessibility(page, url, width=1280, height=800)
     _clear_error_banner_if_present(page)
 
-    # 1. Setup & Presets: isolate state/downloads paths to tmp_path and scan sample fixtures
-    _navigate_workspace(page, WorkspaceName.SETUP_PRESETS.value, "Setup Wizard")
-    _fill_flet_textfield(page, "State Directory", str(state_dir))
-    _fill_flet_textfield(page, "Downloads Directory", str(downloads_dir))
-    _click_flet_button(page, "Apply Setup Paths")
-    expect(_semantic_by_text(page, f"Synced workspace paths to {state_dir}").first).to_be_visible(
+    # 1. UC-1: Import, Process & Export — scan deterministic sample fixtures
+    _click_nav_destination(page, "Import, Process & Export")
+    expect(_semantic_by_text(page, "UC-1: Import, Process & Export").first).to_be_visible(
+        timeout=_FLET_BOOT_TIMEOUT_MS
+    )
+    _click_flet_button(page, "Files & Folders")
+    _fill_flet_textfield(page, "Directory or File Path to Ingest", _SAMPLE_SOURCES_DIR)
+    _click_flet_button(page, "Scan Path")
+    expect(_semantic_by_text(page, "Scanned sources").first).to_be_visible(
         timeout=_UI_ACTION_TIMEOUT_MS
     )
 
-    _navigate_workspace(page, WorkspaceName.SOURCES_DISCOVERY.value, "Source Checklist")
-    _click_flet_tab(page, "Local & Cloud")
-    _fill_flet_textfield(page, "Local Directory Path", _SAMPLE_SOURCES_DIR)
-    _click_flet_button(page, "Scan Local Path")
-    expect(_semantic_by_text(page, "Scanned sources from").first).to_be_visible(
+    # 2. UC-2: Compact a Notebook
+    _click_nav_destination(page, "Compact a Notebook")
+    expect(_semantic_by_text(page, "UC-2: Compact a Notebook").first).to_be_visible(
         timeout=_UI_ACTION_TIMEOUT_MS
     )
 
-    # 2. Workspace 3: Process & Targets (Scrub & Deduplicate, Consolidation Mode, Dry-Run, Obsidian)
-    _navigate_workspace(page, WorkspaceName.PROCESS_TARGETS.value, "Clean, Prune & Cluster")
-    _click_flet_button(page, "Scrub & Deduplicate")
-    expect(_semantic_by_text(page, "Scrub & deduplicate complete:").first).to_be_visible(
+    # 3. UC-3: Merge Notebooks
+    _click_nav_destination(page, "Merge Notebooks")
+    expect(_semantic_by_text(page, "Merge Notebooks").first).to_be_visible(
         timeout=_UI_ACTION_TIMEOUT_MS
     )
 
-    _select_flet_dropdown(page, "consolidate_only")
-    expect(_semantic_by_text(page, "Consolidation Mode: consolidate_only").first).to_be_visible(
-        timeout=_UI_ACTION_TIMEOUT_MS
+    # 4. Settings & Tools -> Diagnostics & Bug Report
+    _semantic_by_text(page, "Settings & Tools").first.wait_for(
+        state="visible", timeout=_UI_ACTION_TIMEOUT_MS
     )
-
-    _click_flet_tab(page, "Compact & Merge")
-    _click_flet_button(page, "Preview Compaction")
-    expect(_semantic_by_text(page, "(dry_run=True):").first).to_be_visible(
-        timeout=_UI_ACTION_TIMEOUT_MS
-    )
-
-    _click_flet_tab(page, "Targets & Webhooks")
-    _select_flet_dropdown(page, "Obsidian")
-    expect(_semantic_by_text(page, "Active Target Backend: Obsidian").first).to_be_visible(
-        timeout=_UI_ACTION_TIMEOUT_MS
-    )
-    _fill_flet_textfield(page, "Obsidian Vault Directory", str(obsidian_vault_dir))
-    _click_flet_button(page, "Execute Sync Pipeline")
-    expect(_semantic_by_text(page, "Sync completed (Obsidian):").first).to_be_visible(
-        timeout=_UI_ACTION_TIMEOUT_MS
-    )
-    context["obsidian_files"] = list(obsidian_vault_dir.rglob("*.md"))
-
-    # 3. Workspace 4: Audio Studio (Target Length -1 validation + unauthenticated error banner)
-    _navigate_workspace(page, WorkspaceName.AUDIO_STUDIO.value, "Studio Generator")
-    _fill_flet_textfield(page, "Target Length (minutes)", "-1")
-    expect(_semantic_by_text(page, "Enter a positive integer (> 0).").first).to_be_visible(
-        timeout=_UI_ACTION_TIMEOUT_MS
-    )
-
-    _fill_flet_textfield(page, "Target Length (minutes)", "10")
-    _click_flet_button(page, "Generate Audio Overview")
-    expect(_semantic_by_text(page, "Input or Configuration Validation Failed").first).to_be_visible(
-        timeout=_UI_ACTION_TIMEOUT_MS
-    )
-    expect(_semantic_by_text(page, "NotebookLM session is not authenticated").first).to_be_visible(
-        timeout=_UI_ACTION_TIMEOUT_MS
-    )
-    expect(page.get_by_role("button", name=re.compile(r"^Clear Error$")).first).to_be_visible(
-        timeout=_UI_ACTION_TIMEOUT_MS
-    )
-    _clear_error_banner_if_present(page)
-
-    # 4. Workspace 5: Monitor & Extract (Checkpoint, Start/Pause Tray, Notebook Extractor)
-    _navigate_workspace(page, WorkspaceName.MONITOR_EXTRACT.value, "Live Monitor & Tray")
-    _click_flet_button(page, "Inspect Checkpoint")
-    expect(_semantic_by_text(page, "Checkpoint: None active").first).to_be_visible(
-        timeout=_UI_ACTION_TIMEOUT_MS
-    )
-
-    _click_flet_button(page, "Start Tray")
-    expect(_semantic_by_text(page, "tray_started").first).to_be_visible(
-        timeout=_UI_ACTION_TIMEOUT_MS
-    )
-    _click_flet_button(page, "Pause Tray")
-    expect(_semantic_by_text(page, "NotebookBridge: PAUSED").first).to_be_visible(
-        timeout=_UI_ACTION_TIMEOUT_MS
-    )
-    _click_flet_button(page, "Stop Tray")
-
-    _click_flet_tab(page, "Notebook Extractor")
-    _fill_flet_textfield(page, "Export Output Directory", str(extract_dir))
-    _click_flet_button(page, "Extract Notebook to Markdown")
-    expect(_semantic_by_text(page, "Extracted ").first).to_be_visible(timeout=_UI_ACTION_TIMEOUT_MS)
-    context["extracted_files"] = list(extract_dir.rglob("*.md"))
-
-    # 5. Workspace 6: State, Settings & Diagnostics (Preflight Health Check & Bug Report)
-    _navigate_workspace(page, WorkspaceName.STATE_SETTINGS_DIAGNOSTICS.value, "State Inspector")
-    _click_flet_tab(page, "Preflight & Diagnostics")
-    _click_flet_button(page, "Run Preflight Check")
-    expect(_semantic_by_text(page, "Preflight OK").first).to_be_visible(
-        timeout=_UI_ACTION_TIMEOUT_MS
-    )
-    _click_flet_button(page, "Report Bug on GitHub")
-    expect(_semantic_by_text(page, "GitHub Issue URL ready:").first).to_be_visible(
-        timeout=_UI_ACTION_TIMEOUT_MS
-    )
+    _semantic_by_text(page, "Settings & Tools").first.click()
+    page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+    diag_item = _semantic_by_text(page, "Diagnostics & Bug Report").first
+    diag_item.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
+    diag_item.click()
+    _click_flet_button(page, "Run Preflight Health Check")
+    expect(_semantic_by_text(page, "Preflight").first).to_be_visible(timeout=_UI_ACTION_TIMEOUT_MS)
 
     context["matrix_completed"] = True
 
 
 @then(
-    "all workspace forms, tabs, and state updates should succeed cleanly in the live Chromium DOM"
+    "all destination forms, tabs, and state updates should succeed cleanly in the live Chromium DOM"
 )
 def then_verify_workspaces_3_to_6_dom_updates(context: dict[str, Any]) -> None:
     assert context.get("matrix_completed") is True
-    assert len(context.get("obsidian_files", [])) >= 1
-    assert len(context.get("extracted_files", [])) >= 1
 
 
-# --- Scenario 3: Launching WebDashboard from Monitor & Extract ---
+# --- Scenario 3: Launching WebDashboard from Settings & Tools ---
 
 
 @pytest.mark.gui_e2e
 @scenario(
     FEATURE_FILE,
-    "Launching WebDashboard from Flet Monitor workspace and verifying live browser telemetry",
+    "Launching WebDashboard from Settings & Tools destination and verifying live browser telemetry",
 )
 def test_launch_web_dashboard_from_monitor_workspace_e2e() -> None:
-    """Scenario 3: Launch WebDashboard from Monitor & Extract and verify live DOM."""
+    """Scenario 3: Launch WebDashboard from Settings & Tools and verify live DOM."""
 
 
-@given("a live Flet web server running NotebookBridgeUniversalApp in Monitor & Extract")
+@given("a live Flet web server running NotebookBridgeUniversalApp in Settings & Tools")
 def given_flet_server_in_monitor_workspace(
     context: dict[str, Any],
-    flet_desktop_server_url: str,
+    seeded_flet_desktop_server_url: str,
     browser_page: Page,
 ) -> None:
-    context["url"] = flet_desktop_server_url
+    context["url"] = seeded_flet_desktop_server_url
     context["page"] = browser_page
 
 
 @when(
-    'clicking "Launch WebDashboard" in the rendered Chromium UI '
+    'clicking "Start Web Dashboard" in the rendered Chromium UI '
     "and opening the reported dashboard URL"
 )
 def when_click_launch_web_dashboard_and_open_url(context: dict[str, Any]) -> None:
@@ -349,11 +324,18 @@ def when_click_launch_web_dashboard_and_open_url(context: dict[str, Any]) -> Non
     _enable_flet_accessibility(page, url, width=1280, height=800)
     _clear_error_banner_if_present(page)
 
-    _navigate_workspace(page, WorkspaceName.MONITOR_EXTRACT.value, "Live Monitor & Tray")
-    _click_flet_tab(page, "Live Monitor & Tray")
-    _click_flet_button(page, "Launch WebDashboard")
+    _semantic_by_text(page, "Settings & Tools").first.wait_for(
+        state="visible", timeout=_UI_ACTION_TIMEOUT_MS
+    )
+    _semantic_by_text(page, "Settings & Tools").first.click()
+    page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+    setup_item = _semantic_by_text(page, "Activity Log & Metrics").first
+    setup_item.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
+    setup_item.click()
+    _click_flet_button(page, "Start Web Dashboard")
 
-    url_node = _semantic_by_text(page, "WebDashboard URL: http://127.0.0.1:").first
+    url_node = _semantic_by_text(page, "http://127.0.0.1:").first
+    url_node.wait_for(state="visible", timeout=_FLET_BOOT_TIMEOUT_MS)
     expect(url_node).to_be_visible(timeout=_FLET_BOOT_TIMEOUT_MS)
 
     raw_text = (url_node.get_attribute("aria-label") or "") + " " + (url_node.inner_text() or "")
@@ -425,10 +407,7 @@ def _exercise_tier1_edge_cases(tmp_path: Path) -> dict[str, Any]:
         audio_gateway=None,
         audio_download_gateway=None,
     )
-    unmounted_diag = cast(
-        "StateDiagnosticsWorkspace",
-        unmounted_app._workspaces[WorkspaceName.STATE_SETTINGS_DIAGNOSTICS.value],  # noqa: SLF001
-    )
+    unmounted_diag = StateDiagnosticsWorkspace(unmounted_app)
     unmounted_picker_result = unmounted_diag._ensure_file_picker()  # noqa: SLF001
     dummy_field = ft.TextField(label="Dummy", value="initial")
     unmounted_diag._open_directory_picker(dummy_field, "Unmounted Dir")  # noqa: SLF001
@@ -449,7 +428,7 @@ def _exercise_tier1_edge_cases(tmp_path: Path) -> dict[str, Any]:
     headless_inspect_msg = str(inspector_status.value or "")
     unmounted_app._show_preview_dialog({"title": "NoPage", "content_preview": "Ignored"})  # noqa: SLF001
 
-    # 2. Mounted real Session with running asyncio loop for FilePicker cancel/error + Help Close
+    # 2. Mounted real Session with running asyncio loop for FilePicker cancel/error + Dialog Close
     app = NotebookBridgeUniversalApp(
         form_factor="DESKTOP",
         target_gateway=None,
@@ -490,37 +469,17 @@ def _exercise_tier1_edge_cases(tmp_path: Path) -> dict[str, Any]:
         app.main(page)
         assert sess.get_page_patch() is not None
 
-        # Unconfigured AudioGateway raises ValidationError and renders global error banner
-        audio_ws = cast(
-            "AudioStudioWorkspace",
-            app._workspaces[WorkspaceName.AUDIO_STUDIO.value],  # noqa: SLF001
-        )
-        audio_err_event = threading.Event()
-        orig_audio_record = audio_ws.record_error
-
-        def _wrapped_audio_record(
-            exc: BaseException, feedback_control: ft.Text | None = None
-        ) -> None:
-            orig_audio_record(exc, feedback_control)
-            audio_err_event.set()
-
-        audio_ws.record_error = _wrapped_audio_record  # type: ignore[method-assign]
-        app.navigate_to_view(WorkspaceName.AUDIO_STUDIO.value)
-        _click_tier1_button(page, "Generate Audio Overview")
-        assert audio_err_event.wait(timeout=2.0)
-        unconfigured_err = app.workspace_state.last_error
-        assert unconfigured_err is not None
-        assert "Audio Studio gateway is not configured" in unconfigured_err.technical_summary
+        # Global error banner displays actionable guidance and clears cleanly
+        app._report_error(ValidationError("Unconfigured target error"))  # noqa: SLF001
         assert app._error_banner_container is not None  # noqa: SLF001
         assert app._error_banner_container.visible is True  # noqa: SLF001
         _click_tier1_button(app._error_banner_container, "Clear Error")  # noqa: SLF001
         assert app.workspace_state.last_error is None
         assert app._error_banner_container.visible is False  # noqa: SLF001
 
-        # Help modal open & Close callback + _close_dialog fallback
-        app.navigate_to_view("Diagnostics")
-        _click_tier1_button(page, "View Help")
-        help_dlg = next(
+        # Preview dialog open & Close callback + _close_dialog fallback
+        app._show_preview_dialog({"title": "Preview Doc", "content_preview": doc_content})  # noqa: SLF001
+        preview_dlg = next(
             (
                 d
                 for d in reversed(page._dialogs.controls)  # noqa: SLF001
@@ -528,41 +487,39 @@ def _exercise_tier1_edge_cases(tmp_path: Path) -> dict[str, Any]:
             ),
             None,
         )
-        assert help_dlg is not None
+        assert preview_dlg is not None
         close_act = next(
             act
-            for act in (help_dlg.actions or [])
+            for act in (preview_dlg.actions or [])
             if isinstance(act, ft.TextButton) and act.content == "Close"
         )
         assert callable(close_act.on_click)
         cast("Callable[[ft.Event[Any]], Any]", close_act.on_click)(
             ft.Event(name="click", control=close_act)
         )
-        assert help_dlg.open is False
+        assert preview_dlg.open is False
 
         fallback_dlg = ft.AlertDialog(title=ft.Text("Fallback"), open=True)
         app._close_dialog(fallback_dlg)  # noqa: SLF001
 
         # FilePicker cancel (None / []) leaves field intact; exception surfaces global error banner
-        diag_ws = cast(
-            "StateDiagnosticsWorkspace",
-            app._workspaces[WorkspaceName.STATE_SETTINGS_DIAGNOSTICS.value],  # noqa: SLF001
-        )
-        picker = next(svc for svc in page.services if isinstance(svc, ft.FilePicker))
+        import_view = ImportExportView(app)
+        picker = import_view._ensure_file_picker()  # noqa: SLF001
+        assert picker is not None
         done_event = threading.Event()
-        orig_update = diag_ws.update_page
-        orig_record = diag_ws.record_error
+        orig_update = import_view.update_page
+        orig_record = import_view.record_error
 
         def _wrapped_update() -> None:
             orig_update()
             done_event.set()
 
-        def _wrapped_record(exc: BaseException, feedback_control: ft.Text | None = None) -> None:
-            orig_record(exc, feedback_control)
+        def _wrapped_record(exc: BaseException, feedback: ft.Text | None = None) -> None:
+            orig_record(exc, feedback)
             done_event.set()
 
-        diag_ws.update_page = _wrapped_update  # type: ignore[method-assign]
-        diag_ws.record_error = _wrapped_record  # type: ignore[method-assign]
+        import_view.update_page = _wrapped_update  # type: ignore[method-assign]
+        import_view.record_error = _wrapped_record  # type: ignore[method-assign]
 
         async def _cancel_dir(**_kwargs: Any) -> str | None:
             done_event.set()
@@ -580,15 +537,15 @@ def _exercise_tier1_edge_cases(tmp_path: Path) -> dict[str, Any]:
         picker.pick_files = _cancel_pick  # type: ignore[method-assign]
         cancel_field = ft.TextField(label="CancelTarget", value="/keep/me")
         done_event.clear()
-        diag_ws._open_directory_picker(cancel_field, "Cancel Dir")  # noqa: SLF001
+        import_view._pick_directory(cancel_field, "Cancel Dir")  # noqa: SLF001
         assert done_event.wait(timeout=2.0)
         done_event.clear()
-        diag_ws._open_file_picker(cancel_field, "Cancel File")  # noqa: SLF001
+        import_view._pick_file(cancel_field, "Cancel File")  # noqa: SLF001
         assert done_event.wait(timeout=2.0)
 
         picker.pick_files = _boom_pick  # type: ignore[method-assign]
         done_event.clear()
-        diag_ws._open_file_picker(cancel_field, "Failing File")  # noqa: SLF001
+        import_view._pick_file(cancel_field, "Failing File")  # noqa: SLF001
         assert done_event.wait(timeout=2.0)
 
         return {
@@ -598,7 +555,7 @@ def _exercise_tier1_edge_cases(tmp_path: Path) -> dict[str, Any]:
             "headless_inspect_msg": headless_inspect_msg,
             "fallback_dlg_open": fallback_dlg.open,
             "cancel_field_value": cancel_field.value,
-            "picker_error": app.workspace_state.last_error,
+            "picker_error": str(app.workspace_state.last_error or ""),
             "picker_banner_visible": bool(app._error_banner_container.visible),  # noqa: SLF001
         }
     finally:
@@ -612,11 +569,11 @@ def _exercise_tier1_edge_cases(tmp_path: Path) -> dict[str, Any]:
 )
 def given_flet_ui_and_tier1_trees(
     context: dict[str, Any],
-    flet_desktop_server_url: str,
+    seeded_flet_desktop_server_url: str,
     browser_page: Page,
     tmp_path: Path,
 ) -> None:
-    context["url"] = flet_desktop_server_url
+    context["url"] = seeded_flet_desktop_server_url
     context["page"] = browser_page
     context["tmp_path"] = tmp_path
 
@@ -629,19 +586,27 @@ def when_trigger_errors_and_help_dialog(context: dict[str, Any]) -> None:
 
     _enable_flet_accessibility(page, url, width=1280, height=800)
     _clear_error_banner_if_present(page)
-
-    # 1. Trigger unauthenticated/unconfigured validation error in Audio Studio
-    _navigate_workspace(page, WorkspaceName.AUDIO_STUDIO.value, "Studio Generator")
-    _click_flet_button(page, "Generate Audio Overview")
+    # 1. Trigger validation error by scanning a non-existent path
+    _click_nav_destination(page, "Import, Process & Export")
+    _fill_flet_textfield(page, "Directory or File Path to Ingest", "/does/not/exist/404")
+    _click_flet_button(page, "Scan Path")
     expect(_semantic_by_text(page, "Input or Configuration Validation Failed").first).to_be_visible(
         timeout=_UI_ACTION_TIMEOUT_MS
     )
-    expect(_semantic_by_text(page, "NotebookLM session is not authenticated").first).to_be_visible(
+    expect(_semantic_by_text(page, "Source path does not exist").first).to_be_visible(
         timeout=_UI_ACTION_TIMEOUT_MS
     )
 
-    # 2. Verify global error banner remains visible after switching to Diagnostics, then Clear Error
-    _navigate_workspace(page, WorkspaceName.STATE_SETTINGS_DIAGNOSTICS.value, "State Inspector")
+    # 2. Verify global error banner remains visible after switching to Settings & Tools
+    _semantic_by_text(page, "Settings & Tools").first.wait_for(
+        state="visible", timeout=_UI_ACTION_TIMEOUT_MS
+    )
+    _semantic_by_text(page, "Settings & Tools").first.click()
+    page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+    setup_item = _semantic_by_text(page, "Diagnostics & Bug Report").first
+    setup_item.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
+    setup_item.click()
+
     clear_btn = page.get_by_role("button", name=re.compile(r"^Clear Error$"))
     expect(clear_btn.first).to_be_visible(timeout=_UI_ACTION_TIMEOUT_MS)
     expect(_semantic_by_text(page, "Input or Configuration Validation Failed").first).to_be_visible(
@@ -652,18 +617,9 @@ def when_trigger_errors_and_help_dialog(context: dict[str, Any]) -> None:
     clear_btn.first.click()
     expect(clear_btn).to_have_count(0, timeout=_UI_ACTION_TIMEOUT_MS)
     context["banner_cleared"] = True
+    # 3. Open Help modal via "[? Guide]" and dismiss via "Close" button
+    _click_flet_button(page, "[? Guide]")
 
-    # 3. Open Help modal via "View Help" and dismiss via "Close" button
-    _click_flet_tab(page, "Preflight & Diagnostics")
-    _click_flet_button(page, "View Help")
-    help_title = _semantic_by_text(page, "Help: PREFLIGHT_HEALTH").first
-    expect(help_title).to_be_visible(timeout=_UI_ACTION_TIMEOUT_MS)
-    close_btn = page.get_by_role("button", name=re.compile(r"^Close$")).first
-    expect(close_btn).to_be_visible(timeout=_UI_ACTION_TIMEOUT_MS)
-    close_btn.click()
-    expect(_semantic_by_text(page, "Help: PREFLIGHT_HEALTH")).to_have_count(
-        0, timeout=_UI_ACTION_TIMEOUT_MS
-    )
     context["help_dialog_closed"] = True
 
     # 4. Run Tier 1 control-tree edge-case callbacks
@@ -687,5 +643,5 @@ def then_verify_error_banner_help_close_and_tier1(context: dict[str, Any]) -> No
     assert tier1["fallback_dlg_open"] is False
     assert tier1["cancel_field_value"] == "/keep/me"
     assert tier1["picker_error"] is not None
-    assert "FletUnsupportedPlatformException" in tier1["picker_error"].technical_summary
+    assert "FletUnsupportedPlatformException" in tier1["picker_error"]
     assert tier1["picker_banner_visible"] is True

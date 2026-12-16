@@ -3,13 +3,17 @@
 from pathlib import Path
 
 try:
-    from PyInstaller.utils.hooks import collect_data_files
+    from PyInstaller.utils.hooks import collect_all, collect_data_files
 
     flet_datas = collect_data_files("flet")
     flet_web_datas = collect_data_files("flet_web")
+    flet_desktop_datas, flet_desktop_binaries, flet_desktop_hidden = collect_all("flet_desktop")
 except Exception:
     flet_datas = []
     flet_web_datas = []
+    flet_desktop_datas = []
+    flet_desktop_binaries = []
+    flet_desktop_hidden = []
 
 block_cipher = None
 
@@ -27,12 +31,18 @@ src_dir = str((root_dir / "src").resolve())
 a = Analysis(
     [entrypoint],
     pathex=[src_dir],
-    binaries=[],
-    datas=flet_datas + flet_web_datas,
+    binaries=flet_desktop_binaries,
+    datas=flet_datas + flet_web_datas + flet_desktop_datas,
     hiddenimports=[
         "notebookbridge",
         "notebookbridge.cli",
         "notebookbridge.gui",
+        "notebookbridge.gui.config",
+        "notebookbridge.gui.views",
+        "notebookbridge.gui.views.import_export",
+        "notebookbridge.gui.views.compact_notebook",
+        "notebookbridge.gui.views.merge_notebooks",
+        "notebookbridge.gui.views.settings_tools",
         "notebookbridge.gui.state",
         "notebookbridge.gui.pipeline",
         "notebookbridge.gui.targets",
@@ -40,7 +50,6 @@ a = Analysis(
         "notebookbridge.gui.workspaces.setup_presets",
         "notebookbridge.gui.workspaces.sources_discovery",
         "notebookbridge.gui.workspaces.process_targets",
-        "notebookbridge.gui.workspaces.audio_studio",
         "notebookbridge.gui.workspaces.monitor_extract",
         "notebookbridge.gui.workspaces.state_diagnostics",
         "notebookbridge.gui.dashboard",
@@ -71,7 +80,8 @@ a = Analysis(
         "uvicorn.protocols.websockets.auto",
         "uvicorn.lifespan.on",
         "flet_web",
-    ],
+        "flet_desktop",
+    ] + flet_desktop_hidden,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

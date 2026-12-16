@@ -13,3 +13,7 @@ End-to-end system integration, batch scale, benchmarks, [Playwright](https://pla
 | [test_gui_production_parity_ux.py](test_gui_production_parity_ux.py) | [gui_production_parity_ux.feature](../../features/e2e/gui_production_parity_ux.feature) |
 | [test_gui_session_determinism.py](test_gui_session_determinism.py) | [gui_session_determinism.feature](../../features/e2e/gui_session_determinism.feature) |
 | [test_live_acceptance.py](test_live_acceptance.py) | [live_acceptance.feature](../../features/e2e/live_acceptance.feature) |
+| [test_uc_compact_notebook_e2e.py](test_uc_compact_notebook_e2e.py) | [uc_compact_notebook_e2e.feature](../../features/e2e/uc_compact_notebook_e2e.feature) |
+| [test_uc_import_process_export_e2e.py](test_uc_import_process_export_e2e.py) | [uc_import_process_export_e2e.feature](../../features/e2e/uc_import_process_export_e2e.feature) |
+| [test_uc_merge_notebooks_e2e.py](test_uc_merge_notebooks_e2e.py) | [uc_merge_notebooks_e2e.feature](../../features/e2e/uc_merge_notebooks_e2e.feature) |
+| [test_uc_settings_tools_e2e.py](test_uc_settings_tools_e2e.py) | [uc_settings_tools_e2e.feature](../../features/e2e/uc_settings_tools_e2e.feature) |

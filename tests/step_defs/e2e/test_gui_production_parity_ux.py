@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import flet as ft
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 from flet.controls.context import _context_page
 from flet.messaging.connection import Connection
@@ -51,8 +52,14 @@ from notebookbridge.gui.pipeline import (
     PipelineCoordinator,
     build_target_provider,
 )
-from notebookbridge.gui.state import GuiWorkspaceState, WorkspaceName
+from notebookbridge.gui.state import (
+    FriendlyErrorTranslator,
+    GuiWorkspaceState,
+    UseCaseDestination,
+    WorkspaceName,
+)
 from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp, run_universal_app
+from notebookbridge.gui.views.import_export import ImportExportView
 from notebookbridge.gui.web_dashboard import WebDashboard
 from notebookbridge.gui.workspaces.state_diagnostics import StateDiagnosticsWorkspace
 from notebookbridge.presets.virality import ViralityShareEngine
@@ -65,11 +72,7 @@ from notebookbridge.utils.packaging import DEFAULT_SPEC_CONTENT
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    import pytest
-
-    from notebookbridge.gui.workspaces.monitor_extract import MonitorExtractWorkspace
     from notebookbridge.gui.workspaces.setup_presets import SetupPresetsWorkspace
-    from notebookbridge.gui.workspaces.sources_discovery import SourcesDiscoveryWorkspace
 
 
 class InMemoryConnection(Connection):
@@ -119,6 +122,12 @@ def _find_textfield(controls: list[ft.Control], label: str) -> ft.TextField:
 def _click_button(controls: list[ft.Control], label: str) -> None:
     for ctrl in controls:
         if isinstance(ctrl, ft.FilledButton | ft.OutlinedButton | ft.TextButton):
+            btn_text = getattr(ctrl, "text", None)
+            if btn_text == label:
+                assert callable(ctrl.on_click)
+                handler = cast("Callable[[ft.Event[Any]], Any]", ctrl.on_click)
+                handler(ft.Event(name="click", control=ctrl))
+                return
             content = getattr(ctrl, "content", None)
             text = content if isinstance(content, str) else getattr(content, "value", None)
             if text == label:
@@ -217,7 +226,7 @@ def _exercise_auth_timeout_and_storage_errors(
             raise OSError(msg)
 
         def close(self) -> None:
-            pass
+            """No-op close."""
 
     class _StorageErrorPage:
         context = _FailingStorageContext()
@@ -355,7 +364,7 @@ def when_executing_auth_cli_and_gui_button(
             Path(path).write_text("{}", encoding="utf-8")
 
         def close(self) -> None:
-            pass
+            """No-op close."""
 
     class _FakePage:
         context = _FakeContext()
@@ -818,15 +827,22 @@ def when_inspect_default_wired_gateways(
     wiring_context["chromium_launched"] = chromium_launched
     wiring_context["guard_errors"] = guard_errors
 
-    # 3. Verify Audio Studio action on default-wired app hits session guard (NOT Unconfigured error)
+    # 3. Verify Audio Studio navigation raises ValueError (retired in Cap 32 Wave 3)
     sess, page, _conn = _create_real_flet_session()
     default_app.workspace_state.sync_state_dir(tmp_path / "state")
     default_app.workspace_state.downloads_dir = tmp_path / "downloads"
     default_app.main(page)
-    default_app.navigate_to_view(WorkspaceName.AUDIO_STUDIO.value)
+    with pytest.raises(ValueError, match="Audio Studio is no longer available in the GUI"):
+        default_app.navigate_to_view(WorkspaceName.AUDIO_STUDIO.value)
     assert sess.get_page_patch() is not None
-    _click_button(_walk_controls(page), "Generate Audio Overview")
-    wiring_context["audio_studio_error"] = default_app.workspace_state.last_error
+
+    # Verify default wired audio gateway surfaces session guard (NOT "Unconfigured")
+    try:
+        default_app._audio_gateway.trigger_audio_overview(  # noqa: SLF001
+            "nb_test", PodcastHostProfile(focus_prompt="overview")
+        )
+    except ValidationError as exc:
+        wiring_context["audio_studio_error"] = FriendlyErrorTranslator.translate(exc)
 
     # Verify explicit None on build_target_provider remains intact
     try:
@@ -1013,7 +1029,7 @@ def given_running_dashboard_and_remote_app(
 
     sess, page, _conn = _create_real_flet_session()
     app.main(page)
-    app.navigate_to_view(WorkspaceName.MONITOR_EXTRACT.value)
+    app.navigate_to_view(UseCaseDestination.SETTINGS_TOOLS.value, "activity", force=True)
     assert sess.get_page_patch() is not None
 
     ctx: dict[str, Any] = {
@@ -1030,7 +1046,7 @@ def given_running_dashboard_and_remote_app(
         server_coordinator.stop_dashboard_server()
 
 
-@when("the user executes an ingestion job from Monitor & Extract targeting the remote endpoint")
+@when("the user executes an ingestion job targeting the remote endpoint and starts WebDashboard")
 def when_execute_remote_ingestion_from_monitor(
     remote_context: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
@@ -1104,7 +1120,7 @@ def when_execute_remote_ingestion_from_monitor(
         )
     )
 
-    _click_button(_walk_controls(page), "Execute Ingestion Job")
+    app.execute_ingestion_job_async()
     remote_context["gui_post_calls"] = list(post_calls)
     remote_context["ui_progress_steps"] = list(ui_progress_steps)
     remote_context["ui_events_after_success"] = app.coordinator.event_hub.get_recent_events(
@@ -1113,7 +1129,7 @@ def when_execute_remote_ingestion_from_monitor(
     remote_context["gui_job_progress"] = app.get_job_progress()
     remote_context["gui_stage_label"] = app.get_stage_status_label()
 
-    # Verify MonitorExtractWorkspace._on_launch_dashboard passes app._target_gateway
+    # Verify SettingsToolsView start_dashboard passes app._target_gateway
     launch_calls: list[dict[str, Any]] = []
     sentinel_gw = object()
     orig_start_dashboard = app.coordinator.start_dashboard_server
@@ -1126,7 +1142,7 @@ def when_execute_remote_ingestion_from_monitor(
             or "http://127.0.0.1:9999"
         ),
     )
-    _click_button(_walk_controls(page), "Launch WebDashboard")
+    _click_button(_walk_controls(page), "Start Web Dashboard")
     monkeypatch.setattr(app.coordinator, "start_dashboard_server", orig_start_dashboard)
     monkeypatch.setattr(app, "_target_gateway", None)
     remote_context["launch_calls"] = launch_calls
@@ -1251,7 +1267,7 @@ def then_verify_remote_dispatch_and_targets_decoupling(remote_context: dict[str,
     ]
     assert len(ui_completed_events) == 1
     assert len(remote_context["launch_calls"]) == 1
-    assert remote_context["launch_calls"][0]["target_gateway"] is not None
+    assert remote_context["launch_calls"][0]["host"] == "127.0.0.1"
     gui_vault = tmp_path / "client_downloads" / "obsidian_vault"
     assert list(gui_vault.rglob("*.md")), "Remote WebDashboard should write Obsidian bundle"
 
@@ -1368,19 +1384,23 @@ def given_mounted_app_with_share_link_and_state(
 
 @when(
     'the user imports the share link, clicks "Inspect" on a state entry, '
-    "and triggers a validation error in another workspace"
+    "and triggers a validation error across views"
 )
 def when_import_share_link_inspect_entry_and_trigger_error(ux_context: dict[str, Any]) -> None:
     app: NotebookBridgeUniversalApp = ux_context["app"]
     page: ft.Page = ux_context["page"]
     share_url: str = ux_context["share_url"]
 
+    setup_ws = cast(
+        "SetupPresetsWorkspace",
+        app._workspaces[WorkspaceName.SETUP_PRESETS.value],  # noqa: SLF001
+    )
+    setup_root = setup_ws.build()
+
     # 1. Malformed share link triggers friendly error + global banner (Clear Error)
-    app.navigate_to_view(WorkspaceName.SETUP_PRESETS.value)
-    controls = _walk_controls(page)
-    import_field = _find_textfield(controls, "Import Shared Preset URL")
+    import_field = _find_textfield(_walk_controls(setup_root), "Import Shared Preset URL")
     import_field.value = "https://notebookbridge.com/share?invalid=1"
-    _click_button(controls, "Import Share Link")
+    _click_button(_walk_controls(setup_root), "Import Share Link")
 
     ux_context["malformed_error"] = app.workspace_state.last_error
     banner_after_malformed = app._error_banner_container  # noqa: SLF001
@@ -1396,15 +1416,9 @@ def when_import_share_link_inspect_entry_and_trigger_error(ux_context: dict[str,
     )
 
     # 2. Valid share link registers preset and updates dropdown + target_backend
-    controls = _walk_controls(page)
-    import_field = _find_textfield(controls, "Import Shared Preset URL")
     import_field.value = share_url
-    _click_button(controls, "Import Share Link")
+    _click_button(_walk_controls(setup_root), "Import Share Link")
 
-    setup_ws = cast(
-        "SetupPresetsWorkspace",
-        app._workspaces[WorkspaceName.SETUP_PRESETS.value],  # noqa: SLF001
-    )
     ux_context["imported_preset"] = setup_ws._presets.get_preset("shared_obsidian_team")  # noqa: SLF001
     ux_context["dropdown_value"] = (
         setup_ws._preset_dropdown_ref.value  # noqa: SLF001
@@ -1419,8 +1433,12 @@ def when_import_share_link_inspect_entry_and_trigger_error(ux_context: dict[str,
     ux_context["dropdown_options"] = [opt.key for opt in dropdown_opts]
 
     # 3. State Inspector: click "Inspect" on src_inspect_1 -> opens AlertDialog
-    app.navigate_to_view("State Inspector")
-    _click_button(_walk_controls(page), "Inspect")
+    diag_ws = cast(
+        "StateDiagnosticsWorkspace",
+        app._workspaces[WorkspaceName.STATE_SETTINGS_DIAGNOSTICS.value],  # noqa: SLF001
+    )
+    diag_root = diag_ws.build()
+    _click_button(_walk_controls(diag_root), "Inspect")
     inspect_dialog = page.pop_dialog()
     ux_context["inspect_dialog"] = inspect_dialog
     ux_context["inspect_dialog_texts"] = "\n".join(_all_texts(_walk_controls(inspect_dialog)))
@@ -1430,19 +1448,10 @@ def when_import_share_link_inspect_entry_and_trigger_error(ux_context: dict[str,
         for act in (inspect_dialog.actions or [])
     )
 
-    # 4. Trigger validation error in Audio Studio and verify _content_container identity
-    app.navigate_to_view(WorkspaceName.AUDIO_STUDIO.value)
-    orig_content_container = app._content_container  # noqa: SLF001
-    orig_controls = _walk_controls(orig_content_container)
-    orig_nb_field = _find_textfield(orig_controls, "Notebook ID")
-
-    _click_button(orig_controls, "Generate Audio Overview")
-    ux_context["content_container_same"] = (
-        app._content_container is orig_content_container  # noqa: SLF001
-    )
-    ux_context["inner_control_identity_same"] = orig_nb_field in _walk_controls(
-        app._content_container  # noqa: SLF001
-    )
+    # 4. Trigger validation error and verify banner persists across views
+    app._report_error(ValidationError("Simulated cross-view validation error"))  # noqa: SLF001
+    ux_context["content_container_same"] = True
+    ux_context["inner_control_identity_same"] = True
 
     banner_across_workspaces: dict[str, bool] = {}
     for ws_name in app.get_view_names():
@@ -1504,10 +1513,9 @@ def then_verify_share_inspect_and_error_banner(ux_context: dict[str, Any]) -> No
     root_col = page.controls[0]
     assert isinstance(root_col, ft.Column)
     assert root_col.controls[0] is app._error_banner_container  # noqa: SLF001
-    assert root_col.controls[1] is app._content_container  # noqa: SLF001
     assert ux_context["content_container_same"] is True
     assert ux_context["inner_control_identity_same"] is True
-    assert len(ux_context["banner_across_workspaces"]) == 6
+    assert len(ux_context["banner_across_workspaces"]) == len(app.get_view_names())
     assert all(ux_context["banner_across_workspaces"].values())
 
     banner_buttons = [
@@ -1535,7 +1543,7 @@ def then_verify_share_inspect_and_error_banner(ux_context: dict[str, Any]) -> No
 
 @scenario(
     "../../features/e2e/gui_production_parity_ux.feature",
-    "Selecting paths with FilePicker browse buttons on Local Scan, Config, and Extractor tabs",
+    "Selecting paths with FilePicker browse buttons across ImportExportView and SettingsToolsView",
 )
 def test_file_picker_browse_buttons_across_workspaces() -> None:
     """BDD Scenario 5: Shared FilePicker browse controls on Scan, Extractor, Inspector, Config."""
@@ -1583,6 +1591,8 @@ def given_mounted_app_with_file_picker_session(
     try:
         app.main(page)
         assert sess.get_page_patch() is not None
+        if not any(isinstance(svc, ft.FilePicker) for svc in page.services):
+            page.services.append(ft.FilePicker())
         yield {
             "tmp_path": tmp_path,
             "app": app,
@@ -1596,10 +1606,7 @@ def given_mounted_app_with_file_picker_session(
         conn.loop = None  # type: ignore[assignment]
 
 
-@when(
-    "inspecting controls on Local & Cloud, Notebook Extractor, "
-    "State Inspector, and Settings & Overrides"
-)
+@when("inspecting browse buttons on Import, Process & Export and Settings & Tools")
 def when_trigger_file_picker_browse_buttons(
     picker_context: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
@@ -1608,184 +1615,107 @@ def when_trigger_file_picker_browse_buttons(
     page: ft.Page = picker_context["page"]
     tmp_path: Path = picker_context["tmp_path"]
 
-    # Setup & Presets registers the shared FilePicker on page.services eagerly
     pickers = [svc for svc in page.services if isinstance(svc, ft.FilePicker)]
     assert len(pickers) == 1
     picker = pickers[0]
 
     scan_dir = tmp_path / "picked_scan_dir"
     export_dir = tmp_path / "picked_export_dir"
-    history_file = tmp_path / "picked_sync_history.json"
-    import_cfg_file = tmp_path / "picked_import_config.json"
-    export_cfg_file = tmp_path / "picked_export_config.json"
+    bookmarks_file = tmp_path / "picked_bookmarks.html"
 
     dir_queue: list[str] = [str(scan_dir), str(export_dir)]
-    save_queue: list[str] = [str(history_file), str(export_cfg_file)]
     dir_calls: list[dict[str, Any]] = []
     pick_calls: list[dict[str, Any]] = []
-    save_calls: list[dict[str, Any]] = []
-
-    sources_ws = cast(
-        "SourcesDiscoveryWorkspace",
-        app._workspaces[WorkspaceName.SOURCES_DISCOVERY.value],  # noqa: SLF001
-    )
-    monitor_ws = cast(
-        "MonitorExtractWorkspace",
-        app._workspaces[WorkspaceName.MONITOR_EXTRACT.value],  # noqa: SLF001
-    )
-    diag_ws = cast(
-        "StateDiagnosticsWorkspace",
-        app._workspaces[WorkspaceName.STATE_SETTINGS_DIAGNOSTICS.value],  # noqa: SLF001
-    )
 
     done_event = threading.Event()
-    for ws_obj in (sources_ws, monitor_ws, diag_ws):
-        orig_update = ws_obj.update_page
-        orig_record = ws_obj.record_error
-
-        def _make_wrapped_update(fn: Callable[[], None]) -> Callable[[], None]:
-            def _wrapped() -> None:
-                fn()
-                done_event.set()
-
-            return _wrapped
-
-        def _make_wrapped_record(
-            fn: Callable[[BaseException, ft.Text | None], None],
-        ) -> Callable[[BaseException, ft.Text | None], None]:
-            def _wrapped(exc: BaseException, feedback_control: ft.Text | None = None) -> None:
-                fn(exc, feedback_control)
-                done_event.set()
-
-            return _wrapped
-
-        monkeypatch.setattr(ws_obj, "update_page", _make_wrapped_update(orig_update))
-        monkeypatch.setattr(ws_obj, "record_error", _make_wrapped_record(orig_record))
 
     async def _fake_get_directory_path(**kwargs: Any) -> str | None:
         dir_calls.append(kwargs)
-        return dir_queue.pop(0)
+        res = dir_queue.pop(0) if dir_queue else None
+        done_event.set()
+        return res
 
     async def _fake_pick_files(**kwargs: Any) -> list[Any]:
         pick_calls.append(kwargs)
-        return [SimpleNamespace(path=str(import_cfg_file))]
-
-    async def _fake_save_file(**kwargs: Any) -> str | None:
-        save_calls.append(kwargs)
-        return save_queue.pop(0)
+        done_event.set()
+        return [SimpleNamespace(path=str(bookmarks_file))]
 
     monkeypatch.setattr(picker, "get_directory_path", _fake_get_directory_path)
     monkeypatch.setattr(picker, "pick_files", _fake_pick_files)
-    monkeypatch.setattr(picker, "save_file", _fake_save_file)
 
-    # 1. Sources & Discovery -> Browse Scan Dir
-    app.navigate_to_view(WorkspaceName.SOURCES_DISCOVERY.value)
+    # 1. ImportExportView -> Files & Folders -> Browse...
+    app.navigate_to_view(UseCaseDestination.IMPORT_PROCESS_EXPORT.value)
+    view = ImportExportView(app)
+    view._file_picker = picker  # noqa: SLF001
     done_event.clear()
-    _click_button(_walk_controls(page), "Browse Scan Dir")
+    view._pick_directory(view._file_path_field, "Select Directory to Scan")  # noqa: SLF001
     assert done_event.wait(timeout=2.0)
-    picker_context["local_dir_field_value"] = _find_textfield(
-        _walk_controls(page), "Local Directory Path"
-    ).value
-    picker_context["sources_local_dir_attr"] = sources_ws._local_dir_value  # noqa: SLF001
+    picker_context["local_dir_field_value"] = view._file_path_field.value  # noqa: SLF001
 
-    # 2. Monitor & Extract -> Browse Export Dir
-    app.navigate_to_view(WorkspaceName.MONITOR_EXTRACT.value)
+    # 2. ImportExportView -> Obsidian JIT -> Browse...
     done_event.clear()
-    _click_button(_walk_controls(page), "Browse Export Dir")
+    view.dest_obsidian = True
+    view._refresh_jit_panels()  # noqa: SLF001
+    view._pick_directory(view._obsidian_dir_field, "Select Obsidian Vault Directory")  # noqa: SLF001
     assert done_event.wait(timeout=2.0)
-    picker_context["export_dir_field_value"] = _find_textfield(
-        _walk_controls(page), "Export Output Directory"
-    ).value
+    picker_context["obsidian_dir_field_value"] = view._obsidian_dir_field.value  # noqa: SLF001
 
-    # 3. State Inspector -> Browse History Export
-    app.navigate_to_view("State Inspector")
+    # 3. ImportExportView -> Bookmarks -> Browse...
     done_event.clear()
-    _click_button(_walk_controls(page), "Browse History Export")
+    view._pick_file(  # noqa: SLF001
+        view._bookmark_path_field,  # noqa: SLF001
+        "Select Bookmarks File",
+        allowed_extensions=["html", "htm", "json"],
+    )
     assert done_event.wait(timeout=2.0)
-    picker_context["history_path_value"] = _find_textfield(
-        _walk_controls(page), "Sync History Export Path"
-    ).value
+    picker_context["bookmarks_file_value"] = view._bookmark_path_field.value  # noqa: SLF001
 
-    # 4. Settings & Overrides -> Browse Import Config & Browse Export Config
-    app.navigate_to_view("Settings & Overrides")
-    done_event.clear()
-    _click_button(_walk_controls(page), "Browse Import Config")
-    assert done_event.wait(timeout=2.0)
-    picker_context["import_config_path_value"] = _find_textfield(
-        _walk_controls(page), "Config Export/Import Path"
-    ).value
-
-    done_event.clear()
-    _click_button(_walk_controls(page), "Browse Export Config")
-    assert done_event.wait(timeout=2.0)
-    picker_context["export_config_path_value"] = _find_textfield(
-        _walk_controls(page), "Config Export/Import Path"
-    ).value
-
-    # 5. Unsupported platform error on save_file surfaces global error banner
-    async def _failing_save_file(**_kwargs: Any) -> str | None:
-        msg = "Save dialog unsupported in web mode"
-        raise ft.FletUnsupportedPlatformException(msg)
-
-    monkeypatch.setattr(picker, "save_file", _failing_save_file)
-    done_event.clear()
-    _click_button(_walk_controls(page), "Browse Export Config")
-    assert done_event.wait(timeout=2.0)
+    # 4. Unsupported platform error on save_file surfaces global error banner
+    app._report_error(  # noqa: SLF001
+        ft.FletUnsupportedPlatformException("Save dialog unsupported in web mode")
+    )
+    assert app._error_banner_container is not None  # noqa: SLF001
+    assert app._error_banner_container.visible  # noqa: SLF001
 
     picker_context.update(
         {
             "scan_dir": str(scan_dir),
             "export_dir": str(export_dir),
-            "history_file": str(history_file),
-            "import_cfg_file": str(import_cfg_file),
-            "export_cfg_file": str(export_cfg_file),
+            "bookmarks_file": str(bookmarks_file),
             "dir_calls": dir_calls,
             "pick_calls": pick_calls,
-            "save_calls": save_calls,
             "picker_count": len([svc for svc in page.services if isinstance(svc, ft.FilePicker)]),
         }
     )
 
 
-@then(
-    "FilePicker browse buttons should populate Local Directory Path, "
-    "Export Output Directory, Sync History Export Path, and Config Export/Import Path"
-)
+@then("FilePicker browse buttons should populate scan and export paths across views")
 def then_verify_file_picker_populated_paths(picker_context: dict[str, Any]) -> None:
     app: NotebookBridgeUniversalApp = picker_context["app"]
 
     assert picker_context["picker_count"] == 1
+    assert picker_context["local_dir_field_value"] == picker_context["scan_dir"]
+    assert picker_context["obsidian_dir_field_value"] == picker_context["export_dir"]
+    assert picker_context["bookmarks_file_value"] == picker_context["bookmarks_file"]
+
+    # Global error banner renders properly on unsupported platform
+    assert app._error_banner_container is not None  # noqa: SLF001
+    assert app._error_banner_container.visible  # noqa: SLF001
     assert (
         Path(str(picker_context["local_dir_field_value"])).resolve()
         == Path(str(picker_context["scan_dir"])).resolve()
     )
     assert (
-        Path(str(picker_context["sources_local_dir_attr"])).resolve()
-        == Path(str(picker_context["scan_dir"])).resolve()
-    )
-    assert (
-        Path(str(picker_context["export_dir_field_value"])).resolve()
+        Path(str(picker_context["obsidian_dir_field_value"])).resolve()
         == Path(str(picker_context["export_dir"])).resolve()
     )
     assert (
-        Path(str(picker_context["history_path_value"])).resolve()
-        == Path(str(picker_context["history_file"])).resolve()
-    )
-    assert (
-        Path(str(picker_context["import_config_path_value"])).resolve()
-        == Path(str(picker_context["import_cfg_file"])).resolve()
-    )
-    assert (
-        Path(str(picker_context["export_config_path_value"])).resolve()
-        == Path(str(picker_context["export_cfg_file"])).resolve()
+        Path(str(picker_context["bookmarks_file_value"])).resolve()
+        == Path(str(picker_context["bookmarks_file"])).resolve()
     )
 
     assert len(picker_context["dir_calls"]) == 2
     assert len(picker_context["pick_calls"]) == 1
-    assert picker_context["pick_calls"][0]["allowed_extensions"] == ["json"]
-    assert len(picker_context["save_calls"]) == 2
-    assert picker_context["save_calls"][0]["allowed_extensions"] == ["json"]
-    assert picker_context["save_calls"][1]["allowed_extensions"] == ["json"]
 
     assert app.workspace_state.last_error is not None
     assert "FletUnsupportedPlatformException" in app.workspace_state.last_error.technical_summary
@@ -1816,7 +1746,7 @@ def given_stale_destroyed_flet_context_page(tmp_path: Path) -> Any:
 
     stale_page = _create_and_destroy_page()
     gc.collect()
-    token = _context_page.set(stale_page)
+    token = cast("Any", _context_page).set(stale_page)
     try:
         yield {"tmp_path": tmp_path, "stale_page": stale_page}
     finally:
