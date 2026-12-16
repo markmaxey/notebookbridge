@@ -67,7 +67,7 @@ uv run notebookbridge test-health --path . --min-disk-gb 1.0
 ### B. Zero-PII Setup & Configuration (`setup`)
 Initialize, safely inspect, update, or non-destructively reset `config.json` (preserving `state.json` and `notebooks/`):
 ```bash
-uv run notebookbridge setup --zero-pii --default-target disk_only
+uv run notebookbridge setup --zero-pii
 uv run notebookbridge setup --show
 uv run notebookbridge setup --reset
 ```

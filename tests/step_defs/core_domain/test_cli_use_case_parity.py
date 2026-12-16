@@ -102,7 +102,7 @@ def given_cli_entrypoint(cli_ctx: dict[str, Any]) -> None:
 
 @when(
     'the user runs "notebookbridge setup" with "--zero-pii", "--show", '
-    '"--workspace-dir", "--default-target", or "--reset"'
+    '"--workspace-dir", or "--reset"'
 )
 def when_running_setup_variants(
     cli_ctx: dict[str, Any],
@@ -120,8 +120,6 @@ def when_running_setup_variants(
             str(cli_ctx["st_dir"]),
             "--downloads-dir",
             str(cli_ctx["dl_dir"]),
-            "--default-target",
-            "disk_only",
         ],
         capsys,
     )
@@ -146,8 +144,6 @@ def when_running_setup_variants(
             "Researcher",
             "--workspace-dir",
             str(cli_ctx["ws_dir_2"]),
-            "--default-target",
-            "obsidian",
         ],
         capsys,
     )
@@ -196,12 +192,11 @@ def then_verify_setup_variants(cli_ctx: dict[str, Any]) -> None:
     assert "sensitive@example.com" not in out
     assert "[REDACTED]" in out
 
-    # Validated directory + target update
+    # Validated directory update
     code, out, err = runs["update"]
     assert code == 0, f"setup update failed: {err}"
     cfg_upd = cli_ctx["after_update"]
     assert cfg_upd["profile_name"] == "Researcher"
-    assert cfg_upd["default_export_target"] == "obsidian"
     assert Path(cfg_upd["workspace_dir"]) == cli_ctx["ws_dir_2"].resolve()
     assert cli_ctx["ws_dir_2"].is_dir()
 
@@ -551,6 +546,18 @@ def when_running_consolidate_recommend_merge_backup(
         capsys,
     )
 
+    # 7. Bug report subcommand
+    runs["bug_report"] = _run_cli(
+        [
+            "bug-report",
+            "--message",
+            "Test CLI error",
+            "--out",
+            str(cli_ctx["tmp_path"] / "bug.md"),
+        ],
+        capsys,
+    )
+
 
 @then(
     "every command enforces per-notebook isolation under notebooks/<notebook_slug>/, "
@@ -571,6 +578,8 @@ def then_verify_consolidate_recommend_merge_backup(cli_ctx: dict[str, Any]) -> N
     for name, (_, out, err) in runs.items():
         assert out.isascii(), f"Non-ASCII stdout in {name}: {out!r}"
         assert err.isascii(), f"Non-ASCII stderr in {name}: {err!r}"
+
+    assert runs["bug_report"][0] == 0
 
     # 1. Chained consolidate outputs under notebooks/ai_research_2026/ and obsidian vault
     code, out, err = runs["consolidate_chained"]

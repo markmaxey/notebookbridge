@@ -19,7 +19,7 @@ This guide documents all command-line workflows in `notebookbridge` (`src/notebo
 | **UC-1 Import, Process & Export** | `consolidate`, `recommend`, `extract-notebook`, `backup`, `watch` | `--bookmarks`, `--to-disk`, `--to-obsidian`, `--backup-dir`, `--install-schedule` | [uc_import_process_export_e2e.feature](../tests/features/e2e/uc_import_process_export_e2e.feature), [cli_use_case_parity.feature](../tests/features/core_domain/cli_use_case_parity.feature) |
 | **UC-2 Compact a Notebook** | `consolidate --compact` | `--replace-in-place`, `--new-notebook`, `--confirm`, `--dry-run` | [uc_compact_notebook_e2e.feature](../tests/features/e2e/uc_compact_notebook_e2e.feature) |
 | **UC-3 Merge Notebooks** | `merge` | `--source` (2+), `--dest`, `--allow-overwrite`, `--to-disk`, `--to-obsidian` | [uc_merge_notebooks_e2e.feature](../tests/features/e2e/uc_merge_notebooks_e2e.feature) |
-| **ST-1 Setup & Auth** | `setup`, `auth` | `--zero-pii`, `--show`, `--reset`, `--workspace-dir`, `--default-target` | [uc_settings_tools_e2e.feature](../tests/features/e2e/uc_settings_tools_e2e.feature) |
+| **ST-1 Setup & Auth** | `setup`, `auth` | `--zero-pii`, `--show`, `--reset`, `--workspace-dir` | [uc_settings_tools_e2e.feature](../tests/features/e2e/uc_settings_tools_e2e.feature) |
 | **ST-2 Activity & Metrics** | `web-dashboard` | `--host`, `--port`, `--no-browser` | [uc_settings_tools_e2e.feature](../tests/features/e2e/uc_settings_tools_e2e.feature) |
 | **ST-3 Diagnostics & State** | `test-health`, `sync-state`, `bug-report` | `--path`, `--state-file`, `--out` | [uc_settings_tools_e2e.feature](../tests/features/e2e/uc_settings_tools_e2e.feature) |
 
@@ -146,7 +146,7 @@ sequenceDiagram
 
 ```bash
 # ST-1: Initialize minimal zero-PII config.json (no email required), inspect, or non-destructively reset
-uv run notebookbridge setup --zero-pii --workspace-dir ~/NotebookBridge --default-target disk_only
+uv run notebookbridge setup --zero-pii --workspace-dir ~/NotebookBridge
 uv run notebookbridge setup --show
 uv run notebookbridge setup --reset   # Resets config.json only; preserves state.json and notebooks/
 

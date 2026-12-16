@@ -15,10 +15,10 @@ Feature: 26.1 Production GUI Gateway Wiring, Auth Flow, Remote Dispatch & UX Par
     When the user executes an ingestion job targeting the remote endpoint and starts WebDashboard
     Then NotebookBridgeUniversalApp should POST the job to "/api/v1/jobs/ingest" and stream 0 to 100 percent progress updates
 
-  Scenario: Importing preset share links, inspecting detailed source tokens, and viewing global error banner
-    Given a mounted NotebookBridgeUniversalApp with a preset share link, synced state entries, and a failing action
-    When the user imports the share link, clicks "Inspect" on a state entry, and triggers a validation error across views
-    Then ViralityShareEngine.decode_share_link should apply the preset, the inspect modal should show char/word/token stats, and the global error banner should render on every workspace
+  Scenario: Inspecting detailed source tokens and viewing global error banner
+    Given a mounted NotebookBridgeUniversalApp with synced state entries and a failing action
+    When the user clicks "Inspect" on a state entry and triggers a validation error across views
+    Then the inspect modal should show char/word/token stats and the global error banner should render on every workspace
 
   Scenario: Selecting paths with FilePicker browse buttons across ImportExportView and SettingsToolsView
     Given a mounted NotebookBridgeUniversalApp on a real Flet Session with FilePicker services

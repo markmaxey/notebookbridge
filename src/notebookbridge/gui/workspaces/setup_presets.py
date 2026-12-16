@@ -17,9 +17,7 @@ from notebookbridge.gui.bookmark_wizard import (
 from notebookbridge.gui.state import WorkspaceName
 from notebookbridge.gui.wizard import WizardConfiguration, WizardStep
 from notebookbridge.gui.workspaces._base import BaseWorkspace
-from notebookbridge.presets.encrypted_vault import EncryptedVault
 from notebookbridge.presets.library import PresetLibrary
-from notebookbridge.presets.virality import ViralityShareEngine
 
 _BACKEND_CANONICAL_NAMES: dict[str, str] = {
     "notebooklm": "NotebookLM",
@@ -45,7 +43,7 @@ class SetupPresetsWorkspace(BaseWorkspace):
         self._bookmark_path_value: str = ""
 
         self._presets = PresetLibrary()
-        self._virality = ViralityShareEngine()
+        self._virality: Any = None
         preset_names = self._presets.list_presets()
         self._selected_preset: str = preset_names[0] if preset_names else ""
         self._preset_status_message: str = f"Active Preset: {self._selected_preset}"
@@ -54,7 +52,7 @@ class SetupPresetsWorkspace(BaseWorkspace):
         self._import_share_url_value: str = ""
         self._preset_dropdown_ref: ft.Dropdown | None = None
 
-        self._vault = EncryptedVault()
+        self._vault: Any = None
         self.last_vault_envelope: dict[str, Any] | None = None
         self.last_decrypted_vault_payload: dict[str, Any] | None = None
         self.last_vault_rbac: dict[str, Any] | None = None
@@ -520,6 +518,12 @@ class SetupPresetsWorkspace(BaseWorkspace):
             url_field.error = str(err_exc)
             self.record_error(err_exc, status_text)
             return
+        if self._virality is None:
+            err_exc = RuntimeError("Preset share links are no longer supported.")
+            url_field.error = str(err_exc)
+            self.record_error(err_exc, status_text)
+            return
+
         try:
             url_field.error = None
             decoded = self._virality.decode_share_link(raw_url)
@@ -578,6 +582,11 @@ class SetupPresetsWorkspace(BaseWorkspace):
             status_text.value = "Select a preset before generating a share link."
             self.update_page()
             return
+        if self._virality is None:
+            status_text.value = "Preset share links are no longer supported."
+            self.update_page()
+            return
+
         try:
             preset = self._presets.get_preset(preset_name)
             share_url = self._virality.generate_share_link(preset_name, preset)
@@ -713,6 +722,11 @@ class SetupPresetsWorkspace(BaseWorkspace):
         )
 
         def _on_export_vault(_e: Any) -> None:  # noqa: ANN401
+            if self._vault is None:
+                self._vault_status_message = "Encrypted vault bundles are no longer supported."
+                vault_status.value = self._vault_status_message
+                self.update_page()
+                return
             raw_path = str(vault_path_field.value or "").strip()
             passphrase = str(passphrase_field.value or "")
             if not raw_path:
@@ -754,6 +768,11 @@ class SetupPresetsWorkspace(BaseWorkspace):
                 self.record_error(exc, vault_status)
 
         def _on_import_vault(_e: Any) -> None:  # noqa: ANN401
+            if self._vault is None:
+                self._vault_status_message = "Encrypted vault bundles are no longer supported."
+                vault_status.value = self._vault_status_message
+                self.update_page()
+                return
             raw_path = str(vault_path_field.value or "").strip()
             passphrase = str(passphrase_field.value or "")
             if not raw_path:

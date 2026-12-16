@@ -25,7 +25,7 @@ flowchart TD
 | [extractors/README.md](extractors/README.md) | Multi-format document parsers, HTML cleaners, media transcripts, table extractors, and [Obsidian](https://obsidian.md) exporter |
 | [gui/README.md](gui/README.md) | Cross-platform [Flet](https://flet.dev) 6-workspace GUI, [FastAPI](https://fastapi.tiangolo.com) `WebDashboard`, and `PipelineCoordinator` |
 | [packaging/README.md](packaging/README.md) | Distribution matrix builders and transitive [SPDX](https://spdx.dev) 2.3 SBOM generator |
-| [presets/README.md](presets/README.md) | Preset library, virality sharing, and RBAC encrypted team vault |
+| [presets/README.md](presets/README.md) | Curated ingestion preset templates and configuration library |
 | [services/README.md](services/README.md) | Core business logic: consolidation, pruning, compaction, security gates, audio studio, and resilience |
 | [utils/README.md](utils/README.md) | Diagnostics export, metadata enrichment, and packaging helpers |
 

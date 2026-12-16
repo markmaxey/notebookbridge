@@ -28,7 +28,7 @@ Welcome to the **NotebookBridge: Universal Knowledge Ingestion Software Factory*
 
 NotebookBridge is an automated, fault-tolerant, idempotent pipeline that aligns every CLI command and Universal [Flet](https://flet.dev) GUI workspace around **6 functional affinities** defined in [`WorkspaceName`](../src/notebookbridge/gui/state.py):
 
-1. **Setup & Presets** — Guided first-run setup, Chrome/Firefox bookmarks import, preset sharing (`ViralityShareEngine`), encrypted credential vault, and interactive NotebookLM browser authentication (`notebookbridge auth`).
+1. **Setup & Presets** — Guided first-run setup, Chrome/Firefox bookmarks import, preset selection, and interactive NotebookLM browser authentication (`notebookbridge auth`).
 2. **Sources & Discovery** — Source checklist matrix, local directory parsing (PDF, DOCX, PPTX, XLSX, HTML, TXT, MD), cloud scrapers ([Google Drive](https://drive.google.com), OneDrive, [Dropbox](https://www.dropbox.com)), [Playwright](https://playwright.dev) JS web crawling & RSS auto-detection, universal IMAP email (`Gmail`, `AOL`, `Outlook`, `Yahoo`), `pytesseract` + `Pillow` OCR, and `$0.00` audio/video transcripts.
 3. **Process & Targets** — `trafilatura` + `beautifulsoup4` boilerplate cleanup, content-loss-guarded pruning, semantic clustering, word-capped compaction (`notebookbridge consolidate`), webhooks, and multi-target delivery to **Google NotebookLM**, **AnythingLLM**, **LocalRAG**, and **Obsidian**.
 4. **Audio Studio** — Programmatic NotebookLM Audio Overview generation, local MP3/WAV + transcript downloads, and citation lineage verification.
@@ -101,7 +101,7 @@ Launch the cross-platform Flet GUI on Desktop, Web, or Mobile viewports, or init
 
 ```bash
 # Initialize zero-PII config.json setup, inspect safely, or non-destructively reset
-uv run notebookbridge setup --zero-pii --default-target disk_only
+uv run notebookbridge setup --zero-pii
 uv run notebookbridge setup --show
 uv run notebookbridge setup --reset
 
@@ -118,8 +118,8 @@ uv run notebookbridge gui --mobile
 
 ### Profiles, Bookmarks & Shared Presets
 - **Setup Wizard tab**: Configure primary/secondary registration names and emails stored locally in `config.json`. Exported preset templates scrub PII (`YOUR_NAME`, `YOUR_EMAIL`).
-- **Bookmarks & Presets tab**: Import Chrome/Firefox `bookmarks.html` exports, select curated presets, or paste a `notebookbridge://` link into **Import Shared Preset URL** and click **Import Share Link** (`ViralityShareEngine.decode_share_link`).
-- **Team Vault & Accounts tab**: Store encrypted IMAP/target credentials in the local `EncryptedVault` and manage multiple NotebookLM profiles.
+- **Bookmarks & Presets tab**: Import Chrome/Firefox `bookmarks.html` exports and select curated pipeline presets.
+- **Accounts tab**: Manage multiple NotebookLM and cloud sync profiles.
 
 <a id="gated-auth"></a>
 

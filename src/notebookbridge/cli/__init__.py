@@ -54,15 +54,6 @@ from notebookbridge.services.web_discovery import WebResourceDiscoveryService
 
 __all__ = ["GitHubBugReporter", "create_bug_report", "main"]
 
-ALLOWED_DEFAULT_TARGETS: tuple[str, ...] = (
-    "anythingllm",
-    "cloud_backup",
-    "disk_only",
-    "local_rag",
-    "notebooklm",
-    "obsidian",
-)
-
 
 def _add_watch_subparser(
     subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
@@ -200,12 +191,6 @@ def _add_setup_subparser(
         "--downloads-dir",
         default=None,
         help="Writable directory for downloaded artifacts",
-    )
-    setup_parser.add_argument(
-        "--default-target",
-        default=None,
-        choices=ALLOWED_DEFAULT_TARGETS,
-        help="Default export target (e.g., disk_only, obsidian, notebooklm, cloud_backup)",
     )
     setup_parser.add_argument(
         "--reset",
@@ -1238,11 +1223,6 @@ def _apply_setup_updates(config: Any, args: argparse.Namespace) -> tuple[bool, i
     profile_name = getattr(args, "profile_name", None)
     if profile_name is not None:
         config.profile_name = str(profile_name).strip()
-        mutated = True
-
-    default_target = getattr(args, "default_target", None)
-    if default_target is not None:
-        config.default_export_target = str(default_target).strip()
         mutated = True
 
     if bool(getattr(args, "zero_pii", False)):

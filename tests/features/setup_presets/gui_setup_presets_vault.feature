@@ -17,16 +17,10 @@ Feature: 25.2 Setup, Bookmarks, Presets, Encrypted Vault & Multi-Account GUI Wor
     When the user imports a Netscape HTML bookmark file and a Chrome JSON bookmark file
     Then BookmarkImporter and ImportExportView should queue extracted bookmark URLs without duplicates
 
-  Scenario: Selecting preset pipeline templates and generating share links
+  Scenario: Selecting preset pipeline templates in Setup workspace
     Given a mounted NotebookBridgeUniversalApp on the "Setup & Presets" workspace
-    When the user selects a built-in preset from PresetLibrary and invokes share link generation
-    Then ViralityShareEngine should render a decodable share URL and Markdown badge snippet
-
-  Scenario: Exporting and importing encrypted team vault bundles with passphrase and RBAC role
-    Given a mounted NotebookBridgeUniversalApp on the "Setup & Presets" workspace
-    When the user exports an encrypted team vault file with passphrase and RBAC role "editor"
-    And imports the vault file back with the same passphrase
-    Then EncryptedVault should decrypt the preset configuration and enforce RBAC role metadata
+    When the user selects a built-in preset from PresetLibrary
+    Then PresetLibrary should update the active preset configuration
 
   Scenario: Registering and switching active multi-account profiles in Setup workspace
     Given a mounted NotebookBridgeUniversalApp on the "Setup & Presets" workspace
