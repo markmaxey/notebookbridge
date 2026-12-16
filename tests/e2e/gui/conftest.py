@@ -311,7 +311,7 @@ def browser_page(
         context.close()
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture(scope="module", autouse=True)
 def _e2e_config_path() -> Generator[Path, None, None]:
     """Provide a shared module-scoped ephemeral config.json path for Flet E2E servers."""
     with tempfile.TemporaryDirectory(prefix="nb_e2e_cfg_") as cfg_dir:

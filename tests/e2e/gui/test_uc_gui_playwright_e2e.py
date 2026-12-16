@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import contextlib
-import os
 import re
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -22,31 +20,26 @@ from tests.e2e.gui.flet_helpers import (
 )
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from playwright.sync_api import Browser, Page
 
 FEATURE_FILE = "../../features/e2e/uc_settings_tools_e2e.feature"
 
 
 @pytest.fixture(autouse=True)
-def _isolate_app_config() -> Any:
-    """Ensure tests start without completed config.json and restore state on teardown."""
-    env_cfg = os.environ.get("NOTEBOOKBRIDGE_CONFIG_PATH")
-    config_path = Path(env_cfg) if env_cfg else Path.home() / ".notebookbridge" / "config.json"
-
-    backup_path = config_path.with_name(config_path.name + ".e2e_bak")
-
+def _isolate_app_config(_e2e_config_path: Path) -> Any:
+    """Ensure tests start without completed config.json and clean up on teardown."""
+    config_path = _e2e_config_path
     if config_path.exists():
         with contextlib.suppress(Exception):
-            config_path.rename(backup_path)
+            config_path.unlink()
     try:
         yield
     finally:
         if config_path.exists():
             with contextlib.suppress(Exception):
                 config_path.unlink()
-        if backup_path.exists():
-            with contextlib.suppress(Exception):
-                backup_path.rename(config_path)
 
 
 def _click_nav_destination(page: Page, label: str) -> None:
