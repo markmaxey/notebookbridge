@@ -17,10 +17,10 @@ flowchart TB
 
 | Subdirectory | Description |
 | :--- | :--- |
-| [adr/README.md](adr/README.md) | Architectural Decision Records (`0001`–`0015`) and WSJF Capability/Feature matrix |
+| [adr/README.md](adr/README.md) | Architectural Decision Records (`0001`–`0016`) and WSJF Capability/Feature matrix |
 | [agents/README.md](agents/README.md) | Repository-local agent conventions for issue tracking, triage labels, and domain docs |
 | [architecture/README.md](architecture/README.md) | C4 (`1`–`3`) and Kruchten 4+1 (`4`–`8`) architecture documentation and [Mermaid](https://mermaid.js.org) views |
-| [archive/README.md](archive/README.md) | Archived WSJF Capabilities (`0`–`31`), completed specs, and completed plans |
+| [archive/README.md](archive/README.md) | Archived WSJF Capabilities (`0`–`32`), completed specs, and completed plans |
 | [backlog/README.md](backlog/README.md) | Deferred non-blocking technical debt register (`TD-xxx`) |
 | [superpowers/README.md](superpowers/README.md) | Active pre-code design specs and implementation plans |
 

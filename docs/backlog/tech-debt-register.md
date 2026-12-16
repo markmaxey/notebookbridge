@@ -31,7 +31,7 @@ This register tracks non-blocking code quality, test coverage, architectural ref
 
 | ID | Priority | Target File(s) | Resolution |
 |---|---|---|---|
-| TD-005 | P2 | [src/notebookbridge/cli/__init__.py](../../src/notebookbridge/cli/__init__.py) | Resolved in Capability 32 (`v3.7.1`): `_load_consolidate_inputs` returns exit code 1 with `[ERROR]` on stderr when `--source-file` or `--bookmarks` is missing on disk. |
+| TD-005 | P2 | [src/notebookbridge/cli/__init__.py](../../src/notebookbridge/cli/__init__.py) | Resolved in Capability 32 (`v3.8.0`): `_load_consolidate_inputs` returns exit code 1 with `[ERROR]` on stderr when `--source-file` or `--bookmarks` is missing on disk. |
 | TD-001 | P1 | [src/notebookbridge/extractors/parsers.py](../../src/notebookbridge/extractors/parsers.py) | Resolved in Capability 30 (`v3.6.0`): `HTMLParserStrategy.parse` falls back to [BeautifulSoup](https://www.crummy.com/software/BeautifulSoup/) plain text when markdown cleaning is empty. |
 | TD-002 | P1 | [src/notebookbridge/extractors/parsers.py](../../src/notebookbridge/extractors/parsers.py) | Resolved in Capability 30 (`v3.6.0`): `_format_docx_paragraph` returns `(text, "")` for non-heading body paragraphs. |
 | TD-003 | P1 | [src/notebookbridge/gui/wizard.py](../../src/notebookbridge/gui/wizard.py) | Resolved in Capability 30 (`v3.6.0`): `SetupWizardController.generate_zero_pii_config()` explicitly scrubs `self.secondary_email = ""`. |

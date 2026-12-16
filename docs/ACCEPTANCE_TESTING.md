@@ -143,14 +143,14 @@ The acceptance suite exercises real underlying system resources:
 
 | Installation / Scope | One-Line Command | Description |
 | :--- | :--- | :--- |
-| **APT (Debian / Ubuntu)** | `sudo apt install ./notebookbridge_3.7.1-1_all.deb` | Native DEB package installation. |
-| **YUM / DNF (RHEL / Fedora / Rocky)** | `sudo dnf localinstall notebookbridge-3.7.1-1.x86_64.rpm` | Native RPM package installation. |
-| **Pip Wheel (PyPI / Wheel)** | `pip install notebookbridge-3.7.1-py3-none-any.whl` | Direct Python wheel installation via `pip`. |
+| **APT (Debian / Ubuntu)** | `sudo apt install ./notebookbridge_3.8.0-1_all.deb` | Native DEB package installation. |
+| **YUM / DNF (RHEL / Fedora / Rocky)** | `sudo dnf localinstall notebookbridge-3.8.0-1.x86_64.rpm` | Native RPM package installation. |
+| **Pip Wheel (PyPI / Wheel)** | `pip install notebookbridge-3.8.0-py3-none-any.whl` | Direct Python wheel installation via `pip`. |
 | **Docker Container** | `docker run --rm -it ghcr.io/markmaxey/notebookbridge:latest --help` | Zero-installation [Docker](https://www.docker.com) container runtime. |
 | **Podman Container** | `podman run --rm -it ghcr.io/markmaxey/notebookbridge:latest --help` | Container runtime via Podman. |
 | **SPDX 2.3 JSON SBOM Metadata** | Download `sbom.spdx.json` from [GitHub Releases](https://github.com/markmaxey/notebookbridge/releases) | Machine-readable [SPDX](https://spdx.dev) 2.3 Software Bill of Materials published with every release. |
 | **Published Package Availability Probe** | `NOTEBOOKLM_CHECK_PUBLISHED=true uv run pytest tests/e2e/smoke/test_published_packages_probe.py -v --no-cov` | Verifies published release assets (`.deb`, `.rpm`, `.whl`, binaries, `ghcr.io`) exist via HTTP HEAD. |
-| **Standalone Package Probe Script** | `uv run python scripts/verify_published_packages.py --tag v3.7.1` | CLI probe script verifying release asset availability without full binary downloads. |
+| **Standalone Package Probe Script** | `uv run python scripts/verify_published_packages.py --tag v3.8.0` | CLI probe script verifying release asset availability without full binary downloads. |
 | **All Offline / Mock Tests (Default)** | `uv run pytest` | Runs all offline unit, integration, and BDD tests with 80%+ coverage gate. |
 | **All Local Pre-Commit Gates (Offline)** | `./scripts/validate_all.sh` | Orchestrated by [scripts/validate_all.sh](../scripts/validate_all.sh): executes dependency sync, [scripts/sync_version.py](../scripts/sync_version.py), `ruff`, `ty check`, `pytest`, security gate, `validate-mermaid`, and mock package probe. |
 | **All Validation Gates + Live Probes** | `./scripts/validate_all.sh --live` | Executes all offline gates plus Step 9 zero-PII live acceptance, Google canary probe, and [test_published_packages_probe.py](../tests/e2e/smoke/test_published_packages_probe.py). |

@@ -56,10 +56,10 @@ def test_verify_published_assets_mock_mode() -> None:
 
 @scenario(
     FEATURE_FILE,
-    "Package version is synchronized to 3.7.1",
+    "Package version is synchronized to 3.8.0",
 )
 def test_package_version() -> None:
-    """Verify package version is synchronized to 3.7.1."""
+    """Verify package version is synchronized to 3.8.0."""
 
 
 @scenario(
@@ -230,7 +230,7 @@ def when_inspecting_version(context: dict[str, Any]) -> None:
 @then(parsers.parse('it should match the synchronized version "{expected_version}"'))
 def then_verify_synchronized_version(context: dict[str, Any], expected_version: str) -> None:
     assert context["version"] == expected_version
-    assert notebookbridge.__version__ == "3.7.1"
+    assert notebookbridge.__version__ == "3.8.0"
 
 
 @given("the notebookbridge package main entrypoint")

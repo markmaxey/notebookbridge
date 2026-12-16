@@ -1,6 +1,6 @@
-# ADR 9 Archive: Completed Capabilities 0–31 WSJF & Gherkin Traceability
+# ADR 9 Archive: Completed Capabilities 0–32 WSJF & Gherkin Traceability
 
-This archive preserves the full Feature tables, Acceptance Criteria, Git tags, commit SHAs, and Gherkin Traceability Matrices for completed Capabilities **0–31** (moved out of [docs/adr/0009-wsjf-feature-prioritization-matrix.md](../../adr/0009-wsjf-feature-prioritization-matrix.md) to keep the active roadmap lean).
+This archive preserves the full Feature tables, Acceptance Criteria, Git tags, commit SHAs, and Gherkin Traceability Matrices for completed Capabilities **0–32** (moved out of [docs/adr/0009-wsjf-feature-prioritization-matrix.md](../../adr/0009-wsjf-feature-prioritization-matrix.md) to keep the active roadmap lean).
 
 ---
 
@@ -1218,3 +1218,48 @@ This archive preserves the full Feature tables, Acceptance Criteria, Git tags, c
   - `Scenario: Installing and uninstalling a non-destructive Linux crontab schedule via CLI`
   - `Scenario: Scheduling background sync from the GUI without manual crontab syntax`
   - `Scenario: Generating OS-native schedules on Windows schtasks, macOS launchd, and WSL`
+
+---
+
+### Capability 32: Use-Case-Driven Standalone Desktop GUI, Just-In-Time Setup & Full CLI Parity (v3.8.0 Completed)
+*Depends on Cap 31.*
+- **Capability AC:** *End users launch NotebookBridge as a standalone native desktop window (`flet-desktop`, outside any browser), navigate 3 plain-English **Primary Use Cases** (`UC-1 Import, Process & Export`, `UC-2 Compact a Notebook`, `UC-3 Merge Notebooks`) from a persistent sidebar (with `Audio Studio` removed and internal operations separated into `Settings & Tools`), complete minimal global `config.json` setup (no upfront email) + Just-In-Time prompts with warnings and bookmark checklists, and verify every variation via CLI parity, diagrammed docs, and Tier 1 full-flow E2E BDD suites across 3 Stage D waves.* *(Tag: `feat/cap32-use-case-gui-cli` @ `48a19dc` / `v3.8.0`.)*
+
+| Rank | Feature | Feature AC | Gherkin Feature File(s) | CoD | Job Size | WSJF | Status |
+| :---: | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
+| **32.1** | **Standalone `flet-desktop` Window & GUI `Audio Studio` Removal** | `notebookbridge-gui` opens a native desktop window by default (`--web` fallback for headless/CI); `Audio Studio` is removed from GUI while media ingestion remains in `UC-1`. | [standalone_flet_desktop_launch.feature](../../../tests/features/packaging_ci/standalone_flet_desktop_launch.feature) | 21 | 2 | **10.50** | Completed (`feat/cap32-use-case-gui-cli` @ `48a19dc` / `v3.8.0`) |
+| **32.2** | **3-Use-Case Sidebar, Per-Notebook Disk Isolation, Unified Status Bar & `Settings & Tools` Menu** | Persistent desktop sidebar exposes `UC-1`–`UC-3` + profile badge; `Settings & Tools` houses Setup, Activity/Metrics, and Diagnostics; `notebooks/<slug>/` + scoped `state.json` isolate notebooks; `UC-2` supports confirmed in-place vs. new-notebook compaction with unextractable warnings. | [use_case_gui_shell_layout.feature](../../../tests/features/setup_presets/use_case_gui_shell_layout.feature) | 24 | 3 | **8.00** | Completed (`feat/cap32-use-case-gui-cli` @ `48a19dc` / `v3.8.0`) |
+| **32.3** | **Minimal `config.json` + JIT Setup, Delete/Recreate, Incomplete Warnings, Tooltips & Bookmark Checklist** | First-run prompts minimal `config.json` setup (blank Profile Name, no mandatory email); specialized fields prompt JIT; incomplete exit warns; tooltips + bookmark Select All/item checklist added. | [jit_setup_wizard_and_bookmarks.feature](../../../tests/features/setup_presets/jit_setup_wizard_and_bookmarks.feature) | 23 | 3 | **7.67** | Completed (`feat/cap32-use-case-gui-cli` @ `48a19dc` / `v3.8.0`) |
+| **32.4** | **CLI Use-Case Parity (`setup`, `recommend`, `merge`, `backup`, `consolidate` chaining)** | Every use case works via standalone CLI verbs (`setup`, `recommend`, `merge`, `backup`) and chained `consolidate` flags (`--bookmarks`, `--to-disk`, `--to-obsidian`, `--backup-dir`). | [cli_use_case_parity.feature](../../../tests/features/core_domain/cli_use_case_parity.feature) | 18 | 3 | **6.00** | Completed (`feat/cap32-use-case-gui-cli` @ `48a19dc` / `v3.8.0`) |
+| **32.5** | **High-Level `README.md` + Separate GUI & CLI Use-Case Guides with [Mermaid](https://mermaid.js.org) Diagrams** | Root `README.md` stays high-level linking to `docs/`; separate GUI (`USE_CASES_GUI.md`) and CLI (`USE_CASES_CLI.md`) guides with Mermaid diagrams cross-link with [USE_CASE_TRACEABILITY.md](../../USE_CASE_TRACEABILITY.md) and GUI `[? Guide]` buttons. | [use_case_docs_and_diagrams.feature](../../../tests/features/packaging_ci/use_case_docs_and_diagrams.feature) | 15 | 2 | **7.50** | Completed (`feat/cap32-use-case-gui-cli` @ `48a19dc` / `v3.8.0`) |
+| **32.6** | **Tier 1 Full-Flow Per-Use-Case E2E Suites & Legacy GUI Test Migration** | Single canonical E2E `.feature` per use case + `Settings & Tools` runs full start-to-finish journeys; legacy 6-workspace GUI tests migrate cleanly. | [uc_import_process_export_e2e.feature](../../../tests/features/e2e/uc_import_process_export_e2e.feature), [uc_compact_notebook_e2e.feature](../../../tests/features/e2e/uc_compact_notebook_e2e.feature), [uc_merge_notebooks_e2e.feature](../../../tests/features/e2e/uc_merge_notebooks_e2e.feature), [uc_settings_tools_e2e.feature](../../../tests/features/e2e/uc_settings_tools_e2e.feature) | 20 | 3 | **6.67** | Completed (`feat/cap32-use-case-gui-cli` @ `48a19dc` / `v3.8.0`) |
+
+#### Gherkin Traceability Matrix
+- **Feature 32.1:** [standalone_flet_desktop_launch.feature](../../../tests/features/packaging_ci/standalone_flet_desktop_launch.feature)
+  - `Scenario: Launch standalone native desktop window when display is available and flet-desktop is installed`
+  - `Scenario: Bundle flet_desktop assets in PyInstaller and verify native window startup smoke on Windows and X11 Linux`
+  - `Scenario: Sanitize notebooks/<slug>/ paths across Windows and POSIX`
+  - `Scenario: Fall back to web mode only on headless environments or explicit --web flag`
+  - `Scenario: Remove Audio Studio from GUI navigation while keeping media ingestion in Import, Process and Export`
+- **Feature 32.2:** [use_case_gui_shell_layout.feature](../../../tests/features/setup_presets/use_case_gui_shell_layout.feature)
+  - `Scenario: Display three primary use cases in persistent sidebar separated from Settings and Tools menu`
+  - `Scenario: Replace nested tabs and scattered status text with progressive cards and unified status bar`
+  - `Scenario: Support confirmed in-place replacement or new-notebook compaction with unextractable warnings`
+- **Feature 32.3:** [jit_setup_wizard_and_bookmarks.feature](../../../tests/features/setup_presets/jit_setup_wizard_and_bookmarks.feature)
+  - `Scenario: Step through minimal config.json setup without mandatory email and blank default Profile Name`
+  - `Scenario: Warn user about impact before completing or leaving setup prematurely`
+  - `Scenario: Prompt specialized settings Just-In-Time and support non-destructive Delete and Recreate Setup`
+  - `Scenario: Import browser bookmarks with Select All, Deselect All, and per-item checklist preview`
+  - `Scenario: Display plain-English labels, tooltips, and collapsed Advanced Team Sharing controls`
+- **Feature 32.4:** [cli_use_case_parity.feature](../../../tests/features/core_domain/cli_use_case_parity.feature)
+  - `Scenario: Initialize, inspect, reset, and configure zero-PII setup via notebookbridge setup`
+  - `Scenario: Chain consolidate destination flags and run recommend, merge, and backup CLI commands`
+  - `Scenario: Safely handle malformed config, non-UTF-8 input files, traversal paths, and non-ASCII recommend output`
+- **Feature 32.5:** [use_case_docs_and_diagrams.feature](../../../tests/features/packaging_ci/use_case_docs_and_diagrams.feature)
+  - `Scenario: Separate GUI and CLI use-case guides include Mermaid flow diagrams and parameter sequences`
+  - `Scenario: Traceability matrix and relationship diagram map every Capability to driving use cases`
+- **Feature 32.6:**
+  - [uc_import_process_export_e2e.feature](../../../tests/features/e2e/uc_import_process_export_e2e.feature): 100% resource accounting + per-notebook disk isolation (`Notebook A` vs `Notebook B`); files/URLs -> [Google NotebookLM](https://notebooklm.google.com); bookmarks -> disk only; cloud/YouTube/podcasts -> [Obsidian](https://obsidian.md); Discover Similar -> multi-target; IMAP JIT -> [AnythingLLM](https://anythingllm.com); aggregate 1+ notebooks + files; Step 3 auth JIT; OS-scheduled auto-update.
+  - [uc_compact_notebook_e2e.feature](../../../tests/features/e2e/uc_compact_notebook_e2e.feature): dry-run preview; confirmed in-place replacement with backup; create new compacted notebook with unextractable warning; content loss guardrail block.
+  - [uc_merge_notebooks_e2e.feature](../../../tests/features/e2e/uc_merge_notebooks_e2e.feature): merge into new notebook; overwrite confirmation on existing destination; merge + Obsidian/cloud export.
+  - [uc_settings_tools_e2e.feature](../../../tests/features/e2e/uc_settings_tools_e2e.feature): standalone launch + incomplete setup prompt; minimal `config.json` setup without email; premature exit warning; profile badge switch & non-destructive Delete/Recreate; activity/health/bug report menu; headless/`--web` fallback.

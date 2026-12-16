@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Table of Contents
 
+- [[3.8.0] - 2026-12-16](#380---2026-12-16)
 - [[3.7.1] - 2026-12-15](#371---2026-12-15)
 - [[3.7.0] - 2026-12-15](#370---2026-12-15)
 - [[3.6.0] - 2026-12-14](#360---2026-12-14)
@@ -36,6 +37,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [[1.0.0] - 2026-12-09](#100---2026-12-09)
 
 ---
+
+## [3.8.0] - 2026-12-16
+
+### Added
+- **Standalone Native Desktop Window & GUI `Audio Studio` Removal (Feature 32.1 / [ADR 16](docs/adr/0016-use-case-driven-desktop-gui-and-cli-parity.md))**:
+  - Bundled `flet-desktop>=1.1.4` in [pyproject.toml](pyproject.toml) and [packaging/notebookbridge.spec](packaging/notebookbridge.spec) so `notebookbridge-gui` / `notebookbridge gui` opens a native desktop window (`ft.AppView.FLET_APP`) by default, keeping `--web` for headless/WSL fallback and CI tests (`--desktop-smoke-timeout` bounded startup probe).
+  - Retired `AudioStudioWorkspace` (`src/notebookbridge/gui/workspaces/audio_studio.py`) from the GUI while keeping media/podcast source ingestion inside `UC-1`.
+- **3-Use-Case Desktop Shell, Per-Notebook Disk Isolation & Unified Status Bar (Feature 32.2)**:
+  - Replaced the 6-workspace drawer with a persistent `NavigationRail` (`UC-1 Import, Process & Export`, `UC-2 Compact a Notebook`, `UC-3 Merge Notebooks`), a consolidated `Settings & Tools` menu (`Setup & Preferences`, `Activity Log & Metrics`, `Diagnostics & Bug Report`), interactive active-profile badge, and unified bottom Status & Activity Bar in [src/notebookbridge/gui/universal_app.py](src/notebookbridge/gui/universal_app.py) and modular [src/notebookbridge/gui/views/](src/notebookbridge/gui/views/README.md).
+  - Enforced cross-OS `sanitize_notebook_slug()` and `NotebookPathLayout` (`notebooks/<slug>/`, `<vault>/<slug>/`, scoped `state.json`, and partitioned `NotebookWorkspaceSession` state) across Windows reserved names and POSIX paths.
+  - Added confirmed in-place replacement (with local backup) vs. new-notebook compaction with explicit unextractable source warnings in `UC-2`.
+- **Minimal `config.json`, Just-In-Time (JIT) Setup & Bookmark Checklist (Feature 32.3)**:
+  - Added `AppConfigStore` (`src/notebookbridge/gui/config.py`) persisting minimal setup (`workspace_dir`, `state_dir`, `downloads_dir`, optional blank `profile_name`, `default_export_target`, zero mandatory `primary_email`), JIT specialized prompts, premature-exit & incomplete-setup warnings, non-destructive *Delete & Recreate Setup*, plain-English `?` tooltips, collapsed *Advanced* Team Vault/RBAC controls, and folder/item Select All / Deselect All bookmark checklists.
+- **Full CLI Use-Case Parity (Feature 32.4)**:
+  - Added `setup`, `recommend`, `merge`, and `backup` CLI subcommands plus chained `consolidate` flags (`--bookmarks`, `--to-disk`, `--to-obsidian`, `--backup-dir`) and `cp1252`-safe ASCII error/status output in [src/notebookbridge/cli/__init__.py](src/notebookbridge/cli/__init__.py) (resolving `TD-005`).
+- **Slim `README.md`, Diagrammed Use-Case Guides & Tier 1 Per-Use-Case E2E Suites (Features 32.5–32.6)**:
+  - Slimmed [README.md](README.md), added [docs/USE_CASES_GUI.md](docs/USE_CASES_GUI.md), [docs/USE_CASES_CLI.md](docs/USE_CASES_CLI.md), and [docs/USE_CASE_TRACEABILITY.md](docs/USE_CASE_TRACEABILITY.md) with [Mermaid](https://mermaid.js.org) diagrams and `HelpLinker` multi-doc routing, refreshed [docs/architecture/](docs/architecture/README.md), and added Tier 1 per-use-case E2E BDD suites plus isolated [Playwright](https://playwright.dev) E2E coverage.
 
 ## [3.7.1] - 2026-12-15
 
