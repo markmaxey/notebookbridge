@@ -16,6 +16,7 @@ from notebookbridge.domain.models import (
     sanitize_notebook_slug,
 )
 from notebookbridge.extractors.obsidian import ObsidianExporter
+from notebookbridge.gui.config import AppConfigStore
 from notebookbridge.gui.pipeline import PipelineCoordinator
 from notebookbridge.gui.state import FriendlyErrorTranslator, GuiWorkspaceState
 from notebookbridge.gui.targets import build_target_provider
@@ -196,6 +197,25 @@ class MergeNotebooksView:
         return fallback
 
     @property
+    def config_store(self) -> AppConfigStore:
+        """Return AppConfigStore from app or create fallback."""
+        store = getattr(self.app, "config_store", None)
+        if isinstance(store, AppConfigStore):
+            return store
+        fallback = AppConfigStore()
+        self.app.config_store = fallback
+        return fallback
+
+    @property
+    def workspace_dir(self) -> Path:
+        """Return resolved unified workspace directory from app or config."""
+        app_ws = getattr(self.app, "workspace_dir", None)
+        if isinstance(app_ws, str | Path):
+            return Path(app_ws)
+        cfg = self.config_store.load()
+        return Path(cfg.workspace_dir)
+
+    @property
     def is_selection_valid(self) -> bool:
         """Return True if at least 2 source notebooks are selected."""
         return len(self.selected_source_ids) >= MINIMUM_SOURCE_NOTEBOOKS
@@ -262,7 +282,6 @@ class MergeNotebooksView:
     def select_source_notebook(
         self,
         notebook_id: str,
-        *,
         selected: bool | None = None,
     ) -> None:
         """Toggle or explicitly set selection state for a source notebook."""
@@ -790,11 +809,16 @@ class MergeNotebooksView:
         if self.state.target_backend == "NotebookLM" and gateway is None:
             return None
         try:
+            cfg = self.config_store.load()
+            ws_dir = self.workspace_dir
+            vault_path = Path(
+                self.obsidian_vault_dir or cfg.obsidian_vault_dir or (ws_dir / "vault")
+            )
             return build_target_provider(
                 self.state.target_backend,
                 base_url=self.state.target_endpoint,
                 api_key=self.state.target_api_key,
-                vault_dir=Path(self.obsidian_vault_dir or (self.state.downloads_dir / "vault")),
+                vault_dir=vault_path,
                 gateway=gateway,
             )
         except Exception:  # noqa: BLE001
@@ -805,12 +829,14 @@ class MergeNotebooksView:
     ) -> None:
         """Persist merged bundles to isolated disk folder, Obsidian vault, and Cloud backup."""
         dest_slug = sanitize_notebook_slug(dest_name)
+        cfg = self.config_store.load()
+        ws_dir = self.workspace_dir
 
-        # 1. Isolated disk directory under notebooks/<dest_slug>/
+        # 1. Isolated disk directory under <workspace_dir>/notebooks/<dest_slug>/
         try:
-            dest_dir = resolve_notebook_dir(self.state.downloads_dir, dest_name)
+            dest_dir = resolve_notebook_dir(ws_dir, dest_name)
         except ValidationError:
-            dest_dir = self.state.downloads_dir / "notebooks" / dest_slug
+            dest_dir = ws_dir / "notebooks" / dest_slug
         dest_dir.mkdir(parents=True, exist_ok=True)
 
         for bundle in result.bundles:
@@ -826,14 +852,18 @@ class MergeNotebooksView:
 
         # 3. Simultaneous Obsidian Vault export
         if self.export_obsidian_enabled and result.bundles:
-            vault_dir = Path(self.obsidian_vault_dir or (self.state.downloads_dir / "vault"))
+            vault_dir = Path(
+                self.obsidian_vault_dir or cfg.obsidian_vault_dir or (ws_dir / "vault")
+            )
             exporter = ObsidianExporter()
             export_docs: list[SourceDocument | Any] = list(result.bundles)
             exporter.export_vault(export_docs, vault_dir=vault_dir, notebook_name=dest_name)
 
         # 4. Simultaneous Cloud Storage Backup mirroring
         if self.export_cloud_backup_enabled and result.bundles:
-            backup_root = Path(self.cloud_backup_dir or (self.state.downloads_dir / "cloud_backup"))
+            backup_root = Path(
+                self.cloud_backup_dir or cfg.cloud_backup_dir or (ws_dir / "cloud_backup")
+            )
             backup_dest = backup_root / dest_slug
             backup_dest.mkdir(parents=True, exist_ok=True)
             for bundle in result.bundles:
