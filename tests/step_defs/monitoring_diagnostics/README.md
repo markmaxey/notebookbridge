@@ -12,6 +12,7 @@ WebDashboard, WebSockets, system metrics, tray scheduler, source inspector, diag
 | [test_consolidated_health_and_bug_report.py](test_consolidated_health_and_bug_report.py) | [consolidated_health_and_bug_report.feature](../../features/monitoring_diagnostics/consolidated_health_and_bug_report.feature) |
 | [test_diagnostics.py](test_diagnostics.py) | [diagnostics.feature](../../features/monitoring_diagnostics/diagnostics.feature) |
 | [test_dual_mode_runtime_progress.py](test_dual_mode_runtime_progress.py) | [dual_mode_runtime_progress.feature](../../features/monitoring_diagnostics/dual_mode_runtime_progress.feature) |
+| [test_gui_async_and_service_boundaries.py](test_gui_async_and_service_boundaries.py) | [gui_async_and_service_boundaries.feature](../../features/monitoring_diagnostics/gui_async_and_service_boundaries.feature) |
 | [test_gui_dashboard.py](test_gui_dashboard.py) | [gui_dashboard.feature](../../features/monitoring_diagnostics/gui_dashboard.feature) |
 | [test_gui_live_monitor.py](test_gui_live_monitor.py) | [gui_live_monitor.feature](../../features/monitoring_diagnostics/gui_live_monitor.feature) |
 | [test_gui_studio_monitor_diagnostics.py](test_gui_studio_monitor_diagnostics.py) | [gui_studio_monitor_diagnostics.feature](../../features/monitoring_diagnostics/gui_studio_monitor_diagnostics.feature) |

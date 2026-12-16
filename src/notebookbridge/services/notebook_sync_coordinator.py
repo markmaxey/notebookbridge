@@ -17,10 +17,12 @@ from notebookbridge.domain.models import (
     ConsolidatedSource,
     ContentHash,
     SourceDocument,
+    sanitize_notebook_slug,
 )
 from notebookbridge.domain.state import normalize_source_id_key
 from notebookbridge.services.consolidation import ConsolidationService
 from notebookbridge.services.notebook_compaction import SingleNotebookCompactionEngine
+from notebookbridge.services.notebook_consolidation import MultiNotebookConsolidationEngine
 from notebookbridge.services.sync_ledger import (
     BundleManifest,
     SyncLedgerEntry,
@@ -29,9 +31,11 @@ from notebookbridge.services.sync_ledger import (
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+    from typing import Any
 
     from notebookbridge.domain.target import TargetProvider
-    from notebookbridge.services.notebook_compaction import CompactionResult
+    from notebookbridge.services.notebook_compaction import CompactionResult, CompactionTargetMode
+    from notebookbridge.services.notebook_consolidation import MultiNotebookConsolidationResult
     from notebookbridge.services.source_library import SourceLibraryService
 
 logger = logging.getLogger(__name__)
@@ -117,11 +121,18 @@ class NotebookSyncCoordinator:
         ledger_service: SyncLedgerService,
         compaction_engine: SingleNotebookCompactionEngine | None = None,
         consolidation_engine: ConsolidationService | None = None,
+        multi_consolidation_engine: MultiNotebookConsolidationEngine | None = None,
     ) -> None:
         self.library_service = library_service
         self.ledger_service = ledger_service
         self.compaction_engine = compaction_engine or SingleNotebookCompactionEngine()
         self.consolidation_engine = consolidation_engine or ConsolidationService()
+        self.multi_consolidation_engine = (
+            multi_consolidation_engine
+            or MultiNotebookConsolidationEngine(
+                consolidation_service=self.consolidation_engine,
+            )
+        )
 
     def reconcile_pending_deletes(
         self,
@@ -703,32 +714,135 @@ class NotebookSyncCoordinator:
             remote_result=remote_res,
         )
 
-    def preview_compaction(
+    def _resolve_isolated_sources(
+        self,
+        notebook_name: str,
+        sources: Sequence[SourceDocument] | None = None,
+        active_notebook: str | None = None,
+        workspace_state: object | None = None,
+    ) -> Sequence[SourceDocument] | None:
+        """Resolve sources while strictly gating active notebook cache fallbacks (TD-028/TD-029)."""
+        if sources is not None:
+            return sources
+        if workspace_state is None:
+            return None
+
+        target_slug = sanitize_notebook_slug(notebook_name)
+        sessions = getattr(workspace_state, "sessions", {})
+        if target_slug in sessions:
+            sess = sessions[target_slug]
+            sess_docs = getattr(sess, "extracted_documents", [])
+            if sess_docs:
+                return list(sess_docs)
+
+        act_nb = active_notebook or getattr(workspace_state, "active_notebook", None)
+        if act_nb and sanitize_notebook_slug(act_nb) == target_slug:
+            extracted = getattr(workspace_state, "extracted_documents", [])
+            if extracted:
+                return list(extracted)
+
+        # Do not leak other notebooks' extracted documents!
+        return []
+
+    def preview_compaction(  # noqa: PLR0913
         self,
         notebook_name: str,
         sources: Sequence[SourceDocument] | None = None,
         max_words: int | None = None,
+        *,
+        active_notebook: str | None = None,
+        workspace_state: object | None = None,
+        archive_dir: Path | str | None = None,
+        target_mode: CompactionTargetMode | str | None = None,
+        new_notebook_name: str = "",
+        skipped_unextractable: Sequence[str] | None = None,
     ) -> CompactionResult:
         """Preview compaction metrics for a notebook without performing remote mutations."""
-        return self.compaction_engine.compact_notebook(
+        resolved_sources = self._resolve_isolated_sources(
             notebook_name=notebook_name,
             sources=sources,
+            active_notebook=active_notebook,
+            workspace_state=workspace_state,
+        )
+        kwargs: dict[str, Any] = {}
+        if archive_dir is not None:
+            kwargs["archive_dir"] = archive_dir
+        if target_mode is not None:
+            kwargs["target_mode"] = target_mode
+        if new_notebook_name:
+            kwargs["new_notebook_name"] = new_notebook_name
+        if skipped_unextractable is not None:
+            kwargs["skipped_unextractable"] = skipped_unextractable
+
+        return self.compaction_engine.compact_notebook(
+            notebook_name=notebook_name,
+            sources=resolved_sources,
             max_words=max_words,
             dry_run=True,
+            **kwargs,
         )
 
-    def execute_compaction(
+    def execute_compaction(  # noqa: PLR0913
         self,
         notebook_name: str,
-        target_provider: TargetProvider,
+        target_provider: TargetProvider | None = None,
         sources: Sequence[SourceDocument] | None = None,
         max_words: int | None = None,
+        *,
+        active_notebook: str | None = None,
+        workspace_state: object | None = None,
+        archive_dir: Path | str | None = None,
+        target_mode: CompactionTargetMode | str | None = None,
+        confirm_replace: bool = False,
+        new_notebook_name: str = "",
+        skipped_unextractable: Sequence[str] | None = None,
     ) -> CompactionResult:
         """Execute single notebook compaction with remote mutations and state tracking."""
+        resolved_sources = self._resolve_isolated_sources(
+            notebook_name=notebook_name,
+            sources=sources,
+            active_notebook=active_notebook,
+            workspace_state=workspace_state,
+        )
+        kwargs: dict[str, Any] = {}
+        if archive_dir is not None:
+            kwargs["archive_dir"] = archive_dir
+        if target_mode is not None:
+            kwargs["target_mode"] = target_mode
+        if confirm_replace:
+            kwargs["confirm_replace"] = confirm_replace
+        if new_notebook_name:
+            kwargs["new_notebook_name"] = new_notebook_name
+        if skipped_unextractable is not None:
+            kwargs["skipped_unextractable"] = skipped_unextractable
+
         return self.compaction_engine.compact_notebook(
             notebook_name=notebook_name,
             target_provider=target_provider,
-            sources=sources,
+            sources=resolved_sources,
             max_words=max_words,
             dry_run=False,
+            **kwargs,
+        )
+
+    def execute_merge(  # noqa: PLR0913
+        self,
+        source_notebooks: Sequence[object],
+        target_notebook_name: str,
+        target_provider: TargetProvider | None = None,
+        dry_run: bool = False,  # noqa: FBT001, FBT002
+        *,
+        allow_overwrite: bool | None = None,
+        existing_destination_titles: Sequence[str] | None = None,
+        skipped_unextractable: Sequence[str] | None = None,
+    ) -> MultiNotebookConsolidationResult:
+        """Consolidate and compact source documents across multiple notebooks."""
+        return self.multi_consolidation_engine.consolidate_multi_notebooks(
+            source_notebooks=source_notebooks,
+            target_notebook_name=target_notebook_name,
+            target_provider=target_provider,
+            dry_run=dry_run,
+            allow_overwrite=allow_overwrite,
+            existing_destination_titles=existing_destination_titles,
+            skipped_unextractable=skipped_unextractable,
         )
