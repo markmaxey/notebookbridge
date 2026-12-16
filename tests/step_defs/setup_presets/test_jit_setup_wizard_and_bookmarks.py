@@ -263,13 +263,33 @@ def given_bookmark_export(context: dict[str, Any], tmp_path: Path) -> None:
     bookmark_file = tmp_path / "bookmarks.html"
     bookmark_file.write_text(html_content, encoding="utf-8")
     context["bookmark_file"] = bookmark_file
+    context["html_content"] = html_content
 
 
 @when("the bookmark file is loaded in the bookmark checklist")
-def when_load_bookmark_checklist(context: dict[str, Any]) -> None:
+def when_load_bookmark_checklist(
+    context: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     bookmark_file: Path = context["bookmark_file"]
     items = load_bookmark_checklist(bookmark_file)
     context["items"] = items
+
+    # Regression test for Windows path syntax / invalid char / length OSError guard
+    raw_html: str = context["html_content"]
+    raw_items = load_bookmark_checklist(raw_html)
+    assert len(raw_items) == 3
+
+    orig_is_file = Path.is_file
+
+    def _mock_is_file(self: Path) -> bool:
+        if "<" in str(self) or ">" in str(self) or len(str(self)) > 50:
+            raise OSError(123, "Mock WinError 123 syntax error")
+        return orig_is_file(self)
+
+    monkeypatch.setattr(Path, "is_file", _mock_is_file)
+    guarded_items = load_bookmark_checklist(raw_html)
+    assert len(guarded_items) == 3
 
 
 @then(

@@ -334,6 +334,24 @@ class VisualSetupWizard(SetupWizardController):
         )
 
 
+def _is_existing_file(source: str | Path) -> bool:
+    """Safely check if source refers to an existing file without raising on invalid path strings."""
+    if isinstance(source, Path):
+        try:
+            return source.is_file()
+        except (OSError, ValueError):
+            return False
+    if isinstance(source, str):
+        trimmed = source.strip()
+        if trimmed.startswith(("<", "{", "[")) or "\n" in source:
+            return False
+        try:
+            return Path(source).is_file()
+        except (OSError, ValueError):
+            return False
+    return False
+
+
 def load_bookmark_checklist(
     source: str | Path,
     *,
@@ -343,8 +361,8 @@ def load_bookmark_checklist(
     imp = importer or BookmarkImporter()
     raw_items: list[dict[str, str]] = []
 
-    path_candidate = Path(source) if isinstance(source, str | Path) else None
-    if path_candidate and path_candidate.is_file():
+    if _is_existing_file(source):
+        path_candidate = Path(source)
         text = path_candidate.read_text(encoding="utf-8")
         if path_candidate.suffix.lower() == ".json":
             raw_items = imp.parse_json_bookmarks(text)
