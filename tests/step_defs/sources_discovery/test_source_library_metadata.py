@@ -1,5 +1,7 @@
 """BDD step definitions for Source Library Metadata Filtering, Sorting, and CAS Blobs."""
 
+# ruff: noqa: SLF001
+
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
@@ -13,6 +15,7 @@ from notebookbridge.domain.models import (
     ContextMetadata,
     SourceDocument,
 )
+from notebookbridge.gui.views.source_library import SourceLibraryView
 from notebookbridge.services.source_library import (
     BlobMetadataRecord,
     BlobRefcountRecord,
@@ -213,6 +216,46 @@ def then_only_satisfying_sources_displayed(context: dict[str, Any]) -> None:
     matched_ids = {e.source_id for e in filtered}
     assert matched_ids == {"doc_cpp_guide", "doc_py_arch"}
 
+    # GUI view checks
+    class MockApp:
+        def __init__(self) -> None:
+            self.workspace_state = None
+            self.source_library_service = context["service"]
+            self.opened_update_entries: list[SourceLibraryEntry] = []
+            self.status_message = ""
+
+        def open_source_library_selection_in_update(
+            self, entries: list[SourceLibraryEntry]
+        ) -> None:
+            self.opened_update_entries = list(entries)
+
+        def set_status_bar(self, msg: str, **_kwargs: Any) -> None:
+            self.status_message = msg
+
+    app = MockApp()
+    view = SourceLibraryView(app)
+    view.build()
+    view.set_entries(context["entries"])
+
+    # Date range validation in GUI
+    assert view.validate_date_range("2026-02-01", "2026-01-01") is False
+    assert view._date_error_text.visible is True
+    assert view.validate_date_range("2026-01-01", "2026-02-01") is True
+    assert view._date_error_text.visible is False
+
+    # Zero match empty state + Reset Filters
+    view._search_field.value = "nonexistent_query_xyz"
+    view.apply_filters()
+    assert view._zero_match_container.visible is True
+    assert "No local sources match the selected metadata filters" in str(
+        view._zero_match_text.value
+    )
+    view._on_reset_filters_clicked()
+    assert view._zero_match_container.visible is False
+    assert view._search_field.value == ""
+    context["gui_view"] = view
+    context["gui_app"] = app
+
 
 @then("selection totals for file count and word count update dynamically")
 def then_selection_totals_update_dynamically(context: dict[str, Any]) -> None:
@@ -223,6 +266,13 @@ def then_selection_totals_update_dynamically(context: dict[str, Any]) -> None:
     assert total_words > 0
     context["total_files"] = total_files
     context["total_words"] = total_words
+
+    # GUI dynamic totals check
+    view: Any = context.get("gui_view")
+    if view is not None:
+        view.set_selected_entries(filtered)
+        assert f"{total_files}" in view._selection_totals_text.value
+        assert f"{total_words}" in view._selection_totals_text.value
 
 
 @given("a filtered subset of local sources linked to existing notebooks in the sync ledger")
@@ -440,6 +490,19 @@ def then_selected_items_staged_directly(context: dict[str, Any]) -> None:
     assert resolved_doc.content_hash is not None
     assert resolved_doc.content_hash.hash_value == entry.content_hash
     context["staged_docs"] = [resolved_doc]
+
+    # GUI Add to Notebook(s) and Delete Locally dialog checks
+    view: Any = context.get("gui_view")
+    app: Any = context.get("gui_app")
+    if view is not None and app is not None:
+        view.set_selected_entries(selected)
+        view._on_add_to_notebooks_clicked()
+        assert len(app.opened_update_entries) == 1
+        assert app.opened_update_entries[0].source_id == "doc_py_arch"
+
+        dlg = view.create_delete_locally_dialog()
+        assert dlg.title.value == "Delete selected local sources?"
+        assert view._also_remove_remote_chk.value is False
 
 
 @then("existing linked notebook relationships remain intact in the sync ledger")

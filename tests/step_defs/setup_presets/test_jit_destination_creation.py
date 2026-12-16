@@ -1,5 +1,7 @@
 """BDD step definitions for Just-In-Time Destination Selection and Inline Creation."""
 
+# ruff: noqa: SLF001
+
 from __future__ import annotations
 
 from pathlib import Path  # noqa: TC003
@@ -15,11 +17,15 @@ from notebookbridge.adapters.target_provider import (
     NotebookLMTargetProvider,
 )
 from notebookbridge.domain.exceptions import ValidationError
+from notebookbridge.domain.models import SourceDocument
+from notebookbridge.gui.config import AppConfig, AppConfigStore
+from notebookbridge.gui.state import GuiWorkspaceState
 from notebookbridge.gui.targets import (
     ObsidianTargetProvider,
     validate_destination_name,
     validate_writable_destination_dir,
 )
+from notebookbridge.gui.views.import_export import ImportExportView
 
 FEATURE_FILE = "../../features/setup_presets/jit_destination_creation.feature"
 
@@ -79,6 +85,33 @@ def given_on_step_3_export(tmp_path: Path) -> dict[str, Any]:
         {"/api/v1/rag/collections": {"collection_id": "valid_collection"}}
     )
 
+    store = AppConfigStore(tmp_path / "config.json")
+    store.save(
+        AppConfig(
+            workspace_dir=str(tmp_path / "workspace"),
+            state_dir=str(tmp_path / "state"),
+        )
+    )
+
+    class MockApp:
+        def __init__(self) -> None:
+            self.workspace_state = GuiWorkspaceState(
+                state_dir=tmp_path / "state",
+                downloads_dir=tmp_path / "downloads",
+            )
+            self.config_store = store
+            self._page = None
+            self.status_message = ""
+
+        def set_status_bar(self, msg: str, **_kwargs: Any) -> None:
+            self.status_message = msg
+
+        def _sync_error_banner(self) -> None:
+            pass
+
+    app = MockApp()
+    view = ImportExportView(app)
+
     return {
         "tmp_path": tmp_path,
         "vault_dir": vault_dir,
@@ -88,13 +121,42 @@ def given_on_step_3_export(tmp_path: Path) -> dict[str, Any]:
         "client_localrag": client_localrag,
         "created_targets": [],
         "preselected_targets": [],
+        "app": app,
+        "view": view,
     }
 
 
 @when("the user chooses inline creation for a missing destination target")
-def when_choose_inline_creation(step_context: dict[str, Any] | None = None) -> None:
-    # Context prepared for inline target creation checks
-    pass
+def when_choose_inline_creation(step_context: dict[str, Any]) -> None:
+    view: Any = step_context["view"]
+    gw: _TrackingGateway = step_context["gateway"]
+
+    # 1. Test GUI inline creation validation: invalid names highlight inline
+    # without invoking external adapters
+    for bad_name in ("..", "", "   ", "dir/../other", "---"):
+        created = view._inline_create_destination(bad_name)
+        assert created is False
+        assert view._inline_create_error_text.visible is True
+        assert view._inline_create_error_text.value != ""
+        assert gw.call_count == 0
+
+    # 2. Test Clear Staged Undo SnackBar and invalidation on new staging
+    view.state.candidate_sources = [{"id": "src_1", "title": "Doc 1", "selected": True}]
+    view.state.extracted_documents = []
+    view._on_clear_candidates_clicked()
+    assert getattr(view.state, "clear_staged_snapshot", None) is not None
+    assert len(view.state.candidate_sources) == 0
+
+    # Undo restores items
+    view.undo_clear_staged()
+    assert len(view.state.candidate_sources) == 1
+    assert getattr(view.state, "clear_staged_snapshot", None) is None
+
+    # Clearing and then adding new staged source invalidates snapshot
+    view._on_clear_candidates_clicked()
+    assert getattr(view.state, "clear_staged_snapshot", None) is not None
+    view._upsert_extracted_document(SourceDocument(id="doc_new", title="New", content="Content"))
+    assert getattr(view.state, "clear_staged_snapshot", None) is None
 
 
 @pytest.fixture
@@ -182,3 +244,10 @@ def then_new_target_created_and_preselected(step_context: dict[str, Any]) -> Non
     step_context["created_targets"].extend([nb_id, slug, coll_id, folder_id])
     step_context["preselected_targets"].extend([nb_id, slug, coll_id, folder_id])
     assert len(step_context["preselected_targets"]) == 4
+
+    # GUI inline creation and immediate preselection check
+    view: Any = step_context["view"]
+    created_ok = view._inline_create_destination("Quantum Computing")
+    assert created_ok is True
+    assert view._inline_create_error_text.visible is False
+    assert "Quantum Computing" in view.selected_export_notebooks

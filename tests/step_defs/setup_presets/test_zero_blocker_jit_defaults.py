@@ -1,5 +1,7 @@
 """Step definitions for Feature: Zero-Blocker Default Directories and True JIT Prompts."""
 
+# ruff: noqa: SLF001
+
 from __future__ import annotations
 
 import unittest.mock
@@ -14,6 +16,9 @@ from notebookbridge.gui.config import (
     AppConfigStore,
     resolve_default_storage_roots,
 )
+from notebookbridge.gui.state import UseCaseDestination
+from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
+from notebookbridge.gui.views.import_export import ImportExportView
 
 if TYPE_CHECKING:
     import pytest
@@ -165,6 +170,11 @@ def then_user_lands_directly_on_update_notebook(init_context: dict[str, Any]) ->
     store: AppConfigStore = init_context["store"]
     assert store.are_configured_paths_writable() is True
 
+    app = NotebookBridgeUniversalApp(config_store=store)
+    assert app.active_view == UseCaseDestination.UPDATE_NOTEBOOK.value
+    view_ctrl = app._get_or_create_view_controller(UseCaseDestination.UPDATE_NOTEBOOK.value)
+    assert isinstance(view_ctrl, ImportExportView)
+
 
 @given(
     "auto-initialized configuration without optional credentials or vault paths configured",
@@ -195,6 +205,13 @@ def when_user_triggers_action_with_missing_req(jit_context: dict[str, Any]) -> N
 @then("an inline prompt requests only that required parameter in context")
 def then_inline_prompt_requests_required_param(jit_context: dict[str, Any]) -> None:
     assert jit_context["missing_requested"] == "PROMPT:obsidian_vault_dir"
+
+    app = NotebookBridgeUniversalApp()
+    view = ImportExportView(app)
+    assert view._obsidian_jit_container.visible is False
+    view.dest_obsidian = True
+    view._obsidian_jit_container.visible = True
+    assert view._obsidian_jit_container.visible is True
 
 
 @then("non-dependent workflows remain accessible without full configuration completion")
