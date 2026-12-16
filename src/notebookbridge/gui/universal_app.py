@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import contextlib
-import hashlib
 import importlib.util
 import logging
 import os
 import sys
 import threading
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, Protocol
+from typing import TYPE_CHECKING, Any, Final
 
 import flet as ft
 import flet.app as ft_app
@@ -22,9 +21,9 @@ from notebookbridge.adapters.ocr_engine import OCREngineAdapter, OCRError
 from notebookbridge.adapters.playwright_gateway import PlaywrightNotebookLMGateway
 from notebookbridge.domain.exceptions import ValidationError
 from notebookbridge.domain.models import (
-    ContentHash,
     ContextMetadata,
     SourceDocument,
+    SourceLibraryEntry,
     sanitize_notebook_slug,
 )
 from notebookbridge.extractors.parsers import CompositeDocumentParser, ParserError
@@ -32,44 +31,43 @@ from notebookbridge.gui.config import AppConfigStore
 from notebookbridge.gui.help_linker import HelpLinker, HelpTopic
 from notebookbridge.gui.pipeline import PipelineCoordinator
 from notebookbridge.gui.state import (
-    VIEW_ALIASES,
     FriendlyErrorTranslator,
     GuiWorkspaceState,
     UseCaseDestination,
-    WorkspaceName,
 )
-from notebookbridge.gui.views.compact_notebook import build_compact_notebook_view
-from notebookbridge.gui.views.import_export import build_import_export_view
-from notebookbridge.gui.views.merge_notebooks import build_merge_notebooks_view
-from notebookbridge.gui.views.settings_tools import build_settings_tools_view
-from notebookbridge.gui.workspaces import (
-    MonitorExtractWorkspace,
-    ProcessTargetsWorkspace,
-    SetupPresetsWorkspace,
-    SourcesDiscoveryWorkspace,
-    StateDiagnosticsWorkspace,
+from notebookbridge.gui.theme import (
+    build_dark_theme,
+    build_light_theme,
+    resolve_flet_theme_mode,
 )
+from notebookbridge.gui.views.compact_notebook import (
+    CompactNotebookView,
+)
+from notebookbridge.gui.views.import_export import ImportExportView
+from notebookbridge.gui.views.merge_notebooks import MergeNotebooksView
+from notebookbridge.gui.views.settings_tools import SettingsToolsView
+from notebookbridge.gui.views.source_library import SourceLibraryView
 from notebookbridge.utils.metadata import extract_file_metadata
 
 logger = logging.getLogger(__name__)
 
 
-class _WorkspaceBuilder(Protocol):
-    def build(self) -> ft.Control: ...
-
-
 PRIMARY_USE_CASE_DESTINATIONS: Final[list[str]] = [
-    UseCaseDestination.IMPORT_PROCESS_EXPORT.value,
+    UseCaseDestination.UPDATE_NOTEBOOK.value,
+    UseCaseDestination.SOURCE_LIBRARY.value,
     UseCaseDestination.COMPACT_NOTEBOOK.value,
     UseCaseDestination.MERGE_NOTEBOOKS.value,
+    UseCaseDestination.SETTINGS_TOOLS.value,
 ]
 
 VIEW_NAMES: Final[list[str]] = PRIMARY_USE_CASE_DESTINATIONS
 
 VIEW_ICONS: Final[dict[str, ft.IconData]] = {
-    UseCaseDestination.IMPORT_PROCESS_EXPORT.value: ft.Icons.TRAVEL_EXPLORE,
+    UseCaseDestination.UPDATE_NOTEBOOK.value: ft.Icons.UPLOAD_FILE,
+    UseCaseDestination.SOURCE_LIBRARY.value: ft.Icons.LIBRARY_BOOKS,
     UseCaseDestination.COMPACT_NOTEBOOK.value: ft.Icons.COMPRESS,
     UseCaseDestination.MERGE_NOTEBOOKS.value: ft.Icons.MERGE_TYPE,
+    UseCaseDestination.SETTINGS_TOOLS.value: ft.Icons.SETTINGS,
 }
 
 NAVIGATION_STYLE_SIDE_DRAWER: Final[str] = "SIDE_DRAWER"
@@ -161,33 +159,21 @@ class NotebookBridgeUniversalApp:
         self.config_store: AppConfigStore = config_store or AppConfigStore()
 
         self._views: list[str] = list(VIEW_NAMES)
-        setup_ok = self.config_store.is_setup_complete_and_writable()
-        self._active_view: str = (
-            UseCaseDestination.IMPORT_PROCESS_EXPORT.value
-            if setup_ok
-            else UseCaseDestination.SETTINGS_TOOLS.value
-        )
-        self._active_section: str | None = None if setup_ok else "setup"
+        self._active_view: str = UseCaseDestination.UPDATE_NOTEBOOK.value
+        self._active_section: str | None = None
+        self._cached_views: dict[str, Any] = {}
 
         self._page: ft.Page | None = None
         self._error_banner_container: ft.Container | None = None
         self._content_container: ft.Container | None = None
         self._workspace_area_container: ft.Container | None = None
         self._status_bar_container: ft.Container | None = None
-        self.pending_leave_warning: bool = False
 
-        # Persistent top context bar, Quick Ingest drawer, and 1-Click Re-Auth banner
+        # Persistent top context bar and 1-Click Re-Auth banner
         self._reauth_banner_container: ft.Container = ft.Container(visible=False)
         self._context_bar_container: ft.Container = ft.Container()
-        self._quick_ingest_container: ft.Container = ft.Container(visible=False)
-        self._quick_ingest_expanded: bool = False
         self._active_notebook_field: ft.TextField | None = None
-        self._quick_ingest_source_field: ft.TextField | None = None
-        self._quick_ingest_notebook_field: ft.TextField | None = None
-        self._quick_ingest_diff_text: ft.Text | None = None
-        self._quick_ingest_status_text: ft.Text | None = None
         self._build_context_bar()
-        self._build_quick_ingest_drawer()
 
         # Source discovery & checklist filter state (Feature 24.2)
         self._active_category_filter: str = "All"
@@ -205,22 +191,13 @@ class NotebookBridgeUniversalApp:
 
         self._desktop_rail: ft.NavigationRail | None = None
 
-        # Modular legacy workspace builders (Audio Studio retired in Cap 32 Wave 3)
-        self._workspaces: dict[str, _WorkspaceBuilder] = {
-            WorkspaceName.SETUP_PRESETS.value: SetupPresetsWorkspace(self),
-            WorkspaceName.SOURCES_DISCOVERY.value: SourcesDiscoveryWorkspace(self),
-            WorkspaceName.PROCESS_TARGETS.value: ProcessTargetsWorkspace(self),
-            WorkspaceName.MONITOR_EXTRACT.value: MonitorExtractWorkspace(self),
-            WorkspaceName.STATE_SETTINGS_DIAGNOSTICS.value: StateDiagnosticsWorkspace(self),
-        }
-
-    def set_active_notebook(  # noqa: C901
+    def set_active_notebook(
         self,
         notebook_name: str,
         *,
         _sync_field: bool = True,
     ) -> None:
-        """Update active notebook across workspace state and synchronize workspaces."""
+        """Update active notebook across workspace state."""
         resolved = (
             notebook_name
             if not _sync_field
@@ -230,45 +207,9 @@ class NotebookBridgeUniversalApp:
 
         if _sync_field and self._active_notebook_field is not None:
             self._active_notebook_field.value = resolved
-        if self._quick_ingest_notebook_field is not None:
-            self._quick_ingest_notebook_field.value = resolved
-
-        # Synchronize ProcessTargetsWorkspace
-        process_ws: Any = self._workspaces.get(WorkspaceName.PROCESS_TARGETS.value)
-        if process_ws is not None:
-            if hasattr(process_ws, "_compaction_notebook_title"):
-                process_ws._compaction_notebook_title = resolved  # noqa: SLF001
-            target_field = getattr(process_ws, "_target_notebook_field", None)
-            if target_field is not None:
-                target_field.value = resolved
-
-            live_nbs = getattr(process_ws, "live_notebooks", [])
-            matched_id: str | None = None
-            for nb in live_nbs:
-                if nb.get("title") == resolved:
-                    matched_id = nb.get("id")
-                    break
-            process_ws.selected_notebook_id = matched_id
-            render_fn = getattr(process_ws, "_render_inventory_controls", None)
-            if callable(render_fn):
-                render_fn()
-
-        # Synchronize MonitorExtractWorkspace
-        monitor_ws: Any = self._workspaces.get(WorkspaceName.MONITOR_EXTRACT.value)
-        if monitor_ws is not None:
-            os_field = getattr(monitor_ws, "_os_schedule_notebook_field", None)
-            if os_field is not None:
-                os_field.value = resolved
-            wl_field = getattr(monitor_ws, "_wl_notebook_field", None)
-            if wl_field is not None:
-                wl_field.value = resolved
 
         if _sync_field and self._page is not None:
             self._page.update()
-
-    def run_quick_ingest_preview(self, docs: Sequence[SourceDocument]) -> dict[str, int]:
-        """Compute dry-run diff preview counts without executing upload."""
-        return self.workspace_state.preview_diff(docs)
 
     def _report_error(self, exc: BaseException) -> None:
         """Translate and record error, setting auth_required if unauthenticated session detected."""
@@ -370,11 +311,6 @@ class NotebookBridgeUniversalApp:
             controls=[
                 ft.Icon(ft.Icons.BOOKMARK_BORDER, color=ft.Colors.PRIMARY),
                 self._active_notebook_field,
-                ft.FilledButton(
-                    "Quick Ingest",
-                    icon=ft.Icons.BOLT,
-                    on_click=self._toggle_quick_ingest,
-                ),
             ],
             alignment=ft.MainAxisAlignment.START,
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
@@ -387,159 +323,6 @@ class NotebookBridgeUniversalApp:
             border_radius=6,
         )
         return self._context_bar_container
-
-    def _toggle_quick_ingest(self, _e: Any = None) -> None:  # noqa: ANN401
-        self._quick_ingest_expanded = not self._quick_ingest_expanded
-        if self._quick_ingest_container is not None:
-            self._quick_ingest_container.visible = self._quick_ingest_expanded
-        if self._page is not None:
-            self._page.update()
-
-    def _build_quick_ingest_drawer(self) -> ft.Container:
-        self._quick_ingest_source_field = ft.TextField(
-            label="Source Path or URL",
-            hint_text="Enter file path, directory, or URL",
-            expand=True,
-            dense=True,
-        )
-        self._quick_ingest_notebook_field = ft.TextField(
-            value=self.workspace_state.active_notebook,
-            label="Target Notebook",
-            read_only=True,
-            width=240,
-            dense=True,
-        )
-        self._quick_ingest_diff_text = ft.Text("", size=12, color=ft.Colors.ON_SURFACE_VARIANT)
-        self._quick_ingest_status_text = ft.Text("", size=12, color=ft.Colors.PRIMARY)
-
-        drawer_content = ft.Column(
-            controls=[
-                ft.Row(
-                    controls=[
-                        ft.Icon(ft.Icons.BOLT, color=ft.Colors.AMBER_600),
-                        ft.Text("Quick Ingest & Sync", weight=ft.FontWeight.BOLD, size=15),
-                    ],
-                    spacing=8,
-                ),
-                ft.Row(
-                    controls=[
-                        self._quick_ingest_source_field,
-                        self._quick_ingest_notebook_field,
-                    ],
-                    spacing=12,
-                ),
-                ft.Row(
-                    controls=[
-                        ft.FilledButton(
-                            "Preview Diff",
-                            icon=ft.Icons.DIFFERENCE,
-                            on_click=self._on_quick_ingest_preview_click,
-                        ),
-                        ft.FilledButton(
-                            "Run Sync",
-                            icon=ft.Icons.SYNC,
-                            on_click=self._on_quick_ingest_sync_click,
-                        ),
-                        self._quick_ingest_status_text,
-                    ],
-                    spacing=12,
-                ),
-                self._quick_ingest_diff_text,
-            ],
-            spacing=8,
-        )
-        self._quick_ingest_container = ft.Container(
-            content=drawer_content,
-            visible=self._quick_ingest_expanded,
-            padding=ft.Padding.symmetric(horizontal=16, vertical=12),
-            bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
-            border_radius=8,
-            margin=ft.Margin.only(bottom=8),
-        )
-        return self._quick_ingest_container
-
-    def _stage_quick_ingest_source(self, raw_source: str) -> None:
-        """Stage raw path or URL into candidate sources and extracted documents."""
-        source_val = raw_source.strip()
-        if not source_val:
-            return
-
-        if source_val.startswith(("http://", "https://")):
-            url_hash = hashlib.sha256(source_val.encode("utf-8")).hexdigest()[:12]
-            content = f"Extracted web content from {source_val}"
-            doc = SourceDocument(
-                id=f"url_{url_hash}",
-                title=source_val,
-                content=content,
-                metadata=ContextMetadata(
-                    source_url=source_val,
-                    title=source_val,
-                    is_local=False,
-                    resource_location=source_val,
-                ),
-                content_hash=ContentHash.from_payload(content),
-                url=source_val,
-            )
-            self._upsert_extracted_document(doc)
-            self._merge_local_candidates(
-                [
-                    {
-                        "id": doc.id,
-                        "title": doc.title,
-                        "path_or_url": source_val,
-                        "url": source_val,
-                        "selected": True,
-                        "category": "Web",
-                    }
-                ]
-            )
-        else:
-            self.load_candidate_sources_from_path(source_val, update_ui=False)
-
-    def _on_quick_ingest_preview_click(self, _e: Any = None) -> None:  # noqa: ANN401
-        source_val = (
-            self._quick_ingest_source_field.value.strip()
-            if self._quick_ingest_source_field and self._quick_ingest_source_field.value
-            else ""
-        )
-        if source_val:
-            self._stage_quick_ingest_source(source_val)
-
-        docs = self.workspace_state.extracted_documents
-        counts = self.run_quick_ingest_preview(docs)
-        summary = (
-            f"Diff Preview: Unchanged={counts.get('UNCHANGED', 0)}, "
-            f"Upgrades={counts.get('VERSION_UPGRADE', 0)}, "
-            f"New={counts.get('NEW', 0)}, "
-            f"Modified={counts.get('MODIFIED', 0)}, "
-            f"Superseded Older={counts.get('SUPERSEDED_OLDER', 0)}"
-        )
-        if self._quick_ingest_diff_text is not None:
-            self._quick_ingest_diff_text.value = summary
-        if self._page is not None:
-            self._page.update()
-
-    def _on_quick_ingest_sync_click(self, _e: Any = None) -> None:  # noqa: ANN401
-        source_val = (
-            self._quick_ingest_source_field.value.strip()
-            if self._quick_ingest_source_field and self._quick_ingest_source_field.value
-            else ""
-        )
-        if source_val:
-            self._stage_quick_ingest_source(source_val)
-
-        if self._quick_ingest_status_text is not None:
-            self._quick_ingest_status_text.value = "Starting quick sync..."
-        if self._page is not None:
-            self._page.update()
-
-        def _on_update(progress: int, stage: str) -> None:
-            if self._quick_ingest_status_text is not None:
-                self._quick_ingest_status_text.value = f"[{progress}%] {stage}"
-            if self._page is not None:
-                self._page.update()
-
-        self.execute_ingestion_job_async(on_update=_on_update)
 
     @property
     def _candidate_sources(self) -> list[dict[str, Any]]:
@@ -559,16 +342,6 @@ class NotebookBridgeUniversalApp:
         source_kind: str = "WEB_PAGE",
     ) -> dict[str, Any]:
         """Register a new watchlist entry on the universal app."""
-        sources_ws: Any = self._workspaces.get(WorkspaceName.SOURCES_DISCOVERY.value)
-        if sources_ws and hasattr(sources_ws, "register_watchlist_entry"):
-            res: dict[str, Any] = sources_ws.register_watchlist_entry(
-                target_uri,
-                interval_seconds=interval_seconds,
-                title=title,
-                entry_id=entry_id,
-                source_kind=source_kind,
-            )
-            return res
         return self.workspace_state.register_watchlist_entry(
             target_uri,
             interval_seconds=interval_seconds,
@@ -579,10 +352,6 @@ class NotebookBridgeUniversalApp:
 
     def refresh_change_summaries(self) -> list[dict[str, Any]]:
         """Refresh What's New change summaries on the universal app."""
-        monitor_ws: Any = self._workspaces.get(WorkspaceName.MONITOR_EXTRACT.value)
-        if monitor_ws and hasattr(monitor_ws, "refresh_change_summaries"):
-            res: list[dict[str, Any]] = monitor_ws.refresh_change_summaries()
-            return res
         return self.workspace_state.change_summaries
 
     def get_navigation_style(self) -> str:
@@ -598,130 +367,72 @@ class NotebookBridgeUniversalApp:
     def _resolve_legacy_view_target(
         self, view_name: str, section: str | None
     ) -> tuple[str, str | None]:
-        resolved_view = view_name
-        resolved_section = section
+        legacy_map = {
+            "Setup & Presets": (UseCaseDestination.SETTINGS_TOOLS.value, section or "setup"),
+            "Sources & Discovery": (UseCaseDestination.UPDATE_NOTEBOOK.value, None),
+            "Process & Targets": (UseCaseDestination.UPDATE_NOTEBOOK.value, None),
+            "Monitor & Extract": (UseCaseDestination.SETTINGS_TOOLS.value, section or "activity"),
+            "State, Settings & Diagnostics": (
+                UseCaseDestination.SETTINGS_TOOLS.value,
+                section or "diagnostics",
+            ),
+            "Import, Process & Export": (UseCaseDestination.UPDATE_NOTEBOOK.value, None),
+            "Source Checklist": (UseCaseDestination.UPDATE_NOTEBOOK.value, None),
+            "Progress Monitor": (UseCaseDestination.SETTINGS_TOOLS.value, "activity"),
+            "Notebook Extractor": (UseCaseDestination.SETTINGS_TOOLS.value, "activity"),
+            "State Inspector": (UseCaseDestination.SETTINGS_TOOLS.value, "diagnostics"),
+            "Settings & Overrides": (UseCaseDestination.SETTINGS_TOOLS.value, "setup"),
+            "Diagnostics": (UseCaseDestination.SETTINGS_TOOLS.value, "diagnostics"),
+        }
+        if view_name in legacy_map:
+            return legacy_map[view_name]
 
-        if view_name == WorkspaceName.SETUP_PRESETS.value:
-            resolved_view = UseCaseDestination.SETTINGS_TOOLS.value
-            resolved_section = section or "setup"
-        elif view_name in (
-            WorkspaceName.SOURCES_DISCOVERY.value,
-            WorkspaceName.PROCESS_TARGETS.value,
-        ):
-            resolved_view = UseCaseDestination.IMPORT_PROCESS_EXPORT.value
-        elif view_name == WorkspaceName.MONITOR_EXTRACT.value:
-            resolved_view = UseCaseDestination.SETTINGS_TOOLS.value
-            resolved_section = section or "activity"
-        elif view_name == WorkspaceName.STATE_SETTINGS_DIAGNOSTICS.value:
-            resolved_view = UseCaseDestination.SETTINGS_TOOLS.value
-            resolved_section = section or "diagnostics"
-        elif view_name in VIEW_ALIASES:
-            target_workspace, subtab_idx = VIEW_ALIASES[view_name]
-            if target_workspace in (
-                WorkspaceName.SOURCES_DISCOVERY.value,
-                WorkspaceName.PROCESS_TARGETS.value,
-            ):
-                resolved_view = UseCaseDestination.IMPORT_PROCESS_EXPORT.value
-            elif target_workspace == WorkspaceName.MONITOR_EXTRACT.value:
-                resolved_view = UseCaseDestination.SETTINGS_TOOLS.value
-                resolved_section = "activity"
-            elif target_workspace == WorkspaceName.STATE_SETTINGS_DIAGNOSTICS.value:
-                resolved_view = UseCaseDestination.SETTINGS_TOOLS.value
-                resolved_section = "diagnostics" if subtab_idx in {0, 2} else "setup"
-            elif target_workspace == WorkspaceName.SETUP_PRESETS.value:
-                resolved_view = UseCaseDestination.SETTINGS_TOOLS.value
-                resolved_section = "setup"
+        return view_name, section
 
-        return resolved_view, resolved_section
-
-    def navigate_to_view(  # noqa: C901
+    def navigate_to_view(
         self,
         view_name: str,
         section: str | None = None,
         *,
         force: bool = False,
     ) -> None:
-        """Navigate to the specified workspace or legacy Capability 24 view alias.
+        """Navigate to the specified destination workspace.
 
         Args:
             view_name: Target canonical workspace title or legacy view alias.
             section: Optional section within the view (e.g. for Settings & Tools).
-            force: Whether to bypass leave setup warnings.
+            force: Compatibility argument for legacy calls.
         """
-        if view_name == WorkspaceName.AUDIO_STUDIO.value:
+        _ = force
+        if view_name in ("Audio Studio", "notebookbridge.gui.workspaces.audio_studio"):
             msg = "Audio Studio is no longer available in the GUI."
             raise ValueError(msg)
 
         resolved_view, resolved_section = self._resolve_legacy_view_target(view_name, section)
 
-        if (
-            resolved_view not in self._views
-            and resolved_view != UseCaseDestination.SETTINGS_TOOLS.value
-        ):
+        if resolved_view not in self._views:
             msg = f"Unknown view name '{view_name}'. Available: {self._views}"
             raise ValueError(msg)
-
-        if (
-            not force
-            and self._active_view == UseCaseDestination.SETTINGS_TOOLS.value
-            and getattr(self, "_active_section", None) == "setup"
-            and not self.config_store.is_setup_complete_and_writable()
-        ):
-            self.pending_leave_warning = True
-            self._show_leave_setup_warning(resolved_view, resolved_section)
-            return
 
         self._active_view = resolved_view
         self._active_section = resolved_section
 
-        if resolved_view in self._views:
-            active_idx = self._views.index(resolved_view)
-            if self._page is not None:
-                if self._desktop_rail is not None:
-                    self._desktop_rail.selected_index = active_idx
-                if self._page.drawer is not None:
-                    self._page.drawer.selected_index = active_idx
-                if self._page.navigation_bar is not None:
-                    self._page.navigation_bar.selected_index = active_idx
-        elif self._page is not None:
+        active_idx = self._views.index(resolved_view)
+        if self._page is not None:
             if self._desktop_rail is not None:
-                self._desktop_rail.selected_index = None
-            if self._page.drawer is not None:
-                self._page.drawer.selected_index = -1
-            if self._page.navigation_bar is not None:
-                self._page.navigation_bar.selected_index = -1
+                self._desktop_rail.selected_index = active_idx
+            if hasattr(self._page, "navigation_bar") and self._page.navigation_bar is not None:
+                self._page.navigation_bar.selected_index = active_idx
+
+        if (
+            resolved_view == UseCaseDestination.SETTINGS_TOOLS.value
+            and self._active_section is not None
+        ):
+            ctrl = self._get_or_create_view_controller(resolved_view)
+            if hasattr(ctrl, "select_section"):
+                ctrl.select_section(self._active_section)
 
         self._update_ui()
-
-    def _show_leave_setup_warning(self, target_view: str, target_section: str | None) -> None:
-        if self._page is None:
-            return
-
-        def _leave_anyway(_e: Any) -> None:  # noqa: ANN401
-            self._close_dialog(dialog)
-            self.pending_leave_warning = False
-            self.navigate_to_view(target_view, target_section, force=True)
-
-        def _stay(_e: Any) -> None:  # noqa: ANN401
-            self._close_dialog(dialog)
-            self.pending_leave_warning = False
-
-        dialog = ft.AlertDialog(
-            title=ft.Text("Incomplete Setup"),
-            content=ft.Text(
-                "Leaving setup without completing it may cause application instability or "
-                "data loss. Are you sure?"
-            ),
-            actions=[
-                ft.TextButton("Stay in Setup", on_click=_stay),
-                ft.TextButton(
-                    "Leave Anyway",
-                    on_click=_leave_anyway,
-                    style=ft.ButtonStyle(color=ft.Colors.ERROR),
-                ),
-            ],
-        )
-        self._page.show_dialog(dialog)
 
     @property
     def active_view(self) -> str:
@@ -1405,15 +1116,24 @@ class NotebookBridgeUniversalApp:
                 with contextlib.suppress(Exception):
                     close_fn()
 
-    def set_status_bar(self, message: str, *, progress: float | None = None) -> None:
-        """Update the unified bottom status bar message and progress."""
+    def set_status_bar(
+        self,
+        message: str,
+        *,
+        progress: float | None = 0.0,
+        indeterminate: bool = False,
+    ) -> None:
+        """Update the unified bottom status bar message and progress (defaulting to idle 0.0)."""
         self._stage_status_label = message
-        if progress is not None:
+        if indeterminate or progress is None:
+            val: float | None = None
+        else:
+            val = progress
             self._job_progress = int(progress * 100) if progress <= 1.0 else min(100, int(progress))
         if hasattr(self, "_bottom_status_text") and self._bottom_status_text is not None:
             self._bottom_status_text.value = message
         if hasattr(self, "_bottom_progress_bar") and self._bottom_progress_bar is not None:
-            self._bottom_progress_bar.value = progress
+            self._bottom_progress_bar.value = val
         if self._page is not None:
             self._page.update()
 
@@ -1423,21 +1143,23 @@ class NotebookBridgeUniversalApp:
         topic: HelpTopic | str = self._active_view
 
         if self._active_view == UseCaseDestination.SETTINGS_TOOLS.value:
-            section = getattr(self, "_active_section", "setup")
-            if section == "setup":
-                topic = HelpTopic.SETUP_GATED_AUTH
+            section = getattr(self, "_active_section", "preferences")
+            if section in ("setup", "preferences"):
+                topic = HelpTopic.SETTINGS_TOOLS
             elif section == "activity":
                 topic = HelpTopic.SYNC_ERRORS
             elif section == "diagnostics":
                 topic = HelpTopic.PREFLIGHT_HEALTH
             else:
                 topic = HelpTopic.SETTINGS_TOOLS
-        elif self._active_view == UseCaseDestination.IMPORT_PROCESS_EXPORT.value:
-            topic = HelpTopic.UC1_IMPORT_EXPORT
+        elif self._active_view == UseCaseDestination.UPDATE_NOTEBOOK.value:
+            topic = HelpTopic.UPDATE_NOTEBOOK
+        elif self._active_view == UseCaseDestination.SOURCE_LIBRARY.value:
+            topic = HelpTopic.SOURCE_LIBRARY
         elif self._active_view == UseCaseDestination.COMPACT_NOTEBOOK.value:
-            topic = HelpTopic.UC2_COMPACT
+            topic = HelpTopic.COMPACT_NOTEBOOK
         elif self._active_view == UseCaseDestination.MERGE_NOTEBOOKS.value:
-            topic = HelpTopic.UC3_MERGE
+            topic = HelpTopic.MERGE_NOTEBOOKS
 
         linker.open_help_in_browser(topic)
 
@@ -1454,8 +1176,10 @@ class NotebookBridgeUniversalApp:
 
         guide_btn = ft.TextButton(
             "[? Guide]",
+            tooltip="Open contextual user guide",
             on_click=self.open_contextual_guide,
         )
+        setattr(guide_btn, "semantics_label", "Open contextual user guide")  # noqa: B010
         notebook_text = ft.Text(
             sanitize_notebook_slug(self.workspace_state.active_notebook),
             size=13,
@@ -1484,46 +1208,57 @@ class NotebookBridgeUniversalApp:
             border=ft.Border(top=ft.BorderSide(1, ft.Colors.OUTLINE_VARIANT)),
         )
 
-    def _build_settings_menu(self) -> ft.PopupMenuButton:
-        return ft.PopupMenuButton(
-            icon=ft.Icons.SETTINGS,
-            tooltip="Settings & Tools",
-            items=[
-                ft.PopupMenuItem(
-                    content=ft.Row([ft.Icon(ft.Icons.TUNE), ft.Text("Setup & Preferences")]),
-                    on_click=lambda _: self.navigate_to_view(
-                        UseCaseDestination.SETTINGS_TOOLS.value, "setup"
-                    ),
-                ),
-                ft.PopupMenuItem(
-                    content=ft.Row(
-                        [ft.Icon(ft.Icons.MONITOR_HEART), ft.Text("Activity Log & Metrics")]
-                    ),
-                    on_click=lambda _: self.navigate_to_view(
-                        UseCaseDestination.SETTINGS_TOOLS.value, "activity"
-                    ),
-                ),
-                ft.PopupMenuItem(
-                    content=ft.Row(
-                        [ft.Icon(ft.Icons.BUG_REPORT), ft.Text("Diagnostics & Bug Report")]
-                    ),
-                    on_click=lambda _: self.navigate_to_view(
-                        UseCaseDestination.SETTINGS_TOOLS.value, "diagnostics"
-                    ),
-                ),
-            ],
-        )
-
     def refresh_profile_badge(self) -> None:
         """Update the sidebar profile badge text to reflect active AppConfig settings."""
         if hasattr(self, "_profile_title_text") and hasattr(self, "_profile_subtitle_text"):
             cfg = self.config_store.load()
             self._profile_title_text.value = cfg.profile_name or "Anonymous Local"
-            self._profile_subtitle_text.value = cfg.default_export_target or "Local Export"
+            self._profile_subtitle_text.value = f"Workspace: {Path(cfg.workspace_dir).name}"
             if self._page is not None:
                 self._page.update()
 
     _refresh_profile_badge = refresh_profile_badge
+
+    def _on_profile_badge_click(self, _e: Any = None) -> None:  # noqa: ANN401
+        self.navigate_to_view(
+            UseCaseDestination.SETTINGS_TOOLS.value, section="preferences", force=True
+        )
+
+    def apply_theme_mode(self, mode: str) -> None:
+        """Apply theme mode live across page without resetting active view or scroll."""
+        resolved = resolve_flet_theme_mode(mode)
+        if self._page is not None:
+            self._page.theme_mode = resolved
+            self._page.theme = build_light_theme()
+            self._page.dark_theme = build_dark_theme()
+            self._page.update()
+
+    def open_source_library_selection_in_update(
+        self, entries: Sequence[SourceLibraryEntry]
+    ) -> None:
+        """Stage selected Source Library entries into Update Notebook export readiness."""
+        for entry in entries:
+            content = ""
+            if entry.path and entry.path.is_file():
+                try:
+                    content = entry.path.read_text(encoding="utf-8")
+                except OSError:
+                    content = ""
+            doc = SourceDocument(
+                id=entry.source_id,
+                title=entry.title,
+                content=content,
+                metadata=ContextMetadata(
+                    title=entry.title,
+                    author=entry.author,
+                    resource_location=entry.original_source_location or str(entry.path),
+                    creation_date=entry.original_timestamp,
+                    modification_date=entry.processed_timestamp,
+                    is_local=True,
+                ),
+            )
+            self._upsert_extracted_document(doc)
+        self.navigate_to_view(UseCaseDestination.UPDATE_NOTEBOOK.value)
 
     def main(self, page: ft.Page) -> None:
         """Flet entrypoint method for building the application layout.
@@ -1535,13 +1270,29 @@ class NotebookBridgeUniversalApp:
         page.title = "NotebookBridge Universal"
         page.on_disconnect = self._shutdown_session
 
+        page.theme = build_light_theme()
+        page.dark_theme = build_dark_theme()
+        cfg = self.config_store.load()
+        page.theme_mode = resolve_flet_theme_mode(cfg.theme_mode)
+
         self._status_bar_container = self._build_unified_status_bar()
 
         active_index = (
-            self._views.index(self._active_view) if self._active_view in self._views else -1
+            self._views.index(self._active_view) if self._active_view in self._views else 0
         )
 
         if self.get_navigation_style() == NAVIGATION_STYLE_SIDE_DRAWER:
+            brand_header = ft.Container(
+                content=ft.Row(
+                    [
+                        ft.Icon(ft.Icons.AUTO_STORIES, color=ft.Colors.PRIMARY, size=24),
+                        ft.Text("NotebookBridge", size=18, weight=ft.FontWeight.BOLD),
+                    ],
+                    spacing=8,
+                ),
+                padding=ft.Padding.symmetric(horizontal=16, vertical=16),
+            )
+
             rail_destinations = [
                 ft.NavigationRailDestination(
                     label=name,
@@ -1551,11 +1302,7 @@ class NotebookBridgeUniversalApp:
             ]
 
             rail = ft.NavigationRail(
-                selected_index=(
-                    None
-                    if self._active_view == UseCaseDestination.SETTINGS_TOOLS.value
-                    else max(active_index, 0)
-                ),
+                selected_index=max(active_index, 0),
                 destinations=rail_destinations,
                 on_change=self._on_nav_bar_change,
                 expand=True,
@@ -1563,12 +1310,11 @@ class NotebookBridgeUniversalApp:
             )
             self._desktop_rail = rail
 
-            cfg = self.config_store.load()
             self._profile_title_text = ft.Text(
                 cfg.profile_name or "Anonymous Local", weight=ft.FontWeight.BOLD, size=13
             )
             self._profile_subtitle_text = ft.Text(
-                cfg.default_export_target or "Local Export",
+                f"Workspace: {Path(cfg.workspace_dir).name}",
                 size=11,
                 color=ft.Colors.ON_SURFACE_VARIANT,
             )
@@ -1584,20 +1330,20 @@ class NotebookBridgeUniversalApp:
                 ),
                 padding=10,
                 ink=True,
-                tooltip="Open Setup & Profile Preferences",
-                on_click=lambda _e: self.navigate_to_view(
-                    UseCaseDestination.SETTINGS_TOOLS.value, "setup", force=True
-                ),
+                tooltip="Open Preferences",
+                on_click=self._on_profile_badge_click,
             )
+            setattr(profile_badge, "semantics_label", "Open Preferences")  # noqa: B010
 
             sidebar = ft.Container(
                 content=ft.Column(
                     [
+                        brand_header,
                         rail,
                         ft.Divider(),
-                        self._build_settings_menu(),
                         profile_badge,
-                    ]
+                    ],
+                    expand=True,
                 ),
                 width=220,
                 bgcolor=ft.Colors.SURFACE_CONTAINER_LOW,
@@ -1614,7 +1360,6 @@ class NotebookBridgeUniversalApp:
                 [
                     self._reauth_banner_container,
                     self._context_bar_container,
-                    self._quick_ingest_container,
                     self._workspace_area_container,
                 ],
                 expand=True,
@@ -1643,7 +1388,6 @@ class NotebookBridgeUniversalApp:
             page.navigation_bar = nav_bar
             page.appbar = ft.AppBar(
                 title=ft.Text("NotebookBridge"),
-                actions=[self._build_settings_menu()],
             )
 
             self._workspace_area_container = ft.Container(
@@ -1656,7 +1400,6 @@ class NotebookBridgeUniversalApp:
                 [
                     self._reauth_banner_container,
                     self._context_bar_container,
-                    self._quick_ingest_container,
                     self._workspace_area_container,
                 ],
                 expand=True,
@@ -1699,21 +1442,33 @@ class NotebookBridgeUniversalApp:
         if 0 <= index < len(self._views):
             self.navigate_to_view(self._views[index])
 
+    def _get_or_create_view_controller(self, view_name: str) -> Any:  # noqa: ANN401
+        if view_name not in self._cached_views:
+            if view_name == UseCaseDestination.UPDATE_NOTEBOOK.value:
+                ctrl = ImportExportView(self)
+            elif view_name == UseCaseDestination.SOURCE_LIBRARY.value:
+                ctrl = SourceLibraryView(self)
+            elif view_name == UseCaseDestination.COMPACT_NOTEBOOK.value:
+                ctrl = CompactNotebookView(self)
+            elif view_name == UseCaseDestination.MERGE_NOTEBOOKS.value:
+                ctrl = MergeNotebooksView(self)
+            elif view_name == UseCaseDestination.SETTINGS_TOOLS.value:
+                ctrl = SettingsToolsView(
+                    self, active_section=getattr(self, "_active_section", "setup")
+                )
+            else:
+                return None
+            self._cached_views[view_name] = ctrl
+        return self._cached_views[view_name]
+
     def _build_active_view_content(self) -> ft.Control:
-        if self._active_view == UseCaseDestination.IMPORT_PROCESS_EXPORT.value:
-            return build_import_export_view(self)
-        if self._active_view == UseCaseDestination.COMPACT_NOTEBOOK.value:
-            return build_compact_notebook_view(self)
-        if self._active_view == UseCaseDestination.MERGE_NOTEBOOKS.value:
-            return build_merge_notebooks_view(self)
-        if self._active_view == UseCaseDestination.SETTINGS_TOOLS.value:
-            return build_settings_tools_view(self, getattr(self, "_active_section", "setup"))
-
-        # Fallback for deprecated workspaces (until wave 3)
-        if self._active_view in self._workspaces:
-            workspace = self._workspaces[self._active_view]
-            return workspace.build()
-
+        view_ctrl = self._get_or_create_view_controller(self._active_view)
+        if view_ctrl is not None:
+            cached_ctrl = getattr(view_ctrl, "built_control", None)
+            if cached_ctrl is None:
+                cached_ctrl = view_ctrl.build()
+                view_ctrl.built_control = cached_ctrl
+            return cached_ctrl  # type: ignore[no-any-return]
         return ft.Text(f"View {self._active_view} not implemented")
 
     def _clear_error_banner(self, _e: Any = None) -> None:  # noqa: ANN401

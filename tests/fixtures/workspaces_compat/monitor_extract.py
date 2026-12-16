@@ -22,7 +22,7 @@ from notebookbridge.adapters.webhook_relay import RetryPolicy, WebhookRelayHub
 from notebookbridge.domain.state import IngestionState
 from notebookbridge.domain.watchlist import WatchlistEntry, WatchlistSourceKind
 from notebookbridge.gui.state import FriendlyErrorTranslator, GuiWorkspaceState, WorkspaceName
-from notebookbridge.gui.workspaces._base import BaseWorkspace
+from ._base import BaseWorkspace
 from notebookbridge.services.event_hub import PipelineEvent
 from notebookbridge.services.notebook_compaction import LocalNotebookExporter
 from notebookbridge.services.session_recovery import SessionRecoveryEngine

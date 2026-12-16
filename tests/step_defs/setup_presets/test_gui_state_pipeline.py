@@ -40,13 +40,13 @@ from notebookbridge.gui.pipeline import (
     build_target_provider,
 )
 from notebookbridge.gui.state import (
-    VIEW_ALIASES,
+    ClearStagedSnapshot,
     FriendlyErrorReport,
     FriendlyErrorTranslator,
     GuiWorkspaceState,
     NotebookWorkspaceSession,
+    SourceLibraryFilterState,
     UseCaseDestination,
-    WorkspaceName,
 )
 from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
 from notebookbridge.gui.workspaces import (
@@ -229,23 +229,25 @@ def context() -> dict[str, Any]:
 
 @scenario(
     FEATURE_FILE,
-    "WorkspaceName taxonomy, UseCaseDestination, and VIEW_ALIASES resolve destinations and "
-    "legacy aliases",
+    "UseCaseDestination, SourceLibraryFilterState, and ClearStagedSnapshot "
+    "resolve destinations and session state",
 )
 def test_workspace_taxonomy_use_case_and_view_aliases() -> None:
-    """Scenario: Workspace taxonomy, UseCaseDestination, and VIEW_ALIASES."""
+    """Scenario: UseCaseDestination, SourceLibraryFilterState, and ClearStagedSnapshot."""
 
 
-@given("the GUI state module constants WorkspaceName, UseCaseDestination, and VIEW_ALIASES")
+@given(
+    "the GUI state module constants UseCaseDestination, SourceLibraryFilterState, and "
+    "ClearStagedSnapshot"
+)
 def given_state_constants(context: dict[str, Any]) -> None:
-    context["workspace_names"] = WorkspaceName
+    context["source_library_filter_state"] = SourceLibraryFilterState
+    context["clear_staged_snapshot"] = ClearStagedSnapshot
     context["use_case_destinations"] = UseCaseDestination
-    context["view_aliases"] = VIEW_ALIASES
 
 
-@when("inspecting UseCaseDestination, WorkspaceName, and NotebookWorkspaceSession")
+@when("inspecting UseCaseDestination, SourceLibraryFilterState, and NotebookWorkspaceSession")
 def when_inspect_constants(context: dict[str, Any], tmp_path: Path) -> None:
-    context["ws_values"] = [w.value for w in context["workspace_names"]]
     context["dest_values"] = [d.value for d in context["use_case_destinations"]]
     state = GuiWorkspaceState(
         state_dir=tmp_path / "session_state", downloads_dir=tmp_path / "session_dl"
@@ -253,10 +255,11 @@ def when_inspect_constants(context: dict[str, Any], tmp_path: Path) -> None:
     context["session_state"] = state
 
 
-@then("UseCaseDestination should expose all 4 use-case destinations")
+@then("UseCaseDestination should expose all 5 use-case destinations")
 def then_check_use_case_destinations(context: dict[str, Any]) -> None:
     expected = [
-        "Import, Process & Export",
+        "Update Notebook",
+        "Source Library",
         "Compact a Notebook",
         "Merge Notebooks",
         "Settings & Tools",
@@ -281,18 +284,15 @@ def then_check_notebook_session_isolation(context: dict[str, Any]) -> None:
     assert len(state.active_session.candidate_sources) == 1
 
 
-@then(
-    "VIEW_ALIASES should route every legacy Capability 24 title to its canonical "
-    "workspace and subtab index"
-)
-def then_check_view_aliases(context: dict[str, Any]) -> None:
-    aliases: dict[str, tuple[str, int]] = context["view_aliases"]
-    assert aliases["Source Checklist"] == (WorkspaceName.SOURCES_DISCOVERY, 0)
-    assert aliases["Progress Monitor"] == (WorkspaceName.MONITOR_EXTRACT, 0)
-    assert aliases["Notebook Extractor"] == (WorkspaceName.MONITOR_EXTRACT, 1)
-    assert aliases["State Inspector"] == (WorkspaceName.STATE_SETTINGS_DIAGNOSTICS, 0)
-    assert aliases["Settings & Overrides"] == (WorkspaceName.STATE_SETTINGS_DIAGNOSTICS, 1)
-    assert aliases["Diagnostics"] == (WorkspaceName.STATE_SETTINGS_DIAGNOSTICS, 2)
+@then("SourceLibraryFilterState and ClearStagedSnapshot provide filter and undo state")
+def then_check_view_aliases(_context: dict[str, Any]) -> None:
+    flt = SourceLibraryFilterState(search_query="test", content_type="pdf")
+    assert flt.search_query == "test"
+    assert flt.content_type == "pdf"
+    assert flt.sort_by == "title"
+
+    snap = ClearStagedSnapshot(candidate_sources=[{"id": "1"}])
+    assert snap.candidate_sources == [{"id": "1"}]
 
 
 # --- Scenario 2 ---
@@ -994,7 +994,7 @@ def when_clicking_scan_local_path_on_both(scan_hosts_ctx: dict[str, Any]) -> Non
     assert ready.wait(timeout=2.0)
     try:
         app.main(page)
-        app.navigate_to_view(UseCaseDestination.IMPORT_PROCESS_EXPORT.value, force=True)
+        app.navigate_to_view(UseCaseDestination.UPDATE_NOTEBOOK.value, force=True)
         ui_thread_ids: list[int] = []
         done = threading.Event()
         orig_set_status_bar = app.set_status_bar

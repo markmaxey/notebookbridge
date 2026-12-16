@@ -1,11 +1,12 @@
 # Universal GUI & WebDashboard (`gui/`)
 
-Unified [Flet](https://flet.dev) cross-platform GUI (3 Use-Case + Settings views), [FastAPI](https://fastapi.tiangolo.com) `WebDashboard`, `PipelineCoordinator`, and `HelpLinker`.
+Unified [Flet](https://flet.dev) cross-platform GUI (5 Destination views), [FastAPI](https://fastapi.tiangolo.com) `WebDashboard`, `PipelineCoordinator`, and `HelpLinker`.
 
 ```mermaid
 flowchart LR
     App["universal_app.py"] --> State["state.py (GuiWorkspaceState)"]
-    App --> Views["views/README.md (4 UseCaseDestinations)"]
+    App --> Theme["theme.py (M3 Themes)"]
+    App --> Views["views/README.md (5 Destinations)"]
     App --> Pipe["pipeline.py (LOCAL_ENGINE / REMOTE_SERVER)"]
     Pipe --> Web["web_dashboard.py"]
     App --> Help["help_linker.py (USER_GUIDE.md / USE_CASES_GUI.md)"]
@@ -15,8 +16,7 @@ flowchart LR
 
 | Subdirectory | Description |
 | :--- | :--- |
-| [views/README.md](views/README.md) | Builders for the 3 primary `UseCaseDestination` views and `Settings & Tools` |
-| [workspaces/README.md](workspaces/README.md) | Legacy builders for the 6 `WorkspaceName` UI workspaces |
+| [views/README.md](views/README.md) | Builders for the 5 primary `UseCaseDestination` views |
 
 ## Modules
 
@@ -30,8 +30,9 @@ flowchart LR
 | [diagnostics.py](diagnostics.py) | GUI diagnostics controller wrapper |
 | [help_linker.py](help_linker.py) | Section extractor mapping `HelpTopic` enums to [USE_CASES_GUI.md](../../../docs/USE_CASES_GUI.md) and [USER_GUIDE.md](../../../docs/USER_GUIDE.md) |
 | [pipeline.py](pipeline.py) | Background `PipelineCoordinator` supporting `LOCAL_ENGINE` and `REMOTE_SERVER` |
-| [state.py](state.py) | Shared `GuiWorkspaceState`, `WorkspaceName`, and `FriendlyErrorTranslator` |
+| [state.py](state.py) | Shared `GuiWorkspaceState`, `UseCaseDestination`, and `FriendlyErrorTranslator` |
 | [targets.py](targets.py) | `ObsidianTargetProvider` and `build_target_provider` factory |
+| [theme.py](theme.py) | Material 3 themes, spacing tokens, and `SemanticPalette` |
 | [universal_app.py](universal_app.py) | Main `NotebookBridgeUniversalApp` [Flet](https://flet.dev) shell (`notebookbridge-gui`) |
 | [web_dashboard.py](web_dashboard.py) | [FastAPI](https://fastapi.tiangolo.com) `WebDashboard` REST + WebSocket live monitoring server |
 | [wizard.py](wizard.py) | Guided setup wizard and zero-PII config generator |

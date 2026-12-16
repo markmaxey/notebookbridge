@@ -176,59 +176,9 @@ class SettingsToolsView:
             tooltip="Directory where downloaded audio, transcripts, and export files are saved.",
         )
 
-        self.export_target_dropdown = ft.Dropdown(
-            label="Default Export Target",
-            value=self.config.default_export_target or "disk_only",
-            options=[
-                ft.dropdown.Option("disk_only", text="Disk Only"),
-                ft.dropdown.Option("NotebookLM", text="Google NotebookLM"),
-                ft.dropdown.Option("Obsidian", text="Obsidian Local Vault"),
-                ft.dropdown.Option("AnythingLLM", text="AnythingLLM Workspace"),
-                ft.dropdown.Option("LocalRAG", text="Local RAG Vector Store"),
-            ],
-            tooltip=(
-                "Primary destination for exported notebooks (Disk only, NotebookLM, "
-                "Obsidian, AnythingLLM, or LocalRAG)."
-            ),
-        )
-
-        # Collapsed Advanced Section for Team Vault, RBAC, and Preset Sharing
-        self.vault_key_field = ft.TextField(
-            label="Team Encrypted Vault Key",
-            password=True,
-            can_reveal_password=True,
-            tooltip="Passphrase used to decrypt shared team vaults.",
-        )
-        self.rbac_role_dropdown = ft.Dropdown(
-            label="Team RBAC Role",
-            value="Admin",
-            options=[
-                ft.dropdown.Option("Admin", text="Administrator"),
-                ft.dropdown.Option("Member", text="Team Member"),
-                ft.dropdown.Option("Viewer", text="Read-only Viewer"),
-            ],
-            tooltip="Role-based access control level for shared enterprise workspaces.",
-        )
-        self.preset_share_field = ft.TextField(
-            label="Preset Virality Sharing URL",
-            hint_text="https://notebookbridge.example.com/presets/share",
-            tooltip="Remote endpoint for sharing ingestion presets with team members.",
-        )
         self.advanced_tile = ft.ExpansionTile(
             title=ft.Text("Advanced: Team Vault, RBAC & Preset Sharing"),
-            controls=[
-                ft.Container(
-                    content=ft.Column(
-                        controls=[
-                            self._make_field_row(self.vault_key_field),
-                            self._make_field_row(self.rbac_role_dropdown),
-                            self._make_field_row(self.preset_share_field),
-                        ],
-                        spacing=10,
-                    ),
-                    padding=ft.Padding.only(top=8, bottom=8, left=16, right=16),
-                )
-            ],
+            controls=[],
         )
         setattr(self.advanced_tile, "initially_expanded", False)  # noqa: B010
 
@@ -357,6 +307,17 @@ class SettingsToolsView:
             expand=True,
         )
 
+    def select_section(self, section: str) -> None:
+        """Select active section ('preferences'/'setup', 'activity', 'diagnostics')."""
+        normalized = section.strip().lower()
+        if normalized in ("preferences", "setup"):
+            target = "setup"
+        elif normalized in ("activity", "diagnostics"):
+            target = normalized
+        else:
+            target = "setup"
+        self.set_section(target)
+
     def set_section(self, section: str) -> None:
         """Switch active section and refresh content area."""
         normalized = section.strip().lower()
@@ -468,10 +429,6 @@ class SettingsToolsView:
         self.config.workspace_dir = (self.workspace_dir_field.value or "").strip()
         self.config.state_dir = (self.state_dir_field.value or "").strip()
         self.config.downloads_dir = (self.downloads_dir_field.value or "").strip()
-        self.config.default_export_target = (
-            self.export_target_dropdown.value or "disk_only"
-        ).strip()
-        self.config.setup_completed = True
 
         self.config_store.save(self.config)
 
@@ -488,7 +445,6 @@ class SettingsToolsView:
 
         self.profile_name_field.value = ""
         self.primary_email_field.value = ""
-        self.export_target_dropdown.value = "disk_only"
         self.workspace_dir_field.value = reset_cfg.workspace_dir
         self.state_dir_field.value = reset_cfg.state_dir
         self.downloads_dir_field.value = reset_cfg.downloads_dir
@@ -639,12 +595,12 @@ class SettingsToolsView:
         return self._build_setup_section()
 
     def _build_setup_section(self) -> ft.Control:
-        """Build ST-1 Setup & Preferences panel."""
+        """Build Setup & Preferences panel."""
         return ft.Column(
             controls=[
                 ft.Text("Setup & Preferences", size=18, weight=ft.FontWeight.BOLD),
                 ft.Text(
-                    "Configure local storage folders and primary export targets.",
+                    "Configure local storage folders.",
                     italic=True,
                 ),
                 self._make_field_row(self.profile_name_field),
@@ -652,7 +608,6 @@ class SettingsToolsView:
                 self._make_field_row(self.workspace_dir_field),
                 self._make_field_row(self.state_dir_field),
                 self._make_field_row(self.downloads_dir_field),
-                self._make_field_row(self.export_target_dropdown),
                 ft.Divider(height=15),
                 self.advanced_tile,
                 ft.Divider(height=15),

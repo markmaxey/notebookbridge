@@ -1,11 +1,11 @@
 Feature: 25.1a Shared GUI State, Error Translation, PipelineCoordinator, and Active View Builders
 
-  Scenario: WorkspaceName taxonomy, UseCaseDestination, and VIEW_ALIASES resolve destinations and legacy aliases
-    Given the GUI state module constants WorkspaceName, UseCaseDestination, and VIEW_ALIASES
-    When inspecting UseCaseDestination, WorkspaceName, and NotebookWorkspaceSession
-    Then UseCaseDestination should expose all 4 use-case destinations
+  Scenario: UseCaseDestination, SourceLibraryFilterState, and ClearStagedSnapshot resolve destinations and session state
+    Given the GUI state module constants UseCaseDestination, SourceLibraryFilterState, and ClearStagedSnapshot
+    When inspecting UseCaseDestination, SourceLibraryFilterState, and NotebookWorkspaceSession
+    Then UseCaseDestination should expose all 5 use-case destinations
     And NotebookWorkspaceSession should isolate per-notebook workspace state
-    And VIEW_ALIASES should route every legacy Capability 24 title to its canonical workspace and subtab index
+    And SourceLibraryFilterState and ClearStagedSnapshot provide filter and undo state
 
   Scenario: GuiWorkspaceState synchronizes state_dir from state.json and deduplicates merged candidates
     Given a GuiWorkspaceState initialized in a temporary workspace directory

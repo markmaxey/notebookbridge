@@ -16,7 +16,7 @@ from notebookbridge.gui.bookmark_wizard import (
 )
 from notebookbridge.gui.state import WorkspaceName
 from notebookbridge.gui.wizard import WizardConfiguration, WizardStep
-from notebookbridge.gui.workspaces._base import BaseWorkspace
+from ._base import BaseWorkspace
 from notebookbridge.presets.library import PresetLibrary
 
 _BACKEND_CANONICAL_NAMES: dict[str, str] = {

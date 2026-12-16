@@ -48,7 +48,8 @@ flowchart LR
 
 | ID | Name | Role | GUI Entry | Primary CLI Command(s) | E2E Feature Spec |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **UC-1** | **Import, Process & Export** | Primary Use Case (*3-Step Pipeline*) | Sidebar: *Import, Process & Export* | `notebookbridge consolidate` (with `--bookmarks`, `--to-disk`, `--to-obsidian`, `--backup-dir`), `notebookbridge recommend`, `notebookbridge extract-notebook`, `notebookbridge backup`, `notebookbridge watch` | [uc_import_process_export_e2e.feature](../tests/features/e2e/uc_import_process_export_e2e.feature) |
+| **UC-1** | **Update Notebook** | Primary Destination (*3-Step Pipeline*) | Sidebar: *Update Notebook* | `notebookbridge consolidate` (with `--bookmarks`, `--to-disk`, `--to-obsidian`, `--backup-dir`), `notebookbridge recommend`, `notebookbridge extract-notebook`, `notebookbridge backup`, `notebookbridge watch` | [uc_import_process_export_e2e.feature](../tests/features/e2e/uc_import_process_export_e2e.feature) |
+| **UC-1b** | **Source Library** | Primary Destination | Sidebar: *Source Library* | `notebookbridge source-library` (cross-notebook source search, filter, and staging) | [gui_theme_and_navigation.feature](../tests/features/setup_presets/gui_theme_and_navigation.feature) |
 | **UC-2** | **Compact a Notebook** | Primary Use Case | Sidebar: *Compact a Notebook* | `notebookbridge consolidate --compact` | [uc_compact_notebook_e2e.feature](../tests/features/e2e/uc_compact_notebook_e2e.feature) |
 | **UC-3** | **Merge Notebooks** | Primary Use Case | Sidebar: *Merge Notebooks* | `notebookbridge merge` | [uc_merge_notebooks_e2e.feature](../tests/features/e2e/uc_merge_notebooks_e2e.feature) |
 | **ST-1** | **Setup & Preferences** | Settings & Tools Menu | *Settings & Tools* → *Setup & Preferences* | `notebookbridge setup`, `notebookbridge auth` | [uc_settings_tools_e2e.feature](../tests/features/e2e/uc_settings_tools_e2e.feature) |

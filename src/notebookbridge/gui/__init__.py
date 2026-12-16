@@ -9,7 +9,7 @@ from notebookbridge.gui.help_linker import HelpLinker, HelpTopic
 from notebookbridge.gui.state import (
     FriendlyErrorTranslator,
     GuiWorkspaceState,
-    WorkspaceName,
+    UseCaseDestination,
 )
 from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp, run_universal_app
 from notebookbridge.gui.web_dashboard import (
@@ -30,10 +30,10 @@ __all__ = [
     "SetupWizardController",
     "SourceInspectorDashboard",
     "SourceItemViewModel",
+    "UseCaseDestination",
     "WebDashboard",
     "WizardConfiguration",
     "WizardStep",
-    "WorkspaceName",
     "create_app",
     "create_dashboard_server",
     "run_universal_app",

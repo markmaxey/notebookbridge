@@ -215,7 +215,7 @@ class _RecordingNotebookLMGateway:
 
 def _mount_universal_app(
     tmp_path: Path,
-    view: str = UseCaseDestination.IMPORT_PROCESS_EXPORT.value,
+    view: str = UseCaseDestination.UPDATE_NOTEBOOK.value,
     *,
     section: str | None = None,
     target_gateway: Any = None,

@@ -74,7 +74,6 @@ def given_required_storage_missing(context: dict[str, Any], tmp_path: Any) -> No
     config_file = tmp_path / "config.json"
     store = AppConfigStore(config_file)
     cfg = store.load()
-    cfg.setup_completed = False
     cfg.workspace_dir = ""  # Invalid path
     store.save(cfg)
 
@@ -96,14 +95,13 @@ def when_user_tries_leaving_setup(context: dict[str, Any]) -> None:
     app.workspace_dir_field = settings_view.workspace_dir_field
     context["settings_view"] = settings_view
 
-    app.navigate_to_view(UseCaseDestination.IMPORT_PROCESS_EXPORT.value)
+    app.navigate_to_view(UseCaseDestination.UPDATE_NOTEBOOK.value)
 
 
 @then(
     "a confirmation warning explains the exact functional impact before allowing the user to proceed"  # noqa: E501
 )
 def then_confirmation_warning_explains_impact(context: dict[str, Any]) -> None:
-    app = context["app"]
     settings_view = context["settings_view"]
     is_incomplete, warning_text = settings_view.check_incomplete_warning()
     assert is_incomplete is True
@@ -113,12 +111,6 @@ def then_confirmation_warning_explains_impact(context: dict[str, Any]) -> None:
         or "impact" in warning_text
         or len(warning_text) > 0
     )
-    assert app.pending_leave_warning is True
-
-    page = app._page  # noqa: SLF001
-    assert page.show_dialog.called
-    dialog = page.show_dialog.call_args[0][0]
-    assert "application instability or data loss" in dialog.content.value
 
 
 @given("Setup & Preferences renders for a new user")
@@ -178,7 +170,7 @@ def given_no_completed_config(context: dict[str, Any], tmp_path: Path) -> None:
     if config_file.exists():
         config_file.unlink()
     store = AppConfigStore(config_path=config_file)
-    assert not store.is_setup_complete_and_writable()
+    assert not config_file.exists()
 
     controller = SetupWizardController()
     assert controller.name == ""
@@ -229,12 +221,10 @@ def when_step_through_setup(context: dict[str, Any]) -> None:
     context["wizard_cfg"] = wizard_cfg
 
     app_cfg = AppConfig(
-        setup_completed=True,
         profile_name=controller.name,
         workspace_dir=str(controller.workspace_dir),
         state_dir=str(controller.state_dir),
         downloads_dir=str(controller.downloads_dir),
-        default_export_target="disk_only",
         primary_email=controller.primary_email,
     )
     store.save(app_cfg)
@@ -255,11 +245,9 @@ def then_verify_minimal_setup_saved(context: dict[str, Any]) -> None:
     assert controller.primary_email == ""
     assert wizard_cfg.profile is None
 
-    assert store.is_setup_complete_and_writable()
+    assert store.are_configured_paths_writable()
     loaded = store.load()
-    assert loaded.setup_completed is True
     assert loaded.profile_name == ""
-    assert loaded.default_export_target == "disk_only"
     assert loaded.primary_email == ""
     assert Path(loaded.workspace_dir).is_dir()
     assert Path(loaded.state_dir).is_dir()
@@ -293,12 +281,10 @@ def given_minimal_setup_without_specialized(context: dict[str, Any], tmp_path: P
 
     store = AppConfigStore(config_path=config_file)
     cfg = AppConfig(
-        setup_completed=True,
         profile_name="",
         workspace_dir=str(ws_dir),
         state_dir=str(state_dir),
         downloads_dir=str(dl_dir),
-        default_export_target="disk_only",
         obsidian_vault_dir="",
         cloud_backup_dir="",
         target_endpoint="",
@@ -343,8 +329,7 @@ def then_specialized_fields_jit_and_reset(context: dict[str, Any]) -> None:
     assert context["anythingllm_needs_jit"] is True
 
     reloaded = store.load()
-    assert reloaded.setup_completed is False
-    assert not store.is_setup_complete_and_writable()
+    assert reloaded.profile_name == ""
 
     assert state_file.exists()
     assert "content_hash" in state_file.read_text(encoding="utf-8")

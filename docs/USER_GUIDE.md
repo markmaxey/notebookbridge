@@ -8,11 +8,12 @@ Welcome to the **NotebookBridge: Universal Knowledge Ingestion Software Factory*
 1. [Overview & Core v3.8.0 Capabilities](#overview--core-v380-capabilities)
 2. [Installation Guide](#installation-guide)
 3. [Architecture Overview & Package Boundaries](#architecture-overview--package-boundaries)
-4. [Import, Process & Export](#import-process--export)
+4. [Update Notebook](#update-notebook)
    - [Gated Authentication & Browser Session Setup (`gated-auth`)](#gated-authentication--browser-session-setup)
-5. [Compact a Notebook](#compact-a-notebook)
-6. [Merge Notebooks](#merge-notebooks)
-7. [Settings & Tools](#settings--tools)
+5. [Source Library](#source-library)
+6. [Compact a Notebook](#compact-a-notebook)
+7. [Merge Notebooks](#merge-notebooks)
+8. [Settings & Tools](#settings--tools)
 8. [5. Monitor & Extract](#5-monitor--extract)
    - [Obsidian & Logseq Vault Export (`obsidian-vault-export`)](#obsidian--logseq-vault-export)
 9. [6. State, Settings & Diagnostics](#6-state-settings--diagnostics)
@@ -92,10 +93,9 @@ Detailed C4 diagrams and 4+1 View Models are maintained in [C4 & 4+1 Architectur
 
 ---
 
-## Import, Process & Export
+## Update Notebook
 
-**GUI Workspace:** `Setup & Presets` ([setup_presets.py](../src/notebookbridge/gui/workspaces/setup_presets.py))
-**Tabs:** `Setup Wizard` · `Bookmarks & Presets` · `Team Vault & Accounts`
+**GUI Destination:** `Update Notebook` ([import_export.py](../src/notebookbridge/gui/views/import_export.py))
 
 ### Launching the Universal GUI & Setup Wizard
 Launch the cross-platform Flet GUI on Desktop, Web, or Mobile viewports, or initialize zero-PII `config.json` setup directly from the CLI:
@@ -143,10 +143,17 @@ When web discovery encounters a registration wall, `GatedAuthConfig` submits you
 
 ---
 
+## Source Library
+
+**GUI Destination:** `Source Library` ([source_library.py](../src/notebookbridge/gui/views/source_library.py))
+
+The Source Library provides a consolidated view of all discovered and ingested knowledge sources across notebooks with real-time filtering, content previews, and direct staging into the Update Notebook workflow.
+
+---
+
 ## Compact a Notebook
 
-**GUI Workspace:** `Sources & Discovery` ([sources_discovery.py](../src/notebookbridge/gui/workspaces/sources_discovery.py))
-**Tabs:** `Source Checklist` · `Local & Cloud` · `Web Crawl & IMAP` · `Media & Recommender`
+**GUI Destination:** `Compact a Notebook` ([compact_notebook.py](../src/notebookbridge/gui/views/compact_notebook.py))
 
 ### GUI Discovery Workflow
 1. **Local & Cloud tab**: Click **Browse Scan Dir** (`FilePicker`) to select a local folder (recursively parses PDF, DOCX, PPTX, XLSX, HTML, TXT, MD, plus scanned images via `pytesseract` + `Pillow`), or configure Google Drive / OneDrive / Dropbox directory scraping.
@@ -165,8 +172,7 @@ uv run notebookbridge recommend --topic "algorithmic bias" --max-results 5 --jso
 
 ## Merge Notebooks
 
-**GUI Workspace:** `Process & Targets` ([process_targets.py](../src/notebookbridge/gui/workspaces/process_targets.py))
-**Tabs:** `Clean, Prune & Cluster` · `Compact & Merge` · `Targets & Webhooks`
+**GUI Destination:** `Merge Notebooks` ([merge_notebooks.py](../src/notebookbridge/gui/views/merge_notebooks.py))
 
 ### GUI Processing & Multi-Target Sync
 - **Clean, Prune & Cluster tab**: Run `BoilerplateFilter` (`trafilatura` + `beautifulsoup4`), `SourcePruningEngine` guarded by `ContentLossGuardrail`, and `SemanticClusteringEngine`.
@@ -216,8 +222,7 @@ uv run notebookbridge gui
 
 ## 5. Monitor & Extract
 
-**GUI Workspace:** `Monitor & Extract` ([monitor_extract.py](../src/notebookbridge/gui/workspaces/monitor_extract.py))
-**Tabs:** `Live Monitor & Tray` · `Notebook Extractor`
+**GUI Destination:** `Source Library` ([source_library.py](../src/notebookbridge/gui/views/source_library.py))
 
 ### Live Execution, WebDashboard & System Tray
 - **Runtime Mode Switcher**: Run pipelines directly in `LOCAL_ENGINE` mode or dispatch jobs over HTTP to a running `WebDashboard` (`POST /api/v1/jobs/ingest`) in `REMOTE_SERVER` mode.
@@ -269,8 +274,7 @@ uv run notebookbridge watch \
 
 ## 6. State, Settings & Diagnostics
 
-**GUI Workspace:** `State, Settings & Diagnostics` ([state_diagnostics.py](../src/notebookbridge/gui/workspaces/state_diagnostics.py))
-**Tabs:** `State Inspector` · `Settings & Overrides` · `Preflight & Diagnostics`
+**GUI Destination:** `Settings & Tools` ([settings_tools.py](../src/notebookbridge/gui/views/settings_tools.py))
 
 <a id="state-storage"></a>
 

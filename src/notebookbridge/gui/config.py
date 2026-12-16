@@ -75,12 +75,10 @@ class AppConfig:
     """Application-level configuration model persisted to config.json."""
 
     schema_version: int = 2
-    setup_completed: bool = False
     profile_name: str = ""
     workspace_dir: str = field(default_factory=_default_workspace_dir)
     state_dir: str = field(default_factory=_default_state_dir)
     downloads_dir: str = field(default_factory=_default_downloads_dir)
-    default_export_target: str = "disk_only"
     obsidian_vault_dir: str = ""
     cloud_backup_dir: str = ""
     target_endpoint: str = ""
@@ -91,12 +89,10 @@ class AppConfig:
         """Convert AppConfig to dictionary for JSON persistence."""
         return {
             "schema_version": self.schema_version,
-            "setup_completed": self.setup_completed,
             "profile_name": self.profile_name,
             "workspace_dir": self.workspace_dir,
             "state_dir": self.state_dir,
             "downloads_dir": self.downloads_dir,
-            "default_export_target": self.default_export_target,
             "obsidian_vault_dir": self.obsidian_vault_dir,
             "cloud_backup_dir": self.cloud_backup_dir,
             "target_endpoint": self.target_endpoint,
@@ -106,17 +102,15 @@ class AppConfig:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> AppConfig:
-        """Create AppConfig aggregate from dictionary."""
+        """Create AppConfig aggregate from dictionary, ignoring legacy keys."""
         theme_raw = str(data.get("theme_mode", "system")).strip().lower()
         theme_mode = theme_raw if theme_raw in {"system", "light", "dark"} else "system"
         return cls(
             schema_version=int(data.get("schema_version", 2)),
-            setup_completed=bool(data.get("setup_completed", False)),
             profile_name=str(data.get("profile_name", "")),
             workspace_dir=str(data.get("workspace_dir") or _default_workspace_dir()),
             state_dir=str(data.get("state_dir") or _default_state_dir()),
             downloads_dir=str(data.get("downloads_dir") or _default_downloads_dir()),
-            default_export_target=str(data.get("default_export_target", "disk_only")),
             obsidian_vault_dir=str(data.get("obsidian_vault_dir", "")),
             cloud_backup_dir=str(data.get("cloud_backup_dir", "")),
             target_endpoint=str(data.get("target_endpoint", "")),
@@ -193,32 +187,15 @@ class AppConfigStore:
         paths = [config.workspace_dir, config.state_dir, config.downloads_dir]
         return all(self._is_dir_writable(p) for p in paths)
 
-    def is_setup_complete_and_writable(self) -> bool:
-        """Check if setup_completed is True and required storage paths are writable."""
-        if not self.config_path.exists():
-            return False
-
-        try:
-            config = self.load()
-        except (OSError, StateError):
-            return False
-
-        if not config.setup_completed:
-            return False
-
-        return self.are_configured_paths_writable()
-
     def reset_non_destructive(self) -> AppConfig:
-        """Reset config.json (setup_completed=False) without touching state.json or notebooks/."""
+        """Reset config.json without touching state.json or notebooks/."""
         current = self.load()
         reset_config = AppConfig(
             schema_version=current.schema_version,
-            setup_completed=False,
             profile_name="",
             workspace_dir=current.workspace_dir,
             state_dir=current.state_dir,
             downloads_dir=current.downloads_dir,
-            default_export_target="disk_only",
             obsidian_vault_dir="",
             cloud_backup_dir="",
             target_endpoint="",

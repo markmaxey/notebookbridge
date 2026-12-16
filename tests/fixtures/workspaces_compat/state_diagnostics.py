@@ -21,7 +21,7 @@ from notebookbridge.gui.diagnostics import export_diagnostics_gui_action
 from notebookbridge.gui.help_linker import HelpLinker, HelpTopic
 from notebookbridge.gui.pipeline import build_target_provider
 from notebookbridge.gui.state import WorkspaceName
-from notebookbridge.gui.workspaces._base import BaseWorkspace
+from ._base import BaseWorkspace
 from notebookbridge.services.validation import PreflightValidator, ValidationResult
 from notebookbridge.utils.diagnostics import DiagnosticExporter, sanitize_pii
 

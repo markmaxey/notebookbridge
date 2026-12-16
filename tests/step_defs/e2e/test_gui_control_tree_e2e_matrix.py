@@ -445,6 +445,7 @@ def given_unmocked_app_on_real_tree(context: dict[str, Any], tmp_path: Path) -> 
     app = NotebookBridgeUniversalApp(form_factor="DESKTOP", config_store=config_store)
     context["apps"].append(app)
     sess, page, conn = mount_real_page(app)
+    app.navigate_to_view(UseCaseDestination.SETTINGS_TOOLS.value, section="setup", force=True)
     assert app.get_active_view_title() == UseCaseDestination.SETTINGS_TOOLS.value
     context.update({"app": app, "sess": sess, "page": page, "conn": conn, "tmp_path": tmp_path})
 

@@ -139,7 +139,7 @@ def _collect_markdown_anchors(markdown_text: str) -> set[str]:
 
 
 @then(
-    "all 15 real CLI subcommands and all 4 GUI UseCaseDestinations should be documented "
+    "all 15 real CLI subcommands and all 5 GUI UseCaseDestinations should be documented "
     "in canonical order with zero phantom commands and zero broken anchors"
 )
 def then_verify_subcommands_workspaces_and_no_phantoms(
@@ -150,7 +150,7 @@ def then_verify_subcommands_workspaces_and_no_phantoms(
     workspaces: list[str] = docs_context["expected_workspaces"]
 
     assert len(subcommands) == 15
-    assert len(workspaces) == 4
+    assert len(workspaces) == 5
 
     assert "docs/USE_CASES_GUI.md" in docs["README.md"]
     assert "docs/USE_CASES_CLI.md" in docs["README.md"]
