@@ -31,6 +31,17 @@ class BookmarkItem:
     folder: str = "Bookmarks"
 
 
+@dataclass
+class BookmarkSelectionItem:
+    """Dataclass representing an importable bookmark item with selection state."""
+
+    id: str
+    url: str
+    title: str
+    folder: str
+    selected: bool = True
+
+
 class BookmarkImporter:
     """Parses Netscape HTML and Chrome JSON browser bookmark files."""
 
@@ -321,3 +332,92 @@ class VisualSetupWizard(SetupWizardController):
             imported_bookmarks=self.imported_bookmarks,
             queued_urls=self.queued_urls,
         )
+
+
+def load_bookmark_checklist(
+    source: str | Path,
+    *,
+    importer: BookmarkImporter | None = None,
+) -> list[BookmarkSelectionItem]:
+    """Load bookmarks from a file path or raw HTML/JSON content into BookmarkSelectionItem list."""
+    imp = importer or BookmarkImporter()
+    raw_items: list[dict[str, str]] = []
+
+    path_candidate = Path(source) if isinstance(source, str | Path) else None
+    if path_candidate and path_candidate.is_file():
+        text = path_candidate.read_text(encoding="utf-8")
+        if path_candidate.suffix.lower() == ".json":
+            raw_items = imp.parse_json_bookmarks(text)
+        else:
+            raw_items = imp.parse_html_bookmarks(text)
+    elif isinstance(source, str):
+        trimmed = source.strip()
+        if trimmed.startswith(("{", "[")):
+            raw_items = imp.parse_json_bookmarks(source)
+        else:
+            raw_items = imp.parse_html_bookmarks(source)
+
+    checklist: list[BookmarkSelectionItem] = []
+    for idx, item in enumerate(raw_items):
+        item_id = f"bm_{idx + 1}"
+        checklist.append(
+            BookmarkSelectionItem(
+                id=item_id,
+                url=item.get("url", ""),
+                title=item.get("title", "") or item.get("url", ""),
+                folder=item.get("folder", "Bookmarks") or "Bookmarks",
+                selected=True,
+            )
+        )
+    return checklist
+
+
+def select_all_bookmarks(items: list[BookmarkSelectionItem]) -> list[BookmarkSelectionItem]:
+    """Mark all bookmark items as selected."""
+    for item in items:
+        item.selected = True
+    return items
+
+
+def deselect_all_bookmarks(items: list[BookmarkSelectionItem]) -> list[BookmarkSelectionItem]:
+    """Mark all bookmark items as unselected."""
+    for item in items:
+        item.selected = False
+    return items
+
+
+def toggle_folder(
+    items: list[BookmarkSelectionItem],
+    folder: str,
+    *,
+    selected: bool | None = None,
+) -> list[BookmarkSelectionItem]:
+    """Toggle or set selection state for all bookmarks in a specified folder."""
+    folder_items = [i for i in items if i.folder == folder]
+    if not folder_items:
+        return items
+
+    target_state = not all(i.selected for i in folder_items) if selected is None else selected
+
+    for item in folder_items:
+        item.selected = target_state
+    return items
+
+
+def toggle_bookmark(
+    items: list[BookmarkSelectionItem],
+    bookmark_id: str,
+    *,
+    selected: bool | None = None,
+) -> list[BookmarkSelectionItem]:
+    """Toggle or set selection state for an individual bookmark by ID or URL."""
+    for item in items:
+        if bookmark_id in (item.id, item.url):
+            item.selected = not item.selected if selected is None else selected
+            break
+    return items
+
+
+def get_selected_bookmarks(items: list[BookmarkSelectionItem]) -> list[BookmarkSelectionItem]:
+    """Return filtered list containing only currently selected bookmarks."""
+    return [item for item in items if item.selected]
