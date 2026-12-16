@@ -4,7 +4,7 @@ import platform
 import sys
 import urllib.parse
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 from notebookbridge import __version__
 from notebookbridge.utils.diagnostics import sanitize_pii
@@ -12,6 +12,8 @@ from notebookbridge.utils.diagnostics import sanitize_pii
 
 class GitHubBugReporter:
     """Reporter for packaging PII-scrubbed system context and tracebacks into GitHub issues."""
+
+    MAX_ISSUE_URL_CHARS: ClassVar[int] = 1800
 
     def collect_system_context(self) -> dict[str, Any]:
         """Collect non-PII system runtime information."""
@@ -74,7 +76,7 @@ class GitHubBugReporter:
         repo: str = "markmaxey/notebookbridge",
         labels: list[str] | None = None,
     ) -> str:
-        """Construct GitHub new issue creation URL with encoded parameters."""
+        """Construct GitHub new issue creation URL, capping length <= MAX_ISSUE_URL_CHARS."""
         if labels is None:
             labels = ["bug", "needs-triage"]
 
@@ -84,7 +86,39 @@ class GitHubBugReporter:
             "labels": ",".join(labels),
         }
         query_string = urllib.parse.urlencode(params)
-        return f"https://github.com/{repo}/issues/new?{query_string}"
+        url = f"https://github.com/{repo}/issues/new?{query_string}"
+        if len(url) <= self.MAX_ISSUE_URL_CHARS:
+            return url
+
+        # Binary search for body slice length that fits within MAX_ISSUE_URL_CHARS
+        notice = "\n\n[Full details copied to clipboard - paste below]"
+        low = 0
+        high = len(body)
+        best_body = ""
+        while low <= high:
+            mid = (low + high) // 2
+            candidate_body = body[:mid] + notice
+            test_params = {"title": title, "body": candidate_body, "labels": ",".join(labels)}
+            test_url = f"https://github.com/{repo}/issues/new?{urllib.parse.urlencode(test_params)}"
+            if len(test_url) <= self.MAX_ISSUE_URL_CHARS:
+                best_body = candidate_body
+                low = mid + 1
+            else:
+                high = mid - 1
+
+        if not best_body:
+            base_params = {"title": title, "labels": ",".join(labels)}
+            base_url = (
+                f"https://github.com/{repo}/issues/new?{urllib.parse.urlencode(base_params)}&body="
+            )
+            budget = max(0, self.MAX_ISSUE_URL_CHARS - len(base_url))
+            best_body = notice[:budget]
+
+        final_params = {"title": title, "body": best_body, "labels": ",".join(labels)}
+        final_url = f"https://github.com/{repo}/issues/new?{urllib.parse.urlencode(final_params)}"
+        if len(final_url) > self.MAX_ISSUE_URL_CHARS:
+            final_url = final_url[: self.MAX_ISSUE_URL_CHARS]
+        return final_url
 
     def export_report_file(
         self,

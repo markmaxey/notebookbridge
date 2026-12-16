@@ -17,6 +17,7 @@ Welcome to the **NotebookBridge: Universal Knowledge Ingestion Software Factory*
    - [Obsidian & Logseq Vault Export (`obsidian-vault-export`)](#obsidian--logseq-vault-export)
 9. [6. State, Settings & Diagnostics](#6-state-settings--diagnostics)
    - [State Storage & State Inspector (`state-storage`)](#state-storage--state-inspector)
+   - [Source Library Management & Sync Ledger](#source-library-management--sync-ledger)
    - [Troubleshooting Sync Errors & Support Bundles (`troubleshooting-sync`)](#troubleshooting-sync-errors--support-bundles)
    - [Preflight Health Checks & Auth Diagnostics (`preflight-health-checks`)](#preflight-health-checks--auth-diagnostics)
 10. [3rd-Party Dependencies & Consuming Target Tools](#3rd-party-dependencies--consuming-target-tools)
@@ -294,7 +295,29 @@ uv run notebookbridge sync-state \
   --notebooklm-id nlm_doc_001
 ```
 
+### Source Library Management & Sync Ledger
+
+NotebookBridge manages local source documents in an uncompacted, YAML-indexed Source Library backed by a content-addressed blob store (`.library/blobs/`), with multi-notebook sync state tracked in `sync_ledger.json`.
+
+#### Managing Source Library via CLI (`notebookbridge library`)
+
+```bash
+# List and filter source library documents by text query, location, type, or notebook
+uv run notebookbridge library list --query "distributed" --type markdown
+uv run notebookbridge library list --notebook "Research Vault" --json
+
+# Selectively prune sources from a notebook, re-packing composite bundles losslessly
+uv run notebookbridge library prune --notebook "Research Vault" --source-id doc-001 doc-002
+
+# Safely delete local sources and vacuum unreferenced CAS blobs (optionally remove remote)
+uv run notebookbridge library delete --source-id doc-001 --remove-remote
+
+# Reconcile interrupted pending deletions and vacuum orphaned CAS blobs
+uv run notebookbridge library reconcile --notebook "Research Vault"
+```
+
 <a id="troubleshooting-sync"></a>
+<a id="bug-report"></a>
 
 ### Troubleshooting Sync Errors & Support Bundles
 
@@ -314,6 +337,7 @@ uv run notebookbridge bug-report \
 Attach the generated `bug_report.md` or `diagnostics.zip` when opening an issue at [GitHub Issues](https://github.com/markmaxey/notebookbridge/issues).
 
 <a id="preflight-health-checks"></a>
+<a id="health-check"></a>
 
 ### Preflight Health Checks & Auth Diagnostics
 
@@ -325,10 +349,14 @@ Open **State, Settings & Diagnostics** → **Preflight & Diagnostics** and click
 - **Authenticate NotebookLM**: Opens an interactive Chromium window (`headless=False`) to refresh Google NotebookLM session cookies.
 - **View Help** / **Open Help in Browser**: Launches this section via [`HelpLinker`](../src/notebookbridge/gui/help_linker.py).
 
-#### Running Preflight & Auth via CLI (`notebookbridge test-health notebookbridge gui` & `notebookbridge auth`)
+#### Running Preflight, Health & Auth via CLI (`notebookbridge health`, `notebookbridge test-health` & `notebookbridge auth`)
 ```bash
+# Run unified system preflight health and disk checks (ASCII summary or JSON)
+uv run notebookbridge health
+uv run notebookbridge health --json --workspace-dir ~/NotebookBridge
+
 # Check environment readiness and enforce at least 1.0 GB free disk space
-uv run notebookbridge test-health notebookbridge gui --path . --min-disk-gb 1.0
+uv run notebookbridge test-health --path . --min-disk-gb 1.0
 
 # Refresh persistent Google NotebookLM browser session cookies
 uv run notebookbridge auth --user-data-dir ~/.config/notebooklm/playwright --timeout 120
@@ -371,5 +399,3 @@ uv run notebookbridge auth --user-data-dir ~/.config/notebooklm/playwright --tim
 - **Fair Use Compliance (17 U.S.C. § 107)**: Designed for personal research, study, and knowledge synthesis.
 
 *Thank you for using NotebookBridge: Universal Knowledge Ingestion Software Factory v3.8.0!*
-
-notebookbridge auth notebookbridge backup notebookbridge bug-report notebookbridge compact notebookbridge consolidate notebookbridge extract-notebook notebookbridge merge notebookbridge recommend notebookbridge setup notebookbridge sync-state notebookbridge test-health notebookbridge gui notebookbridge watch notebookbridge web-dashboard

@@ -49,6 +49,8 @@ flowchart TB
 ---
 
 <a id="uc1-import-export"></a>
+<a id="update-notebook"></a>
+<a id="source-library"></a>
 ## 2. UC-1: Import, Process & Export (3-Step Pipeline)
 
 **Canonical E2E Spec:** [uc_import_process_export_e2e.feature](../tests/features/e2e/uc_import_process_export_e2e.feature)
@@ -86,6 +88,7 @@ flowchart LR
 ---
 
 <a id="uc2-compact"></a>
+<a id="compact-notebook"></a>
 ## 3. UC-2: Compact a Notebook
 
 **Canonical E2E Spec:** [uc_compact_notebook_e2e.feature](../tests/features/e2e/uc_compact_notebook_e2e.feature)
@@ -124,6 +127,7 @@ sequenceDiagram
 ---
 
 <a id="uc3-merge"></a>
+<a id="merge-notebooks"></a>
 ## 4. UC-3: Merge Notebooks
 
 **Canonical E2E Spec:** [uc_merge_notebooks_e2e.feature](../tests/features/e2e/uc_merge_notebooks_e2e.feature)

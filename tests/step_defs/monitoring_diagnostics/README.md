@@ -9,6 +9,7 @@ WebDashboard, WebSockets, system metrics, tray scheduler, source inspector, diag
 | [__init__.py](__init__.py) | Package marker |
 | [test_bug_reporter.py](test_bug_reporter.py) | [bug_reporter.feature](../../features/monitoring_diagnostics/bug_reporter.feature) |
 | [test_cloud_sync.py](test_cloud_sync.py) | [cloud_sync.feature](../../features/monitoring_diagnostics/cloud_sync.feature) |
+| [test_consolidated_health_and_bug_report.py](test_consolidated_health_and_bug_report.py) | [consolidated_health_and_bug_report.feature](../../features/monitoring_diagnostics/consolidated_health_and_bug_report.feature) |
 | [test_diagnostics.py](test_diagnostics.py) | [diagnostics.feature](../../features/monitoring_diagnostics/diagnostics.feature) |
 | [test_dual_mode_runtime_progress.py](test_dual_mode_runtime_progress.py) | [dual_mode_runtime_progress.feature](../../features/monitoring_diagnostics/dual_mode_runtime_progress.feature) |
 | [test_gui_dashboard.py](test_gui_dashboard.py) | [gui_dashboard.feature](../../features/monitoring_diagnostics/gui_dashboard.feature) |

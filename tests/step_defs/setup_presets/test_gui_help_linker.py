@@ -90,3 +90,12 @@ def then_browser_opener_called(context: dict[str, Any]) -> None:
     opened_urls: list[str] = context["opened_urls"]
     assert len(opened_urls) == 1
     assert "obsidian-vault-export" in opened_urls[0]
+
+    # Verify open_topic renders local HTML anchor viewer without Windows #fragment ShellExecute bug
+    linker: HelpLinker = context["linker"]
+    res = linker.open_topic("OBSIDIAN_EXPORT")
+    assert res is True
+    assert len(opened_urls) == 2
+    opened_topic_url = opened_urls[1]
+    assert "notebookbridge_help_obsidian-vault-export.html" in opened_topic_url
+    assert not opened_topic_url.endswith("#obsidian-vault-export")
