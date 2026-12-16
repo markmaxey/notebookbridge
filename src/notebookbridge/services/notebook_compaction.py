@@ -1,6 +1,7 @@
 """Single-Notebook Resource Compaction Engine."""
 
 import logging
+import math
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
@@ -9,10 +10,16 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from notebookbridge.domain.exceptions import ValidationError
+import yaml
+
+from notebookbridge.domain.exceptions import (
+    NotebookCapacityExceededError,
+    ValidationError,
+)
 from notebookbridge.domain.models import (
     ConsolidatedSource,
     ContentHash,
+    ContextMetadata,
     MutationMetrics,
     SourceCapacityMetric,
     SourceDocument,
@@ -30,6 +37,9 @@ from notebookbridge.services.pruning_service import DEFAULT_BOILERPLATE_PATTERNS
 from notebookbridge.services.redundancy_pruning import RedundancyPruningService
 
 logger = logging.getLogger(__name__)
+
+MAX_NOTEBOOK_SLOT_CAPACITY = 45
+MAX_BUNDLE_WORD_LIMIT = 450_000
 
 
 class CompactionTargetMode(StrEnum):
@@ -145,6 +155,60 @@ class SingleNotebookCompactionEngine:
         self.state_repository: StateRepository | None = state_repository
         self.call_log: list[str] | None = call_log
         self._notebooks: dict[str, list[SourceDocument]] = {}
+
+    @staticmethod
+    def compute_slot_aware_max_words(
+        existing_bundle_count: int,
+        total_words: int,
+        configured_max_words: int = MAX_BUNDLE_WORD_LIMIT,
+    ) -> int:
+        """Compute effective max words per bundle respecting slot limits and word capacity."""
+        if existing_bundle_count >= MAX_NOTEBOOK_SLOT_CAPACITY:
+            msg = (
+                f"Notebook bundle capacity reached: {existing_bundle_count} "
+                f"bundles exist (limit {MAX_NOTEBOOK_SLOT_CAPACITY})."
+            )
+            raise NotebookCapacityExceededError(msg)
+        available_slots = max(1, MAX_NOTEBOOK_SLOT_CAPACITY - existing_bundle_count)
+        required_words_per_slot = math.ceil(total_words / available_slots)
+        if required_words_per_slot > MAX_BUNDLE_WORD_LIMIT:
+            msg = (
+                f"Required words per bundle ({required_words_per_slot}) exceeds "
+                f"{MAX_BUNDLE_WORD_LIMIT:,} across {available_slots} available slots."
+            )
+            raise NotebookCapacityExceededError(msg)
+        return min(MAX_BUNDLE_WORD_LIMIT, max(configured_max_words, required_words_per_slot))
+
+    @staticmethod
+    def split_oversized_document(
+        doc: SourceDocument,
+        max_words: int = MAX_BUNDLE_WORD_LIMIT,
+    ) -> list[SourceDocument]:
+        """Split document exceeding max_words into sequential parts with part_index = 1..K."""
+        words = doc.content.split()
+        if len(words) <= max_words:
+            return [doc]
+
+        parts: list[SourceDocument] = []
+        k = math.ceil(len(words) / max_words)
+        for part_idx in range(1, k + 1):
+            start_idx = (part_idx - 1) * max_words
+            end_idx = part_idx * max_words
+            chunk = " ".join(words[start_idx:end_idx])
+            part_id = f"{doc.id}__part_{part_idx}"
+            part_title = (
+                f"{doc.title} (Part {part_idx}/{k})" if doc.title else f"Part {part_idx}/{k}"
+            )
+            part_doc = SourceDocument(
+                id=part_id,
+                title=part_title,
+                content=chunk,
+                metadata=doc.metadata,
+                url=doc.url,
+            )
+            object.__setattr__(part_doc, "part_index", part_idx)
+            parts.append(part_doc)
+        return parts
 
     def register_notebook(self, notebook_name: str, sources: Sequence[SourceDocument]) -> None:
         """Register or update source documents for a notebook in local memory."""
@@ -965,6 +1029,32 @@ class SingleNotebookCompactionEngine:
         return result
 
 
+class _QuotedDumper(yaml.SafeDumper):
+    def represent_mapping(
+        self,
+        tag: str,
+        mapping: object,
+        flow_style: object = None,
+    ) -> yaml.MappingNode:
+        value: list[tuple[yaml.Node, yaml.Node]] = []
+        node = yaml.MappingNode(tag, value, flow_style=flow_style)
+        if self.alias_key is not None:
+            self.represented_objects[self.alias_key] = node
+        items: list[tuple[Any, Any]] = list(mapping.items()) if isinstance(mapping, dict) else []
+        for item_key, item_value in items:
+            node_key = self.represent_scalar("tag:yaml.org,2002:str", str(item_key))
+            node_value = self.represent_data(item_value)
+            value.append((node_key, node_value))
+        return node
+
+
+def _str_representer(dumper: yaml.SafeDumper, data: str) -> yaml.ScalarNode:
+    return dumper.represent_scalar("tag:yaml.org,2002:str", data, style='"')
+
+
+_QuotedDumper.add_representer(str, _str_representer)
+
+
 class LocalNotebookExporter:
     """Service for extracting notebook sources to local Markdown files with YAML metadata."""
 
@@ -978,34 +1068,41 @@ class LocalNotebookExporter:
 
     def format_yaml_frontmatter(self, doc: SourceDocument) -> str:
         """Render a standardized YAML frontmatter header block for a source document."""
-        title = doc.title.replace('"', '\\"') if doc.title else ""
-        meta = doc.metadata
+        title = doc.title or ""
+        meta = doc.metadata or ContextMetadata()
 
-        res_loc = (
-            getattr(meta, "resource_location", "")
-            or getattr(meta, "source_url", "")
-            or doc.url
-            or ""
-        )
-        scraped_at = getattr(meta, "scraped_at", "") or getattr(meta, "created_at", "") or ""
-        creation_date = getattr(meta, "creation_date", "") or getattr(meta, "date", "") or ""
-        modification_date = getattr(meta, "modification_date", "") or ""
-        file_format = (
-            getattr(meta, "file_format", "") or getattr(meta, "content_type", "") or "text/markdown"
-        )
+        res_loc = meta.resource_location or meta.source_url or doc.url or ""
+        scraped_at = meta.scraped_at or meta.created_at or ""
+        creation_date = meta.creation_date or meta.date or ""
+        modification_date = meta.modification_date or ""
+        file_format = meta.file_format or meta.content_type or doc.content_type or "text/markdown"
 
-        lines = [
-            "---",
-            f'title: "{title}"',
-            f'id: "{doc.id}"',
-            f'resource_location: "{res_loc}"',
-            f'scraped_at: "{scraped_at}"',
-            f'creation_date: "{creation_date}"',
-            f'modification_date: "{modification_date}"',
-            f'file_format: "{file_format}"',
-            "---",
-        ]
-        return "\n".join(lines)
+        frontmatter: dict[str, object] = {
+            "title": title,
+            "id": doc.id,
+            "resource_location": res_loc,
+            "scraped_at": scraped_at,
+            "creation_date": creation_date,
+            "modification_date": modification_date,
+            "file_format": file_format,
+            "source_url": meta.source_url or doc.url or "",
+            "author": meta.author or "",
+            "created_at": meta.created_at or "",
+            "filename": meta.filename or "",
+            "content_type": meta.content_type or file_format,
+            "file_size": meta.file_size,
+            "sender": meta.sender or "",
+            "subject": meta.subject or "",
+            "date": meta.date or "",
+            "is_attachment": meta.is_attachment,
+            "is_cached": meta.is_cached,
+            "is_local": meta.is_local,
+            "duration_seconds": meta.duration_seconds,
+            "breadcrumbs": list(meta.breadcrumbs),
+        }
+
+        yaml_str = yaml.dump(frontmatter, Dumper=_QuotedDumper, sort_keys=False, allow_unicode=True)
+        return f"---\n{yaml_str.rstrip()}\n---"
 
     def extract_notebook_sources(  # noqa: PLR0913
         self,

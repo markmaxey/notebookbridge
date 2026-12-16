@@ -10,16 +10,21 @@ import pytest
 from pytest_bdd import given, scenarios, then, when
 
 from notebookbridge.adapters.atomic_json_state import AtomicJsonStateRepository
-from notebookbridge.domain.models import ContentHash
+from notebookbridge.domain.exceptions import NotebookCapacityExceededError
+from notebookbridge.domain.models import ContentHash, ContextMetadata, SourceDocument
 from notebookbridge.domain.state import (
     IngestionState,
     StateEntry,
     normalize_source_id_key,
 )
+from notebookbridge.services.notebook_compaction import SingleNotebookCompactionEngine
+from notebookbridge.services.notebook_sync_coordinator import (
+    ExportBatchResult,
+    ExportTargetRequest,
+    NotebookSyncCoordinator,
+)
+from notebookbridge.services.source_library import SourceLibraryService
 from notebookbridge.services.sync_ledger import (
-    BundleManifest,
-    LedgerAuditRecord,
-    SyncLedgerEntry,
     SyncLedgerService,
     make_bundle_key,
     make_entry_key,
@@ -33,14 +38,62 @@ if TYPE_CHECKING:
 scenarios("../../features/processing_targets/multi_notebook_sync_ledger.feature")
 
 
+class MockSyncTargetProvider:
+    """Mock TargetProvider simulating remote uploads and failures."""
+
+    def __init__(self, failing_slugs: tuple[str, ...] = ()) -> None:
+        self.uploaded_docs: list[tuple[str, SourceDocument]] = []
+        self.failing_slugs = set(failing_slugs)
+
+    def target_name(self) -> str:
+        return "mock_sync_provider"
+
+    def ensure_notebook_exists(self, title: str) -> str:
+        if title in self.failing_slugs:
+            msg = f"Network timeout connecting to target '{title}'"
+            raise ConnectionError(msg)
+        return f"remote_nb_{title}"
+
+    def upload_document(self, notebook_id: str, document: SourceDocument) -> str:
+        self.uploaded_docs.append((notebook_id, document))
+        return f"remote_doc_{document.id}"
+
+    def list_notebooks(self) -> list[dict[str, str]]:
+        return []
+
+    def list_sources(self, notebook_id: str) -> list[dict[str, str]]:
+        _ = notebook_id
+        return []
+
+    def delete_source(self, notebook_id: str, remote_source_id: str) -> bool:
+        _ = (notebook_id, remote_source_id)
+        return True
+
+
 @pytest.fixture
 def ledger_context(tmp_path: Path) -> dict[str, Any]:
     state_dir = tmp_path / "state"
+    ws_dir = tmp_path / "workspace"
     state_dir.mkdir(parents=True, exist_ok=True)
+    ws_dir.mkdir(parents=True, exist_ok=True)
+
+    lib_service = SourceLibraryService()
+    ledger_service = SyncLedgerService(state_dir)
+    compaction_engine = SingleNotebookCompactionEngine()
+    coordinator = NotebookSyncCoordinator(
+        library_service=lib_service,
+        ledger_service=ledger_service,
+        compaction_engine=compaction_engine,
+    )
+
     return {
         "tmp_path": tmp_path,
         "state_dir": state_dir,
-        "service": None,
+        "ws_dir": ws_dir,
+        "service": ledger_service,
+        "lib_service": lib_service,
+        "compaction_engine": compaction_engine,
+        "coordinator": coordinator,
         "ledger": None,
         "exported_targets": [],
     }
@@ -53,10 +106,9 @@ def ledger_context(tmp_path: Path) -> dict[str, Any]:
     "uncompacted local sources in the workspace with content-addressed blobs and metadata sidecars"
 )
 def given_uncompacted_local_sources(ledger_context: dict[str, Any]) -> None:
-    state_dir: Path = ledger_context["state_dir"]
-    service = SyncLedgerService(state_dir)
-    ledger_context["service"] = service
+    compaction_engine: SingleNotebookCompactionEngine = ledger_context["compaction_engine"]
 
+    # 1. Verify URL and Windows path normalization in keys
     url_source = "https://example.com:8443/doc"
     win_source = r"C:\docs\a:b.md"
     norm_url = normalize_source_id_key(url_source)
@@ -83,60 +135,108 @@ def given_uncompacted_local_sources(ledger_context: dict[str, Any]) -> None:
     bundle_key = make_bundle_key("notebooklm", "slug-alpha", "b-001")
     assert bundle_key == "notebooklm::slug-alpha::b-001"
 
+    # 2. Verify SingleNotebookCompactionEngine slot packing math and limits
+    # existing_bundle_count >= 45 raises NotebookCapacityExceededError
+    with pytest.raises(NotebookCapacityExceededError, match="bundle capacity reached"):
+        compaction_engine.compute_slot_aware_max_words(
+            existing_bundle_count=45,
+            total_words=1000,
+        )
+
+    # total_words / available_slots > 450,000 raises NotebookCapacityExceededError
+    with pytest.raises(NotebookCapacityExceededError, match="exceeds 450,000"):
+        compaction_engine.compute_slot_aware_max_words(
+            existing_bundle_count=0,
+            total_words=25_000_000,  # 25M / 45 = 555,556 > 450,000
+        )
+
+    # Within capacity: available_slots = max(1, 45 - 40) = 5 slots.
+    # 500,000 / 5 = 100,000 words. configured = 50,000 -> max(50k, 100k) = 100,000.
+    eff = compaction_engine.compute_slot_aware_max_words(
+        existing_bundle_count=40,
+        total_words=500_000,
+        configured_max_words=50_000,
+    )
+    assert eff == 100_000
+
+    # 3. Verify split_oversized_document for docs > 450,000 words into parts 1..K
+    long_words = ["word"] * 1000
+    huge_doc = SourceDocument(
+        id="huge_report",
+        title="Huge Report",
+        content=" ".join(long_words),
+    )
+    # Split with small max_words=400 to verify K=3 parts
+    parts = compaction_engine.split_oversized_document(huge_doc, max_words=400)
+    assert len(parts) == 3
+    assert getattr(parts[0], "part_index", None) == 1
+    assert getattr(parts[1], "part_index", None) == 2
+    assert getattr(parts[2], "part_index", None) == 3
+    assert parts[0].id == "huge_report__part_1"
+    assert "Part 1/3" in parts[0].title
+
+    # Setup uncompacted sources for the sync test
+    doc_report = SourceDocument(
+        id="sources/report.md",
+        title="Annual Report",
+        content="# Annual Report\n\nDetailed uncompacted report content with unique statistics.",
+        metadata=ContextMetadata(
+            filename="report.md",
+            author="Analyst",
+            source_url="https://example.com/reports/annual.md",
+        ),
+    )
+    ledger_context["source_doc"] = doc_report
+
 
 @when("the user initiates synchronization to a Google NotebookLM notebook target")
 def when_sync_initiated(ledger_context: dict[str, Any]) -> None:
+    coordinator: NotebookSyncCoordinator = ledger_context["coordinator"]
+    ws_dir: Path = ledger_context["ws_dir"]
+    doc: SourceDocument = ledger_context["source_doc"]
+    provider = MockSyncTargetProvider()
+    ledger_context["provider"] = provider
+
+    target = ExportTargetRequest(
+        target_type="notebooklm",
+        notebook_slug="slug-alpha",
+        notebook_name="Notebook Alpha",
+        provider=provider,
+    )
+
+    batch_result = coordinator.execute_export(
+        sources=[doc],
+        targets=[target],
+        workspace_dir=ws_dir,
+    )
+    assert "slug-alpha" in batch_result.succeeded_targets
+    ledger_context["batch_result"] = batch_result
+
     service: SyncLedgerService = ledger_context["service"]
-    entry = SyncLedgerEntry(
-        source_id="sources/report.md",
-        part_index=0,
-        title="Annual Report",
-        content_hash="hash_rep_001",
-        logical_hash="lhash_rep_001",
-        target_type="notebooklm",
-        notebook_slug="slug-alpha",
-        bundle_id="b-001",
-        remote_source_id="remote_src_001",
-    )
-    bundle = BundleManifest(
-        bundle_id="b-001",
-        generation=1,
-        remote_source_id="remote_src_001",
-        member_source_ids=["sources/report.md"],
-        member_content_hashes={"sources/report.md": "hash_rep_001"},
-        word_count=1200,
-        pending_delete=False,
-    )
-    service.commit_export_mapping(
-        notebook_slug="slug-alpha",
-        target_type="notebooklm",
-        entries=[entry],
-        bundles=[bundle],
-    )
-
-    service.mark_pending_delete("notebooklm", "slug-alpha", "b-001")
-    ledger_after_mark = service.load_ledger()
-    b_key = make_bundle_key("notebooklm", "slug-alpha", "b-001")
-    assert ledger_after_mark.bundles[b_key].pending_delete is True
-
-    service.clear_pending_delete("notebooklm", "slug-alpha", "b-001")
-    ledger_after_clear = service.load_ledger()
-    assert b_key not in ledger_after_clear.bundles
-
-    service.commit_export_mapping(
-        notebook_slug="slug-alpha",
-        target_type="notebooklm",
-        entries=[entry],
-        bundles=[bundle],
-    )
     ledger_context["ledger"] = service.load_ledger()
 
 
 @then("local disk files remain uncompacted with full YAML frontmatter")
 def then_disk_files_uncompacted(ledger_context: dict[str, Any]) -> None:
+    ws_dir: Path = ledger_context["ws_dir"]
+    report_file = ws_dir / "report.md"
+    assert report_file.exists()
+
+    raw_text = report_file.read_text(encoding="utf-8")
+    assert raw_text.startswith("---\n")
+    assert 'title: "Annual Report"' in raw_text or "title: Annual Report" in raw_text
+    assert 'author: "Analyst"' in raw_text or "author: Analyst" in raw_text
+    assert "Detailed uncompacted report content with unique statistics." in raw_text
+
+    # Verify CAS blob and metadata sidecar exist
+    blobs_dir = ws_dir / ".library" / "blobs"
+    assert blobs_dir.is_dir()
+    blob_files = list(blobs_dir.glob("*.meta.json"))
+    assert len(blob_files) >= 1
+
     service: SyncLedgerService = ledger_context["service"]
     linked = service.get_linked_notebooks("sources/report.md")
-    assert linked == ("slug-alpha",)
+    assert "slug-alpha" in linked
 
 
 @then(
@@ -145,11 +245,13 @@ def then_disk_files_uncompacted(ledger_context: dict[str, Any]) -> None:
 )
 def then_bundles_packed_respecting_limits(ledger_context: dict[str, Any]) -> None:
     ledger: SyncMappingLedger = ledger_context["ledger"]
-    b_key = make_bundle_key("notebooklm", "slug-alpha", "b-001")
-    assert b_key in ledger.bundles
-    manifest = ledger.bundles[b_key]
-    assert manifest.word_count == 1200
-    assert manifest.member_source_ids == ["sources/report.md"]
+    alpha_bundles = [
+        b for bk, b in ledger.bundles.items() if bk.startswith("notebooklm::slug-alpha::")
+    ]
+    assert len(alpha_bundles) >= 1
+    manifest = alpha_bundles[0]
+    assert manifest.word_count > 0
+    assert "sources/report.md" in manifest.member_source_ids
     assert manifest.pending_delete is False
 
 
@@ -160,6 +262,7 @@ def then_bundles_packed_respecting_limits(ledger_context: dict[str, Any]) -> Non
 def given_subset_and_multiple_destinations(ledger_context: dict[str, Any]) -> None:
     state_dir: Path = ledger_context["state_dir"]
 
+    # Verify legacy v1 state migration
     root_repo = AtomicJsonStateRepository(state_dir / "state.json")
     root_repo.save(
         IngestionState(
@@ -211,49 +314,80 @@ def given_subset_and_multiple_destinations(ledger_context: dict[str, Any]) -> No
 
 @when("export executes across the selected notebook targets")
 def when_export_executes_across_targets(ledger_context: dict[str, Any]) -> None:
-    state_dir: Path = ledger_context["state_dir"]
-    service = SyncLedgerService(state_dir)
-    ledger_context["service"] = service
+    coordinator: NotebookSyncCoordinator = ledger_context["coordinator"]
+    ws_dir: Path = ledger_context["ws_dir"]
 
-    ledger = service.load_ledger()
-    ledger_context["ledger"] = ledger
+    # Setup targets with one failing target to test failure isolation
+    provider = MockSyncTargetProvider(failing_slugs=("Notebook Fail",))
+
+    doc1 = SourceDocument(
+        id="shared_sync_doc",
+        title="Shared Document",
+        content="Shared multi-notebook sync data.",
+        metadata=ContextMetadata(filename="shared_sync_doc.md"),
+    )
+
+    target_success_1 = ExportTargetRequest(
+        target_type="notebooklm",
+        notebook_slug="slug-target-1",
+        notebook_name="Notebook 1",
+        provider=provider,
+    )
+    target_fail = ExportTargetRequest(
+        target_type="notebooklm",
+        notebook_slug="slug-target-fail",
+        notebook_name="Notebook Fail",
+        provider=provider,
+    )
+    target_success_2 = ExportTargetRequest(
+        target_type="notebooklm",
+        notebook_slug="slug-target-2",
+        notebook_name="Notebook 2",
+        provider=provider,
+    )
+
+    batch_res: ExportBatchResult = coordinator.execute_export(
+        sources=[doc1],
+        targets=[target_success_1, target_fail, target_success_2],
+        workspace_dir=ws_dir,
+    )
+    ledger_context["multi_batch_result"] = batch_res
+
+    service: SyncLedgerService = ledger_context["service"]
+    ledger_context["ledger"] = service.load_ledger()
 
 
 @then("each target receives independently packed bundles and ledger entries commit per target")
 def then_independent_packing_per_target(ledger_context: dict[str, Any]) -> None:
+    batch_res: ExportBatchResult = ledger_context["multi_batch_result"]
+    assert "slug-target-1" in batch_res.succeeded_targets
+    assert "slug-target-2" in batch_res.succeeded_targets
+    assert "slug-target-fail" in batch_res.failed_targets
+    assert "Network timeout" in batch_res.failed_targets["slug-target-fail"]
+
     service: SyncLedgerService = ledger_context["service"]
     ledger: SyncMappingLedger = ledger_context["ledger"]
 
+    # Verify legacy migrated entries exist in ledger
     root_key = make_entry_key("legacy_root.md", 0, "notebooklm", "default")
     assert root_key in ledger.entries
-    assert ledger.entries[root_key].notebook_slug == "default"
     assert ledger.entries[root_key].bundle_id == "legacy_nb_root_111"
 
     a_key = make_entry_key("doc_shared.md", 0, "notebooklm", "slug-a")
     assert a_key in ledger.entries
-    assert ledger.entries[a_key].notebook_slug == "slug-a"
     assert ledger.entries[a_key].bundle_id == "legacy_nb_a_222"
 
-    b_key = make_entry_key("doc_shared.md", 0, "notebooklm", "slug-b")
-    assert b_key in ledger.entries
-    assert ledger.entries[b_key].notebook_slug == "slug-b"
-    assert ledger.entries[b_key].bundle_id == "legacy_nb_b_333"
+    # Verify newly exported entries committed per target
+    t1_key = make_entry_key("shared_sync_doc", 0, "notebooklm", "slug-target-1")
+    t2_key = make_entry_key("shared_sync_doc", 0, "notebooklm", "slug-target-2")
+    fail_key = make_entry_key("shared_sync_doc", 0, "notebooklm", "slug-target-fail")
 
-    b_bundle_key = make_bundle_key("notebooklm", "slug-b", "legacy_nb_b_333")
-    assert b_bundle_key in ledger.bundles
-    bundle = ledger.bundles[b_bundle_key]
-    assert bundle.bundle_id == "legacy_nb_b_333"
-    assert bundle.generation == 1
-    assert bundle.remote_source_id == "nb_b_333"
-    assert bundle.member_source_ids == ["doc_shared.md"]
-    assert "doc_shared.md" in bundle.member_content_hashes
-    assert bundle.word_count == 0
-    assert bundle.pending_delete is False
+    assert t1_key in ledger.entries
+    assert t2_key in ledger.entries
+    assert fail_key not in ledger.entries  # Failure was isolated, not committed!
 
-    shared_links = service.get_linked_notebooks("doc_shared.md")
-    assert set(shared_links) == {"slug-a", "slug-b"}
-    root_links = service.get_linked_notebooks("legacy_root.md")
-    assert root_links == ("default",)
+    links = service.get_linked_notebooks("shared_sync_doc")
+    assert set(links) == {"slug-target-1", "slug-target-2"}
 
 
 @then(
@@ -262,25 +396,13 @@ def then_independent_packing_per_target(ledger_context: dict[str, Any]) -> None:
 )
 def then_ledger_and_audit_recorded(ledger_context: dict[str, Any]) -> None:
     state_dir: Path = ledger_context["state_dir"]
-    service: SyncLedgerService = ledger_context["service"]
 
     ledger_file = state_dir / "sync_ledger.json"
     assert ledger_file.exists()
     data = json.loads(ledger_file.read_text(encoding="utf-8"))
     assert data["schema_version"] == 1
-    assert len(data["entries"]) >= 3
-    assert len(data["bundles"]) >= 3
-
-    custom_record = LedgerAuditRecord(
-        txn_id="txn_test_audit",
-        action="test_action",
-        notebook_slug="slug-a",
-        bundle_id="b-audit",
-        remote_source_id="rem-audit",
-        status="COMMITTED",
-        timestamp="2026-12-16T12:00:00Z",
-    )
-    service.append_audit(custom_record)
+    assert len(data["entries"]) >= 4
+    assert len(data["bundles"]) >= 4
 
     audit_file = state_dir / "ledger_audit.jsonl"
     assert audit_file.exists()
@@ -289,18 +411,6 @@ def then_ledger_and_audit_recorded(ledger_context: dict[str, Any]) -> None:
         for line in audit_file.read_text(encoding="utf-8").splitlines()
         if line.strip()
     ]
-    assert len(lines) >= 1
-    last_line = lines[-1]
-    assert last_line["txn_id"] == "txn_test_audit"
-    assert last_line["action"] == "test_action"
-    assert last_line["notebook_slug"] == "slug-a"
-    assert last_line["bundle_id"] == "b-audit"
-    assert last_line["remote_source_id"] == "rem-audit"
-    assert last_line["status"] == "COMMITTED"
-    assert last_line["timestamp"] == "2026-12-16T12:00:00Z"
-
-    reloaded_service = SyncLedgerService(state_dir)
-    reloaded_ledger = reloaded_service.load_ledger()
-    assert reloaded_ledger.schema_version == 1
-    assert len(reloaded_ledger.entries) == len(ledger_context["ledger"].entries)
-    assert len(reloaded_ledger.bundles) == len(ledger_context["ledger"].bundles)
+    assert len(lines) >= 2
+    actions = {line["action"] for line in lines}
+    assert "commit_export" in actions

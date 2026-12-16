@@ -33,6 +33,7 @@ Boilerplate scrubbing, deduplication, bundling, pruning, compaction, clustering,
 | [test_pruning_service.py](test_pruning_service.py) | [pruning_service.feature](../../features/processing_targets/pruning_service.feature) |
 | [test_resource_metadata_retention.py](test_resource_metadata_retention.py) | [resource_metadata_retention.feature](../../features/processing_targets/resource_metadata_retention.feature) |
 | [test_resource_recommender.py](test_resource_recommender.py) | [resource_recommender.feature](../../features/processing_targets/resource_recommender.feature) |
+| [test_selective_source_pruning.py](test_selective_source_pruning.py) | [selective_source_pruning.feature](../../features/processing_targets/selective_source_pruning.feature) |
 | [test_semantic_clustering.py](test_semantic_clustering.py) | [semantic_clustering.feature](../../features/processing_targets/semantic_clustering.feature) |
 | [test_streaming_compaction_pipeline.py](test_streaming_compaction_pipeline.py) | [streaming_compaction_pipeline.feature](../../features/processing_targets/streaming_compaction_pipeline.feature) |
 | [test_target_engine.py](test_target_engine.py) | [target_engine.feature](../../features/processing_targets/target_engine.feature) |

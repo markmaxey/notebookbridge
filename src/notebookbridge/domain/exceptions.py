@@ -11,6 +11,10 @@ class ValidationError(DomainError):
     """Raised when domain object validation fails (e.g. invalid PII email syntax)."""
 
 
+class NotebookCapacityExceededError(ValidationError):
+    """Raised when notebook capacity (slots or word limit) is exceeded."""
+
+
 class ContentLossBlockedError(ValidationError):
     """Raised when document pruning would lose un-duplicated unique named entities or key facts."""
 
