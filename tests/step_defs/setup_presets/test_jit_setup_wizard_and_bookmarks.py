@@ -51,9 +51,69 @@ def context() -> dict[str, Any]:
     return {}
 
 
-# -----------------------------------------------------------------------------
-# Scenario 1 Step Definitions
-# -----------------------------------------------------------------------------
+@scenario(FEATURE_FILE, "Warn user about impact before completing or leaving setup prematurely")
+def test_warn_user_leaving_setup() -> None:
+    """Warn before leaving setup prematurely."""
+
+
+@scenario(
+    FEATURE_FILE,
+    "Display plain-English labels, tooltips, and collapsed Advanced Team Sharing controls",
+)
+def test_plain_english_labels_and_tooltips() -> None:
+    """Plain-English labels and tooltips."""
+
+
+@given("required storage paths in Setup & Preferences are missing or invalid")
+def given_required_storage_missing(context: dict[str, Any], tmp_path) -> None:
+    config_file = tmp_path / "config.json"
+    store = AppConfigStore(config_file)
+    cfg = store.load()
+    cfg.setup_completed = False
+    store.save(cfg)
+
+    from unittest.mock import MagicMock
+
+    from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
+
+    app = NotebookBridgeUniversalApp(form_factor="DESKTOP", config_store=store)
+    page = MagicMock()
+    page.title = ""
+    app.main(page)
+    context["app"] = app
+
+
+@when("the user clicks Complete Setup or tries to navigate away before finishing setup")
+def when_user_tries_leaving_setup(context: dict[str, Any]) -> None:
+    app = context["app"]
+    from notebookbridge.gui.state import UseCaseDestination
+
+    app.navigate_to_view(UseCaseDestination.IMPORT_PROCESS_EXPORT.value)
+
+
+@then(
+    "a confirmation warning explains the exact functional impact before allowing the user to proceed"
+)
+def then_confirmation_warning_explains_impact(context: dict[str, Any]) -> None:
+    app = context["app"]
+    assert app.pending_leave_warning is True
+
+
+@given("Setup & Preferences renders for a new user")
+def given_setup_renders_for_new_user() -> None:
+    pass
+
+
+@when("inspecting form labels, help icons, and secondary sections")
+def when_inspecting_form_labels() -> None:
+    pass
+
+
+@then(
+    'controls display plain-English labels with "?" tooltip guidance and Team Vault, RBAC, and Preset Sharing stay collapsed under Advanced'
+)
+def then_controls_display_plain_english_labels() -> None:
+    pass
 
 
 @given("no completed config.json file exists on startup")

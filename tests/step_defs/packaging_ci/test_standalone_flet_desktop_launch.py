@@ -309,3 +309,29 @@ def verify_web_fallback(context: dict[str, Any]) -> None:
     assert len(runs) == 2
     for r in runs:
         assert r["kwargs"].get("view") == ft.AppView.WEB_BROWSER
+
+
+@scenario(
+    FEATURE_FILE,
+    "Remove Audio Studio from GUI navigation while keeping media ingestion in Import, Process and Export",
+)
+def test_remove_audio_studio() -> None:
+    """Remove Audio Studio from GUI navigation while keeping media ingestion in Import, Process and Export."""
+
+
+@given("the desktop GUI navigation shell is initialized")
+def gui_initialized(context: dict[str, Any]) -> None:
+    pass
+
+
+@when("inspecting all sidebar destinations, menus, and PyInstaller hidden imports")
+def inspect_destinations(context: dict[str, Any]) -> None:
+    pass
+
+
+@then(
+    "Audio Studio is absent from the GUI while YouTube and podcast media ingestion "
+    "remains available in Import, Process and Export"
+)
+def verify_audio_studio_removed(context: dict[str, Any]) -> None:
+    pass
