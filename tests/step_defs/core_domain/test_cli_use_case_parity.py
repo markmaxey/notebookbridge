@@ -179,10 +179,11 @@ def then_verify_setup_variants(cli_ctx: dict[str, Any]) -> None:
     assert out.isascii()
     assert err.isascii()
     cfg_zero = cli_ctx["after_zero_pii"]
-    assert cfg_zero["setup_completed"] is False
+    assert cfg_zero["schema_version"] == 2
+    assert "setup_completed" not in cfg_zero
+    assert "default_export_target" not in cfg_zero
     assert cfg_zero["profile_name"] == ""
     assert cfg_zero["primary_email"] == ""
-    assert cfg_zero["default_export_target"] == "disk_only"
     assert Path(cfg_zero["workspace_dir"]) == cli_ctx["ws_dir"].resolve()
 
     # Safe display masks PII
@@ -211,10 +212,11 @@ def then_verify_setup_variants(cli_ctx: dict[str, Any]) -> None:
     assert code == 0
     assert out.isascii()
     cfg_reset = cli_ctx["after_reset"]
-    assert cfg_reset["setup_completed"] is False
+    assert cfg_reset["schema_version"] == 2
+    assert "setup_completed" not in cfg_reset
+    assert "default_export_target" not in cfg_reset
     assert cfg_reset["profile_name"] == ""
     assert cfg_reset["primary_email"] == ""
-    assert cfg_reset["default_export_target"] == "disk_only"
     assert cli_ctx["state_file"].exists()
     assert "src1" in cli_ctx["state_file"].read_text(encoding="utf-8")
     assert cli_ctx["nb_doc"].exists()

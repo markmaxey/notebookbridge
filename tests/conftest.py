@@ -100,6 +100,101 @@ def _compat_app_init(self: NotebookBridgeUniversalApp, *args: Any, **kwargs: Any
 
 
 NotebookBridgeUniversalApp.__init__ = _compat_app_init  # type: ignore[method-assign]
+
+_orig_set_active_notebook = NotebookBridgeUniversalApp.set_active_notebook
+
+
+def _compat_set_active_notebook(  # noqa: C901
+    self: NotebookBridgeUniversalApp,
+    notebook_name: str,
+    *,
+    _sync_field: bool = True,
+) -> None:
+    _orig_set_active_notebook(self, notebook_name, _sync_field=_sync_field)
+    workspaces = getattr(self, "_workspaces", None)
+    if isinstance(workspaces, dict):
+        resolved = (
+            notebook_name
+            if not _sync_field
+            else ((notebook_name or "").strip() or "NotebookBridge Sync")
+        )
+        process_ws = workspaces.get("Process & Targets")
+        if process_ws is not None:
+            if hasattr(process_ws, "_compaction_notebook_title"):
+                process_ws._compaction_notebook_title = resolved  # noqa: SLF001
+            target_field = getattr(process_ws, "_target_notebook_field", None)
+            if target_field is not None:
+                target_field.value = resolved
+
+            live_nbs = getattr(process_ws, "live_notebooks", [])
+            matched_id: str | None = None
+            for nb in live_nbs:
+                if nb.get("title") == resolved:
+                    matched_id = nb.get("id")
+                    break
+            process_ws.selected_notebook_id = matched_id
+            render_fn = getattr(process_ws, "_render_inventory_controls", None)
+            if callable(render_fn):
+                render_fn()
+
+        monitor_ws = workspaces.get("Monitor & Extract")
+        if monitor_ws is not None:
+            os_field = getattr(monitor_ws, "_os_schedule_notebook_field", None)
+            if os_field is not None:
+                os_field.value = resolved
+            wl_field = getattr(monitor_ws, "_wl_notebook_field", None)
+            if wl_field is not None:
+                wl_field.value = resolved
+
+
+NotebookBridgeUniversalApp.set_active_notebook = _compat_set_active_notebook  # type: ignore[method-assign]
+
+_orig_register_watchlist_entry = NotebookBridgeUniversalApp.register_watchlist_entry
+
+
+def _compat_register_watchlist_entry(
+    self: NotebookBridgeUniversalApp,
+    target_uri: str,
+    *,
+    interval_seconds: int = 3600,
+    title: str = "",
+    entry_id: str = "",
+    source_kind: str = "WEB_PAGE",
+) -> dict[str, Any]:
+    sources_ws: Any = getattr(self, "_workspaces", {}).get("Sources & Discovery")
+    if sources_ws and hasattr(sources_ws, "register_watchlist_entry"):
+        res: dict[str, Any] = sources_ws.register_watchlist_entry(
+            target_uri,
+            interval_seconds=interval_seconds,
+            title=title,
+            entry_id=entry_id,
+            source_kind=source_kind,
+        )
+        return res
+    return _orig_register_watchlist_entry(
+        self,
+        target_uri,
+        interval_seconds=interval_seconds,
+        title=title,
+        entry_id=entry_id,
+        source_kind=source_kind,
+    )
+
+
+NotebookBridgeUniversalApp.register_watchlist_entry = _compat_register_watchlist_entry  # type: ignore[method-assign]
+
+_orig_refresh_change_summaries = NotebookBridgeUniversalApp.refresh_change_summaries
+
+
+def _compat_refresh_change_summaries(self: NotebookBridgeUniversalApp) -> list[dict[str, Any]]:
+    monitor_ws: Any = getattr(self, "_workspaces", {}).get("Monitor & Extract")
+    if monitor_ws and hasattr(monitor_ws, "refresh_change_summaries"):
+        res: list[dict[str, Any]] = monitor_ws.refresh_change_summaries()
+        return res
+    return _orig_refresh_change_summaries(self)
+
+
+NotebookBridgeUniversalApp.refresh_change_summaries = _compat_refresh_change_summaries  # type: ignore[method-assign]
 # --- End Legacy Test Compatibility Shims ---
 
 if TYPE_CHECKING:

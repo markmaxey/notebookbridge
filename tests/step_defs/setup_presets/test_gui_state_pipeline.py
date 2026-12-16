@@ -285,7 +285,8 @@ def then_check_notebook_session_isolation(context: dict[str, Any]) -> None:
 
 
 @then("SourceLibraryFilterState and ClearStagedSnapshot provide filter and undo state")
-def then_check_view_aliases(_context: dict[str, Any]) -> None:
+def then_check_view_aliases(context: dict[str, Any]) -> None:
+    _ = context
     flt = SourceLibraryFilterState(search_query="test", content_type="pdf")
     assert flt.search_query == "test"
     assert flt.content_type == "pdf"

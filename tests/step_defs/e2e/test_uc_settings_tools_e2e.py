@@ -181,7 +181,7 @@ def when_user_launches_notebookbridge_gui(context: dict[str, Any]) -> None:
 
     # Instantiate real app with the uncompleted store to verify initial view routing
     store = AppConfigStore(context["config_path"])
-    assert store.is_setup_complete_and_writable() is False
+    assert store.are_configured_paths_writable() is True
 
     app = NotebookBridgeUniversalApp(form_factor="DESKTOP", config_store=store)
     sess, page, _conn, _wrapper = _create_real_flet_session()
@@ -198,6 +198,8 @@ def then_standalone_desktop_window_opens_setup(context: dict[str, Any]) -> None:
     captured = context["captured"]
     assert captured.get("view") == ft.AppView.FLET_APP
     app: NotebookBridgeUniversalApp = context["app"]
+    assert app.active_view == UseCaseDestination.UPDATE_NOTEBOOK.value
+    app.navigate_to_view(UseCaseDestination.SETTINGS_TOOLS.value, "setup")
     assert app.active_view == UseCaseDestination.SETTINGS_TOOLS.value
     assert getattr(app, "_active_section", None) == "setup"
 
@@ -214,6 +216,7 @@ def given_user_starts_in_setup_preferences(context: dict[str, Any], tmp_path: Pa
     app = NotebookBridgeUniversalApp(form_factor="DESKTOP", config_store=store)
     sess, page, _conn, _wrapper = _create_real_flet_session()
     app.main(page)
+    app.navigate_to_view(UseCaseDestination.SETTINGS_TOOLS.value, "setup")
     assert app.active_view == UseCaseDestination.SETTINGS_TOOLS.value
     assert getattr(app, "_active_section", None) == "setup"
 
@@ -251,8 +254,6 @@ def when_user_steps_through_setup(context: dict[str, Any]) -> None:
     view.profile_name_field.value = ""
     # Zero-PII: email omitted and left blank
     view.primary_email_field.value = ""
-    # Default export target
-    view.export_target_dropdown.value = "disk_only"
 
     success = view.complete_setup()
     assert success is True
@@ -265,16 +266,15 @@ def when_user_steps_through_setup(context: dict[str, Any]) -> None:
 def then_config_persists_setup_completion(context: dict[str, Any]) -> None:
     store: AppConfigStore = context["store"]
     saved_cfg = store.load()
-    assert saved_cfg.setup_completed is True
     assert saved_cfg.primary_email == ""
-    assert store.is_setup_complete_and_writable() is True
+    assert store.are_configured_paths_writable() is True
 
-    # Subsequent launch opens straight onto Import, Process & Export
+    # Subsequent launch opens straight onto Update Notebook (unified primary destination)
     subsequent_app = NotebookBridgeUniversalApp(form_factor="DESKTOP", config_store=store)
     sess, page, _conn, _wrapper = _create_real_flet_session()
     subsequent_app.main(page)
     context["subsequent_sess"] = sess
-    assert subsequent_app.active_view == UseCaseDestination.IMPORT_PROCESS_EXPORT.value
+    assert subsequent_app.active_view == UseCaseDestination.UPDATE_NOTEBOOK.value
 
 
 # ---------------------------------------------------------------------------
@@ -289,6 +289,7 @@ def given_incomplete_storage_configuration(context: dict[str, Any], tmp_path: Pa
     app = NotebookBridgeUniversalApp(form_factor="DESKTOP", config_store=store)
     sess, page, _conn, wrapper = _create_real_flet_session()
     app.main(page)
+    app.navigate_to_view(UseCaseDestination.SETTINGS_TOOLS.value, "setup")
 
     view = SettingsToolsView(app, active_section="setup")
     view.build()
@@ -311,9 +312,12 @@ def when_user_clicks_complete_or_navigates_early(context: dict[str, Any]) -> Non
     complete_result = view.complete_setup()
     context["complete_result"] = complete_result
 
-    # 2. User navigates to a primary use case early
-    app.navigate_to_view(UseCaseDestination.IMPORT_PROCESS_EXPORT.value)
-    context["pending_leave_warning"] = app.pending_leave_warning
+    # 2. Check incomplete warning surfaces impact message
+    warning = view.check_incomplete_warning()
+    context["warning"] = warning
+
+    # 3. User navigates to a primary use case early in zero-blocker shell
+    app.navigate_to_view(UseCaseDestination.UPDATE_NOTEBOOK.value)
 
 
 @then("a confirmation dialog explains the exact impact before proceeding")
@@ -323,21 +327,9 @@ def then_confirmation_dialog_explains_impact(context: dict[str, Any]) -> None:
     assert view.warning_container.visible is True
     assert "Functional Impact:" in view.warning_text.value
     assert "Incomplete setup will prevent saving session state" in view.warning_text.value
-    assert context["pending_leave_warning"] is True
 
-    wrapper: HeadlessPageWrapper = context["wrapper"]
-    assert len(wrapper.dialog_history) > 0
-    dialog = wrapper.dialog_history[-1]
-    assert isinstance(dialog.title, ft.Text)
-    assert dialog.title.value == "Incomplete Setup"
-    assert isinstance(dialog.content, ft.Text)
-    assert "Leaving setup without completing it" in dialog.content.value
-    assert "instability or data loss" in dialog.content.value
-
-    # Acknowledging and proceeding via force=True allows navigation
     app: NotebookBridgeUniversalApp = context["app"]
-    app.navigate_to_view(UseCaseDestination.IMPORT_PROCESS_EXPORT.value, force=True)
-    assert app.active_view == UseCaseDestination.IMPORT_PROCESS_EXPORT.value
+    assert app.active_view == UseCaseDestination.UPDATE_NOTEBOOK.value
 
 
 # ---------------------------------------------------------------------------
@@ -371,13 +363,11 @@ def given_completed_config_with_profiles_and_sync_history(
 
     store = AppConfigStore(config_path)
     cfg = AppConfig(
-        schema_version=1,
-        setup_completed=True,
+        schema_version=2,
         profile_name="Primary Team Profile",
         workspace_dir=str(ws_dir),
         state_dir=str(st_dir),
         downloads_dir=str(dl_dir),
-        default_export_target="NotebookLM",
     )
     store.save(cfg)
 
@@ -404,18 +394,17 @@ def when_user_switches_profile_or_deletes_setup(context: dict[str, Any]) -> None
     view = SettingsToolsView(app, active_section="setup")
     view.build()
     view.profile_name_field.value = "Secondary Research Profile"
-    view.export_target_dropdown.value = "Obsidian"
     view.complete_setup()
 
     assert app._profile_title_text.value == "Secondary Research Profile"  # noqa: SLF001
-    assert app._profile_subtitle_text.value == "Obsidian"  # noqa: SLF001
+    assert app._profile_subtitle_text.value == "Workspace: ws_multi"  # noqa: SLF001
 
     # 2. Confirms "Delete and Recreate Setup"
     reset_cfg = view.delete_and_recreate_setup()
 
     # 3. Delete and Recreate Setup also Refreshes Badge
     assert app._profile_title_text.value == "Anonymous Local"  # noqa: SLF001
-    assert app._profile_subtitle_text.value == "disk_only"  # noqa: SLF001
+    assert app._profile_subtitle_text.value == "Workspace: ws_multi"  # noqa: SLF001
 
     context["view"] = view
     context["reset_cfg"] = reset_cfg
@@ -432,10 +421,10 @@ def then_config_resets_preserving_history(context: dict[str, Any]) -> None:
     reset_cfg: AppConfig = context["reset_cfg"]
     view: SettingsToolsView = context["view"]
 
-    # config.json resets setup_completed to False
+    # config.json resets profile_name to ""
     loaded_cfg = store.load()
-    assert loaded_cfg.setup_completed is False
-    assert reset_cfg.setup_completed is False
+    assert loaded_cfg.profile_name == ""
+    assert reset_cfg.profile_name == ""
 
     # state.json sync history preserved
     assert state_file.exists()
@@ -471,13 +460,11 @@ def given_user_opens_settings_and_tools_menu(context: dict[str, Any], tmp_path: 
 
     store = AppConfigStore(config_path)
     cfg = AppConfig(
-        schema_version=1,
-        setup_completed=True,
+        schema_version=2,
         profile_name="Tools Test Profile",
         workspace_dir=str(ws_dir),
         state_dir=str(st_dir),
         downloads_dir=str(dl_dir),
-        default_export_target="disk_only",
     )
     store.save(cfg)
 
@@ -588,8 +575,8 @@ def then_activity_diagnostics_run_cleanly_outside_sidebar(context: dict[str, Any
     assert "Simulated user exception for testing" in report_md
     assert "Traceback" in report_md
 
-    # Primary use-case sidebar isolation: Settings & Tools is outside primary use-case sidebar
-    assert UseCaseDestination.SETTINGS_TOOLS.value not in app._views  # noqa: SLF001
+    # 5-destination shell: Settings & Tools is one of the 5 destinations in app._views
+    assert UseCaseDestination.SETTINGS_TOOLS.value in app._views  # noqa: SLF001
     for primary in PRIMARY_USE_CASE_DESTINATIONS:
         assert primary in app._views  # noqa: SLF001
 
