@@ -6,15 +6,15 @@ Feature: 26.2 100% Gherkin BDD Migration, Full GUI E2E Matrix & 3-OS CI Verifica
     Then zero plain test_* functions should exist without a pytest-bdd @scenario decorator
 
   @gui_e2e
-  Scenario: Driving Process & Targets, Audio Studio, Checkpoint, Tray, Extractor, and Diagnostics in Playwright browser E2E
+  Scenario: Driving primary use cases and Settings in Playwright browser E2E
     Given a live Flet web server running NotebookBridgeUniversalApp on an ephemeral localhost port
-    When a Playwright Chromium browser interacts with Process & Targets, Audio Studio, Monitor & Extract, and State, Settings & Diagnostics
-    Then all workspace forms, tabs, and state updates should succeed cleanly in the live Chromium DOM
+    When a Playwright Chromium browser interacts with Import, Process & Export, Compact a Notebook, Merge Notebooks, and Settings & Tools
+    Then all destination forms, tabs, and state updates should succeed cleanly in the live Chromium DOM
 
   @gui_e2e
-  Scenario: Launching WebDashboard from Flet Monitor workspace and verifying live browser telemetry
-    Given a live Flet web server running NotebookBridgeUniversalApp in Monitor & Extract
-    When clicking "Launch WebDashboard" in the rendered Chromium UI and opening the reported dashboard URL
+  Scenario: Launching WebDashboard from Settings & Tools destination and verifying live browser telemetry
+    Given a live Flet web server running NotebookBridgeUniversalApp in Settings & Tools
+    When clicking "Start Web Dashboard" in the rendered Chromium UI and opening the reported dashboard URL
     Then WebDashboard should render "NotebookBridge Web Dashboard" with active WebSocket telemetry in Chromium
 
   @gui_e2e

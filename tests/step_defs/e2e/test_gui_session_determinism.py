@@ -14,7 +14,7 @@ from pytest_bdd import given, scenarios, then, when
 
 from notebookbridge.adapters.tray_scheduler import TrayScheduler
 from notebookbridge.gui.pipeline import PipelineCoordinator
-from notebookbridge.gui.state import WorkspaceName
+from notebookbridge.gui.state import UseCaseDestination
 from notebookbridge.gui.universal_app import (
     NotebookBridgeUniversalApp,
     build_web_session_entrypoint,
@@ -60,7 +60,10 @@ def given_web_session_factory(context: dict[str, Any]) -> None:
     context["factory"] = build_web_session_entrypoint(form_factor="DESKTOP")
 
 
-@when("two sequential client pages connect and the first page mutates active view and disconnects")
+@when(
+    "two sequential client pages connect and the first page mutates "
+    "active view to Compact a Notebook and disconnects"
+)
 def when_two_sequential_client_pages(context: dict[str, Any]) -> None:
     factory = context["factory"]
 
@@ -69,11 +72,15 @@ def when_two_sequential_client_pages(context: dict[str, Any]) -> None:
     factory(page1)
     app1 = getattr(page1, "_session_app", None)
     assert isinstance(app1, NotebookBridgeUniversalApp)
-    assert app1.active_view == WorkspaceName.SETUP_PRESETS.value
+    initial_default_view = app1.active_view
+    assert initial_default_view in (
+        UseCaseDestination.IMPORT_PROCESS_EXPORT.value,
+        UseCaseDestination.SETTINGS_TOOLS.value,
+    )
 
     # First client mutates active view
-    app1.navigate_to_view(WorkspaceName.SOURCES_DISCOVERY.value)
-    assert app1.active_view == WorkspaceName.SOURCES_DISCOVERY.value
+    app1.navigate_to_view(UseCaseDestination.COMPACT_NOTEBOOK.value, force=True)
+    assert app1.active_view == UseCaseDestination.COMPACT_NOTEBOOK.value
 
     # First client disconnects
     assert callable(page1.on_disconnect)
@@ -90,10 +97,12 @@ def when_two_sequential_client_pages(context: dict[str, Any]) -> None:
     context["page1"] = page1
     context["app2"] = app2
     context["page2"] = page2
+    context["expected_default_view"] = initial_default_view
 
 
 @then(
-    "the second client page should initialize on Setup & Presets with an active PipelineCoordinator"
+    "the second client page should initialize on default UseCaseDestination "
+    "with an active PipelineCoordinator"
 )
 def then_second_page_isolated(context: dict[str, Any]) -> None:
     app1: NotebookBridgeUniversalApp = context["app1"]
@@ -103,7 +112,8 @@ def then_second_page_isolated(context: dict[str, Any]) -> None:
     assert app1.workspace_state is not app2.workspace_state
     assert app1.coordinator is not app2.coordinator
 
-    assert app2.active_view == WorkspaceName.SETUP_PRESETS.value
+    assert app2.active_view == context["expected_default_view"]
+    assert app2.active_view != UseCaseDestination.COMPACT_NOTEBOOK.value
     assert isinstance(app2.coordinator, PipelineCoordinator)
     assert app2.coordinator.dashboard_url is None
 

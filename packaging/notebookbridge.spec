@@ -50,7 +50,6 @@ a = Analysis(
         "notebookbridge.gui.workspaces.setup_presets",
         "notebookbridge.gui.workspaces.sources_discovery",
         "notebookbridge.gui.workspaces.process_targets",
-        "notebookbridge.gui.workspaces.audio_studio",
         "notebookbridge.gui.workspaces.monitor_extract",
         "notebookbridge.gui.workspaces.state_diagnostics",
         "notebookbridge.gui.dashboard",

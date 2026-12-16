@@ -993,9 +993,9 @@ class ImportExportView:
     def _build_files_panel(self) -> ft.Control:
         return ft.Column(
             controls=[
+                self._file_path_field,
                 ft.Row(
                     controls=[
-                        self._file_path_field,
                         ft.OutlinedButton(
                             "Browse...",
                             icon=ft.Icons.FOLDER_OPEN,
@@ -1010,6 +1010,7 @@ class ImportExportView:
                         ),
                     ],
                     spacing=8,
+                    wrap=True,
                 ),
                 self._file_scan_status,
             ],

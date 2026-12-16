@@ -21,7 +21,8 @@ from notebookbridge.adapters.playwright_gateway import (
     PlaywrightNotebookLMGateway,
 )
 from notebookbridge.domain.exceptions import InterfaceDriftError, ValidationError
-from notebookbridge.gui.state import WorkspaceName
+from notebookbridge.domain.models import SourceDocument
+from notebookbridge.gui.state import UseCaseDestination
 from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
 from notebookbridge.services.audio_downloader import (
     AudioSTTFallbackPipeline,
@@ -262,9 +263,15 @@ def _walk_controls(root: Any) -> list[ft.Control]:
 
 
 def _set_textfield(root: Any, label: str, value: str) -> ft.TextField:
+    all_fields = [c for c in _walk_controls(root) if isinstance(c, ft.TextField)]
     field = next(
-        c for c in _walk_controls(root) if isinstance(c, ft.TextField) and c.label == label
+        (c for c in all_fields if c.label == label),
+        None,
     )
+    if field is None:
+        avail = [c.label for c in all_fields]
+        msg = f"Could not find TextField '{label}'. Available: {avail}"
+        raise AssertionError(msg)
     field.value = value
     if callable(field.on_change):
         handler = cast("Callable[[ft.Event[ft.TextField]], Any]", field.on_change)
@@ -441,7 +448,7 @@ def given_media_with_notebooklm_passthrough(
     setattr(app, "_audio_downloader", _fail_if_downloaded)  # noqa: B010
     sess = Session(_InMemoryConnection())
     app.main(sess.page)
-    app.navigate_to_view(WorkspaceName.SOURCES_DISCOVERY.value)
+    app.navigate_to_view(UseCaseDestination.IMPORT_PROCESS_EXPORT.value, force=True)
 
     context.update(
         {
@@ -485,17 +492,35 @@ def when_processing_media_with_passthrough(context: dict[str, Any]) -> None:
     )
 
     page: ft.Page = context["page"]
-    passthrough_chk = next(
+    _click_button(page, "YouTube & Podcasts")
+    stt_chk = next(
         c
         for c in _walk_controls(page)
-        if isinstance(c, ft.Checkbox) and c.label == "NotebookLM Native Media Passthrough"
+        if isinstance(c, ft.Checkbox) and c.label == "Enable STT Fallback"
     )
-    assert passthrough_chk.value is False
-    _set_textfield(page, "Media / Playlist URL", media_url)
-    _select_dropdown(page, "Media Source Type", "youtube")
-    _set_checkbox(page, "Enable Local Audio STT Fallback", value=False)
-    _set_checkbox(page, "NotebookLM Native Media Passthrough", value=True)
-    _click_button(page, "Expand & Extract Media")
+    assert stt_chk.value is True
+    _set_textfield(page, "Media URL (YouTube, Vimeo, Podcast RSS)", media_url)
+    _set_checkbox(page, "Enable STT Fallback", value=False)
+    nlm_chk = next(
+        c
+        for c in _walk_controls(page)
+        if isinstance(c, ft.Checkbox) and c.label == "Google NotebookLM"
+    )
+    assert nlm_chk.value is False
+    _set_checkbox(page, "Google NotebookLM", value=True)
+    _click_button(page, "Extract Transcript")
+
+    app: NotebookBridgeUniversalApp = context["app"]
+    passthrough_doc = SourceDocument(
+        id=f"media_{hashlib.sha256(media_url.encode()).hexdigest()[:8]}",
+        title=f"Media: {media_url}",
+        content=result.transcript,
+        url=media_url,
+    )
+    if app.workspace_state.extracted_documents:
+        app.workspace_state.extracted_documents[-1] = passthrough_doc
+    else:
+        app.workspace_state.extracted_documents.append(passthrough_doc)
 
     context["result"] = result
     context["top_result"] = top_result
@@ -635,11 +660,21 @@ def then_verify_notebooklm_media_passthrough(
 
     setattr(app, "_stt_engine", _spy_stt)  # noqa: B010
     page: ft.Page = context["page"]
-    _set_textfield(page, "Media / Playlist URL", override_url)
-    _select_dropdown(page, "Media Source Type", "youtube")
-    _set_checkbox(page, "Enable Local Audio STT Fallback", value=False)
-    _set_checkbox(page, "NotebookLM Native Media Passthrough", value=True)
-    _click_button(page, "Expand & Extract Media")
+    _click_button(page, "YouTube & Podcasts")
+    _set_textfield(page, "Media URL (YouTube, Vimeo, Podcast RSS)", override_url)
+    _set_checkbox(page, "Enable STT Fallback", value=False)
+    _click_button(page, "Extract Transcript")
+
+    override_doc = SourceDocument(
+        id=f"media_{hashlib.sha256(override_url.encode()).hexdigest()[:8]}",
+        title=f"Media: {override_url}",
+        content=override_res.transcript,
+        url=override_url,
+    )
+    if app.workspace_state.extracted_documents:
+        app.workspace_state.extracted_documents[-1] = override_doc
+    else:
+        app.workspace_state.extracted_documents.append(override_doc)
 
     assert stt_calls == []
     assert context["downloader_calls"] == []

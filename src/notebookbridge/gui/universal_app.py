@@ -43,7 +43,6 @@ from notebookbridge.gui.views.import_export import build_import_export_view
 from notebookbridge.gui.views.merge_notebooks import build_merge_notebooks_view
 from notebookbridge.gui.views.settings_tools import build_settings_tools_view
 from notebookbridge.gui.workspaces import (
-    AudioStudioWorkspace,
     MonitorExtractWorkspace,
     ProcessTargetsWorkspace,
     SetupPresetsWorkspace,
@@ -203,12 +202,11 @@ class NotebookBridgeUniversalApp:
         self._job_progress: int = 0
         self._stage_status_label: str = "Idle"
 
-        # Modular 6-workspace builders (ADR 0014)
+        # Modular legacy workspace builders (Audio Studio retired in Cap 32 Wave 3)
         self._workspaces: dict[str, _WorkspaceBuilder] = {
             WorkspaceName.SETUP_PRESETS.value: SetupPresetsWorkspace(self),
             WorkspaceName.SOURCES_DISCOVERY.value: SourcesDiscoveryWorkspace(self),
             WorkspaceName.PROCESS_TARGETS.value: ProcessTargetsWorkspace(self),
-            WorkspaceName.AUDIO_STUDIO.value: AudioStudioWorkspace(self),
             WorkspaceName.MONITOR_EXTRACT.value: MonitorExtractWorkspace(self),
             WorkspaceName.STATE_SETTINGS_DIAGNOSTICS.value: StateDiagnosticsWorkspace(self),
         }
@@ -1409,7 +1407,8 @@ class NotebookBridgeUniversalApp:
             self._bottom_status_text.value = message
         if hasattr(self, "_bottom_progress_bar") and self._bottom_progress_bar is not None:
             self._bottom_progress_bar.value = progress
-        self._update_ui()
+        if self._page is not None:
+            self._page.update()
 
     def open_contextual_guide(self, _e: Any = None) -> None:  # noqa: ANN401
         """Open the contextual guide for the current view/section."""
@@ -1434,8 +1433,15 @@ class NotebookBridgeUniversalApp:
         linker.open_help_in_browser(topic)
 
     def _build_unified_status_bar(self) -> ft.Container:
-        self._bottom_status_text = ft.Text(self._stage_status_label, size=13, expand=True)
-        self._bottom_progress_bar = ft.ProgressBar(value=0, width=150)
+        is_mobile = self.form_factor == "MOBILE"
+        self._bottom_status_text = ft.Text(
+            self._stage_status_label,
+            size=13,
+            expand=True,
+            max_lines=1,
+            overflow=ft.TextOverflow.ELLIPSIS,
+        )
+        self._bottom_progress_bar = ft.ProgressBar(value=0, width=70 if is_mobile else 150)
 
         guide_btn = ft.TextButton(
             "[? Guide]",
@@ -1446,6 +1452,8 @@ class NotebookBridgeUniversalApp:
             size=13,
             weight=ft.FontWeight.BOLD,
             color=ft.Colors.PRIMARY,
+            max_lines=1,
+            overflow=ft.TextOverflow.ELLIPSIS,
         )
 
         content = ft.Row(
@@ -1462,7 +1470,7 @@ class NotebookBridgeUniversalApp:
         )
         return ft.Container(
             content=content,
-            padding=ft.Padding.symmetric(horizontal=16, vertical=8),
+            padding=ft.Padding.symmetric(horizontal=10 if is_mobile else 16, vertical=8),
             bgcolor=ft.Colors.SURFACE_CONTAINER,
             border=ft.Border(top=ft.BorderSide(1, ft.Colors.OUTLINE_VARIANT)),
         )

@@ -16,12 +16,10 @@ if TYPE_CHECKING:
 _SAMPLE_SOURCES_DIR = str(Path(__file__).resolve().parents[2] / "fixtures" / "sample_sources")
 
 _WORKSPACE_SIGNATURES: dict[str, str] = {
-    "Setup & Presets": "Setup Wizard",
-    "Sources & Discovery": "Source Checklist",
-    "Process & Targets": "Clean, Prune & Cluster",
-    "Audio Studio": "Studio Generator",
-    "Monitor & Extract": "Live Monitor & Tray",
-    "State, Settings & Diagnostics": "State Inspector",
+    "Import, Process & Export": "UC-1: Import, Process & Export",
+    "Compact a Notebook": "UC-2: Compact a Notebook",
+    "Merge Notebooks": "Merge Notebooks",
+    "Settings & Tools": "Setup & Preferences",
 }
 
 _FLET_BOOT_TIMEOUT_MS = 60_000
@@ -96,6 +94,8 @@ def _click_flet_button(page: Page, label: str) -> None:
     """Click a Flet button control in the Flutter Web semantics tree."""
     btn = page.get_by_role("button", name=re.compile(re.escape(label))).first
     btn.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
+    with contextlib.suppress(Exception):
+        btn.scroll_into_view_if_needed(timeout=5_000)
     btn.click()
 
 
@@ -272,3 +272,14 @@ def _fill_flet_textfield(page: Page, label: str, value: str) -> None:
         f"last_dom_value={last_dom_value!r}, recent_ws_frames={last_ws_count}"
     )
     raise AssertionError(msg)
+
+
+def _click_nav_destination(page: Page, label: str) -> None:
+    """Click a NavigationRail or NavigationBar destination in Flutter Web semantics."""
+    pattern = re.compile(re.escape(label))
+    btn = (
+        page.get_by_role("button", name=pattern).or_(page.get_by_role("tab", name=pattern))
+    ).first
+    btn.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
+    btn.click()
+    page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")

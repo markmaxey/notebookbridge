@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import importlib.util
 import sys
 import threading
@@ -20,6 +19,7 @@ from flet.messaging.session import Session
 from flet.pubsub import PubSubHub
 from pytest_bdd import given, parsers, scenarios, then, when
 
+from notebookbridge.gui.config import AppConfig, AppConfigStore
 from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
 
 if TYPE_CHECKING:
@@ -237,13 +237,49 @@ def then_terminate_subprocesses_cleanly(context: dict[str, Any]) -> None:
     assert dash_proc.poll() is not None
 
 
+def _find_control_by_type(root: Any, control_type: type[Any]) -> Any:
+    stack = [root]
+    seen = set()
+    while stack:
+        node = stack.pop()
+        if node is None or id(node) in seen:
+            continue
+        seen.add(id(node))
+        if isinstance(node, control_type):
+            return node
+        for attr in ("controls", "destinations", "actions", "tabs"):
+            children = getattr(node, attr, None)
+            if isinstance(children, list):
+                stack.extend(reversed(children))
+        for attr in ("content", "navigation_bar", "drawer"):
+            child = getattr(node, attr, None)
+            if child is not None and not isinstance(child, str):
+                stack.append(child)
+    return None
+
+
 @given("a desktop NotebookBridgeUniversalApp mounted on a real running Flet Session loop")
 def given_desktop_app_on_running_session_loop(
     context: dict[str, Any],
     request: pytest.FixtureRequest,
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
-    app = NotebookBridgeUniversalApp(form_factor="DESKTOP")
+    ws_dir = tmp_path / "ws"
+    state_dir = tmp_path / "state"
+    dl_dir = tmp_path / "dl"
+    ws_dir.mkdir(parents=True, exist_ok=True)
+    state_dir.mkdir(parents=True, exist_ok=True)
+    dl_dir.mkdir(parents=True, exist_ok=True)
+    store = AppConfigStore(config_path=tmp_path / "config.json")
+    store.save(
+        AppConfig(
+            setup_completed=True,
+            workspace_dir=str(ws_dir),
+            state_dir=str(state_dir),
+            downloads_dir=str(dl_dir),
+        )
+    )
+    app = NotebookBridgeUniversalApp(form_factor="DESKTOP", config_store=store)
     conn = _InMemoryConnection()
     sess = Session(conn)
     page = sess.page
@@ -271,35 +307,25 @@ def given_desktop_app_on_running_session_loop(
     request.addfinalizer(_stop_loop)
 
     app.main(page)
-    close_called = threading.Event()
-    real_close_drawer = page.close_drawer
-
-    async def _tracked_close_drawer() -> None:
-        close_called.set()
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(real_close_drawer(), timeout=0.05)
-
-    monkeypatch.setattr(page, "close_drawer", _tracked_close_drawer)
 
     context["app"] = app
     context["sess"] = sess
     context["page"] = page
     context["conn"] = conn
-    context["close_called"] = close_called
 
 
-@when(parsers.parse("the NavigationDrawer emits a change event to index {index:d}"))
-def when_drawer_emits_change(context: dict[str, Any], index: int) -> None:
+@when(parsers.parse("the NavigationRail emits a change event to index {index:d}"))
+def when_rail_emits_change(context: dict[str, Any], index: int) -> None:
     page: ft.Page = context["page"]
-    assert page.drawer is not None
-    assert callable(page.drawer.on_change)
-    on_drawer_change = cast("Callable[[ft.Event[ft.NavigationDrawer]], Any]", page.drawer.on_change)
-    on_drawer_change(ft.Event(name="change", control=page.drawer, data=str(index)))
+    rail = _find_control_by_type(page, ft.NavigationRail)
+    assert rail is not None, "NavigationRail not found in page controls"
+    rail.selected_index = index
+    assert callable(rail.on_change)
+    on_change = cast("Callable[[ft.Event[ft.NavigationRail]], Any]", rail.on_change)
+    on_change(ft.Event(name="change", control=rail, data=str(index)))
 
 
-@then(parsers.parse('the active view should switch to "{view_name}" and close_drawer should run'))
-def then_verify_view_switched_and_drawer_closed(context: dict[str, Any], view_name: str) -> None:
+@then(parsers.parse('the active view should switch to "{view_name}"'))
+def then_verify_view_switched(context: dict[str, Any], view_name: str) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
-    close_called: threading.Event = context["close_called"]
     assert app.get_active_view_title() == view_name
-    assert close_called.wait(timeout=2.0)

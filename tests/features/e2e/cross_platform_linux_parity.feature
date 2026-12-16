@@ -20,4 +20,4 @@ Feature: 28.3 Cross-Platform Linux Parity Suite and Multi-Viewport Sweeps
   Scenario: Playwright Chromium renders all desktop and mobile viewports without horizontal overflow
     Given a live Flet web server running NotebookBridgeUniversalApp for viewport sweeps
     When Playwright Chromium opens desktop viewports 1280x800 and 1440x900 and mobile viewports 375x667, 390x844, and 412x915
-    Then each viewport renders Setup Wizard with visible navigation controls and zero horizontal overflow
+    Then each viewport renders Setup & Preferences with visible navigation controls and zero horizontal overflow

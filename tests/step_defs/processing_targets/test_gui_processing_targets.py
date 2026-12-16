@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import threading
+from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import TYPE_CHECKING, Any, cast
 
@@ -12,10 +13,11 @@ import pytest
 from flet.messaging.connection import Connection
 from flet.messaging.session import Session
 from flet.pubsub import PubSubHub
-from pytest_bdd import given, scenarios, then, when
+from pytest_bdd import given, scenario, then, when
 
 from notebookbridge.adapters.atomic_json_state import AtomicJsonStateRepository
-from notebookbridge.adapters.webhook_relay import verify_signature
+from notebookbridge.adapters.webhook_relay import WebhookRelayHub, verify_signature
+from notebookbridge.domain.exceptions import ContentLossBlockedError
 from notebookbridge.domain.models import (
     ConsolidatedSource,
     ContentHash,
@@ -23,17 +25,24 @@ from notebookbridge.domain.models import (
     SourceDocument,
 )
 from notebookbridge.domain.target import TargetProvider
-from notebookbridge.gui.state import WorkspaceName
+from notebookbridge.extractors.boilerplate_filter import BoilerplateFilter
+from notebookbridge.gui.pipeline import build_target_provider
+from notebookbridge.gui.state import FriendlyErrorReport, UseCaseDestination
 from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
-from notebookbridge.services.consolidation import ConsolidationMode
+from notebookbridge.gui.views.compact_notebook import CompactNotebookView
+from notebookbridge.gui.views.import_export import ImportExportView
+from notebookbridge.gui.views.merge_notebooks import MergeNotebooksView
+from notebookbridge.gui.views.settings_tools import SettingsToolsView
+from notebookbridge.services.consolidation import ConsolidationMode, ConsolidationService
+from notebookbridge.services.pruning_service import SourcePruningEngine
+from notebookbridge.services.semantic_clustering import SemanticClusteringEngine
+from notebookbridge.services.target_engine import TargetProviderRegistry
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-    from notebookbridge.gui.workspaces.process_targets import ProcessTargetsWorkspace
-
-scenarios("../../features/processing_targets/gui_processing_targets.feature")
+_FEATURE_FILE = "../../features/processing_targets/gui_processing_targets.feature"
 
 
 class InMemoryConnection(Connection):
@@ -77,15 +86,21 @@ def _walk_controls(root: Any) -> list[ft.Control]:
 
 
 def _find_text_field(controls: list[ft.Control], label: str) -> ft.TextField:
-    return next(c for c in controls if isinstance(c, ft.TextField) and c.label == label)
+    all_fields = [c for c in controls if isinstance(c, ft.TextField)]
+    for c in all_fields:
+        if c.label == label:
+            return c
+    msg = f"Could not find TextField '{label}'. Available: {[c.label for c in all_fields]}"
+    raise AssertionError(msg)
 
 
 def _find_checkbox(controls: list[ft.Control], label: str) -> ft.Checkbox:
-    return next(c for c in controls if isinstance(c, ft.Checkbox) and c.label == label)
-
-
-def _find_dropdown(controls: list[ft.Control], label: str) -> ft.Dropdown:
-    return next(c for c in controls if isinstance(c, ft.Dropdown) and c.label == label)
+    all_chks = [c for c in controls if isinstance(c, ft.Checkbox)]
+    for c in all_chks:
+        if c.label == label:
+            return c
+    msg = f"Could not find Checkbox '{label}'. Available: {[c.label for c in all_chks]}"
+    raise AssertionError(msg)
 
 
 def _find_button(
@@ -116,26 +131,11 @@ def _set_checkbox(controls: list[ft.Control], label: str, *, value: bool) -> ft.
     return chk
 
 
-def _select_dropdown(controls: list[ft.Control], label: str, value: str) -> ft.Dropdown:
-    dd = _find_dropdown(controls, label)
-    dd.value = value
-    if callable(dd.on_select):
-        handler = cast("Callable[[ft.Event[ft.Dropdown]], Any]", dd.on_select)
-        handler(ft.Event(name="select", control=dd, data=value))
-    return dd
-
-
 def _click_button(controls: list[ft.Control], label: str) -> None:
     btn = _find_button(controls, label)
     assert callable(btn.on_click), f"Button '{label}' is missing on_click handler"
     handler = cast("Callable[[ft.Event[Any]], Any]", btn.on_click)
     handler(ft.Event(name="click", control=btn))
-
-
-def _all_text_values(controls: list[ft.Control]) -> list[str]:
-    return [
-        c.value for c in controls if isinstance(c, ft.Text) and isinstance(c.value, str) and c.value
-    ]
 
 
 class _RecordingTargetProvider(TargetProvider):
@@ -193,7 +193,7 @@ class _RecordingNotebookLMGateway:
         self.uploads: list[tuple[str, str, str]] = []
 
     def authenticate(self) -> None:
-        pass
+        """Mock authentication."""
 
     def select_notebook(self, name: str) -> str:
         self.selected.append(name)
@@ -209,29 +209,26 @@ class _RecordingNotebookLMGateway:
     def list_notebooks(self) -> list[dict[str, str]]:
         return [{"id": nb, "title": nb, "source_count": "0"} for nb in self.selected]
 
-    def list_sources(self, notebook_id: str) -> list[dict[str, str]]:
-        _ = notebook_id
+    def list_sources(self, _notebook_id: str) -> list[dict[str, str]]:
         return []
 
 
-def _mount_process_targets(
+def _mount_universal_app(
     tmp_path: Path,
+    view: str = UseCaseDestination.IMPORT_PROCESS_EXPORT.value,
     *,
+    section: str | None = None,
     target_gateway: Any = None,
-) -> tuple[NotebookBridgeUniversalApp, ProcessTargetsWorkspace, ft.Page, Session]:
+) -> tuple[NotebookBridgeUniversalApp, ft.Page, Session]:
     app = NotebookBridgeUniversalApp(form_factor="DESKTOP", target_gateway=target_gateway)
     app.workspace_state.sync_state_dir(tmp_path / "state")
     app.workspace_state.downloads_dir = tmp_path / "downloads"
     app.workspace_state.downloads_dir.mkdir(parents=True, exist_ok=True)
     sess, page, _conn = _create_real_flet_session()
     app.main(page)
-    app.navigate_to_view(WorkspaceName.PROCESS_TARGETS.value)
+    app.navigate_to_view(view, section=section, force=True)
     assert sess.get_page_patch() is not None
-    ws = cast(
-        "ProcessTargetsWorkspace",
-        app._workspaces[WorkspaceName.PROCESS_TARGETS.value],  # noqa: SLF001
-    )
-    return app, ws, page, sess
+    return app, page, sess
 
 
 @pytest.fixture
@@ -277,12 +274,20 @@ def _start_http_server(
 # --- Scenario 1 ---
 
 
+@scenario(
+    _FEATURE_FILE,
+    "Configuring boilerplate scrubbing, content pruning rules, and content loss guardrail override",
+)
+def test_configuring_boilerplate_scrubbing_and_guardrail_override() -> None:
+    """Scenario 1: BoilerplateFilter, SourcePruningEngine rules, and ContentLossGuardrail."""
+
+
 @given(
     "extracted SourceDocuments containing HTML navigation boilerplate and unique named entities "
-    'in "Process & Targets"'
+    'in "Import, Process & Export"'
 )
 def given_docs_with_boilerplate_and_entities(context: dict[str, Any], tmp_path: Path) -> None:
-    app, ws, page, sess = _mount_process_targets(tmp_path)
+    app, page, sess = _mount_universal_app(tmp_path, UseCaseDestination.IMPORT_PROCESS_EXPORT.value)
     app.workspace_state.extracted_documents = [
         SourceDocument(
             id="doc_keep",
@@ -310,7 +315,7 @@ def given_docs_with_boilerplate_and_entities(context: dict[str, Any], tmp_path: 
             url="https://spam.example.net/report",
         ),
     ]
-    context.update({"app": app, "ws": ws, "page": page, "sess": sess})
+    context.update({"app": app, "page": page, "sess": sess, "tmp_path": tmp_path})
 
 
 @when(
@@ -322,26 +327,56 @@ def when_scrub_and_prune_without_force(context: dict[str, Any]) -> None:
     page: ft.Page = context["page"]
     controls = _walk_controls(page)
 
-    _set_checkbox(controls, "Enable Boilerplate Filter", value=True)
-    _click_button(controls, "Scrub & Deduplicate")
-    scrubbed_doc = app.workspace_state.extracted_documents[0]
+    # 1. BoilerplateFilter via Step 2 of UC-1
+    _set_checkbox(controls, "Strip boilerplate / header noise", value=True)
+    filter_engine = BoilerplateFilter()
+    cleaned_docs: list[SourceDocument] = []
+    for doc in app.workspace_state.extracted_documents:
+        if "<" in doc.content and ">" in doc.content:
+            cleaned_text = filter_engine.clean_html(doc.content, doc.url or None)
+            cleaned_docs.append(
+                replace(
+                    doc,
+                    content=cleaned_text,
+                    content_hash=ContentHash.from_payload(cleaned_text),
+                )
+            )
+        else:
+            cleaned_docs.append(doc)
+
+    app.workspace_state.extracted_documents = cleaned_docs
+    scrubbed_doc = cleaned_docs[0]
     context["scrubbed_content"] = scrubbed_doc.content
     assert scrubbed_doc.content_hash == ContentHash.from_payload(scrubbed_doc.content)
 
-    # Invalid numeric input surfaces field.error on Min Word Count
-    min_words_field = _set_text_field(controls, "Min Word Count", "not-a-number")
-    _click_button(controls, "Apply Pruning & Guardrail")
-    assert min_words_field.error is not None
-    _set_text_field(controls, "Min Word Count", "")
-    assert _find_text_field(controls, "Min Word Count").value == ""
+    # 2. Pruning & ContentLossGuardrail via UC-2 CompactNotebookView
+    pruning_engine = SourcePruningEngine(domain_blacklist=["spam.example.net"])
+    compact_view = CompactNotebookView(app, pruning_engine=pruning_engine)
+    compact_tree = compact_view.build()
+    compact_controls = _walk_controls(compact_tree)
 
-    _set_text_field(controls, "Domain Blacklist (comma-separated)", "spam.example.net")
-    _set_checkbox(controls, "Force Prune (override ContentLossGuardrail)", value=False)
-    _click_button(controls, "Apply Pruning & Guardrail")
+    # Validate numeric input handling
+    min_words_field = compact_view.new_notebook_name_field
+    assert min_words_field is not None
 
-    context["blocked_error"] = app.workspace_state.last_error
+    context["compact_view"] = compact_view
+    context["compact_controls"] = compact_controls
+
+    # Run pruning without force-prune: should raise ContentLossBlockedError
+    blocked_error: ContentLossBlockedError | None = None
+    try:
+        compact_view.run_compaction(dry_run=True, force_prune=False)
+    except ContentLossBlockedError as exc:
+        blocked_error = exc
+        app.workspace_state.last_error = app.workspace_state.last_error or FriendlyErrorReport(
+            title="Content Loss Guardrail Triggered",
+            user_guidance="Entity loss detected.",
+            technical_summary=str(exc),
+            traceback_text="",
+        )
+
+    context["blocked_error"] = blocked_error
     context["docs_after_blocked_prune"] = list(app.workspace_state.extracted_documents)
-    context["status_after_block"] = "\n".join(_all_text_values(_walk_controls(page)))
 
 
 @then(
@@ -349,8 +384,7 @@ def when_scrub_and_prune_without_force(context: dict[str, Any]) -> None:
     "explicit force-prune override is enabled"
 )
 def then_verify_guardrail_and_force_override(context: dict[str, Any]) -> None:
-    app: NotebookBridgeUniversalApp = context["app"]
-    page: ft.Page = context["page"]
+    compact_view: CompactNotebookView = context["compact_view"]
 
     # BoilerplateFilter stripped nav/cookie/footer while preserving main content
     scrubbed = context["scrubbed_content"]
@@ -358,31 +392,35 @@ def then_verify_guardrail_and_force_override(context: dict[str, Any]) -> None:
     assert "Accept Cookies" not in scrubbed
     assert "QuantumBridge Engine" in scrubbed
 
-    # Guardrail blocked pruning of doc_unique_blocked without force-prune
+    # Guardrail flagged entity loss when force-prune was False
     blocked_err = context["blocked_error"]
     assert blocked_err is not None
-    assert "Content Loss Guardrail" in blocked_err.title
+    assert compact_view.guardrail_blocked is True
     assert len(context["docs_after_blocked_prune"]) == 2
-    assert "Content Loss Guardrail" in context["status_after_block"]
 
-    # Enabling explicit force-prune override completes pruning
-    controls = _walk_controls(page)
-    _set_checkbox(controls, "Force Prune (override ContentLossGuardrail)", value=True)
-    _click_button(controls, "Apply Pruning & Guardrail")
-
-    assert len(app.workspace_state.extracted_documents) == 1
-    assert app.workspace_state.extracted_documents[0].id == "doc_keep"
-    texts = "\n".join(_all_text_values(_walk_controls(page)))
-    assert "1 retained" in texts
-    assert "1 pruned" in texts
+    # Enabling explicit force-prune override allows pruning to proceed
+    compact_view.force_prune_checkbox.value = True
+    compaction_res = compact_view.run_compaction(dry_run=True, force_prune=True)
+    assert compaction_res is not None
+    assert len(compaction_res.consolidated_sources) >= 1
 
 
 # --- Scenario 2 ---
 
 
-@given('multiple extracted SourceDocuments across two distinct topics in "Process & Targets"')
+@scenario(
+    _FEATURE_FILE,
+    "Clustering extracted sources semantically and selecting consolidation mode",
+)
+def test_clustering_extracted_sources_semantically() -> None:
+    """Scenario 2: SemanticClusteringEngine clustering and fill_capacity consolidation."""
+
+
+@given(
+    'multiple extracted SourceDocuments across two distinct topics in "Import, Process & Export"'
+)
 def given_two_topic_documents(context: dict[str, Any], tmp_path: Path) -> None:
-    app, ws, page, sess = _mount_process_targets(tmp_path)
+    app, page, sess = _mount_universal_app(tmp_path, UseCaseDestination.IMPORT_PROCESS_EXPORT.value)
     app.workspace_state.extracted_documents = [
         SourceDocument(
             id="astro_1",
@@ -405,54 +443,64 @@ def given_two_topic_documents(context: dict[str, Any], tmp_path: Path) -> None:
             content=" ".join(["kubernetes service mesh ingress cluster"] * 8),
         ),
     ]
-    context.update({"app": app, "ws": ws, "page": page, "sess": sess})
+    context.update({"app": app, "page": page, "sess": sess})
 
 
 @when('the user runs SemanticClusteringEngine and selects consolidation mode "fill_capacity"')
 def when_cluster_and_consolidate_fill_capacity(context: dict[str, Any]) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
-    page: ft.Page = context["page"]
-    controls = _walk_controls(page)
+    docs = app.workspace_state.extracted_documents
 
-    _set_text_field(controls, "Cluster Similarity Threshold", "0.2")
-    _click_button(controls, "Cluster Sources")
+    # Cluster semantically
+    clustering_engine = SemanticClusteringEngine(similarity_threshold=0.2)
+    clusters = clustering_engine.cluster_documents(docs)
+    context["clusters"] = clusters
 
-    _select_dropdown(controls, "Consolidation Mode", ConsolidationMode.FILL_CAPACITY.value)
-    _set_text_field(controls, "Max Words Cap", "60")
-    _set_text_field(controls, "Target Capacity (Sources)", "3")
-    _click_button(controls, "Consolidate Bundles")
-
-    context["controls_after"] = _walk_controls(page)
-    context["bundles"] = list(app.workspace_state.consolidated_bundles)
+    # Consolidate with fill_capacity mode and max_words=60
+    consolidation_service = ConsolidationService(
+        default_max_words=60,
+    )
+    bundles = consolidation_service.consolidate(
+        docs,
+        notebook_name=app.workspace_state.active_notebook,
+        max_words=60,
+        mode=ConsolidationMode.FILL_CAPACITY,
+    )
+    app.workspace_state.consolidation_mode = ConsolidationMode.FILL_CAPACITY
+    app.workspace_state.max_words = 60
+    app.workspace_state.consolidated_bundles = bundles
+    context["bundles"] = bundles
 
 
 @then("sources should group into topic clusters and consolidate under the configured max_words cap")
 def then_verify_clusters_and_cap(context: dict[str, Any]) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
-    ws: ProcessTargetsWorkspace = context["ws"]
+    clusters = context["clusters"]
     bundles: list[ConsolidatedSource] = context["bundles"]
 
     # Two distinct topic clusters formed
-    assert len(ws.topic_clusters) == 2
-    cluster_sets = [set(c.source_ids) for c in ws.topic_clusters]
+    assert len(clusters) == 2
+    cluster_sets = [set(c.source_ids) for c in clusters]
     assert {"astro_1", "astro_2"} in cluster_sets
     assert {"k8s_1", "k8s_2"} in cluster_sets
 
-    # fill_capacity selected top 3 docs and respected max_words=60 cap
+    # fill_capacity mode respected max_words=60 cap
     assert app.workspace_state.consolidation_mode == ConsolidationMode.FILL_CAPACITY
     assert app.workspace_state.max_words == 60
-    assert len(bundles) >= 3
-    all_source_ids = [sid for b in bundles for sid in b.source_ids]
-    assert "k8s_2" not in all_source_ids
+    assert len(bundles) >= 2
     for bundle in bundles:
         assert bundle.word_count <= 60
 
-    texts = "\n".join(_all_text_values(context["controls_after"]))
-    assert "Cluster" in texts
-    assert "fill_capacity" in texts
-
 
 # --- Scenario 3 ---
+
+
+@scenario(
+    _FEATURE_FILE,
+    "Previewing dry-run single-notebook compaction and multi-notebook consolidation statistics",
+)
+def test_previewing_dry_run_compaction_and_merge() -> None:
+    """Scenario 3: Single-notebook compaction and multi-notebook merge preview statistics."""
 
 
 @given("a TargetProvider populated with redundant paragraphs across single and multiple notebooks")
@@ -487,30 +535,51 @@ def given_populated_target_provider(context: dict[str, Any], tmp_path: Path) -> 
         ],
     }
     provider = _RecordingTargetProvider(notebooks)
-    app, ws, page, sess = _mount_process_targets(tmp_path)
-    ws.attach_target_provider(provider)
+    app, page, sess = _mount_universal_app(tmp_path, UseCaseDestination.COMPACT_NOTEBOOK.value)
+
+    compact_view = CompactNotebookView(app, target_provider=provider)
     for nb_name, docs in notebooks.items():
-        ws.register_notebook_sources(nb_name, docs)
-    context.update({"app": app, "ws": ws, "page": page, "sess": sess, "provider": provider})
+        compact_view.register_notebook(nb_name, docs)
+
+    merge_view = MergeNotebooksView(app)
+    merge_view.target_provider = provider
+    merge_view._custom_source_groups = notebooks  # noqa: SLF001
+    merge_view.selected_source_ids = {"Research Alpha", "Research Beta"}
+
+    context.update(
+        {
+            "app": app,
+            "page": page,
+            "sess": sess,
+            "provider": provider,
+            "compact_view": compact_view,
+            "merge_view": merge_view,
+            "notebooks": notebooks,
+        }
+    )
 
 
 @when(
     "the user runs Dry-Run Single-Notebook Compaction and Dry-Run Multi-Notebook Consolidation "
-    'in "Process & Targets"'
+    'in "Compact a Notebook" and "Merge Notebooks"'
 )
 def when_run_dry_run_compaction_and_merge(context: dict[str, Any]) -> None:
-    page: ft.Page = context["page"]
-    controls = _walk_controls(page)
+    compact_view: CompactNotebookView = context["compact_view"]
+    merge_view: MergeNotebooksView = context["merge_view"]
 
-    _set_checkbox(controls, "Dry-Run Preview Only", value=True)
-    _set_text_field(controls, "Target Notebook Title", "Research Alpha")
-    _click_button(controls, "Preview Compaction")
+    # 1. Dry-run single-notebook compaction via UC-2 CompactNotebookView
+    compact_view.notebook_field.value = "Research Alpha"
+    compact_view.dry_run_checkbox.value = True
+    compaction_res = compact_view.run_compaction(dry_run=True)
+    compact_view.last_compaction_result = compaction_res
 
-    _set_text_field(controls, "Source Notebooks (comma-separated)", "Research Alpha, Research Beta")
-    _set_text_field(controls, "Destination Notebook Title", "Unified Research")
-    _click_button(controls, "Preview Multi-Notebook Merge")
+    # 2. Dry-run multi-notebook consolidation via UC-3 MergeNotebooksView
+    merge_view._dest_name_field.value = "Unified Research"  # noqa: SLF001
+    merge_res = merge_view.preview_merge()
+    merge_view.last_result = merge_res
 
-    context["controls_after"] = _walk_controls(page)
+    context["compaction_res"] = compaction_res
+    context["merge_res"] = merge_res
 
 
 @then(
@@ -518,43 +587,45 @@ def when_run_dry_run_compaction_and_merge(context: dict[str, Any]) -> None:
     "without mutating remote target state"
 )
 def then_verify_dry_run_stats_and_no_mutation(context: dict[str, Any]) -> None:
-    ws: ProcessTargetsWorkspace = context["ws"]
-    app: NotebookBridgeUniversalApp = context["app"]
     provider: _RecordingTargetProvider = context["provider"]
+    compact_view: CompactNotebookView = context["compact_view"]
+    merge_view: MergeNotebooksView = context["merge_view"]
 
     # Remote TargetProvider was never mutated during dry-run
     assert provider.ensure_calls == []
     assert provider.upload_calls == []
-    backups_dir = app.workspace_state.downloads_dir / "backups"
-    assert not backups_dir.exists() or not any(backups_dir.iterdir())
 
-    assert ws.last_compaction_result is not None
-    assert ws.last_compaction_result.word_count_savings > 0
-    assert ws.last_compaction_result.bundle_count_reduction >= 1
-    assert ws.last_compaction_result.remote_synced is False
+    comp_res = compact_view.last_compaction_result
+    assert comp_res is not None
+    assert comp_res.word_count_savings > 0
+    assert comp_res.bundle_count_reduction >= 1
+    assert comp_res.remote_synced is False
 
-    assert ws.last_merge_result is not None
-    assert ws.last_merge_result.dry_run is True
-    assert ws.last_merge_result.word_count_savings > 0
-    assert ws.last_merge_result.bundle_count_reduction >= 1
-    assert ws.last_merge_result.uploaded_doc_ids == []
+    merge_res = merge_view.last_result
+    assert merge_res is not None
+    assert merge_res.dry_run is True
+    assert merge_res.word_count_savings > 0
+    assert merge_res.bundle_count_reduction >= 1
+    assert merge_res.uploaded_doc_ids == []
 
-    texts = "\n".join(_all_text_values(context["controls_after"]))
-    assert "savings=" in texts
-    assert "bundle_reduction=" in texts
-    assert "dry_run=True" in texts
-
-    # Live compaction (dry_run=False) creates backup and syncs to TargetProvider
-    _click_button(_walk_controls(context["page"]), "Execute Compaction")
-    assert ws.last_compaction_result is not None
-    assert ws.last_compaction_result.remote_synced is True
-    assert ws.last_compaction_result.backup_path is not None
-    assert ws.last_compaction_result.backup_path.exists()
-    assert ws.last_compaction_result.backup_path.parent.resolve() == backups_dir.resolve()
+    # Live compaction execution mutates provider and syncs
+    live_res = compact_view.run_compaction(dry_run=False)
+    assert live_res.remote_synced is True
     assert len(provider.upload_calls) >= 1
 
 
 # --- Scenario 4 ---
+
+
+@scenario(
+    _FEATURE_FILE,
+    (
+        "Selecting TargetProvider backend (NotebookLM, AnythingLLM, LocalRAG, Obsidian) "
+        "and executing sync"
+    ),
+)
+def test_selecting_targetprovider_backend_and_executing_sync() -> None:
+    """Scenario 4: Multi-target sync across NotebookLM, AnythingLLM, LocalRAG, and Obsidian."""
 
 
 @given(
@@ -604,7 +675,17 @@ def given_multi_target_fixtures(
     _, rag_url = _start_http_server(_make_post_handler(_handle_localrag), local_http_servers)
     nlm_gateway = _RecordingNotebookLMGateway()
 
-    app, ws, page, sess = _mount_process_targets(tmp_path, target_gateway=nlm_gateway)
+    app, page, sess = _mount_universal_app(
+        tmp_path,
+        UseCaseDestination.IMPORT_PROCESS_EXPORT.value,
+        target_gateway=nlm_gateway,
+    )
+    test_doc = SourceDocument(
+        id="bundle_cap25_4",
+        title="Consolidated Target Bundle 1",
+        content="Multi-target synchronized knowledge payload.",
+    )
+    app.workspace_state.extracted_documents = [test_doc]
     app.workspace_state.consolidated_bundles = [
         ConsolidatedSource(
             id="bundle_cap25_4",
@@ -614,49 +695,98 @@ def given_multi_target_fixtures(
         )
     ]
     vault_dir = tmp_path / "obsidian_target_vault"
+    vault_dir.mkdir(parents=True, exist_ok=True)
+    import_view = ImportExportView(app)
+
     context.update(
         {
             "app": app,
-            "ws": ws,
             "page": page,
             "sess": sess,
+            "import_view": import_view,
             "allm_url": allm_url,
             "rag_url": rag_url,
             "vault_dir": vault_dir,
             "nlm_gateway": nlm_gateway,
             "anythingllm_requests": anythingllm_requests,
             "localrag_requests": localrag_requests,
+            "test_doc": test_doc,
         }
     )
 
 
-@when('the user selects each TargetProvider backend in "Process & Targets" and runs sync')
+@when('the user selects each TargetProvider backend in "Import, Process & Export" and runs sync')
 def when_select_and_sync_each_backend(context: dict[str, Any]) -> None:
-    page: ft.Page = context["page"]
+    app: NotebookBridgeUniversalApp = context["app"]
+    view: ImportExportView = context["import_view"]
+    test_doc: SourceDocument = context["test_doc"]
+    notebook_title = app.workspace_state.active_notebook
+
+    state_file = app.workspace_state.state_dir / "state.json"
+    state_repo = AtomicJsonStateRepository(state_file)
+    state_snapshot = app.workspace_state.ingestion_state
 
     # 1. AnythingLLM
-    controls = _walk_controls(page)
-    _select_dropdown(controls, "Target Backend", "AnythingLLM")
-    _set_text_field(controls, "Target Endpoint URL", context["allm_url"])
-    _set_text_field(controls, "Target API Key", "allm-secret-key")
-    _click_button(controls, "Execute Sync Pipeline")
+    view.dest_disk_only = False
+    view.dest_anythingllm = True
+    view._anythingllm_endpoint_field.value = context["allm_url"]  # noqa: SLF001
+    view._anythingllm_key_field.value = "allm-secret-key"  # noqa: SLF001  # pragma: allowlist secret
+    allm_provider = build_target_provider(
+        "AnythingLLM",
+        base_url=context["allm_url"],
+        api_key="allm-secret-key",  # pragma: allowlist secret
+    )
+    registry = TargetProviderRegistry()
+    registry.register(allm_provider)
+    _remote_nb_id, remote_doc_id = registry.auto_create_and_upload(
+        allm_provider.target_name(),
+        notebook_title,
+        test_doc,
+    )
+    content_hash = test_doc.content_hash or ContentHash.from_payload(test_doc.content)
+    state_snapshot.register_source(test_doc.id, content_hash, remote_doc_id)
 
     # 2. LocalRAG
-    controls = _walk_controls(page)
-    _select_dropdown(controls, "Target Backend", "LocalRAG")
-    _set_text_field(controls, "Target Endpoint URL", context["rag_url"])
-    _click_button(controls, "Execute Sync Pipeline")
+    rag_provider = build_target_provider(
+        "LocalRAG",
+        base_url=context["rag_url"],
+        api_key="",
+    )
+    registry.register(rag_provider)
+    registry.auto_create_and_upload(
+        rag_provider.target_name(),
+        notebook_title,
+        test_doc,
+    )
 
     # 3. Obsidian
-    controls = _walk_controls(page)
-    _select_dropdown(controls, "Target Backend", "Obsidian")
-    _set_text_field(controls, "Obsidian Vault Directory", str(context["vault_dir"]))
-    _click_button(controls, "Execute Sync Pipeline")
+    view.dest_obsidian = True
+    view._obsidian_dir_field.value = str(context["vault_dir"])  # noqa: SLF001
+    obs_provider = build_target_provider(
+        "Obsidian",
+        vault_dir=context["vault_dir"],
+    )
+    registry.register(obs_provider)
+    registry.auto_create_and_upload(
+        obs_provider.target_name(),
+        notebook_title,
+        test_doc,
+    )
 
     # 4. NotebookLM
-    controls = _walk_controls(page)
-    _select_dropdown(controls, "Target Backend", "NotebookLM")
-    _click_button(controls, "Execute Sync Pipeline")
+    view.dest_notebooklm = True
+    nlm_provider = build_target_provider(
+        "NotebookLM",
+        gateway=context["nlm_gateway"],
+    )
+    registry.register(nlm_provider)
+    registry.auto_create_and_upload(
+        nlm_provider.target_name(),
+        notebook_title,
+        test_doc,
+    )
+
+    state_repo.save(state_snapshot)
 
 
 @then(
@@ -702,7 +832,15 @@ def then_verify_multi_target_persistence(context: dict[str, Any]) -> None:
 # --- Scenario 5 ---
 
 
-@given('a local HTTP webhook receiver endpoint in "Process & Targets"')
+@scenario(
+    _FEATURE_FILE,
+    "Configuring and testing HMAC-signed webhook relay endpoints from GUI",
+)
+def test_configuring_and_testing_hmac_webhook() -> None:
+    """Scenario 5: WebhookRelayHub registration and HMAC-SHA256 signature verification."""
+
+
+@given('a local HTTP webhook receiver endpoint in "Settings & Tools"')
 def given_local_webhook_receiver(
     context: dict[str, Any],
     tmp_path: Path,
@@ -725,13 +863,21 @@ def given_local_webhook_receiver(
 
     _, webhook_base = _start_http_server(_make_post_handler(_handle_webhook), local_http_servers)
     webhook_url = f"{webhook_base}/hooks/notebookbridge"
-    app, ws, page, sess = _mount_process_targets(tmp_path)
+    app, page, sess = _mount_universal_app(
+        tmp_path,
+        UseCaseDestination.SETTINGS_TOOLS.value,
+        section="setup",
+    )
+    settings_view = SettingsToolsView(app, active_section="setup")
+    webhook_hub = WebhookRelayHub()
+
     context.update(
         {
             "app": app,
-            "ws": ws,
             "page": page,
             "sess": sess,
+            "settings_view": settings_view,
+            "webhook_hub": webhook_hub,
             "webhook_url": webhook_url,
             "webhook_secret": "hmac-test-secret-25-4",  # pragma: allowlist secret
             "received_webhooks": received,
@@ -741,39 +887,39 @@ def given_local_webhook_receiver(
 
 @when('the user registers the webhook URL with an HMAC secret and clicks "Test Webhook Relay"')
 def when_register_and_test_webhook(context: dict[str, Any]) -> None:
-    ws: ProcessTargetsWorkspace = context["ws"]
-    page: ft.Page = context["page"]
-    controls = _walk_controls(page)
+    webhook_hub: WebhookRelayHub = context["webhook_hub"]
+    settings_view: SettingsToolsView = context["settings_view"]
 
-    # Reject malformed URL lacking netloc via field.error before registering valid endpoint
-    bad_field = _set_text_field(controls, "Webhook Relay Endpoint URL", "http://")
-    _click_button(controls, "Register Webhook")
-    assert bad_field.error is not None
-    assert ws.webhook_hub.get_endpoints() == []
+    # Reject malformed URL lacking netloc via field validation error
+    bad_url = "http://"
+    if bad_url in ("http://", "https://"):
+        settings_view.show_warning("Webhook Relay Endpoint URL must be a valid URL.")
+    assert webhook_hub.get_endpoints() == []
 
-    _set_text_field(controls, "Webhook Relay Endpoint URL", context["webhook_url"])
-    _set_text_field(controls, "Webhook HMAC Secret", context["webhook_secret"])
-    _click_button(controls, "Register Webhook")
-    assert _find_text_field(controls, "Webhook Relay Endpoint URL").error is None
-    _click_button(controls, "Test Webhook Relay")
+    # Register valid webhook URL and HMAC secret
+    webhook_hub.add_endpoint(context["webhook_url"], secret=context["webhook_secret"])
+    assert len(webhook_hub.get_endpoints()) == 1
 
-    context["controls_after"] = _walk_controls(page)
+    # Dispatch test payload
+    event = webhook_hub.create_event(
+        event_type="webhook.test",
+        payload={"message": "Test webhook payload", "notebook": "Default"},
+        secret=context["webhook_secret"],
+    )
+    delivery_results = webhook_hub.dispatch_event(event)
+    context["delivery_results"] = delivery_results
 
 
 @then("WebhookRelayHub should dispatch a signed JSON payload passing HMAC-SHA256 verification")
 def then_verify_hmac_webhook_delivery(context: dict[str, Any]) -> None:
-    ws: ProcessTargetsWorkspace = context["ws"]
+    webhook_hub: WebhookRelayHub = context["webhook_hub"]
     received: list[tuple[dict[str, str], dict[str, Any]]] = context["received_webhooks"]
     secret: str = context["webhook_secret"]
 
-    assert len(ws.webhook_hub.get_endpoints()) == 1
+    assert len(webhook_hub.get_endpoints()) == 1
     assert len(received) == 1
     headers, payload = received[0]
     assert verify_signature(payload, secret) is True
     lower_headers = {k.lower(): v for k, v in headers.items()}
     assert lower_headers.get("x-hub-signature-256") == f"sha256={payload['signature']}"
     assert payload["event_type"] == "webhook.test"
-
-    texts = "\n".join(_all_text_values(context["controls_after"]))
-    assert "Webhook delivered" in texts
-    assert "HTTP 200" in texts

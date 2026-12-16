@@ -5,10 +5,10 @@ Feature: 25.6 Unmocked Flet Control-Tree & Real-Backend BDD Test Matrix
     When tests traverse real Flet widgets to complete Setup, scan local documents, consolidate, and export to LocalRAG and Obsidian
     Then real ConsolidatedSource bundles and Obsidian Markdown notes should exist on disk with updated state.json
 
-  Scenario: Driving Flet control-tree widgets through media, pruning, compaction, and Audio Studio flows
-    Given an unmocked NotebookBridgeUniversalApp with local media, pruning, and mock studio gateway boundaries
-    When tests invoke real Flet widget callbacks for media STT fallback, pruning guardrail override, dry-run compaction, and Audio Studio
-    Then extracted transcripts, compacted bundle metrics, and verified citation lineage results should render in the control tree
+  Scenario: Driving Flet control-tree widgets through media, pruning, and compaction flows
+    Given an unmocked NotebookBridgeUniversalApp with local media, pruning, and mock gateway boundaries
+    When tests invoke real Flet widget callbacks for media STT fallback, pruning guardrail override, and dry-run compaction
+    Then extracted transcripts and compacted bundle metrics should render in the control tree
 
   Scenario: Driving Flet control-tree widgets through checkpoint recovery, state retry, and diagnostics export
     Given an unmocked NotebookBridgeUniversalApp with an interrupted session checkpoint and failed state entry

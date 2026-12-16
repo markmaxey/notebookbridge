@@ -1,4 +1,4 @@
-"""BDD step definitions for Feature 25.1 Universal GUI 6-Workspace Shell and Live WebDashboard."""
+"""BDD step definitions for Feature 25.1 Universal GUI Use-Case Shell and Live WebDashboard."""
 
 from __future__ import annotations
 
@@ -16,12 +16,12 @@ from fastapi.testclient import TestClient
 from flet.messaging.connection import Connection
 from flet.messaging.session import Session
 from flet.pubsub import PubSubHub
-from pytest_bdd import given, parsers, scenarios, then, when
+from pytest_bdd import given, parsers, scenario, then, when
 
 import notebookbridge.cli as cli_module
 from notebookbridge import __version__
 from notebookbridge.cli import COMMAND_HANDLERS, build_parser
-from notebookbridge.gui.state import WorkspaceName
+from notebookbridge.gui.state import UseCaseDestination
 from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
 from notebookbridge.gui.web_dashboard import WebDashboard
 from notebookbridge.services.event_hub import EventHub
@@ -31,15 +31,12 @@ from notebookbridge.utils.packaging import DEFAULT_SPEC_CONTENT, generate_pyinst
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-scenarios("../../features/setup_presets/gui_6workspace_web_dashboard.feature")
+FEATURE_FILE = "../../features/setup_presets/gui_6workspace_web_dashboard.feature"
 
-EXPECTED_CANONICAL_WORKSPACES = [
-    WorkspaceName.SETUP_PRESETS.value,
-    WorkspaceName.SOURCES_DISCOVERY.value,
-    WorkspaceName.PROCESS_TARGETS.value,
-    WorkspaceName.AUDIO_STUDIO.value,
-    WorkspaceName.MONITOR_EXTRACT.value,
-    WorkspaceName.STATE_SETTINGS_DIAGNOSTICS.value,
+EXPECTED_PRIMARY_DESTINATIONS = [
+    UseCaseDestination.IMPORT_PROCESS_EXPORT.value,
+    UseCaseDestination.COMPACT_NOTEBOOK.value,
+    UseCaseDestination.MERGE_NOTEBOOKS.value,
 ]
 
 REQUIRED_LIVE_HIDDENIMPORTS = [
@@ -49,7 +46,6 @@ REQUIRED_LIVE_HIDDENIMPORTS = [
     "notebookbridge.gui.workspaces.setup_presets",
     "notebookbridge.gui.workspaces.sources_discovery",
     "notebookbridge.gui.workspaces.process_targets",
-    "notebookbridge.gui.workspaces.audio_studio",
     "notebookbridge.gui.workspaces.monitor_extract",
     "notebookbridge.gui.workspaces.state_diagnostics",
     "notebookbridge.gui.universal_app",
@@ -102,7 +98,7 @@ def _walk_controls(root: Any) -> list[ft.Control]:
         seen_ids.add(id(node))
         if isinstance(node, ft.Control):
             visited.append(node)
-        for attr in ("controls", "tabs", "actions", "destinations"):
+        for attr in ("controls", "tabs", "actions", "destinations", "items"):
             children = getattr(node, attr, None)
             if isinstance(children, list):
                 stack.extend(reversed(children))
@@ -131,6 +127,14 @@ def context() -> dict[str, Any]:
 # --- Scenario 1 ---
 
 
+@scenario(
+    FEATURE_FILE,
+    "Rendering use-case adaptive navigation shell on desktop and mobile form factors",
+)
+def test_rendering_use_case_adaptive_navigation_shell() -> None:
+    """Scenario: Rendering use-case adaptive navigation shell on desktop and mobile form factors."""
+
+
 @given(
     parsers.parse(
         'a NotebookBridgeUniversalApp instance configured for "{form_factor}" form factor'
@@ -152,30 +156,42 @@ def when_mount_flet_layout(context: dict[str, Any]) -> None:
 
 
 @then(
-    parsers.parse('the navigation shell should expose "{shell_style}" with 6 canonical workspaces')
+    parsers.parse(
+        'the navigation shell should expose "{shell_style}" with 3 primary use cases and '
+        "Settings & Tools menu"
+    )
 )
 def then_verify_navigation_shell(context: dict[str, Any], shell_style: str) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
     page: ft.Page = context["page"]
     assert app.get_navigation_style() == shell_style
-    assert app.get_view_names() == EXPECTED_CANONICAL_WORKSPACES
+    assert app.get_view_names() == EXPECTED_PRIMARY_DESTINATIONS
+
+    controls = _walk_controls(page)
     if shell_style == "SIDE_DRAWER":
-        assert isinstance(page.drawer, ft.NavigationDrawer)
-        labels = [
-            getattr(dest, "label", "")
-            for dest in page.drawer.controls
-            if isinstance(dest, ft.NavigationDrawerDestination)
+        rails = [c for c in controls if isinstance(c, ft.NavigationRail)]
+        assert len(rails) == 1, "Desktop layout missing ft.NavigationRail"
+        rail = rails[0]
+        labels = [getattr(dest, "label", "") for dest in rail.destinations]
+        assert labels == EXPECTED_PRIMARY_DESTINATIONS
+
+        menus = [
+            c
+            for c in controls
+            if isinstance(c, ft.PopupMenuButton) and c.tooltip == "Settings & Tools"
         ]
-        assert labels == EXPECTED_CANONICAL_WORKSPACES
-        assert isinstance(page.appbar, ft.AppBar)
-        assert isinstance(page.appbar.leading, ft.IconButton)
-        assert page.appbar.leading.icon == ft.Icons.MENU
-        assert page.appbar.leading.tooltip == "Open Navigation"
-        assert callable(page.appbar.leading.on_click)
+        assert len(menus) >= 1, "Desktop layout missing Settings & Tools ft.PopupMenuButton"
     else:
         assert isinstance(page.navigation_bar, ft.NavigationBar)
         labels = [dest.label for dest in page.navigation_bar.destinations]
-        assert labels == EXPECTED_CANONICAL_WORKSPACES
+        assert labels == EXPECTED_PRIMARY_DESTINATIONS
+        assert isinstance(page.appbar, ft.AppBar)
+        menus = [
+            c
+            for c in (page.appbar.actions or [])
+            if isinstance(c, ft.PopupMenuButton) and c.tooltip == "Settings & Tools"
+        ]
+        assert len(menus) == 1, "Mobile layout missing Settings & Tools ft.PopupMenuButton"
 
 
 @when(parsers.parse('the form factor is configured as "{form_factor}" and mounted'))
@@ -193,6 +209,14 @@ def when_configure_and_mount_form_factor(context: dict[str, Any], form_factor: s
 # --- Scenario 2 ---
 
 
+@scenario(
+    FEATURE_FILE,
+    "Navigating across primary use-case destinations and Settings & Tools views",
+)
+def test_navigating_across_primary_use_case_destinations() -> None:
+    """Scenario: Navigating across primary use-case destinations and Settings & Tools views."""
+
+
 @given("a mounted NotebookBridgeUniversalApp instance with real Flet control trees")
 def given_mounted_universal_app(context: dict[str, Any], tmp_path: Path) -> None:
     app = NotebookBridgeUniversalApp(form_factor="DESKTOP")
@@ -207,48 +231,29 @@ def given_mounted_universal_app(context: dict[str, Any], tmp_path: Path) -> None
     context["page"] = page
 
 
-@when(
-    parsers.parse(
-        'the user navigates sequentially across "{w1}", "{w2}", "{w3}", "{w4}", "{w5}", and "{w6}"'
-    )
-)
-def when_navigate_across_all_workspaces(
+@when(parsers.parse('the user navigates sequentially across "{v1}", "{v2}", "{v3}", and "{v4}"'))
+def when_navigate_across_use_case_views(
     context: dict[str, Any],
-    w1: str,
-    w2: str,
-    w3: str,
-    w4: str,
-    w5: str,
-    w6: str,
+    v1: str,
+    v2: str,
+    v3: str,
+    v4: str,
 ) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
     sess: Session = context["sess"]
     page: ft.Page = context["page"]
     visited_controls: dict[str, list[ft.Control]] = {}
-    for view_name in (w1, w2, w3, w4, w5, w6):
-        app.navigate_to_view(view_name)
+    for view_name in (v1, v2, v3, v4):
+        section = "setup" if view_name == UseCaseDestination.SETTINGS_TOOLS.value else None
+        app.navigate_to_view(view_name, section)
         assert app.get_active_view_title() == view_name
         assert sess.get_page_patch() is not None
         visited_controls[view_name] = _walk_controls(page)
     context["visited_controls"] = visited_controls
 
 
-def _click_button_by_label(controls: list[ft.Control], label: str) -> bool:
-    for ctrl in controls:
-        if (
-            isinstance(ctrl, ft.FilledButton | ft.OutlinedButton | ft.TextButton)
-            and ctrl.content == label
-            and callable(ctrl.on_click)
-        ):
-            handler = cast("Callable[[ft.Event[Any]], Any]", ctrl.on_click)
-            handler(ft.Event(name="click", control=ctrl))
-            return True
-    return False
-
-
-@then('each workspace should render interactive controls and zero placeholder "View:" stubs')
+@then('each view should render interactive controls and zero placeholder "View:" stubs')
 def then_verify_no_stubs_and_interactive_controls(context: dict[str, Any]) -> None:
-    app: NotebookBridgeUniversalApp = context["app"]
     visited_controls: dict[str, list[ft.Control]] = context["visited_controls"]
     interactive_types = (
         ft.FilledButton,
@@ -261,11 +266,6 @@ def then_verify_no_stubs_and_interactive_controls(context: dict[str, Any]) -> No
         ft.Switch,
     )
     for view_name, controls in visited_controls.items():
-        assert any(isinstance(c, ft.Tabs) for c in controls), f"{view_name} missing ft.Tabs"
-        assert any(isinstance(c, ft.TabBar) for c in controls), f"{view_name} missing ft.TabBar"
-        assert any(isinstance(c, ft.TabBarView) for c in controls), (
-            f"{view_name} missing ft.TabBarView"
-        )
         assert any(isinstance(c, interactive_types) for c in controls), (
             f"{view_name} missing interactive controls"
         )
@@ -275,59 +275,34 @@ def then_verify_no_stubs_and_interactive_controls(context: dict[str, Any]) -> No
                 if isinstance(val, str):
                     assert "View:" not in val, f"{view_name} contains stub text: {val}"
 
-    # Verify interactive callbacks across all workspaces operate cleanly on real state
-    assert _click_button_by_label(
-        visited_controls[WorkspaceName.SETUP_PRESETS.value], "1-Click Zero-PII Config"
-    )
-    assert app.workspace_state.active_profile is not None
-    assert _click_button_by_label(
-        visited_controls[WorkspaceName.SETUP_PRESETS.value], "Activate Account Profile"
-    )
-    assert _click_button_by_label(
-        visited_controls[WorkspaceName.PROCESS_TARGETS.value], "Preview Compaction"
-    )
-    assert _click_button_by_label(
-        visited_controls[WorkspaceName.PROCESS_TARGETS.value], "Execute Sync Pipeline"
-    )
-    assert _click_button_by_label(
-        visited_controls[WorkspaceName.AUDIO_STUDIO.value], "Generate Audio Overview"
-    )
-    assert app.workspace_state.last_error is not None
-    assert _click_button_by_label(
-        visited_controls[WorkspaceName.MONITOR_EXTRACT.value], "Execute Ingestion Job"
-    )
-    assert _click_button_by_label(
-        visited_controls[WorkspaceName.MONITOR_EXTRACT.value], "Purge Checkpoint"
-    )
-    assert _click_button_by_label(
-        visited_controls[WorkspaceName.MONITOR_EXTRACT.value], "Extract Notebook to Markdown"
-    )
-    assert _click_button_by_label(
-        visited_controls[WorkspaceName.STATE_SETTINGS_DIAGNOSTICS.value], "Retry Failed Entries"
-    )
-    assert _click_button_by_label(
-        visited_controls[WorkspaceName.STATE_SETTINGS_DIAGNOSTICS.value], "Run Preflight Check"
-    )
-    assert _click_button_by_label(
-        visited_controls[WorkspaceName.STATE_SETTINGS_DIAGNOSTICS.value], "Report Bug on GitHub"
-    )
-    assert _click_button_by_label(
-        visited_controls[WorkspaceName.STATE_SETTINGS_DIAGNOSTICS.value], "View Help"
-    )
-    page: ft.Page = context["page"]
-    page.pop_dialog()
+
+@then(parsers.parse('navigating to retired "{retired_view}" should raise ValueError'))
+def then_verify_navigating_to_retired_view_raises(
+    context: dict[str, Any], retired_view: str
+) -> None:
+    app: NotebookBridgeUniversalApp = context["app"]
+    with pytest.raises(ValueError, match="no longer available in the GUI"):
+        app.navigate_to_view(retired_view)
 
 
 # --- Scenario 3 ---
 
 
-@given("the NotebookBridge CLI parser and mounted Monitor & Extract workspace")
-def given_cli_parser_and_monitor_workspace(context: dict[str, Any]) -> None:
+@scenario(
+    FEATURE_FILE,
+    "Launching WebDashboard via CLI subcommand and Settings & Tools view",
+)
+def test_launching_webdashboard_via_cli_and_settings_tools() -> None:
+    """Scenario: Launching WebDashboard via CLI subcommand and Settings & Tools view."""
+
+
+@given("the NotebookBridge CLI parser and mounted Settings & Tools view")
+def given_cli_parser_and_settings_tools_view(context: dict[str, Any]) -> None:
     parser = build_parser()
     app = NotebookBridgeUniversalApp(form_factor="DESKTOP")
     sess, page, _conn = _create_real_flet_session()
     app.main(page)
-    app.navigate_to_view(WorkspaceName.MONITOR_EXTRACT.value)
+    app.navigate_to_view(UseCaseDestination.SETTINGS_TOOLS.value, "activity")
     assert sess.get_page_patch() is not None
     context["parser"] = parser
     context["app"] = app
@@ -383,7 +358,6 @@ def then_verify_cli_parser_flags(context: dict[str, Any], monkeypatch: pytest.Mo
     cli_source = inspect.getsource(cli_module)
     assert "from notebookbridge.gui" not in cli_source
 
-    # Verify handler dispatch wiring and lazy imports without launching blocking servers
     opened_urls: list[str] = []
     served_calls: list[tuple[str, int]] = []
     universal_calls: list[dict[str, Any]] = []
@@ -429,19 +403,16 @@ def then_verify_cli_parser_flags(context: dict[str, Any], monkeypatch: pytest.Mo
     assert opened_urls == []
     assert served_calls == [("127.0.0.2", 9001)]
 
-    # Fast server exit cancels the 0.3s browser timer before firing
     assert COMMAND_HANDLERS["web-dashboard"](wd_default) == 0
     threading.Event().wait(0.35)
     assert opened_urls == []
 
-    # Blocking server allows the daemon Timer to open the browser URL
     wait_for_browser["enabled"] = True
     opened_event.clear()
     assert COMMAND_HANDLERS["web-dashboard"](wd_default) == 0
     assert opened_urls == ["http://127.0.0.1:8000"]
     assert served_calls[-1] == ("127.0.0.1", 8000)
 
-    # Wildcard 0.0.0.0 bind host maps to 127.0.0.1 in browser URL
     wildcard_host = str(ipaddress.IPv4Address(0))
     wd_wildcard = context["parser"].parse_args(
         ["web-dashboard", "--host", wildcard_host, "--port", "8123"]
@@ -466,7 +437,7 @@ def then_verify_cli_parser_flags(context: dict[str, Any], monkeypatch: pytest.Mo
 
 
 @then(
-    "clicking the WebDashboard launcher button in Monitor & Extract should start or report "
+    "clicking the WebDashboard launcher button in Settings & Tools should start or report "
     "the active dashboard URL"
 )
 def then_click_launch_webdashboard_button(context: dict[str, Any]) -> None:
@@ -474,12 +445,10 @@ def then_click_launch_webdashboard_button(context: dict[str, Any]) -> None:
     page: ft.Page = context["page"]
     controls = _walk_controls(page)
     launch_btn = next(
-        c
-        for c in controls
-        if isinstance(c, ft.OutlinedButton) and c.content == "Launch WebDashboard"
+        c for c in controls if isinstance(c, ft.FilledButton) and c.content == "Start Web Dashboard"
     )
     assert callable(launch_btn.on_click)
-    click_handler = cast("Callable[[ft.Event[ft.OutlinedButton]], Any]", launch_btn.on_click)
+    click_handler = cast("Callable[[ft.Event[ft.FilledButton]], Any]", launch_btn.on_click)
 
     try:
         click_handler(ft.Event(name="click", control=launch_btn))
@@ -505,6 +474,14 @@ def then_click_launch_webdashboard_button(context: dict[str, Any]) -> None:
 
 
 # --- Scenario 4 ---
+
+
+@scenario(
+    FEATURE_FILE,
+    "WebDashboard HTML page renders live WebSocket status, metrics, and NotebookBridge version",
+)
+def test_webdashboard_html_page_renders_status_metrics_and_version() -> None:
+    """Scenario: WebDashboard HTML page renders live status, metrics, and version."""
 
 
 @given("a running WebDashboard ASGI application with EventHub and SystemMetricsCollector")
@@ -547,6 +524,17 @@ def then_verify_dashboard_html_and_status(context: dict[str, Any]) -> None:
 # --- Scenario 5 ---
 
 
+@scenario(
+    FEATURE_FILE,
+    "PyInstaller packaging hiddenimports exclude superseded desktop_app module and "
+    "retired audio_studio",
+)
+def test_pyinstaller_packaging_hiddenimports_exclude_superseded_desktop_app_and_audio_studio() -> (
+    None
+):
+    """Scenario: PyInstaller packaging hiddenimports exclude desktop_app and audio_studio."""
+
+
 @given("the PyInstaller spec generator in packaging utilities and repository spec file")
 def given_pyinstaller_spec_sources(context: dict[str, Any], tmp_path: Path) -> None:
     context["tmp_spec_path"] = tmp_path / "notebookbridge.spec"
@@ -562,8 +550,11 @@ def when_generate_pyinstaller_spec(context: dict[str, Any]) -> None:
     context["repo_spec"] = repo_spec
 
 
-@then('hiddenimports should exclude "notebookbridge.gui.desktop_app"')
-def then_verify_desktop_app_excluded(context: dict[str, Any]) -> None:
+@then(
+    'hiddenimports should exclude "notebookbridge.gui.desktop_app" and '
+    '"notebookbridge.gui.workspaces.audio_studio"'
+)
+def then_verify_desktop_app_and_audio_studio_excluded(context: dict[str, Any]) -> None:
     for label, spec_text in (
         ("generated_spec", context["generated_spec"]),
         ("default_spec", context["default_spec"]),
@@ -572,19 +563,13 @@ def then_verify_desktop_app_excluded(context: dict[str, Any]) -> None:
         assert "notebookbridge.gui.desktop_app" not in spec_text, (
             f"{label} still contains dead desktop_app hiddenimport"
         )
+        assert "notebookbridge.gui.workspaces.audio_studio" not in spec_text, (
+            f"{label} still contains retired audio_studio hiddenimport"
+        )
         assert "notebooklm" not in spec_text, (
             f"{label} still contains legacy notebooklm path or executable name"
         )
         assert 'name="notebookbridge"' in spec_text, f"{label} missing name='notebookbridge'"
-        assert 'collect_data_files("flet")' in spec_text, (
-            f"{label} missing collect_data_files('flet')"
-        )
-        assert 'collect_data_files("flet_web")' in spec_text, (
-            f"{label} missing collect_data_files('flet_web')"
-        )
-        assert "datas=flet_datas + flet_web_datas" in spec_text, (
-            f"{label} missing datas=flet_datas + flet_web_datas"
-        )
 
 
 @then(

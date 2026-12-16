@@ -12,7 +12,7 @@ import pytest
 from flet.messaging.connection import Connection
 from flet.messaging.session import Session
 from flet.pubsub import PubSubHub
-from pytest_bdd import given, scenario, scenarios, then, when
+from pytest_bdd import given, scenario, then, when
 
 from notebookbridge.adapters.atomic_json_state import AtomicJsonStateRepository
 from notebookbridge.adapters.target_provider import (
@@ -44,11 +44,12 @@ from notebookbridge.gui.state import (
     FriendlyErrorReport,
     FriendlyErrorTranslator,
     GuiWorkspaceState,
+    NotebookWorkspaceSession,
+    UseCaseDestination,
     WorkspaceName,
 )
 from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
 from notebookbridge.gui.workspaces import (
-    AudioStudioWorkspace,
     MonitorExtractWorkspace,
     ProcessTargetsWorkspace,
     SetupPresetsWorkspace,
@@ -199,7 +200,7 @@ class _HostAppStub:
 
 class _DummyGateway:
     def authenticate(self) -> None:
-        pass
+        """Authenticate stub."""
 
     def select_notebook(self, name: str) -> str:
         return f"nb-{name}"
@@ -210,6 +211,13 @@ class _DummyGateway:
     def delete_source(self, notebook_id: str, remote_source_id: str) -> bool:
         return bool(notebook_id and remote_source_id)
 
+    def list_notebooks(self) -> list[dict[str, str]]:
+        return []
+
+    def list_sources(self, notebook_id: str) -> list[dict[str, str]]:
+        _ = notebook_id
+        return []
+
 
 @pytest.fixture
 def context() -> dict[str, Any]:
@@ -219,28 +227,58 @@ def context() -> dict[str, Any]:
 # --- Scenario 1 ---
 
 
-@given("the GUI state module constants WorkspaceName and VIEW_ALIASES")
+@scenario(
+    FEATURE_FILE,
+    "WorkspaceName taxonomy, UseCaseDestination, and VIEW_ALIASES resolve destinations and "
+    "legacy aliases",
+)
+def test_workspace_taxonomy_use_case_and_view_aliases() -> None:
+    """Scenario: Workspace taxonomy, UseCaseDestination, and VIEW_ALIASES."""
+
+
+@given("the GUI state module constants WorkspaceName, UseCaseDestination, and VIEW_ALIASES")
 def given_state_constants(context: dict[str, Any]) -> None:
     context["workspace_names"] = WorkspaceName
+    context["use_case_destinations"] = UseCaseDestination
     context["view_aliases"] = VIEW_ALIASES
 
 
-@when("inspecting all 6 WorkspaceName values and legacy Capability 24 view aliases")
-def when_inspect_constants(context: dict[str, Any]) -> None:
-    context["enum_values"] = [w.value for w in context["workspace_names"]]
+@when("inspecting UseCaseDestination, WorkspaceName, and NotebookWorkspaceSession")
+def when_inspect_constants(context: dict[str, Any], tmp_path: Path) -> None:
+    context["ws_values"] = [w.value for w in context["workspace_names"]]
+    context["dest_values"] = [d.value for d in context["use_case_destinations"]]
+    state = GuiWorkspaceState(
+        state_dir=tmp_path / "session_state", downloads_dir=tmp_path / "session_dl"
+    )
+    context["session_state"] = state
 
 
-@then("WorkspaceName should expose all 6 canonical ADR 0014 workspace titles")
-def then_check_workspace_names(context: dict[str, Any]) -> None:
+@then("UseCaseDestination should expose all 4 use-case destinations")
+def then_check_use_case_destinations(context: dict[str, Any]) -> None:
     expected = [
-        "Setup & Presets",
-        "Sources & Discovery",
-        "Process & Targets",
-        "Audio Studio",
-        "Monitor & Extract",
-        "State, Settings & Diagnostics",
+        "Import, Process & Export",
+        "Compact a Notebook",
+        "Merge Notebooks",
+        "Settings & Tools",
     ]
-    assert context["enum_values"] == expected
+    assert context["dest_values"] == expected
+
+
+@then("NotebookWorkspaceSession should isolate per-notebook workspace state")
+def then_check_notebook_session_isolation(context: dict[str, Any]) -> None:
+    state: GuiWorkspaceState = context["session_state"]
+    sess1 = state.active_session
+    assert isinstance(sess1, NotebookWorkspaceSession)
+    assert sess1.notebook_slug == "notebookbridge_sync"
+    sess1.candidate_sources.append({"id": "s1", "title": "Source 1", "selected": True})
+
+    sess2 = state.switch_notebook("Research Project")
+    assert isinstance(sess2, NotebookWorkspaceSession)
+    assert sess2.notebook_slug == "research_project"
+    assert len(sess2.candidate_sources) == 0
+
+    state.switch_notebook("NotebookBridge Sync")
+    assert len(state.active_session.candidate_sources) == 1
 
 
 @then(
@@ -258,6 +296,14 @@ def then_check_view_aliases(context: dict[str, Any]) -> None:
 
 
 # --- Scenario 2 ---
+
+
+@scenario(
+    FEATURE_FILE,
+    "GuiWorkspaceState synchronizes state_dir from state.json and deduplicates merged candidates",
+)
+def test_gui_workspace_state_sync_and_deduplicate() -> None:
+    """Scenario: GuiWorkspaceState synchronizes state_dir and deduplicates candidates."""
 
 
 @given("a GuiWorkspaceState initialized in a temporary workspace directory")
@@ -351,6 +397,14 @@ def then_check_dedup_candidates(context: dict[str, Any]) -> None:
 # --- Scenario 3 ---
 
 
+@scenario(
+    FEATURE_FILE,
+    "FriendlyErrorTranslator scrubs PII and translates domain and generic exceptions",
+)
+def test_friendly_error_translator_scrubs_pii_and_translates() -> None:
+    """Scenario: FriendlyErrorTranslator scrubs PII and translates domain exceptions."""
+
+
 @given("exceptions containing sensitive email, bearer token, home path, and secret strings")
 def given_pii_exceptions(context: dict[str, Any]) -> None:
     pii_detail = (
@@ -417,6 +471,15 @@ def then_check_pii_scrubbed(context: dict[str, Any]) -> None:
 
 
 # --- Scenario 4 ---
+
+
+@scenario(
+    FEATURE_FILE,
+    "ObsidianTargetProvider, build_target_provider, and Unconfigured Audio Gateways enforce "
+    "target contracts",
+)
+def test_target_providers_and_unconfigured_audio_gateways() -> None:
+    """Scenario: Target providers and unconfigured audio gateways."""
 
 
 @given("a temporary Obsidian vault directory and target provider factory")
@@ -488,6 +551,15 @@ def then_check_unconfigured_audio(tmp_path: Path) -> None:
 
 
 # --- Scenario 5 ---
+
+
+@scenario(
+    FEATURE_FILE,
+    "PipelineCoordinator executes background tasks, real ingestion pipeline, and in-process "
+    "WebDashboard lifecycle",
+)
+def test_pipeline_coordinator_lifecycle() -> None:
+    """Scenario: PipelineCoordinator background tasks, ingestion, and dashboard lifecycle."""
 
 
 @given("a PipelineCoordinator with HardenedEventHub and GuiWorkspaceState configured for Obsidian")
@@ -649,6 +721,15 @@ def then_check_dashboard_health_and_shutdown(context: dict[str, Any]) -> None:
 # --- Scenario 6 ---
 
 
+@scenario(
+    FEATURE_FILE,
+    "Active workspace and use-case view builders mount on a real Flet Session without "
+    "placeholder stubs",
+)
+def test_active_workspace_and_view_builders_mount() -> None:
+    """Scenario: Active workspace and view builders mount without placeholder stubs."""
+
+
 @given(
     "a lightweight app host backed by GuiWorkspaceState and PipelineCoordinator "
     "mounted on a real Flet Session"
@@ -664,7 +745,7 @@ def given_host_and_session(context: dict[str, Any], tmp_path: Path) -> None:
     context["page"] = page
 
 
-@when("building and mounting all 6 workspace builders onto the Flet Page")
+@when("building and mounting active workspace and use-case builders onto the Flet Page")
 def when_build_and_mount_workspaces(context: dict[str, Any]) -> None:
     app = context["app"]
     sess: Session = context["sess"]
@@ -674,7 +755,6 @@ def when_build_and_mount_workspaces(context: dict[str, Any]) -> None:
         "setup_presets": SetupPresetsWorkspace(app),
         "sources_discovery": SourcesDiscoveryWorkspace(app),
         "process_targets": ProcessTargetsWorkspace(app),
-        "audio_studio": AudioStudioWorkspace(app),
         "monitor_extract": MonitorExtractWorkspace(app),
         "state_diagnostics": StateDiagnosticsWorkspace(app),
     }
@@ -691,8 +771,8 @@ def when_build_and_mount_workspaces(context: dict[str, Any]) -> None:
 
 
 @then(
-    "every workspace control tree should mount cleanly via get_page_patch "
-    'with Flet 1.1.4 Tabs and zero "View:" stubs'
+    "every mounted control tree should mount cleanly via get_page_patch "
+    'with interactive controls and zero "View:" stubs'
 )
 def then_verify_mounted_trees(context: dict[str, Any]) -> None:
     assert context["patch"] is not None
@@ -747,6 +827,14 @@ def then_verify_monitor_extract_controls(context: dict[str, Any]) -> None:
 
 
 # --- Scenario 7 ---
+
+
+@scenario(
+    FEATURE_FILE,
+    "MonitorExtractWorkspace preserves live endpoint and runtime mode across sequential callbacks",
+)
+def test_monitor_extract_preserves_endpoint_and_runtime_mode() -> None:
+    """Scenario: MonitorExtractWorkspace preserves endpoint and mode."""
 
 
 def _find_monitor_controls(tree: ft.Control) -> tuple[ft.Dropdown, ft.TextField]:
@@ -819,7 +907,8 @@ def then_verify_mode_and_endpoint_second_order(context: dict[str, Any]) -> None:
 
 @scenario(
     FEATURE_FILE,
-    "SourcesDiscoveryWorkspace async scan updates UI thread and falls back cleanly on minimal host",
+    "SourcesDiscoveryWorkspace and ImportExportView async scan updates UI thread and "
+    "falls back cleanly on minimal host",
 )
 def test_sources_discovery_async_scan_and_missing_loader_fallback() -> None:
     """Scenario: SourcesDiscoveryWorkspace minimal host fallback and live loop UI thread scan."""
@@ -827,7 +916,8 @@ def test_sources_discovery_async_scan_and_missing_loader_fallback() -> None:
 
 @scenario(
     FEATURE_FILE,
-    "MonitorExtractWorkspace executes fallback coordinator ingestion and live async loop ingestion",
+    "MonitorExtractWorkspace and UniversalApp execute fallback coordinator ingestion and "
+    "live async loop ingestion",
 )
 def test_monitor_extract_async_and_fallback_ingestion() -> None:
     """Scenario: MonitorExtractWorkspace fallback host and async loop ingestion."""
@@ -871,7 +961,7 @@ def given_scan_hosts(tmp_path: Path) -> dict[str, Any]:
     }
 
 
-@when('clicking "Scan Local Path" on both hosts')
+@when('clicking "Scan Local Path" and running async candidate scan on both hosts')
 def when_clicking_scan_local_path_on_both(scan_hosts_ctx: dict[str, Any]) -> None:
     tree_min = scan_hosts_ctx["tree_min"]
     scan_btn_min = next(
@@ -904,7 +994,7 @@ def when_clicking_scan_local_path_on_both(scan_hosts_ctx: dict[str, Any]) -> Non
     assert ready.wait(timeout=2.0)
     try:
         app.main(page)
-        app.navigate_to_view(WorkspaceName.SOURCES_DISCOVERY.value)
+        app.navigate_to_view(UseCaseDestination.IMPORT_PROCESS_EXPORT.value, force=True)
         ui_thread_ids: list[int] = []
         done = threading.Event()
         update_ui_attr = "_update_ui"
@@ -918,11 +1008,19 @@ def when_clicking_scan_local_path_on_both(scan_hosts_ctx: dict[str, Any]) -> Non
             ):
                 done.set()
 
+        scan_dir: Path = scan_hosts_ctx["scan_dir"]
+        path_field = next(
+            c
+            for c in _walk_controls(page)
+            if isinstance(c, ft.TextField) and c.label == "Directory or File Path to Ingest"
+        )
+        path_field.value = str(scan_dir)
+
         with patch.object(app, "_update_ui", side_effect=_track_update_ui):
             scan_btn = next(
                 c
                 for c in _walk_controls(page)
-                if isinstance(c, ft.FilledButton) and c.content == "Scan Local Path"
+                if isinstance(c, ft.FilledButton) and c.content == "Scan Path"
             )
             assert callable(scan_btn.on_click)
             cast("Callable[[ft.Event[ft.FilledButton]], Any]", scan_btn.on_click)(
@@ -1022,7 +1120,7 @@ def given_ingest_hosts(tmp_path: Path) -> dict[str, Any]:
     }
 
 
-@when('clicking "Execute Ingestion Job" on both hosts')
+@when('clicking "Execute Ingestion Job" and running async ingestion on both hosts')
 def when_clicking_execute_ingestion_on_both(ingest_hosts_ctx: dict[str, Any]) -> None:
     tree_fb = ingest_hosts_ctx["tree_fb"]
     exec_btn_fb = next(
@@ -1060,7 +1158,6 @@ def when_clicking_execute_ingestion_on_both(ingest_hosts_ctx: dict[str, Any]) ->
     assert ready.wait(timeout=2.0)
     try:
         app.main(page)
-        app.navigate_to_view(WorkspaceName.MONITOR_EXTRACT.value)
         done = threading.Event()
         update_ui_attr = "_update_ui"
         orig_update_ui = getattr(app, update_ui_attr)
@@ -1074,22 +1171,11 @@ def when_clicking_execute_ingestion_on_both(ingest_hosts_ctx: dict[str, Any]) ->
                 done.set()
 
         with patch.object(app, "_update_ui", side_effect=_watch_complete):
-            exec_btn = next(
-                c
-                for c in _walk_controls(page)
-                if isinstance(c, ft.FilledButton) and c.content == "Execute Ingestion Job"
-            )
-            assert callable(exec_btn.on_click)
-            cast("Callable[[ft.Event[ft.FilledButton]], Any]", exec_btn.on_click)(
-                ft.Event(name="click", control=exec_btn)
-            )
+            app.execute_ingestion_job_async()
             ingest_hosts_ctx["stage_not_idle"] = app.get_stage_status_label() != "Idle"
             assert done.wait(timeout=3.0)
-        ingest_hosts_ctx["final_texts"] = [
-            c.value
-            for c in _walk_controls(page)
-            if isinstance(c, ft.Text) and isinstance(c.value, str)
-        ]
+        ingest_hosts_ctx["app_progress"] = app.get_job_progress()
+        ingest_hosts_ctx["app_stage"] = app.get_stage_status_label()
     finally:
         loop_holder[0].call_soon_threadsafe(loop_holder[0].stop)
         thread.join(timeout=2.0)
@@ -1099,15 +1185,11 @@ def when_clicking_execute_ingestion_on_both(ingest_hosts_ctx: dict[str, Any]) ->
 def then_verify_ingest_hosts(ingest_hosts_ctx: dict[str, Any]) -> None:
     ws_state: GuiWorkspaceState = ingest_hosts_ctx["ws_state"]
     fb_texts = ingest_hosts_ctx["fb_texts"]
-    final_texts = ingest_hosts_ctx["final_texts"]
 
     assert "Progress: 100%" in fb_texts
     assert "Stage Status: Ingestion complete" in fb_texts
     assert (ws_state.state_dir / "state.json").exists()
 
     assert ingest_hosts_ctx["stage_not_idle"] is True
-    assert "Progress: 100%" in final_texts
-    assert "Stage Status: Ingestion complete" in final_texts
-
-
-scenarios(FEATURE_FILE)
+    assert ingest_hosts_ctx["app_progress"] == 100
+    assert ingest_hosts_ctx["app_stage"] == "Ingestion complete"

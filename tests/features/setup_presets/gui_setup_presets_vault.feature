@@ -4,7 +4,7 @@ Feature: 25.2 Setup, Bookmarks, Presets, Encrypted Vault & Multi-Account GUI Wor
     Given a mounted NotebookBridgeUniversalApp on the "Setup & Presets" workspace
     When the user enters profile name "Researcher", email "researcher@example.com", custom state_dir, and custom downloads_dir
     And advances through all wizard steps to completion
-    Then SetupWizardController should produce a valid WizardConfiguration with matching state_dir and downloads_dir
+    Then SetupWizardController and AppConfigStore should produce valid configurations with matching paths
     And GuiWorkspaceState should synchronize state_dir and downloads_dir across all workspaces
 
   Scenario: Generating 1-click zero-PII configuration profile from Setup workspace
@@ -15,7 +15,7 @@ Feature: 25.2 Setup, Bookmarks, Presets, Encrypted Vault & Multi-Account GUI Wor
   Scenario: Importing Netscape HTML and Chrome JSON bookmarks into queued sources
     Given a mounted NotebookBridgeUniversalApp on the "Setup & Presets" workspace
     When the user imports a Netscape HTML bookmark file and a Chrome JSON bookmark file
-    Then BookmarkImporter should queue all extracted HTTP/HTTPS bookmark URLs into candidate sources without duplicates
+    Then BookmarkImporter and ImportExportView should queue extracted bookmark URLs without duplicates
 
   Scenario: Selecting preset pipeline templates and generating share links
     Given a mounted NotebookBridgeUniversalApp on the "Setup & Presets" workspace
