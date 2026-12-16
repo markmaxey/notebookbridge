@@ -543,16 +543,25 @@ class SourceLibraryService:
         active_ledger: SyncMappingLedger,
         workspace_dir: Path | str,
     ) -> list[Path]:
-        """Delete tombstoned blobs and sidecars only when active bundle refcount reaches 0."""
+        """Delete tombstoned blobs and sidecars only when active bundle refcount reaches 0
+
+        and the blob is not referenced by any remaining active .md file in the workspace.
+        """
         ws_path = Path(workspace_dir).resolve()
         blobs_dir = ws_path / ".library" / "blobs"
         deleted_paths: list[Path] = []
         if not blobs_dir.is_dir():
             return deleted_paths
 
+        active_entries = self.index_workspace(ws_path)
+        active_hashes = {e.content_hash for e in active_entries}
+
         target_hashes = _collect_vacuum_target_hashes(blobs_dir, source_ids, active_ledger)
 
         for sha256 in sorted(target_hashes):
+            if sha256 in active_hashes:
+                continue
+
             blob_path = blobs_dir / sha256
             meta_path = blobs_dir / f"{sha256}.meta.json"
             refcount = sum(

@@ -278,6 +278,7 @@ def given_filtered_subset_linked_to_notebooks(context: dict[str, Any]) -> None:
     # Add active BundleManifest referencing doc_cpp_guide's body hash
     entries = service.index_workspace(ws)
     cpp_entry = next(e for e in entries if e.source_id == "doc_cpp_guide")
+    py_entry = next(e for e in entries if e.source_id == "doc_py_arch")
     b_key = make_bundle_key("notebooklm", "cpp-deep-dive", "b1")
     ledger.bundles[b_key] = BundleManifest(
         bundle_id="b1",
@@ -302,26 +303,54 @@ def given_filtered_subset_linked_to_notebooks(context: dict[str, Any]) -> None:
     assert cpp_record.refcount == 1
     assert cpp_record.tombstoned is False
 
+    # Verify unexported active source (doc_py_arch) has refcount == 0 and tombstoned is False
+    py_record = next(r for r in ref_records if r.sha256 == py_entry.content_hash)
+    assert isinstance(py_record, BlobRefcountRecord)
+    assert py_record.refcount == 0
+    assert py_record.tombstoned is False
+    assert py_record.blob_path.exists()
+    assert py_record.meta_path.exists()
+
     # Test tombstone_and_vacuum behavior:
     # 1. Simulate deleting doc_cpp_guide .md from disk while bundle still references it
     cpp_entry.path.unlink()
-    # Now blob is tombstoned
+    # Now cpp_guide blob is tombstoned, but active doc_py_arch blob is NOT tombstoned
     ref_records_after = service.inspect_blob_refcounts(ws, ledger)
     cpp_record_after = next(r for r in ref_records_after if r.sha256 == cpp_entry.content_hash)
+    py_record_after = next(r for r in ref_records_after if r.sha256 == py_entry.content_hash)
     assert cpp_record_after.tombstoned is True
-    # Vacuum attempt must NOT delete blob while refcount == 1
-    deleted_paths = service.tombstone_and_vacuum(["doc_cpp_guide"], ledger, ws)
+    assert py_record_after.tombstoned is False
+    assert py_record_after.refcount == 0
+
+    # Vacuum attempt must NOT delete blob while refcount == 1, and must NOT delete active source_B
+    deleted_paths = service.tombstone_and_vacuum([], ledger, ws)
     assert len(deleted_paths) == 0
     assert cpp_record_after.blob_path.exists()
     assert cpp_record_after.meta_path.exists()
+    assert py_record_after.blob_path.exists()
+    assert py_record_after.meta_path.exists()
 
-    # 2. When bundle is removed from ledger (refcount reaches 0), vacuum deletes blob + meta
+    # 2. When bundle is removed from ledger (refcount reaches 0), vacuum deletes
+    # tombstoned blob + meta, but preserves active source_B (doc_py_arch) whose refcount is also 0
     ledger.bundles.pop(b_key)
     ledger_service.save_ledger(ledger)
-    deleted_paths_after = service.tombstone_and_vacuum(["doc_cpp_guide"], ledger, ws)
+    deleted_paths_after = service.tombstone_and_vacuum([], ledger, ws)
     assert len(deleted_paths_after) == 2
+    assert set(deleted_paths_after) == {cpp_record_after.blob_path, cpp_record_after.meta_path}
     assert not cpp_record_after.blob_path.exists()
     assert not cpp_record_after.meta_path.exists()
+
+    # Active source_B (doc_py_arch) with refcount == 0 keeps both blob and .meta.json intact
+    assert py_record_after.blob_path.exists()
+    assert py_record_after.meta_path.exists()
+    assert py_record_after.blob_path not in deleted_paths_after
+    assert py_record_after.meta_path not in deleted_paths_after
+
+    # Also verify targeted vacuum with explicit source_id preserves active source_B
+    deleted_targeted = service.tombstone_and_vacuum(["doc_py_arch"], ledger, ws)
+    assert len(deleted_targeted) == 0
+    assert py_record_after.blob_path.exists()
+    assert py_record_after.meta_path.exists()
 
     # Re-write doc_cpp_guide for remaining sorting step
     doc1 = SourceDocument(
