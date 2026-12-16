@@ -18,3 +18,4 @@ First-run setup wizard, HelpLinker, storage configuration, bookmarks, presets, v
 | [test_gui_wizard.py](test_gui_wizard.py) | [gui_wizard.feature](../../features/setup_presets/gui_wizard.feature) |
 | [test_presets_virality.py](test_presets_virality.py) | [presets_virality.feature](../../features/setup_presets/presets_virality.feature) |
 | [test_universal_cross_platform_gui.py](test_universal_cross_platform_gui.py) | [universal_cross_platform_gui.feature](../../features/setup_presets/universal_cross_platform_gui.feature) |
+| [test_zero_blocker_jit_defaults.py](test_zero_blocker_jit_defaults.py) | [zero_blocker_jit_defaults.feature](../../features/setup_presets/zero_blocker_jit_defaults.feature) |

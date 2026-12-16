@@ -2,7 +2,7 @@
 
 import json
 import os
-import time
+import threading
 from contextlib import suppress
 from pathlib import Path
 from uuid import uuid4
@@ -16,7 +16,7 @@ from notebookbridge.domain.state import (
 )
 
 
-def _replace_with_retry(
+def atomic_replace_with_retry(
     temp_path: Path,
     target_path: Path,
     backoff_delays: tuple[float, ...] = (0.02, 0.04, 0.08, 0.16, 0.20),
@@ -26,10 +26,13 @@ def _replace_with_retry(
         try:
             temp_path.replace(target_path)
         except PermissionError:
-            time.sleep(delay)
+            threading.Event().wait(delay)
         else:
             return
     temp_path.replace(target_path)
+
+
+_replace_with_retry = atomic_replace_with_retry
 
 
 class AtomicJsonStateRepository(StateRepository):
