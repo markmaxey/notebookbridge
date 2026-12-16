@@ -15,7 +15,8 @@ flowchart LR
 
 | Subdirectory | Description |
 | :--- | :--- |
-| [workspaces/README.md](workspaces/README.md) | Builders for the 6 canonical `WorkspaceName` UI workspaces |
+| [views/README.md](views/README.md) | Builders for the 3 primary `UseCaseDestination` views and `Settings & Tools` |
+| [workspaces/README.md](workspaces/README.md) | Legacy builders for the 6 `WorkspaceName` UI workspaces |
 
 ## Modules
 
