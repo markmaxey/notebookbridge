@@ -1,0 +1,408 @@
+"""Bipartite SyncLedgerService for multi-notebook compaction tracking and state migration."""
+
+from __future__ import annotations
+
+import json
+import os
+import urllib.parse
+from contextlib import suppress
+from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import TYPE_CHECKING
+from uuid import uuid4
+
+from notebookbridge.adapters.atomic_json_state import (
+    AtomicJsonStateRepository,
+    atomic_replace_with_retry,
+)
+from notebookbridge.domain.exceptions import StateError
+from notebookbridge.domain.state import normalize_source_id_key
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+
+@dataclass
+class SyncLedgerEntry:
+    """Immutable or mutable record tracking mapping of a source part to a notebook target."""
+
+    source_id: str
+    part_index: int
+    title: str
+    content_hash: str
+    logical_hash: str
+    target_type: str
+    notebook_slug: str
+    bundle_id: str | None = None
+    remote_source_id: str | None = None
+    last_synced_at: str = ""
+    locally_deleted: bool = False
+
+
+@dataclass
+class BundleManifest:
+    """Manifest tracking remote bundle composition and lifecycle state."""
+
+    bundle_id: str
+    generation: int
+    remote_source_id: str | None
+    member_source_ids: list[str]
+    member_content_hashes: dict[str, str]
+    word_count: int
+    pending_delete: bool = False
+
+
+@dataclass
+class LedgerAuditRecord:
+    """Transaction audit record recorded into append-only ledger_audit.jsonl."""
+
+    txn_id: str
+    action: str
+    notebook_slug: str
+    bundle_id: str
+    remote_source_id: str
+    status: str
+    timestamp: str
+
+
+@dataclass
+class SyncMappingLedger:
+    """Bipartite ledger storing source part entries and composite bundle manifests."""
+
+    schema_version: int = 1
+    entries: dict[str, SyncLedgerEntry] = field(default_factory=dict)
+    bundles: dict[str, BundleManifest] = field(default_factory=dict)
+
+
+def make_entry_key(
+    normalized_source_id: str, part_index: int, target_type: str, notebook_slug: str
+) -> str:
+    """Generate unambiguous URL-encoded bipartite ledger key for a source part entry."""
+    parts = [
+        urllib.parse.quote(str(normalized_source_id), safe=""),
+        urllib.parse.quote(str(part_index), safe=""),
+        urllib.parse.quote(str(target_type), safe=""),
+        urllib.parse.quote(str(notebook_slug), safe=""),
+    ]
+    return "::".join(parts)
+
+
+def make_bundle_key(target_type: str, notebook_slug: str, bundle_id: str) -> str:
+    """Generate unambiguous URL-encoded bipartite ledger key for a bundle manifest."""
+    parts = [
+        urllib.parse.quote(str(target_type), safe=""),
+        urllib.parse.quote(str(notebook_slug), safe=""),
+        urllib.parse.quote(str(bundle_id), safe=""),
+    ]
+    return "::".join(parts)
+
+
+def _import_state_file_entries(
+    file_path: Path,
+    slug: str,
+    entries: dict[str, SyncLedgerEntry],
+    bundles: dict[str, BundleManifest],
+) -> None:
+    """Read a legacy state.json file and populate bipartite entries and bundles."""
+    if not file_path.is_file():
+        return
+    repo = AtomicJsonStateRepository(file_path)
+    try:
+        legacy_state = repo.load()
+    except (json.JSONDecodeError, OSError, StateError):
+        return
+
+    for state_entry in legacy_state.entries.values():
+        legacy_bundle_id = f"legacy_{state_entry.notebooklm_id or state_entry.source_id}"
+        entry = SyncLedgerEntry(
+            source_id=state_entry.source_id,
+            part_index=0,
+            title=Path(state_entry.source_id).stem or state_entry.source_id,
+            content_hash=str(state_entry.content_hash),
+            logical_hash=str(state_entry.logical_hash or state_entry.content_hash),
+            target_type="notebooklm",
+            notebook_slug=slug,
+            bundle_id=legacy_bundle_id,
+            remote_source_id=state_entry.notebooklm_id or None,
+            last_synced_at=state_entry.last_synced_at,
+            locally_deleted=False,
+        )
+        ekey = make_entry_key(
+            normalize_source_id_key(state_entry.source_id),
+            0,
+            "notebooklm",
+            slug,
+        )
+        entries[ekey] = entry
+
+        bkey = make_bundle_key("notebooklm", slug, legacy_bundle_id)
+        if bkey not in bundles:
+            bundles[bkey] = BundleManifest(
+                bundle_id=legacy_bundle_id,
+                generation=1,
+                remote_source_id=state_entry.notebooklm_id or None,
+                member_source_ids=[state_entry.source_id],
+                member_content_hashes={state_entry.source_id: str(state_entry.content_hash)},
+                word_count=0,
+                pending_delete=False,
+            )
+        else:
+            b = bundles[bkey]
+            if state_entry.source_id not in b.member_source_ids:
+                b.member_source_ids.append(state_entry.source_id)
+            b.member_content_hashes[state_entry.source_id] = str(state_entry.content_hash)
+
+
+class SyncLedgerService:
+    """Service managing the bipartite sync ledger, audit trail, and legacy state migration."""
+
+    def __init__(self, state_dir: Path | str) -> None:
+        self.state_dir = Path(state_dir)
+        self.ledger_file = self.state_dir / "sync_ledger.json"
+        self.audit_file = self.state_dir / "ledger_audit.jsonl"
+
+    def load_ledger(self) -> SyncMappingLedger:
+        """Load active ledger, running one-way migration if sync_ledger.json is absent."""
+        if not self.ledger_file.exists():
+            return self.migrate_from_legacy_state()
+
+        try:
+            with self.ledger_file.open(encoding="utf-8") as f:
+                data = json.load(f)
+        except json.JSONDecodeError as exc:
+            msg = f"Sync ledger file at {self.ledger_file} is corrupted or invalid JSON: {exc}"
+            raise StateError(msg) from exc
+        except OSError:
+            return SyncMappingLedger()
+
+        schema_version = int(data.get("schema_version", 1))
+        entries: dict[str, SyncLedgerEntry] = {}
+        for k, raw in data.get("entries", {}).items():
+            if isinstance(raw, dict):
+                entries[k] = SyncLedgerEntry(
+                    source_id=raw.get("source_id", ""),
+                    part_index=int(raw.get("part_index", 0)),
+                    title=raw.get("title", ""),
+                    content_hash=str(raw.get("content_hash", "")),
+                    logical_hash=str(raw.get("logical_hash", raw.get("content_hash", ""))),
+                    target_type=raw.get("target_type", "notebooklm"),
+                    notebook_slug=raw.get("notebook_slug", "default"),
+                    bundle_id=raw.get("bundle_id"),
+                    remote_source_id=raw.get("remote_source_id"),
+                    last_synced_at=raw.get("last_synced_at", ""),
+                    locally_deleted=bool(raw.get("locally_deleted", False)),
+                )
+
+        bundles: dict[str, BundleManifest] = {}
+        for k, raw in data.get("bundles", {}).items():
+            if isinstance(raw, dict):
+                bundles[k] = BundleManifest(
+                    bundle_id=raw.get("bundle_id", ""),
+                    generation=int(raw.get("generation", 1)),
+                    remote_source_id=raw.get("remote_source_id"),
+                    member_source_ids=list(raw.get("member_source_ids", [])),
+                    member_content_hashes=dict(raw.get("member_content_hashes", {})),
+                    word_count=int(raw.get("word_count", 0)),
+                    pending_delete=bool(raw.get("pending_delete", False)),
+                )
+
+        return SyncMappingLedger(schema_version=schema_version, entries=entries, bundles=bundles)
+
+    def save_ledger(self, ledger: SyncMappingLedger) -> Path:
+        """Atomically persist ledger to sync_ledger.json with fsync and safe temp cleanup."""
+        self.state_dir.mkdir(parents=True, exist_ok=True)
+        data = {
+            "schema_version": ledger.schema_version,
+            "entries": {k: asdict(v) for k, v in ledger.entries.items()},
+            "bundles": {k: asdict(v) for k, v in ledger.bundles.items()},
+        }
+        content = json.dumps(data, indent=2, ensure_ascii=True)
+        temp_path = self.state_dir / f"sync_ledger.json.tmp.{uuid4().hex}"
+        try:
+            with temp_path.open("w", encoding="utf-8") as f:
+                f.write(content)
+                f.flush()
+                os.fsync(f.fileno())
+            atomic_replace_with_retry(temp_path, self.ledger_file)
+        finally:
+            with suppress(OSError):
+                if temp_path.exists():
+                    temp_path.unlink()
+        return self.ledger_file
+
+    def append_audit(self, record: LedgerAuditRecord) -> None:
+        """Append a transaction record line to ledger_audit.jsonl."""
+        self.state_dir.mkdir(parents=True, exist_ok=True)
+        line = json.dumps(asdict(record), ensure_ascii=True)
+        with self.audit_file.open("a", encoding="utf-8") as f:
+            f.write(line + "\n")
+
+    def commit_export_mapping(
+        self,
+        notebook_slug: str,
+        target_type: str,
+        entries: Sequence[SyncLedgerEntry],
+        bundles: Sequence[BundleManifest] = (),
+        txn_id: str | None = None,
+    ) -> SyncMappingLedger:
+        """Commit export mapping entries and bundles for a notebook target with audit log."""
+        ledger = self.load_ledger()
+        txn = txn_id or f"txn_{uuid4().hex[:12]}"
+        now = datetime.now(UTC).isoformat()
+
+        for entry in entries:
+            norm_id = normalize_source_id_key(entry.source_id)
+            k = make_entry_key(norm_id, entry.part_index, entry.target_type, entry.notebook_slug)
+            ledger.entries[k] = entry
+
+        for bundle in bundles:
+            bk = make_bundle_key(target_type, notebook_slug, bundle.bundle_id)
+            ledger.bundles[bk] = bundle
+
+        self.save_ledger(ledger)
+
+        if bundles:
+            for bundle in bundles:
+                self.append_audit(
+                    LedgerAuditRecord(
+                        txn_id=txn,
+                        action="commit_export",
+                        notebook_slug=notebook_slug,
+                        bundle_id=bundle.bundle_id,
+                        remote_source_id=bundle.remote_source_id or "",
+                        status="COMMITTED",
+                        timestamp=now,
+                    )
+                )
+        elif entries:
+            for entry in entries:
+                self.append_audit(
+                    LedgerAuditRecord(
+                        txn_id=txn,
+                        action="commit_export",
+                        notebook_slug=notebook_slug,
+                        bundle_id=entry.bundle_id or "",
+                        remote_source_id=entry.remote_source_id or "",
+                        status="COMMITTED",
+                        timestamp=now,
+                    )
+                )
+        else:
+            self.append_audit(
+                LedgerAuditRecord(
+                    txn_id=txn,
+                    action="commit_export",
+                    notebook_slug=notebook_slug,
+                    bundle_id="",
+                    remote_source_id="",
+                    status="COMMITTED",
+                    timestamp=now,
+                )
+            )
+
+        return ledger
+
+    def get_linked_notebooks(self, source_id: str) -> tuple[str, ...]:
+        """Return a sorted tuple of distinct notebook slugs linked to an active source ID."""
+        ledger = self.load_ledger()
+        norm_source_id = normalize_source_id_key(source_id)
+        linked: set[str] = set()
+
+        for entry in ledger.entries.values():
+            if (
+                not entry.locally_deleted
+                and entry.notebook_slug
+                and (
+                    entry.source_id == source_id
+                    or normalize_source_id_key(entry.source_id) == norm_source_id
+                )
+            ):
+                linked.add(entry.notebook_slug)
+
+        return tuple(sorted(linked))
+
+    def mark_pending_delete(
+        self,
+        target_type: str,
+        notebook_slug: str,
+        bundle_id: str,
+        replacement_bundle: BundleManifest | None = None,
+    ) -> SyncMappingLedger:
+        """Mark a bundle as pending deletion during two-phase selective remote removal."""
+        ledger = self.load_ledger()
+        bk = make_bundle_key(target_type, notebook_slug, bundle_id)
+        remote_source_id = ""
+
+        if bk in ledger.bundles:
+            ledger.bundles[bk].pending_delete = True
+            remote_source_id = ledger.bundles[bk].remote_source_id or ""
+
+        if replacement_bundle is not None:
+            rep_k = make_bundle_key(target_type, notebook_slug, replacement_bundle.bundle_id)
+            ledger.bundles[rep_k] = replacement_bundle
+
+        self.save_ledger(ledger)
+
+        txn = f"txn_{uuid4().hex[:12]}"
+        now = datetime.now(UTC).isoformat()
+        self.append_audit(
+            LedgerAuditRecord(
+                txn_id=txn,
+                action="mark_pending_delete",
+                notebook_slug=notebook_slug,
+                bundle_id=bundle_id,
+                remote_source_id=remote_source_id,
+                status="PENDING_DELETE",
+                timestamp=now,
+            )
+        )
+        return ledger
+
+    def clear_pending_delete(
+        self, target_type: str, notebook_slug: str, bundle_id: str
+    ) -> SyncMappingLedger:
+        """Clear a pending delete by removing the finalized bundle from the active ledger."""
+        ledger = self.load_ledger()
+        bk = make_bundle_key(target_type, notebook_slug, bundle_id)
+        removed = ledger.bundles.pop(bk, None)
+        remote_source_id = (removed.remote_source_id or "") if removed else ""
+
+        self.save_ledger(ledger)
+
+        txn = f"txn_{uuid4().hex[:12]}"
+        now = datetime.now(UTC).isoformat()
+        self.append_audit(
+            LedgerAuditRecord(
+                txn_id=txn,
+                action="clear_pending_delete",
+                notebook_slug=notebook_slug,
+                bundle_id=bundle_id,
+                remote_source_id=remote_source_id,
+                status="CLEARED",
+                timestamp=now,
+            )
+        )
+        return ledger
+
+    def migrate_from_legacy_state(self, state_dir: Path | None = None) -> SyncMappingLedger:
+        """Import legacy v1 state.json files under 'default' and notebooks/<slug>/ under <slug>."""
+        target_dir = Path(state_dir) if state_dir is not None else self.state_dir
+        entries: dict[str, SyncLedgerEntry] = {}
+        bundles: dict[str, BundleManifest] = {}
+
+        notebooks_dir = target_dir / "notebooks"
+        if notebooks_dir.is_dir():
+            for slug_dir in sorted(notebooks_dir.iterdir()):
+                if slug_dir.is_dir():
+                    _import_state_file_entries(
+                        slug_dir / "state.json", slug_dir.name, entries, bundles
+                    )
+
+        root_state_path = target_dir / "state.json"
+        if root_state_path.is_file():
+            _import_state_file_entries(root_state_path, "default", entries, bundles)
+
+        ledger = SyncMappingLedger(schema_version=1, entries=entries, bundles=bundles)
+        self.save_ledger(ledger)
+        return ledger

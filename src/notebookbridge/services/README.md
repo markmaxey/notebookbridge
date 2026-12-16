@@ -33,6 +33,7 @@ flowchart TB
 | [redundancy_pruning.py](redundancy_pruning.py) | Paragraph-level logical redundancy pruning |
 | [semantic_clustering.py](semantic_clustering.py) | Topic clustering and auto-categorization pipeline |
 | [streaming_compactor.py](streaming_compactor.py) | Streaming buffer zero-copy compaction |
+| [sync_ledger.py](sync_ledger.py) | Bipartite sync ledger and one-way legacy state migration |
 
 ## Audio, Discovery & Target Services
 
