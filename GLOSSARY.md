@@ -108,7 +108,11 @@ The persisted minimal domain state (stored in `state.json`) recording only the e
 
 #### Configuration Profile (Value Object / Aggregate)
 
-An externalized configuration file (`config.json` / GUI setup wizard) storing user registration details, target notebook mappings, scraping depth limits, and input source definitions. Pre-populated with initial default templates (`user@example.com`).
+An externalized configuration file (`config.json`) storing default storage paths, default export target, optional `Profile Name` (blank by default or anonymous local profile, with no mandatory email upfront), and persisted setup completion state.
+
+#### Just-In-Time (JIT) Setup (UX Policy)
+
+A configuration pattern where first-run onboarding collects only universal workspace settings (storage folders, optional profile name, default export target), deferring specialized credentials or folders (remote login/API key, Obsidian vault path, cloud backup directory, IMAP email settings) until the user invokes a **Primary Use Case** that requires them.
 
 #### Dynamic Web Scraper (Infrastructure Adapter)
 
@@ -307,8 +311,16 @@ _Avoid_: `CustomTkinter Desktop App`, `desktop_app.py`, `Legacy Desktop GUI`
 
 #### Universal Cross-Device GUI Application (GUI Component / UX)
 
-The single canonical [Flet](https://flet.dev)-powered cross-platform GUI ([universal_app.py](src/notebookbridge/gui/universal_app.py)) running across desktop (Windows, macOS, Linux) and mobile (iOS, Android) form factors (`SIDE_DRAWER` on desktop, `BOTTOM_NAV_BAR` on mobile). Organizes 100% of end-user functional capabilities into six adaptive workspaces (**Setup & Presets**, **Sources & Discovery**, **Process & Targets**, **Audio Studio**, **Monitor & Extract**, and **State, Settings & Diagnostics**) wired directly to real backend services, and verified via unmocked Flet control-tree BDD tests and Playwright rendered-UI E2E tests (`@pytest.mark.gui_e2e`).
-_Avoid_: `CustomTkinter Desktop App`, `desktop_app.py`
+The single canonical [Flet](https://flet.dev)-powered desktop GUI ([universal_app.py](src/notebookbridge/gui/universal_app.py)) launching by default as a standalone native desktop window via `flet-desktop` (`--web` fallback for headless/CI environments). Organizes end-user functionality in a persistent sidebar around three **Primary Use Cases** (**Import, Process & Export** [3-step pipeline], **Compact a Notebook**, **Merge Notebooks**), separates internal operations into a single **Settings & Tools Menu** (**Setup & Preferences**, **Activity Log & Metrics**, **Diagnostics & Bug Report**), and excludes `Audio Studio` proxying.
+_Avoid_: `CustomTkinter Desktop App`, `desktop_app.py`, `6-workspace technical tabs`, `Audio Studio`
+
+#### Primary Use Case (GUI / CLI Navigation Unit)
+
+A top-level, user-goal workflow exposed directly in the main GUI sidebar and mirrored by CLI commands (`Import, Process & Export`, `Compact a Notebook`, `Merge Notebooks`), excluding internal setup, metrics, diagnostics, or bug-reporting tasks.
+
+#### Settings & Tools Menu (GUI Navigation Unit)
+
+A single secondary utility menu separating internal application management (**Setup & Preferences**, **Activity Log & Metrics**, **Diagnostics & Bug Report**) from **Primary Use Cases**, while still prompting **Setup & Preferences** automatically inside the single GUI on first launch if global setup is incomplete.
 
 #### Web Monitoring Dashboard (GUI Component / Remote Server)
 

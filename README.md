@@ -4,35 +4,37 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Build Status](https://img.shields.io/github/actions/workflow/status/markmaxey/notebookbridge/ci.yml)](https://github.com/markmaxey/notebookbridge/actions)
 
-An automated, fault-tolerant, idempotent software factory for ingesting local directories, browser bookmark HTML files, dynamic JavaScript web pages, universal IMAP emails (Gmail, AOL, Outlook, Yahoo), YouTube/podcast media transcripts, cloud storage ([Google Drive](https://drive.google.com), OneDrive, [Dropbox](https://www.dropbox.com)), and multi-format documents (PDF, DOCX, PPTX, XLSX, HTML, images) into **[Google NotebookLM](https://notebooklm.google.com)**, **[AnythingLLM](https://anythingllm.com)**, **LocalRAG** vector stores, and **[Obsidian](https://obsidian.md) / [Logseq](https://logseq.com)** Markdown vaults.
+**Turn scattered files, links, podcasts, emails, and bookmarks into clean, AI-ready knowledge—without copy-paste chaos or `$` API bills.**
 
-> **🚀 Choose Your Quick Start:**
+NotebookBridge **complements—and never duplicates or proxies—**[Google NotebookLM](https://notebooklm.google.com), **[Obsidian](https://obsidian.md) / [Logseq](https://logseq.com)**, **[AnythingLLM](https://anythingllm.com)**, and **LocalRAG**. Those tools shine once your sources are clean and inside them; NotebookBridge bridges the messy gap *before* and *around* them at **$0.00 LLM token cost**.
+
+**Run it your way:** Standalone Desktop GUI (**Windows**, **macOS**, **Linux**), **Web/Browser UI** (`--web` & `WebDashboard`), **Headless Browser** automation, and full **CLI**.
+
+> **🚀 Get Started in 2 Minutes:**
 >
-> - **Desktop & Visual Users:** Jump straight to the **[GUI Quick Start Guide](docs/QUICKSTART_GUI.md)** for native installers (Windows `.exe`, macOS `.dmg`, Linux `.deb`/`.rpm`/binary, WSL `--web` fallback) and a 5-minute visual walkthrough.
-> - **Developers & Automation:** Follow the **[CLI Quick Start Guide](docs/QUICKSTART_CLI.md)** for single-command `uv` setup, headless pipelines, cron automation, and subcommands.
+> - **Desktop App Users:** [GUI Quick Start Guide](docs/QUICKSTART_GUI.md) — native standalone desktop window (Windows `.exe`, macOS `.dmg`, Linux `.deb`/`.rpm`, WSL `--web` fallback).
+> - **CLI & Automation Users:** [CLI Quick Start Guide](docs/QUICKSTART_CLI.md) — `uv` setup, headless pipelines, and scheduled sync.
+> - **Full Architecture & Use-Case Map:** [User Guide](docs/USER_GUIDE.md) · [Use-Case Traceability](docs/USE_CASE_TRACEABILITY.md) · [ADR 16](docs/adr/0016-use-case-driven-desktop-gui-and-cli-parity.md)
 
-**The Problem NotebookBridge Solves**
+### Why You'll Love NotebookBridge
 
-Knowledge workers, researchers, developers, and teams drown in fragmented knowledge across local disks (PDFs, slide decks, spreadsheets), web bookmarks, dynamic JavaScript pages, emails, cloud storage ([Google Drive](https://drive.google.com), OneDrive, [Dropbox](https://www.dropbox.com)), and media files. Feeding these into AI research notebooks like **[Google NotebookLM](https://notebooklm.google.com)** or tools like **[AnythingLLM](https://anythingllm.com)**, **LocalRAG**, and **[Obsidian](https://obsidian.md) / [Logseq](https://logseq.com)** typically requires tedious manual uploads, fragile copy-pasting, token limits, and expensive cloud LLM APIs.
+- **Stop fighting source limits & messy exports:** Automatically strip web ads/menus, deduplicate repeated paragraphs, transcribe videos/podcasts locally, and pack hundreds of documents into size-safe Markdown bundles.
+- **Keep total control on disk first:** Every notebook stays cleanly isolated on your hard drive (`notebooks/<notebook>/`)—sync to **zero** targets (local disk only), **one**, or **multiple** destinations at once.
+- **Shrink & combine existing notebooks safely:** Rescue bloated notebooks hitting source limits or unify overlapping research notebooks without losing unique facts.
 
-NotebookBridge eliminates this friction with an automated, idempotent, zero-token-cost local pipeline that cleans, deduplicates, clusters, compacts, and delivers multi-source content directly to your target destinations.
+### 3 Core Use Cases
 
-**Real-World Use Cases**
+1. **Import, Process & Export** — Gather from local folders, websites, bookmarks, cloud drives, YouTube/podcasts, email, similar-resource discovery, or existing notebooks → clean & pack onto isolated per-notebook disk storage → export to **0, 1, or N** destinations.
+2. **Compact a Notebook** — Pull an existing NotebookLM notebook onto disk, preview word/bundle savings, and either **replace extractable sources in-place (with confirmation + backup)** or **create a new compacted notebook**.
+3. **Merge Notebooks** — Extract 2+ existing notebooks onto disk, deduplicate overlapping material, and output a unified notebook and/or local Obsidian/cloud archive.
 
-- **Academic & Industry Researchers**: Ingest hundreds of scientific PDFs, web articles, and conference slide decks with automatic boilerplate stripping, deduplication, and compaction into clean, citation-ready research vaults.
-- **Software Engineers & DevOps**: Monitor technical documentation, GitHub repos, and release feeds via background watchers (`notebookbridge watch`), consolidating changes and syncing directly to personal knowledge vaults or AI notebooks.
-- **Content Creators & Podcasters**: Generate programmatic NotebookLM Audio Overviews with tailored host focus prompts, and download MP3/WAV audio plus citation lineage locally.
-- **Privacy-Conscious Teams & Enterprise**: Ingest documents into local vector stores or Markdown vaults with $0.00 cloud token costs, local OCR (`pytesseract` + `Pillow`), and strict PII-scrubbed diagnostics.
+*(Setup, Activity Logs, and Diagnostics stay cleanly tucked inside a single `Settings & Tools` menu—see [Use-Case Traceability](docs/USE_CASE_TRACEABILITY.md).)*
 
-**Capability Overview**
+### At a Glance: Import → Process → Export
 
-NotebookBridge organizes every GUI workflow and CLI automation entrypoint around six functional affinities:
-1. **Setup & Presets**: Guided setup wizard, browser bookmark import, preset library sharing, encrypted credential vault, and interactive session authentication (`notebookbridge auth`).
-2. **Sources & Discovery**: Local document scanning, cloud scrapers, dynamic web crawlers, universal IMAP email sync, local OCR, and $0.00 media transcription.
-3. **Process & Targets**: Boilerplate removal, semantic clustering, content-loss-guarded compaction (`notebookbridge consolidate`), and multi-target delivery.
-4. **Audio Studio**: Programmatic NotebookLM Audio Overview generation with host focus prompts, local MP3/WAV + transcript downloads, and citation lineage tracking.
-5. **Monitor & Extract**: Real-time progress monitoring, FastAPI WebDashboard (`notebookbridge web-dashboard`), checkpoint recovery, system tray scheduler, and local Obsidian Markdown export (`notebookbridge extract-notebook`).
-6. **State, Settings & Diagnostics**: Idempotent state tracking (`state.json`, `notebookbridge sync-state`), preflight health checks (`notebookbridge test-health`), PII-scrubbed diagnostics, and 1-click bug reporting (`notebookbridge bug-report`).
+- **Import:** Local docs (`PDF`, `DOCX`, `PPTX`, `XLSX`, `HTML`, `MD`) + offline OCR (`pytesseract` + `Pillow`); dynamic JS web crawls ([Playwright](https://playwright.dev)) & RSS; browser bookmarks checklist; [Google Drive](https://drive.google.com), [Microsoft OneDrive](https://www.microsoft.com/microsoft-365/onedrive/online-cloud-storage), & [Dropbox](https://www.dropbox.com); YouTube (videos/playlists) & Podcasts (episodes/shows); IMAP email; *Discover Similar Resources*; and 1+ existing NotebookLM notebooks.
+- **Process:** Boilerplate scrubbing (`trafilatura`, `beautifulsoup4`), table extraction, SHA-256 delta idempotency (`state.json`), content-loss-guarded redundancy pruning, semantic clustering, word-capped bundle packing, and OS-scheduled diff checks (`notebookbridge watch`).
+- **Export:** **Keep on Disk Only** (0 remote targets), **Google NotebookLM**, **Obsidian / Logseq Vault** (YAML front matter & `[[wikilinks]]`), **AnythingLLM / LocalRAG**, and **Cloud Storage Backup** (Google Drive, Dropbox, OneDrive).
 
 ---
 
@@ -53,7 +55,9 @@ NotebookBridge organizes every GUI workflow and CLI automation entrypoint around
 
 ## ⚡ Key Features (v3.7.1)
 
-NotebookBridge organizes every GUI workflow and CLI automation entrypoint around six functional affinities matching [`WorkspaceName`](src/notebookbridge/gui/state.py):
+> *Note: Per [ADR 16](docs/adr/0016-use-case-driven-desktop-gui-and-cli-parity.md), the `v3.7.1` 6-workspace layout below is actively transitioning in Capability 32 to the streamlined 3-Use-Case (`Import, Process & Export`, `Compact a Notebook`, `Merge Notebooks`) + `Settings & Tools` desktop window.*
+
+NotebookBridge currently exposes six functional workspaces matching [`WorkspaceName`](src/notebookbridge/gui/state.py):
 
 1. **Setup & Presets** *(Setup, Accounts, Bookmarks & Presets)*: Guided setup wizard, browser bookmark import, preset library with `ViralityShareEngine` share-link decoding, encrypted credential vault, and multi-account browser session auth (`notebookbridge auth`).
 2. **Sources & Discovery** *(Source Discovery, Crawling, Email, Cloud & Media)*: Interactive source checklist, recursive local document parsing (PDF, DOCX, PPTX, XLSX, HTML, TXT, MD), [Playwright](https://playwright.dev) web crawling & RSS auto-detection, universal IMAP email & gated link verification, cloud directory scrapers, `pytesseract` + `Pillow` OCR, and `$0.00` media transcription (`faster-whisper` optional STT or NotebookLM native media passthrough).

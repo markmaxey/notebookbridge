@@ -6,6 +6,7 @@ The Logical View describes the object-oriented and functional structure of the [
 
 - [1. Domain Class & Entity Model](#1-domain-class--entity-model)
 - [2. Service, Adapter, Packaging & GUI Model](#2-service-adapter-packaging--gui-model)
+  - [2.1 Capability 32 Planned Desktop & Isolation Contracts (`[Planned]`)](#21-capability-32-planned-desktop--isolation-contracts-planned)
 - [3. State Entity Relationship (ER) Model](#3-state-entity-relationship-er-model)
 - [4. Exception Hierarchy](#4-exception-hierarchy)
 - [5. Architectural Component Summary](#5-architectural-component-summary)
@@ -241,6 +242,68 @@ classDiagram
     AudioSTTFallbackPipeline ..> PlaywrightNotebookLMGateway : media_passthrough
     NotebookBridgeUniversalApp ..> WebDashboard : remote_server
     NotebookBridgeUniversalApp ..> PlaywrightNotebookLMGateway : default_wired
+```
+
+### 2.1 Capability 32 Planned Desktop & Isolation Contracts (`[Planned]`)
+
+To support standalone `flet-desktop` execution, minimal `config.json` onboarding, and strict per-notebook disk/state isolation without breaking existing services or callers, `[Planned - Cap 32]` introduces the contracts below:
+
+```mermaid
+classDiagram
+    class UseCaseDestination {
+        <<StrEnum - Planned>>
+        IMPORT_PROCESS_EXPORT
+        COMPACT_NOTEBOOK
+        MERGE_NOTEBOOKS
+        SETTINGS_TOOLS
+    }
+
+    class AppConfig {
+        <<Planned>>
+        +schema_version: int
+        +setup_completed: bool
+        +profile_name: str
+        +workspace_dir: str
+        +state_dir: str
+        +downloads_dir: str
+        +default_export_target: str
+        +obsidian_vault_dir: str
+        +cloud_backup_dir: str
+        +target_endpoint: str
+        +primary_email: str
+    }
+
+    class NotebookPathLayout {
+        <<Planned>>
+        +notebook_slug: str
+        +workspace_dir: Path
+        +notebook_dir: Path
+        +state_file: Path
+        +vault_dir: Path
+    }
+
+    class NotebookWorkspaceSession {
+        <<Planned>>
+        +notebook_slug: str
+        +candidate_sources: list
+        +extracted_documents: list
+        +consolidated_bundles: list
+        +ingestion_state: IngestionState
+        +last_compaction_result: CompactionResult
+    }
+
+    class BookmarkSelectionItem {
+        <<Planned>>
+        +id: str
+        +url: str
+        +title: str
+        +folder: str
+        +selected: bool
+    }
+
+    GuiWorkspaceState *-- NotebookWorkspaceSession : sessions[slug]
+    GuiWorkspaceState ..> UseCaseDestination : active_use_case
+    NotebookWorkspaceSession ..> NotebookPathLayout : isolated_paths
 ```
 
 ---

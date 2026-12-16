@@ -463,6 +463,7 @@ def when_running_semver_and_changelog_checks(
         "CHANGELOG.md",
         "docs/README.md",
         "docs/USER_GUIDE.md",
+        "docs/USE_CASE_TRACEABILITY.md",
         "docs/ACCEPTANCE_TESTING.md",
         "docs/QUICKSTART_GUI.md",
         "docs/QUICKSTART_CLI.md",

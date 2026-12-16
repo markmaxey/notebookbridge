@@ -1,43 +1,43 @@
 # Gherkin Features & Capability Traceability Atlas (`tests/features/`)
 
-Master traceability hub linking every Capability (`0`–`31`) and Feature in [ADR 0009](../../docs/adr/0009-wsjf-feature-prioritization-matrix.md) and [Completed Capabilities](../../docs/archive/wsjf/completed-capabilities.md) to its domain-organized `.feature` files and [pytest-bdd](https://pytest-bdd.readthedocs.io) step definitions ([ADR 0015](../../docs/adr/0015-docs-navigation-gherkin-taxonomy-and-pr-review-gate.md)).
+Master traceability hub linking every Capability (`0`–`32`) and Feature in [ADR 0009](../../docs/adr/0009-wsjf-feature-prioritization-matrix.md) and [Completed Capabilities](../../docs/archive/wsjf/completed-capabilities.md) to its domain-organized `.feature` files and [pytest-bdd](https://pytest-bdd.readthedocs.io) step definitions ([ADR 0015](../../docs/adr/0015-docs-navigation-gherkin-taxonomy-and-pr-review-gate.md)).
 
 ## Table of Contents
 
 - [Domain Architecture & Traceability Flow](#domain-architecture--traceability-flow)
 - [9 Canonical Test Domains](#9-canonical-test-domains)
-- [Capability-to-Feature-to-Gherkin Matrix (Cap 0–31)](#capability-to-feature-to-gherkin-matrix-cap-031)
+- [Capability-to-Feature-to-Gherkin Matrix (Cap 0–32)](#capability-to-feature-to-gherkin-matrix-cap-032)
 
 ## Domain Architecture & Traceability Flow
 
 ```mermaid
 flowchart LR
-    WSJF["ADR 0009 & Archive WSJF"] --> Core["core_domain/ (11)"]
-    WSJF --> Setup["setup_presets/ (11)"]
+    WSJF["ADR 0009 & Archive WSJF"] --> Core["core_domain/ (12)"]
+    WSJF --> Setup["setup_presets/ (13)"]
     WSJF --> Sources["sources_discovery/ (20)"]
     WSJF --> Proc["processing_targets/ (28)"]
     WSJF --> Audio["audio_studio/ (6)"]
     WSJF --> Mon["monitoring_diagnostics/ (17)"]
     WSJF --> Sec["security_resilience/ (9)"]
-    WSJF --> E2E["e2e/ (12)"]
-    WSJF --> Pkg["packaging_ci/ (14)"]
+    WSJF --> E2E["e2e/ (16)"]
+    WSJF --> Pkg["packaging_ci/ (16)"]
 ```
 
 ## 9 Canonical Test Domains
 
 | Domain Folder | Features | Step Defs Folder | Focus Area |
 | :--- | :---: | :--- | :--- |
-| [core_domain/README.md](core_domain/README.md) | 11 | [step_defs/core_domain/](../step_defs/core_domain/README.md) | Core domain models, state aggregates, consolidation, validation, crawl policy, CLI dispatcher, and atomic state store. |
-| [setup_presets/README.md](setup_presets/README.md) | 11 | [step_defs/setup_presets/](../step_defs/setup_presets/README.md) | First-run setup wizard, HelpLinker, storage configuration, bookmarks, presets, virality sharing, and universal GUI shell. |
+| [core_domain/README.md](core_domain/README.md) | 12 | [step_defs/core_domain/](../step_defs/core_domain/README.md) | Core domain models, state aggregates, consolidation, validation, crawl policy, CLI dispatcher, and atomic state store. |
+| [setup_presets/README.md](setup_presets/README.md) | 13 | [step_defs/setup_presets/](../step_defs/setup_presets/README.md) | First-run setup wizard, HelpLinker, storage configuration, bookmarks, presets, virality sharing, and universal GUI shell. |
 | [sources_discovery/README.md](sources_discovery/README.md) | 20 | [step_defs/sources_discovery/](../step_defs/sources_discovery/README.md) | Multi-format parsers, HTML cleaning, dynamic web scraping, OCR, IMAP/Gmail, cloud scrapers, media playlists, and web discovery. |
 | [processing_targets/README.md](processing_targets/README.md) | 28 | [step_defs/processing_targets/](../step_defs/processing_targets/README.md) | Boilerplate scrubbing, deduplication, bundling, pruning, compaction, clustering, [Playwright](https://playwright.dev) gateway, and TargetProvider contracts. |
 | [audio_studio/README.md](audio_studio/README.md) | 6 | [step_defs/audio_studio/](../step_defs/audio_studio/README.md) | Audio overview generation, local [faster-whisper](https://github.com/SYSTRAN/faster-whisper) STT fallback, Google passthrough, audio downloading, and citation lineage. |
 | [monitoring_diagnostics/README.md](monitoring_diagnostics/README.md) | 17 | [step_defs/monitoring_diagnostics/](../step_defs/monitoring_diagnostics/README.md) | WebDashboard, WebSockets, system metrics, tray scheduler, OS background scheduling, source inspector, diagnostics, bug reporter, and webhooks. |
 | [security_resilience/README.md](security_resilience/README.md) | 9 | [step_defs/security_resilience/](../step_defs/security_resilience/README.md) | Retries, batch checkpoints, session recovery, subprocess guard, CVE audit, AST security gates, and RBAC encrypted vault. |
-| [e2e/README.md](e2e/README.md) | 12 | [step_defs/e2e/](../step_defs/e2e/README.md) | End-to-end system integration, batch scale, benchmarks, Playwright browser E2E, control-tree matrix, hybrid smoke, and live acceptance. |
-| [packaging_ci/README.md](packaging_ci/README.md) | 14 | [step_defs/packaging_ci/](../step_defs/packaging_ci/README.md) | [PyInstaller](https://pyinstaller.org) packaging, desktop installers, SBOM generation, SemVer sync, 100% BDD compliance, doc governance, and PR review gates. |
+| [e2e/README.md](e2e/README.md) | 16 | [step_defs/e2e/](../step_defs/e2e/README.md) | End-to-end system integration, batch scale, benchmarks, Playwright browser E2E, control-tree matrix, hybrid smoke, live acceptance, and per-use-case E2E specs. |
+| [packaging_ci/README.md](packaging_ci/README.md) | 16 | [step_defs/packaging_ci/](../step_defs/packaging_ci/README.md) | [PyInstaller](https://pyinstaller.org) packaging, desktop installers, SBOM generation, SemVer sync, 100% BDD compliance, doc governance, and PR review gates. |
 
-## Capability-to-Feature-to-Gherkin Matrix (Cap 0–31)
+## Capability-to-Feature-to-Gherkin Matrix (Cap 0–32)
 
 | Capability | Feature | Status | Gherkin `.feature` File(s) | Bound Step / E2E Module(s) |
 | :--- | :--- | :--- | :--- | :--- |
@@ -165,3 +165,9 @@ flowchart LR
 | Capability 31 | **31.2** CLI-to-GUI Parity, Quick Ingest & Dry-Run Diff Preview | Completed (`feat/cap31-wave2`) | [gui_cli_parity_and_quick_ingest.feature](setup_presets/gui_cli_parity_and_quick_ingest.feature) | [test_gui_cli_parity_and_quick_ingest.py](../step_defs/setup_presets/test_gui_cli_parity_and_quick_ingest.py) |
 | Capability 31 | **31.3** User-First `README.md`, GUI/CLI Quick Starts & LLOC Telemetry | Completed (`feat/cap31-wave2`) | [quickstart_docs_and_lloc_telemetry.feature](packaging_ci/quickstart_docs_and_lloc_telemetry.feature) | [test_quickstart_docs_and_lloc_telemetry.py](../step_defs/packaging_ci/test_quickstart_docs_and_lloc_telemetry.py) |
 | Capability 31 | **31.4** Cross-Platform OS Background Scheduling & GUI Schedule Controls | Completed (`feat/cap31-wave2`) | [os_scheduled_background_sync.feature](monitoring_diagnostics/os_scheduled_background_sync.feature) | [test_os_scheduled_background_sync.py](../step_defs/monitoring_diagnostics/test_os_scheduled_background_sync.py) |
+| Capability 32 | **32.1** Standalone `flet-desktop` Window & GUI `Audio Studio` Removal | Planned ([ADR 16](../../docs/adr/0016-use-case-driven-desktop-gui-and-cli-parity.md)) | [standalone_flet_desktop_launch.feature](packaging_ci/standalone_flet_desktop_launch.feature) | `Planned` |
+| Capability 32 | **32.2** 3-Use-Case Sidebar, Per-Notebook Isolation & `Settings & Tools` Menu | Planned ([ADR 16](../../docs/adr/0016-use-case-driven-desktop-gui-and-cli-parity.md)) | [use_case_gui_shell_layout.feature](setup_presets/use_case_gui_shell_layout.feature) | `Planned` |
+| Capability 32 | **32.3** Minimal `config.json` + JIT Setup, Warnings & Bookmark Checklist | Planned ([ADR 16](../../docs/adr/0016-use-case-driven-desktop-gui-and-cli-parity.md)) | [jit_setup_wizard_and_bookmarks.feature](setup_presets/jit_setup_wizard_and_bookmarks.feature) | `Planned` |
+| Capability 32 | **32.4** CLI Use-Case Parity (`setup`, `recommend`, `merge`, `backup`, `consolidate` Chaining) | Planned ([ADR 16](../../docs/adr/0016-use-case-driven-desktop-gui-and-cli-parity.md)) | [cli_use_case_parity.feature](core_domain/cli_use_case_parity.feature) | `Planned` |
+| Capability 32 | **32.5** High-Level `README.md` + Separate GUI & CLI Use-Case Guides | Planned ([ADR 16](../../docs/adr/0016-use-case-driven-desktop-gui-and-cli-parity.md)) | [use_case_docs_and_diagrams.feature](packaging_ci/use_case_docs_and_diagrams.feature) | `Planned` |
+| Capability 32 | **32.6** Per-Use-Case End-to-End BDD Suites (`UC-1`–`UC-3`, `Settings & Tools`) | Planned ([ADR 16](../../docs/adr/0016-use-case-driven-desktop-gui-and-cli-parity.md)) | [uc_import_process_export_e2e.feature](e2e/uc_import_process_export_e2e.feature)<br>[uc_compact_notebook_e2e.feature](e2e/uc_compact_notebook_e2e.feature)<br>[uc_merge_notebooks_e2e.feature](e2e/uc_merge_notebooks_e2e.feature)<br>[uc_settings_tools_e2e.feature](e2e/uc_settings_tools_e2e.feature) | `Planned` |
