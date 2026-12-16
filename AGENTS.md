@@ -60,6 +60,7 @@ Always load and follow `ci-verify-and-repair` (`~/.config/opencode/skills/ci-ver
    - `uv run pytest`
    - `uv run ty check`
    - `uv run ruff check . && uv run ruff format --check .`
+   Subagents run on `agents.general.model` (`Flash`) without `model` overrides (escalate to `google/gemini-pro-latest` only after `>= 2–3` full fix-and-retest cycles fail on the same root cause); coordinators delegate fixes to fresh scoped subagents instead of editing `src/`/`tests/` directly.
 4. **Superpowers Code Quality Reviewer:** Load `modern-python` during the Stage 2 quality review to reject legacy Python idioms or unpinned dependencies.
 
 ## Git Hygiene, Context Handoffs & Execution Modes
