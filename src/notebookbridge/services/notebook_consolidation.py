@@ -140,7 +140,7 @@ class MultiNotebookConsolidationEngine:
         for doc in docs:
             if isinstance(doc, dict):
                 ext_val = str(doc.get("extractable", "true")).strip().lower()
-                content_val = str(doc.get("content", "")).strip()
+                content_val = str(doc.get("content") or "").strip()
                 if ext_val == "false" or not content_val:
                     name = str(doc.get("title") or doc.get("id") or "unextractable")
                     if name not in unextractable:
@@ -176,13 +176,13 @@ class MultiNotebookConsolidationEngine:
         url_str = str(raw_url) if raw_url else ""
         return SourceDocument(id=doc_id, title=title, content=content, url=url_str)
 
-    def consolidate_multi_notebooks(  # noqa: C901, PLR0912, PLR0913
+    def consolidate_multi_notebooks(  # noqa: C901, PLR0912, PLR0913, PLR0915
         self,
         source_notebooks: Sequence[object],
         target_notebook_name: str,
         target_provider: Any = None,  # noqa: ANN401
         dry_run: bool = False,  # noqa: FBT001, FBT002
-        allow_overwrite: bool = False,  # noqa: FBT001, FBT002
+        allow_overwrite: bool | None = None,
         existing_destination_titles: Sequence[str] | None = None,
         skipped_unextractable: Sequence[str] | None = None,
     ) -> MultiNotebookConsolidationResult:
@@ -194,6 +194,8 @@ class MultiNotebookConsolidationEngine:
             target_provider: Optional TargetProvider backend instance.
             dry_run: If True, preview stats without mutating remote target or local state.
             allow_overwrite: If True, allow overwriting existing destination notebook.
+                If False, strictly reject collision against source titles.
+                If None, skips implicit collision guard unless existing_destination_titles is set.
             existing_destination_titles: Optional existing titles to check for collisions.
             skipped_unextractable: Optional list of unextractable source names across inputs.
 
@@ -206,6 +208,8 @@ class MultiNotebookConsolidationEngine:
         """
         source_titles: list[str] = []
         for item in source_notebooks:
+            if isinstance(item, SourceDocument | ConsolidatedSource):
+                continue
             if isinstance(item, Notebook):
                 source_titles.append(item.name)
             elif isinstance(item, dict):
@@ -221,15 +225,18 @@ class MultiNotebookConsolidationEngine:
                     if name_attr:
                         source_titles.append(str(name_attr))
 
-        titles_to_check: list[str] = (
-            list(existing_destination_titles) if existing_destination_titles is not None else []
+        should_check_collision = (
+            existing_destination_titles is not None or allow_overwrite is not None
         )
-        if existing_destination_titles is not None or (source_titles and not allow_overwrite):
+        if should_check_collision:
+            titles_to_check: list[str] = (
+                list(existing_destination_titles) if existing_destination_titles is not None else []
+            )
             is_valid, suggested_name = validate_merge_destination_name(
                 dest_name=target_notebook_name,
                 selected_source_titles=source_titles,
                 existing_titles=titles_to_check,
-                allow_overwrite=allow_overwrite,
+                allow_overwrite=bool(allow_overwrite),
             )
             if not is_valid:
                 msg = (

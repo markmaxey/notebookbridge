@@ -230,9 +230,10 @@ class SingleNotebookCompactionEngine:
             msg = "Confirmation required to replace existing notebook in-place."
             raise ValidationError(msg)
 
+        cleaned_new_name = (new_notebook_name or "").strip()
         dest_notebook_name = (
-            new_notebook_name
-            if (target_mode == CompactionTargetMode.CREATE_NEW_NOTEBOOK and new_notebook_name)
+            cleaned_new_name
+            if (target_mode == CompactionTargetMode.CREATE_NEW_NOTEBOOK and cleaned_new_name)
             else notebook_name
         )
 
@@ -912,19 +913,24 @@ class SingleNotebookCompactionEngine:
             for item in extractable_items
         ]
 
+        cleaned_new_name = (new_notebook_name or "").strip()
         if target_mode == CompactionTargetMode.CREATE_NEW_NOTEBOOK:
             today_str = datetime.now(UTC).strftime("%Y-%m-%d")
-            dest_nb_name = new_notebook_name or f"{notebook_name} (Compacted {today_str})"
+            dest_nb_name = cleaned_new_name or f"{notebook_name} (Compacted {today_str})"
             # In CREATE_NEW_NOTEBOOK, do NOT delete obsolete sources from original notebook
             obsolete_ids: list[str] = []
-            target_nb_id = None
+            target_nb_id = (
+                target_provider.ensure_notebook_exists(dest_nb_name)
+                if target_provider and not dry_run
+                else None
+            )
         else:
             obsolete_ids = [str(item["id"]) for item in extractable_items if item.get("id")]
             target_nb_id = notebook_id
             dest_nb_name = notebook_name
 
         result = self.apply_source_mutations(
-            notebook_name=dest_nb_name,
+            notebook_name=notebook_name,
             added_or_updated=new_sources,
             removed_source_ids=removed_source_ids,
             existing_sources=extractable_docs,
