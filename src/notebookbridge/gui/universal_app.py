@@ -8,6 +8,7 @@ import importlib.util
 import logging
 import os
 import sys
+import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Protocol
 
@@ -1453,6 +1454,30 @@ def should_fallback_to_web_gui(
     return not (display or wayland)
 
 
+def _schedule_desktop_smoke_shutdown(page: ft.Page, timeout: float) -> None:
+    """Schedule a daemon timer to close the desktop window during smoke probes."""
+
+    def _close_window() -> None:
+        try:
+            window = getattr(page, "window", None)
+            if window is not None:
+                destroy_fn = getattr(window, "destroy", None)
+                close_fn = getattr(window, "close", None)
+                if callable(destroy_fn):
+                    page.run_task(destroy_fn)
+                elif callable(close_fn):
+                    page.run_task(close_fn)
+        except Exception as err:  # noqa: BLE001
+            logger.warning("Error closing page window in desktop smoke check: %s", err)
+        finally:
+            with contextlib.suppress(Exception):
+                page.on_disconnect = None
+
+    timer = threading.Timer(timeout, _close_window)
+    timer.daemon = True
+    timer.start()
+
+
 def run_universal_app(  # noqa: PLR0913
     desktop: bool = True,  # noqa: FBT001, FBT002
     *,
@@ -1461,6 +1486,7 @@ def run_universal_app(  # noqa: PLR0913
     port: int = 8550,
     open_browser: bool = True,
     force_desktop: bool = False,
+    desktop_smoke_timeout: float | None = None,
 ) -> None:
     """Dispatch and launch the NotebookBridge universal application.
 
@@ -1471,6 +1497,8 @@ def run_universal_app(  # noqa: PLR0913
         port: TCP port to bind in web mode.
         open_browser: When web=True, open the user's browser automatically if True.
         force_desktop: When True, suppress automatic headless/WSL web fallback.
+        desktop_smoke_timeout: When set in native desktop mode, closes the window after
+            the specified seconds for CI smoke verification.
     """
     if not web and should_fallback_to_web_gui(force_desktop=force_desktop):
         web = True
@@ -1512,7 +1540,14 @@ def run_universal_app(  # noqa: PLR0913
 
         logger.info("Launching NotebookBridge Universal App (form_factor=%s)...", form_factor)
         app = NotebookBridgeUniversalApp(form_factor=form_factor)
-        ft_app.run(app.main, view=ft.AppView.FLET_APP)
+
+        def entrypoint_main(page: ft.Page) -> None:
+            if app is not None:
+                app.main(page)
+            if desktop_smoke_timeout is not None and desktop_smoke_timeout > 0:
+                _schedule_desktop_smoke_shutdown(page, desktop_smoke_timeout)
+
+        ft_app.run(entrypoint_main, view=ft.AppView.FLET_APP)
     finally:
         if app is not None:
             app._shutdown_session()  # noqa: SLF001

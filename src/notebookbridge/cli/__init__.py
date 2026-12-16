@@ -11,7 +11,7 @@ import threading
 import webbrowser
 from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -244,6 +244,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Verify GUI imports and bundled Flet icon assets without starting a UI loop",
     )
+    gui_parser.add_argument(
+        "--desktop-smoke-timeout",
+        type=float,
+        default=None,
+        help="Close standalone desktop window after specified seconds for CI smoke probe",
+    )
 
     # web-dashboard subcommand
     web_dashboard_parser = subparsers.add_parser(
@@ -439,13 +445,17 @@ def handle_gui(args: argparse.Namespace) -> int:
     host = str(getattr(args, "host", "127.0.0.1"))
     port = int(getattr(args, "port", 8550))
     open_browser = not bool(getattr(args, "no_browser", False))
-    universal_app.run_universal_app(
-        desktop=is_desktop,
-        web=is_web,
-        host=host,
-        port=port,
-        open_browser=open_browser,
-    )
+    desktop_smoke_timeout = getattr(args, "desktop_smoke_timeout", None)
+    kwargs: dict[str, Any] = {
+        "desktop": is_desktop,
+        "web": is_web,
+        "host": host,
+        "port": port,
+        "open_browser": open_browser,
+    }
+    if desktop_smoke_timeout is not None:
+        kwargs["desktop_smoke_timeout"] = float(desktop_smoke_timeout)
+    universal_app.run_universal_app(**kwargs)
     return 0
 
 
