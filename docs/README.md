@@ -30,5 +30,6 @@ flowchart TB
 | :--- | :--- |
 | [QUICKSTART_GUI.md](QUICKSTART_GUI.md) | 5-minute visual walkthrough for desktop executables (.exe, .dmg, .deb, .rpm) and WSL |
 | [QUICKSTART_CLI.md](QUICKSTART_CLI.md) | Quick start guide for developers, [uv](https://docs.astral.sh/uv/) environment setup, and CLI automation subcommands |
-| [USER_GUIDE.md](USER_GUIDE.md) | End-user installation, CLI subcommands, and 6-workspace GUI setup manual |
+| [USER_GUIDE.md](USER_GUIDE.md) | End-user installation, CLI subcommands, and GUI setup manual |
+| [USE_CASE_TRACEABILITY.md](USE_CASE_TRACEABILITY.md) | Master Capability & Feature (`0`–`32`) to Use-Case (`UC-1`–`UC-6`, `Settings & Tools`) traceability matrix and diagram |
 | [ACCEPTANCE_TESTING.md](ACCEPTANCE_TESTING.md) | Zero-PII acceptance testing scope, hybrid smoke suite, and execution guide |
