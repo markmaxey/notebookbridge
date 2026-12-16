@@ -182,6 +182,7 @@ class MultiNotebookConsolidationEngine:
         target_notebook_name: str,
         target_provider: Any = None,  # noqa: ANN401
         dry_run: bool = False,  # noqa: FBT001, FBT002
+        *,
         allow_overwrite: bool | None = None,
         existing_destination_titles: Sequence[str] | None = None,
         skipped_unextractable: Sequence[str] | None = None,

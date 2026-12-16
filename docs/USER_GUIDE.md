@@ -97,9 +97,14 @@ Detailed C4 diagrams and 4+1 View Models are maintained in [C4 & 4+1 Architectur
 **Tabs:** `Setup Wizard` · `Bookmarks & Presets` · `Team Vault & Accounts`
 
 ### Launching the Universal GUI & Setup Wizard
-Launch the cross-platform Flet GUI on Desktop, Web, or Mobile viewports:
+Launch the cross-platform Flet GUI on Desktop, Web, or Mobile viewports, or initialize zero-PII `config.json` setup directly from the CLI:
 
 ```bash
+# Initialize zero-PII config.json setup, inspect safely, or non-destructively reset
+uv run notebookbridge setup --zero-pii --default-target disk_only
+uv run notebookbridge setup --show
+uv run notebookbridge setup --reset
+
 # Launch Desktop Universal GUI
 uv run notebookbridge gui
 
@@ -149,7 +154,11 @@ When web discovery encounters a registration wall, `GatedAuthConfig` submits you
 4. **Source Checklist tab**: Filter discovered candidates by `[All]`, `[Web]`, `[PDF]`, `[Media]`, or `[Email]`, inspect word count estimates, toggle checkboxes, and batch-select sources for processing.
 
 ### CLI Discovery Note
-Source discovery parameters are configured in the GUI (`Sources & Discovery` or web UI via `uv run notebookbridge gui --web --no-browser`) and exported to JSON payloads consumed by `notebookbridge consolidate`.
+Use `notebookbridge recommend` to discover and rank web resources from a topic, local source file, or seed URLs, or configure full GUI discovery in `Sources & Discovery` (`uv run notebookbridge gui --web --no-browser`):
+
+```bash
+uv run notebookbridge recommend --topic "algorithmic bias" --max-results 5 --json
+```
 
 ---
 
@@ -164,13 +173,24 @@ Source discovery parameters are configured in the GUI (`Sources & Discovery` or 
 - **Targets & Webhooks tab**: Select your consuming target (`Google NotebookLM`, `AnythingLLM`, `LocalRAG`, or `Obsidian`) and configure optional HMAC-signed webhook notifications.
 
 ### CLI Consolidation Example (`notebookbridge consolidate`)
-Run headless document consolidation from any JSON array of source payloads (`[{"id": "...", "title": "...", "content": "..."}]`):
+Run headless document consolidation from any JSON array of source payloads (`[{"id": "...", "title": "...", "content": "..."}]`), optionally chaining browser bookmarks and isolated multi-target outputs, or merge 2+ existing notebooks with `notebookbridge merge`:
 
 ```bash
 uv run notebookbridge consolidate \
   --notebook-name research_vault \
   --max-words 500000 \
-  --source-file sources_batch.json
+  --source-file sources_batch.json \
+  --bookmarks bookmarks.html \
+  --to-disk \
+  --to-obsidian \
+  --backup-dir ./backups
+
+# Merge 2+ existing notebook directories into a new destination notebook
+uv run notebookbridge merge \
+  --source ./notebooks/alpha \
+  --source ./notebooks/beta \
+  --dest "Merged Study" \
+  --to-disk
 ```
 
 ---
@@ -218,13 +238,20 @@ All extracted and compacted documents can be exported to a local Markdown archiv
 1. Open **Monitor & Extract** → **Notebook Extractor**, click **Browse Export Dir** (`FilePicker`), toggle compaction if desired, and click **Extract Notebook**.
 2. Open **Obsidian** or **Logseq**, choose **Open folder as vault**, and select your export folder.
 
-#### Extracting via CLI (`notebookbridge extract-notebook`)
+#### Extracting via CLI (`notebookbridge extract-notebook` & `notebookbridge backup`)
 ```bash
 uv run notebookbridge extract-notebook \
   --notebook research_vault \
   --output-dir ~/NotebookLM_Archives/research_vault \
   --compact \
   --max-words 500000
+
+# Back up a notebook into isolated notebooks/<notebook_slug>/ storage (and optional Obsidian vault)
+uv run notebookbridge backup \
+  --notebook research_vault \
+  --source-dir ./notebooks/research_vault \
+  --backup-dir ./backups \
+  --to-obsidian
 ```
 
 #### Monitoring Scheduled Watchlists via CLI (`notebookbridge watch`)
@@ -315,7 +342,7 @@ uv run notebookbridge auth --user-data-dir ~/.config/notebooklm/playwright --tim
 
 | Dependency | Purpose |
 | :--- | :--- |
-| `flet` / `flet-web` | Cross-platform desktop, web, and mobile Universal GUI |
+| `flet` / `flet-desktop` / `flet-web` | Native desktop, web, and mobile Universal GUI |
 | `playwright` | Dynamic JavaScript web scraping & `$0.00` Google NotebookLM browser automation |
 | `fastapi` / `uvicorn` / `websockets` | `WebDashboard` monitoring server, WebSocket telemetry, and `REMOTE_SERVER` dispatch |
 | `httpx` | Remote ingestion client, webhook delivery, and media download requests |

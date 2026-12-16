@@ -230,15 +230,15 @@ uv run playwright install chromium
 
 ## 🧭 Workflows by Functional Affinity (GUI & CLI)
 
-NotebookBridge exposes **6 Universal GUI Workspaces** (defined in [`WorkspaceName`](src/notebookbridge/gui/state.py)) and **9 CLI subcommands** (defined in [src/notebookbridge/cli/\_\_init\_\_.py](src/notebookbridge/cli/__init__.py)):
+NotebookBridge exposes **6 Universal GUI Workspaces** (defined in [`WorkspaceName`](src/notebookbridge/gui/state.py)) and **13 CLI subcommands** (defined in [src/notebookbridge/cli/\_\_init\_\_.py](src/notebookbridge/cli/__init__.py)):
 
 | Functional Affinity / GUI Workspace | GUI Tabs | Matching CLI Subcommands |
 | :--- | :--- | :--- |
-| **1. Setup & Presets** | `Setup Wizard`, `Bookmarks & Presets`, `Team Vault & Accounts` | `notebookbridge gui`, `notebookbridge-gui`, `notebookbridge auth` |
-| **2. Sources & Discovery** | `Source Checklist`, `Local & Cloud`, `Web Crawl & IMAP`, `Media & Recommender` | `notebookbridge gui --web` / `--mobile` |
-| **3. Process & Targets** | `Clean, Prune & Cluster`, `Compact & Merge`, `Targets & Webhooks` | `notebookbridge consolidate` |
+| **1. Setup & Presets** | `Setup Wizard`, `Bookmarks & Presets`, `Team Vault & Accounts` | `notebookbridge setup`, `notebookbridge gui`, `notebookbridge-gui`, `notebookbridge auth` |
+| **2. Sources & Discovery** | `Source Checklist`, `Local & Cloud`, `Web Crawl & IMAP`, `Media & Recommender` | `notebookbridge recommend`, `notebookbridge gui --web` / `--mobile` |
+| **3. Process & Targets** | `Clean, Prune & Cluster`, `Compact & Merge`, `Targets & Webhooks` | `notebookbridge consolidate`, `notebookbridge merge` |
 | **4. Audio Studio** | `Studio Generator`, `Citation Lineage` | `notebookbridge auth`, `notebookbridge gui` |
-| **5. Monitor & Extract** | `Live Monitor & Tray`, `Notebook Extractor` | `notebookbridge web-dashboard`, `notebookbridge extract-notebook`, `notebookbridge watch` |
+| **5. Monitor & Extract** | `Live Monitor & Tray`, `Notebook Extractor` | `notebookbridge web-dashboard`, `notebookbridge extract-notebook`, `notebookbridge backup`, `notebookbridge watch` |
 | **6. State, Settings & Diagnostics** | `State Inspector`, `Settings & Overrides`, `Preflight & Diagnostics` | `notebookbridge test-health`, `notebookbridge sync-state`, `notebookbridge bug-report`, `notebookbridge auth` |
 
 ### 1. Setup & Presets
@@ -247,6 +247,11 @@ Configure user profiles (`config.json`), import Chrome/Firefox bookmarks, decode
 - **GUI Path**: Open **Setup & Presets** (`Setup Wizard`, `Bookmarks & Presets`, `Team Vault & Accounts`). Paste a share link into **Import Shared Preset URL** and click **Import Share Link**, or click **Authenticate NotebookLM** in diagnostics.
 - **CLI Examples**:
 ```bash
+# Initialize zero-PII config.json setup, inspect safely, or non-destructively reset
+uv run notebookbridge setup --zero-pii --default-target disk_only
+uv run notebookbridge setup --show
+uv run notebookbridge setup --reset
+
 # Launch Desktop Universal GUI (or double-click standalone binary)
 uv run notebookbridge gui
 uv run notebookbridge-gui
@@ -261,6 +266,9 @@ Scan local folders, scrape Google Drive/OneDrive/Dropbox directories, crawl dyna
 - **GUI Path**: Open **Sources & Discovery** (`Source Checklist`, `Local & Cloud`, `Web Crawl & IMAP`, `Media & Recommender`). Use **Browse Scan Dir** (`FilePicker`), filter candidates by `[All]`, `[Web]`, `[PDF]`, `[Media]`, or `[Email]`, and optionally enable **NotebookLM Native Media Passthrough**.
 - **CLI Examples**:
 ```bash
+# Discover and rank related web resources for a topic or source file
+uv run notebookbridge recommend --topic "algorithmic bias" --max-results 5 --json
+
 # Serve the Universal GUI over HTTP/WebSocket for browser or mobile preview
 uv run notebookbridge gui --web --no-browser --host 127.0.0.1 --port 8550
 uv run notebookbridge gui --mobile
@@ -270,13 +278,24 @@ uv run notebookbridge gui --mobile
 Strip HTML boilerplate (`trafilatura`, `beautifulsoup4`), prune redundancies guarded by `ContentLossGuardrail`, cluster topics, compact into word-capped bundles, and dispatch to **Google NotebookLM**, **AnythingLLM**, **LocalRAG**, or **Obsidian**.
 
 - **GUI Path**: Open **Process & Targets** (`Clean, Prune & Cluster`, `Compact & Merge`, `Targets & Webhooks`), preview dry-run compaction, and select your target backend (`NotebookLM`, `AnythingLLM`, `LocalRAG`, or `Obsidian`).
-- **CLI Example**:
+- **CLI Examples**:
 ```bash
-# Consolidate source document JSON payloads into word-capped bundles
+# Consolidate source document JSON payloads and bookmarks into isolated per-notebook outputs
 uv run notebookbridge consolidate \
   --notebook-name research_vault \
   --max-words 500000 \
-  --source-file sources_batch.json
+  --source-file sources_batch.json \
+  --bookmarks bookmarks.html \
+  --to-disk \
+  --to-obsidian \
+  --backup-dir ./backups
+
+# Merge 2+ existing notebook directories into a new destination notebook
+uv run notebookbridge merge \
+  --source ./notebooks/alpha \
+  --source ./notebooks/beta \
+  --dest "Merged Study" \
+  --to-disk
 ```
 
 ### 4. Audio Studio
@@ -305,6 +324,13 @@ uv run notebookbridge extract-notebook \
   --output-dir ./extracted_sources \
   --compact \
   --max-words 500000
+
+# Back up a notebook into isolated notebooks/<notebook_slug>/ storage (and optional Obsidian vault)
+uv run notebookbridge backup \
+  --notebook research_vault \
+  --source-dir ./notebooks/research_vault \
+  --backup-dir ./backups \
+  --to-obsidian
 
 # Monitor scheduled sources and generate What's New change summaries
 uv run notebookbridge watch \
@@ -346,7 +372,7 @@ uv run notebookbridge bug-report \
 
 | Package | Role in NotebookBridge |
 | :--- | :--- |
-| `flet` / `flet-web` | Cross-platform desktop, web, and mobile Universal GUI (6 workspaces) |
+| `flet` / `flet-desktop` / `flet-web` | Native desktop, web, and mobile Universal GUI |
 | `playwright` | Dynamic JavaScript web crawling & `$0.00` Google NotebookLM browser automation |
 | `fastapi` / `uvicorn` / `websockets` | `WebDashboard` telemetry API, WebSocket stream, and `REMOTE_SERVER` ingest dispatch |
 | `httpx` | HTTP client for remote dashboard dispatch, webhook relay, and downloads |

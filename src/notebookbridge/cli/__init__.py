@@ -6,10 +6,11 @@ import argparse
 import importlib
 import ipaddress
 import json
+import os
 import sys
 import threading
 import webbrowser
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -21,20 +22,46 @@ from notebookbridge.adapters.os_scheduler import OSSchedulerAdapter, ScheduleFre
 from notebookbridge.adapters.watchlist_store import AtomicWatchlistRepository
 from notebookbridge.adapters.webhook_relay import WebhookRelayHub
 from notebookbridge.cli.bug_reporter import GitHubBugReporter, create_bug_report
-from notebookbridge.domain.exceptions import DomainError, StateError, ValidationError
-from notebookbridge.domain.models import MutationMetrics, SourceCapacityMetric, SourceDocument
+from notebookbridge.domain.exceptions import (
+    ConsolidationError,
+    DomainError,
+    StateError,
+    ValidationError,
+)
+from notebookbridge.domain.models import (
+    ConsolidatedSource,
+    MutationMetrics,
+    SourceCapacityMetric,
+    SourceDocument,
+    resolve_notebook_dir,
+    sanitize_notebook_slug,
+)
 from notebookbridge.domain.watchlist import WatchlistSourceKind
+from notebookbridge.extractors.obsidian import ObsidianExporter
 from notebookbridge.services.consolidation import ConsolidationService
 from notebookbridge.services.notebook_compaction import (
     CompactionResult,
+    CompactionTargetMode,
     LocalNotebookExporter,
     SingleNotebookCompactionEngine,
 )
+from notebookbridge.services.notebook_consolidation import MultiNotebookConsolidationEngine
+from notebookbridge.services.resource_recommender import ResourceRecommendationEngine
 from notebookbridge.services.subprocess_guard import SubprocessGuardError
 from notebookbridge.services.validation import PreflightValidator
 from notebookbridge.services.watchlist_monitor import WatchlistMonitorService
+from notebookbridge.services.web_discovery import WebResourceDiscoveryService
 
 __all__ = ["GitHubBugReporter", "create_bug_report", "main"]
+
+ALLOWED_DEFAULT_TARGETS: tuple[str, ...] = (
+    "anythingllm",
+    "cloud_backup",
+    "disk_only",
+    "local_rag",
+    "notebooklm",
+    "obsidian",
+)
 
 
 def _add_watch_subparser(
@@ -130,6 +157,255 @@ def _add_watch_subparser(
     )
 
 
+def _add_setup_subparser(
+    subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> None:
+    setup_parser = subparsers.add_parser(
+        "setup", help="Initialize, inspect, configure, or reset zero-PII config.json setup"
+    )
+    setup_parser.add_argument(
+        "--config-path",
+        default=None,
+        help=(
+            "Optional path to config.json "
+            "(defaults to NOTEBOOKBRIDGE_CONFIG_PATH or ~/.notebookbridge/config.json)"
+        ),
+    )
+    setup_parser.add_argument(
+        "--zero-pii",
+        action="store_true",
+        help="Initialize minimal zero-PII local setup without requiring an email address",
+    )
+    setup_parser.add_argument(
+        "--show",
+        action="store_true",
+        help="Display current config.json safely with sensitive fields redacted",
+    )
+    setup_parser.add_argument(
+        "--profile-name",
+        default=None,
+        help="Optional local profile display name (blank for Anonymous Local)",
+    )
+    setup_parser.add_argument(
+        "--workspace-dir",
+        default=None,
+        help="Writable workspace directory for per-notebook outputs",
+    )
+    setup_parser.add_argument(
+        "--state-dir",
+        default=None,
+        help="Writable directory for ingestion state files",
+    )
+    setup_parser.add_argument(
+        "--downloads-dir",
+        default=None,
+        help="Writable directory for downloaded artifacts",
+    )
+    setup_parser.add_argument(
+        "--default-target",
+        default=None,
+        choices=ALLOWED_DEFAULT_TARGETS,
+        help="Default export target (e.g., disk_only, obsidian, notebooklm, cloud_backup)",
+    )
+    setup_parser.add_argument(
+        "--reset",
+        action="store_true",
+        help="Non-destructively reset config.json while preserving state.json and notebooks/",
+    )
+
+
+def _add_recommend_subparser(
+    subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> None:
+    recommend_parser = subparsers.add_parser(
+        "recommend", help="Discover and rank related web resources for a topic or source set"
+    )
+    recommend_parser.add_argument(
+        "--topic",
+        default="",
+        help="Topic description or research prompt for context-aware recommendations",
+    )
+    recommend_parser.add_argument(
+        "--source-file",
+        default=None,
+        help="Optional JSON, Markdown, or text source file providing notebook context",
+    )
+    recommend_parser.add_argument(
+        "--seed-url",
+        action="append",
+        default=[],
+        help="Optional seed/external URL to include in discovery (repeatable)",
+    )
+    recommend_parser.add_argument(
+        "--max-results",
+        type=int,
+        default=10,
+        help="Maximum number of recommendations to return (default: 10)",
+    )
+    recommend_parser.add_argument(
+        "--json",
+        action="store_true",
+        dest="as_json",
+        help="Emit recommendations as machine-readable JSON",
+    )
+
+
+def _add_merge_subparser(
+    subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> None:
+    merge_parser = subparsers.add_parser(
+        "merge", help="Merge and deduplicate 2+ source notebooks into a destination notebook"
+    )
+    merge_parser.add_argument(
+        "--source",
+        action="append",
+        default=[],
+        help="Source notebook directory or JSON file to merge (repeat 2+ times)",
+    )
+    merge_parser.add_argument(
+        "--dest",
+        required=True,
+        help="Destination notebook name",
+    )
+    merge_parser.add_argument(
+        "--allow-overwrite",
+        action="store_true",
+        help="Allow overwriting an existing destination notebook name",
+    )
+    merge_parser.add_argument(
+        "--to-disk",
+        action="store_true",
+        help="Export merged bundles to isolated <workspace_dir>/notebooks/<slug>/ directory",
+    )
+    merge_parser.add_argument(
+        "--to-obsidian",
+        action="store_true",
+        help="Export merged bundles to Obsidian vault subfolder <vault_dir>/<slug>/",
+    )
+    merge_parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Preview merge metrics and unextractable warnings without writing files",
+    )
+    merge_parser.add_argument(
+        "--workspace-dir",
+        default=None,
+        help="Workspace root directory for --to-disk exports",
+    )
+    merge_parser.add_argument(
+        "--vault-dir",
+        default=None,
+        help="Obsidian vault root directory for --to-obsidian exports",
+    )
+
+
+def _add_backup_subparser(
+    subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> None:
+    backup_parser = subparsers.add_parser(
+        "backup", help="Back up notebook sources into isolated notebooks/<notebook_slug>/ storage"
+    )
+    backup_parser.add_argument(
+        "--notebook",
+        "--notebook-name",
+        dest="notebook",
+        required=True,
+        help="Target notebook name",
+    )
+    backup_parser.add_argument(
+        "--source-dir",
+        default=None,
+        help="Directory containing source files to back up",
+    )
+    backup_parser.add_argument(
+        "--source-file",
+        default=None,
+        help="Single JSON, Markdown, or text source file to back up",
+    )
+    backup_parser.add_argument(
+        "--backup-dir",
+        default=None,
+        help="Root directory where notebooks/<notebook_slug>/ backup will be written",
+    )
+    backup_parser.add_argument(
+        "--to-obsidian",
+        action="store_true",
+        help="Also export backup notes into an Obsidian vault subfolder",
+    )
+    backup_parser.add_argument(
+        "--vault-dir",
+        default=None,
+        help="Obsidian vault root directory for --to-obsidian exports",
+    )
+
+
+def _add_consolidate_subparser(
+    subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> None:
+    consolidate_parser = subparsers.add_parser(
+        "consolidate", help="Consolidate source documents into aggregate bundles"
+    )
+    consolidate_parser.add_argument(
+        "--notebook-name", default="default", help="Target notebook name"
+    )
+    consolidate_parser.add_argument(
+        "--max-words", type=int, default=500_000, help="Maximum word count per bundle"
+    )
+    consolidate_parser.add_argument(
+        "--source-file", help="JSON file containing source document payloads"
+    )
+    consolidate_parser.add_argument(
+        "--bookmarks",
+        default=None,
+        help="Path to Netscape HTML or Chrome JSON browser bookmarks file",
+    )
+    consolidate_parser.add_argument(
+        "--compact",
+        action="store_true",
+        help="Execute single-notebook compaction pipeline",
+    )
+    consolidate_parser.add_argument(
+        "--replace-in-place",
+        action="store_true",
+        help="Compaction mode: replace original notebook sources in-place (requires --confirm)",
+    )
+    consolidate_parser.add_argument(
+        "--new-notebook",
+        default=None,
+        help="Compaction mode: destination notebook name for newly created compacted output",
+    )
+    consolidate_parser.add_argument(
+        "--confirm",
+        action="store_true",
+        help="Explicitly confirm destructive operations such as --replace-in-place",
+    )
+    consolidate_parser.add_argument(
+        "--to-disk",
+        action="store_true",
+        help="Export consolidated bundles to isolated <workspace_dir>/notebooks/<slug>/ directory",
+    )
+    consolidate_parser.add_argument(
+        "--to-obsidian",
+        action="store_true",
+        help="Export consolidated bundles to Obsidian vault subfolder <vault_dir>/<slug>/",
+    )
+    consolidate_parser.add_argument(
+        "--backup-dir",
+        default=None,
+        help="Mirror consolidated bundles to isolated <backup_dir>/notebooks/<slug>/ backup",
+    )
+    consolidate_parser.add_argument(
+        "--workspace-dir",
+        default=None,
+        help="Workspace root directory for --to-disk exports",
+    )
+    consolidate_parser.add_argument(
+        "--vault-dir",
+        default=None,
+        help="Obsidian vault root directory for --to-obsidian exports",
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Build and return the argument parser for the NotebookBridge CLI."""
     parser = argparse.ArgumentParser(
@@ -149,24 +425,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--min-disk-gb", type=float, default=1.0, help="Minimum free disk space threshold in GB"
     )
 
-    # consolidate subcommand
-    consolidate_parser = subparsers.add_parser(
-        "consolidate", help="Consolidate source documents into aggregate bundles"
-    )
-    consolidate_parser.add_argument(
-        "--notebook-name", default="default", help="Target notebook name"
-    )
-    consolidate_parser.add_argument(
-        "--max-words", type=int, default=500_000, help="Maximum word count per bundle"
-    )
-    consolidate_parser.add_argument(
-        "--source-file", help="JSON file containing source document payloads"
-    )
-    consolidate_parser.add_argument(
-        "--compact",
-        action="store_true",
-        help="Execute single-notebook compaction pipeline",
-    )
+    _add_consolidate_subparser(subparsers)
 
     # sync-state subcommand
     state_parser = subparsers.add_parser(
@@ -294,6 +553,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     _add_watch_subparser(subparsers)
+    _add_setup_subparser(subparsers)
+    _add_recommend_subparser(subparsers)
+    _add_merge_subparser(subparsers)
+    _add_backup_subparser(subparsers)
 
     return parser
 
@@ -310,45 +573,289 @@ def handle_test_health(args: argparse.Namespace) -> int:
     return 1
 
 
-def handle_consolidate(args: argparse.Namespace) -> int:
-    """Handle consolidate subcommand execution."""
+def _validate_writable_dir(path_str: str) -> Path | None:
+    """Resolve directory path, create it if absent, and confirm it is a writable directory."""
+    if not path_str or not path_str.strip():
+        return None
+    target = Path(path_str).expanduser().resolve()
+    if target.exists() and not target.is_dir():
+        return None
+    try:
+        target.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return None
+    return target if os.access(target, os.W_OK) else None
+
+
+def _parse_json_document_items(
+    raw_items: list[object],
+) -> tuple[list[SourceDocument], list[str]]:
+    """Parse JSON list of item dicts into SourceDocuments and skipped unextractable titles."""
+    documents: list[SourceDocument] = []
+    unextractable: list[str] = []
+    for item in raw_items:
+        if not isinstance(item, dict):
+            continue
+        ext_val = str(item.get("extractable", "true")).strip().lower()
+        content_val = str(item.get("content") or "")
+        if ext_val == "false" or not content_val.strip():
+            name = str(item.get("title") or item.get("id") or "unextractable")
+            if name not in unextractable:
+                unextractable.append(name)
+            continue
+        documents.append(
+            SourceDocument(
+                id=str(item.get("id", "")),
+                title=str(item.get("title", "")),
+                content=content_val,
+                url=str(item.get("url") or ""),
+            )
+        )
+    return documents, unextractable
+
+
+def _load_documents_from_file(path: Path) -> tuple[list[SourceDocument], list[str]]:
+    """Load source documents and unextractable entries from a JSON, Markdown, or text file."""
+    if path.suffix.lower() == ".json":
+        try:
+            with path.open(encoding="utf-8") as fh:
+                raw_data = json.load(fh)
+        except json.JSONDecodeError as exc:
+            msg = f"Invalid JSON in source file '{path}': {exc}"
+            raise ValidationError(msg) from exc
+
+        if isinstance(raw_data, list):
+            return _parse_json_document_items(raw_data)
+        if isinstance(raw_data, dict):
+            raw_docs = raw_data.get("documents") or raw_data.get("sources") or []
+            unext_extra = [
+                str(u)
+                for u in (
+                    raw_data.get("skipped_unextractable")
+                    or raw_data.get("unextractable_sources")
+                    or []
+                )
+                if u
+            ]
+            docs, unext = (
+                _parse_json_document_items(raw_docs) if isinstance(raw_docs, list) else ([], [])
+            )
+            for item_name in unext_extra:
+                if item_name not in unext:
+                    unext.append(item_name)
+            return docs, unext
+        return [], []
+
+    text = path.read_text(encoding="utf-8")
+    if not text.strip():
+        return [], []
+    return [SourceDocument(id=path.stem, title=path.stem, content=text)], []
+
+
+def _load_notebook_payload(path: Path) -> dict[str, Any]:
+    """Load a local notebook directory or single file into a multi-notebook payload dict."""
+    if path.is_dir():
+        docs: list[SourceDocument] = []
+        unextractable: list[str] = []
+        for entry in sorted(path.iterdir()):
+            if not entry.is_file():
+                continue
+            if entry.name in {"state.json", "config.json"}:
+                continue
+            if entry.suffix.lower() not in {".md", ".txt", ".json"}:
+                continue
+            file_docs, file_unext = _load_documents_from_file(entry)
+            docs.extend(file_docs)
+            for name in file_unext:
+                if name not in unextractable:
+                    unextractable.append(name)
+        return {
+            "name": path.name,
+            "documents": docs,
+            "skipped_unextractable": unextractable,
+        }
+
+    file_docs, file_unext = _load_documents_from_file(path)
+    return {
+        "name": path.stem,
+        "documents": file_docs,
+        "skipped_unextractable": file_unext,
+    }
+
+
+def _bundles_to_source_documents(bundles: list[ConsolidatedSource]) -> list[SourceDocument]:
+    """Convert consolidated bundle records into SourceDocument instances for disk export."""
+    return [
+        SourceDocument(id=bundle.id, title=bundle.title, content=bundle.content)
+        for bundle in bundles
+    ]
+
+
+@dataclass(frozen=True)
+class _ChainedExportOptions:
+    """Options controlling chained disk, Obsidian, and backup export targets."""
+
+    to_disk: bool = False
+    to_obsidian: bool = False
+    backup_dir: str | None = None
+    workspace_dir: str | None = None
+    vault_dir: str | None = None
+
+
+def _get_config_store(config_path: str | Path | None = None) -> Any:  # noqa: ANN401
+    """Lazily instantiate AppConfigStore without eager GUI package imports."""
+    config_mod = importlib.import_module("notebookbridge.gui.config")
+    return config_mod.AppConfigStore(config_path=config_path)
+
+
+def _load_selected_bookmarks(bm_path: Path) -> list[Any]:
+    """Lazily load selected bookmarks without eager GUI package imports."""
+    bm_mod = importlib.import_module("notebookbridge.gui.bookmark_wizard")
+    return list(bm_mod.get_selected_bookmarks(bm_mod.load_bookmark_checklist(bm_path)))
+
+
+def _export_chained_targets(
+    notebook_name: str,
+    bundles: list[ConsolidatedSource],
+    options: _ChainedExportOptions,
+) -> None:
+    """Export consolidated bundles to disk, Obsidian vault, and/or isolated backup directory."""
+    if not (options.to_disk or options.to_obsidian or options.backup_dir):
+        return
+
+    cfg = _get_config_store().load()
+    ws_root = options.workspace_dir or cfg.workspace_dir
+    target_nb_dir = resolve_notebook_dir(ws_root, notebook_name)
+    bundle_docs = _bundles_to_source_documents(bundles)
+    exporter = LocalNotebookExporter()
+
+    if options.to_disk and bundle_docs:
+        disk_files = exporter.extract_notebook_sources(
+            notebook_name_or_id=notebook_name,
+            output_dir=ws_root,
+            compact=False,
+            sources=bundle_docs,
+            isolate_notebook_dir=True,
+        )
+        print(f"[OK] Exported {len(disk_files)} bundle(s) to disk: {target_nb_dir}")
+
+    if options.to_obsidian and bundles:
+        vault_root = (
+            options.vault_dir or cfg.obsidian_vault_dir or str(Path(ws_root) / "obsidian_vault")
+        )
+        slug = sanitize_notebook_slug(notebook_name)
+        obsidian_files = ObsidianExporter().export_vault(
+            list(bundles),
+            vault_dir=vault_root,
+            notebook_name=notebook_name,
+        )
+        print(f"[OK] Exported {len(obsidian_files)} Obsidian note(s) to {Path(vault_root) / slug}")
+
+    if options.backup_dir and bundle_docs:
+        backup_nb_dir = resolve_notebook_dir(options.backup_dir, notebook_name)
+        backup_files = exporter.extract_notebook_sources(
+            notebook_name_or_id=notebook_name,
+            output_dir=options.backup_dir,
+            compact=False,
+            sources=bundle_docs,
+            isolate_notebook_dir=True,
+        )
+        print(f"[OK] Backed up {len(backup_files)} bundle(s) to {backup_nb_dir}")
+
+
+def _load_consolidate_inputs(args: argparse.Namespace) -> tuple[list[SourceDocument], int]:
+    """Load and validate source-file and bookmark inputs for consolidate."""
     documents: list[SourceDocument] = []
     if args.source_file:
         path = Path(args.source_file)
-        if path.exists():
-            with path.open(encoding="utf-8") as f:
-                raw_data = json.load(f)
-                if isinstance(raw_data, list):
-                    documents.extend(
-                        SourceDocument(
-                            id=str(item.get("id", "")),
-                            title=str(item.get("title", "")),
-                            content=str(item.get("content", "")),
-                        )
-                        for item in raw_data
-                        if isinstance(item, dict)
-                    )
+        if not path.is_file():
+            print(f"[ERROR] Source file not found: {args.source_file}", file=sys.stderr)
+            return [], 1
+        try:
+            loaded_docs, _ = _load_documents_from_file(path)
+        except ValidationError as exc:
+            print(f"[ERROR] {exc}", file=sys.stderr)
+            return [], 1
+        documents.extend(loaded_docs)
 
-    is_compact = getattr(args, "compact", False)
-    if is_compact:
-        engine = SingleNotebookCompactionEngine()
-        result = engine.compact_notebook(
-            notebook_name=args.notebook_name,
-            sources=documents,
-            max_words=args.max_words,
-            dry_run=True,
+    bookmarks_arg = getattr(args, "bookmarks", None)
+    if bookmarks_arg:
+        bm_path = Path(bookmarks_arg)
+        if not bm_path.is_file():
+            print(f"[ERROR] Bookmarks file not found: {bookmarks_arg}", file=sys.stderr)
+            return [], 1
+        selected = _load_selected_bookmarks(bm_path)
+        documents.extend(
+            SourceDocument(
+                id=item.id,
+                title=item.title,
+                content=f"# {item.title}\n\nFolder: {item.folder}\nURL: {item.url}\n",
+                url=item.url,
+            )
+            for item in selected
         )
+    return documents, 0
+
+
+def handle_consolidate(args: argparse.Namespace) -> int:
+    """Handle consolidate subcommand execution with optional chaining and compaction modes."""
+    documents, input_err = _load_consolidate_inputs(args)
+    if input_err != 0:
+        return input_err
+
+    replace_in_place = bool(getattr(args, "replace_in_place", False))
+    confirm = bool(getattr(args, "confirm", False))
+    new_notebook = getattr(args, "new_notebook", None)
+    backup_dir = getattr(args, "backup_dir", None)
+    workspace_dir = getattr(args, "workspace_dir", None)
+    vault_dir = getattr(args, "vault_dir", None)
+    to_disk = bool(getattr(args, "to_disk", False))
+    to_obsidian = bool(getattr(args, "to_obsidian", False))
+
+    if replace_in_place and not confirm:
+        print(
+            "[ERROR] Confirmation required (--confirm) to replace existing notebook in-place.",
+            file=sys.stderr,
+        )
+        return 1
+
+    is_compact = bool(getattr(args, "compact", False))
+    if is_compact:
+        target_mode = (
+            CompactionTargetMode.REPLACE_IN_PLACE
+            if replace_in_place
+            else CompactionTargetMode.CREATE_NEW_NOTEBOOK
+        )
+        cfg = _get_config_store().load()
+        archive_root = backup_dir or str(Path(workspace_dir or cfg.workspace_dir) / "archives")
+        engine = SingleNotebookCompactionEngine()
+        try:
+            result = engine.compact_notebook(
+                notebook_name=args.notebook_name,
+                sources=documents,
+                max_words=args.max_words,
+                dry_run=not (replace_in_place and confirm),
+                archive_dir=archive_root if (replace_in_place and confirm) else None,
+                target_mode=target_mode,
+                confirm_replace=confirm,
+                new_notebook_name=new_notebook,
+            )
+        except ValidationError as exc:
+            print(f"[ERROR] {exc}", file=sys.stderr)
+            return 1
         result.mutation_metrics = replace(result.mutation_metrics, added_count=len(documents))
+        effective_notebook = result.target_notebook_name or args.notebook_name
         print(
             f"Consolidated {len(documents)} document(s) into "
             f"{len(result.consolidated_sources)} bundle(s)."
         )
         print(result.format_metrics_summary())
     else:
+        effective_notebook = (new_notebook or "").strip() or args.notebook_name
         service = ConsolidationService(default_max_words=args.max_words)
         bundles = service.consolidate(
             documents=documents,
-            notebook_name=args.notebook_name,
+            notebook_name=effective_notebook,
             max_words=args.max_words,
         )
         before_metrics = [SourceCapacityMetric.from_document(d, args.max_words) for d in documents]
@@ -358,7 +865,7 @@ def handle_consolidate(args: argparse.Namespace) -> int:
         savings = max(0, orig_words - comp_words)
         bundle_red = max(0, len(documents) - len(bundles))
         result = CompactionResult(
-            notebook_name=args.notebook_name,
+            notebook_name=effective_notebook,
             original_word_count=orig_words,
             compacted_word_count=comp_words,
             word_count_savings=savings,
@@ -371,9 +878,27 @@ def handle_consolidate(args: argparse.Namespace) -> int:
             before_source_metrics=before_metrics,
             after_bundle_metrics=after_metrics,
             mutation_metrics=MutationMetrics(added_count=len(documents)),
+            target_notebook_name=effective_notebook,
         )
         print(f"Consolidated {len(documents)} document(s) into {len(bundles)} bundle(s).")
         print(result.format_metrics_summary())
+
+    try:
+        _export_chained_targets(
+            notebook_name=effective_notebook,
+            bundles=result.consolidated_sources,
+            options=_ChainedExportOptions(
+                to_disk=to_disk,
+                to_obsidian=to_obsidian,
+                backup_dir=backup_dir,
+                workspace_dir=workspace_dir,
+                vault_dir=vault_dir,
+            ),
+        )
+    except ValidationError as exc:
+        print(f"[ERROR] {exc}", file=sys.stderr)
+        return 1
+
     return 0
 
 
@@ -637,6 +1162,359 @@ def handle_watch(args: argparse.Namespace) -> int:  # noqa: C901, PLR0912
         return 0
 
 
+def _format_safe_config_json(config_dict: dict[str, Any]) -> str:
+    """Format config.json dictionary safely with sensitive PII fields masked as ASCII."""
+    safe = dict(config_dict)
+    if safe.get("primary_email"):
+        safe["primary_email"] = "[REDACTED]"
+    return json.dumps(safe, indent=2, ensure_ascii=True)
+
+
+def _apply_setup_updates(config: Any, args: argparse.Namespace) -> tuple[bool, int]:  # noqa: ANN401
+    """Validate and apply directory, profile, target, and zero-PII flags onto AppConfig."""
+    mutated = False
+    for attr, label in (
+        ("workspace_dir", "--workspace-dir"),
+        ("state_dir", "--state-dir"),
+        ("downloads_dir", "--downloads-dir"),
+    ):
+        val = getattr(args, attr, None)
+        if val is not None:
+            resolved = _validate_writable_dir(str(val))
+            if resolved is None:
+                print(f"[ERROR] Directory for {label} is not writable: {val}", file=sys.stderr)
+                return False, 1
+            setattr(config, attr, str(resolved))
+            mutated = True
+
+    profile_name = getattr(args, "profile_name", None)
+    if profile_name is not None:
+        config.profile_name = str(profile_name).strip()
+        mutated = True
+
+    default_target = getattr(args, "default_target", None)
+    if default_target is not None:
+        config.default_export_target = str(default_target).strip()
+        mutated = True
+
+    if bool(getattr(args, "zero_pii", False)):
+        config.primary_email = ""
+        for attr in ("workspace_dir", "state_dir", "downloads_dir"):
+            resolved = _validate_writable_dir(str(getattr(config, attr)))
+            if resolved is None:
+                print(
+                    f"[ERROR] Required setup directory '{attr}' is not writable: "
+                    f"{getattr(config, attr)}",
+                    file=sys.stderr,
+                )
+                return False, 1
+            setattr(config, attr, str(resolved))
+        config.setup_completed = True
+        mutated = True
+
+    return mutated, 0
+
+
+def handle_setup(args: argparse.Namespace) -> int:
+    """Handle setup subcommand for zero-PII config.json initialization, update, and reset."""
+    store = _get_config_store(config_path=getattr(args, "config_path", None))
+
+    if bool(getattr(args, "reset", False)):
+        try:
+            reset_cfg = store.reset_non_destructive()
+        except (StateError, OSError) as exc:
+            print(f"[ERROR] Failed to reset setup configuration: {exc}", file=sys.stderr)
+            return 1
+        print(
+            "[OK] Reset config.json non-destructively "
+            f"(state.json and notebooks/ preserved): {store.config_path}"
+        )
+        if bool(getattr(args, "show", False)):
+            print(_format_safe_config_json(reset_cfg.to_dict()))
+        return 0
+
+    try:
+        config = store.load()
+    except (StateError, OSError) as exc:
+        print(f"[ERROR] Failed to load config.json: {exc}", file=sys.stderr)
+        return 1
+
+    mutated, err_code = _apply_setup_updates(config, args)
+    if err_code != 0:
+        return err_code
+
+    if mutated:
+        try:
+            saved_path = store.save(config)
+        except (StateError, OSError) as exc:
+            print(f"[ERROR] Failed to save config.json: {exc}", file=sys.stderr)
+            return 1
+        print(f"[OK] Saved setup configuration to {saved_path}")
+
+    if bool(getattr(args, "show", False)) or not mutated:
+        print(_format_safe_config_json(config.to_dict()))
+
+    return 0
+
+
+def _merge_recommendations(
+    recs: list[Any],
+    discovered: list[Any],
+    max_results: int,
+) -> list[dict[str, Any]]:
+    """Deduplicate and merge recommender + discovery candidate items up to max_results."""
+    merged: list[dict[str, Any]] = []
+    seen_urls: set[str] = set()
+    for item in [*recs, *discovered]:
+        if item.url and item.url not in seen_urls:
+            seen_urls.add(item.url)
+            merged.append(
+                {
+                    "url": item.url,
+                    "title": item.title,
+                    "snippet": item.snippet,
+                    "relevance_score": item.relevance_score,
+                    "auto_approved": item.auto_approved,
+                    "source": item.source,
+                }
+            )
+    return merged[:max_results]
+
+
+def handle_recommend(args: argparse.Namespace) -> int:
+    """Handle recommend subcommand combining ResourceRecommendationEngine and web discovery."""
+    topic = str(getattr(args, "topic", "") or "").strip()
+    source_file = getattr(args, "source_file", None)
+    seed_urls: list[str] = list(getattr(args, "seed_url", None) or [])
+    max_results = max(1, int(getattr(args, "max_results", 10)))
+    as_json = bool(getattr(args, "as_json", False))
+
+    documents: list[SourceDocument] = []
+    if source_file:
+        src_path = Path(source_file)
+        if not src_path.is_file():
+            print(f"[ERROR] Source file not found: {source_file}", file=sys.stderr)
+            return 1
+        try:
+            documents, _ = _load_documents_from_file(src_path)
+        except ValidationError as exc:
+            print(f"[ERROR] {exc}", file=sys.stderr)
+            return 1
+
+    if not topic and not documents and not seed_urls:
+        print(
+            "[ERROR] Provide at least one of --topic, --source-file, or --seed-url.",
+            file=sys.stderr,
+        )
+        return 1
+
+    recs = ResourceRecommendationEngine().recommend_resources(
+        target_notebook={"name": topic or "CLI Context", "sources": documents},
+        user_description=topic,
+        max_results=max_results,
+    )
+    discovery_docs = documents or [
+        SourceDocument(id="topic", title=topic or "topic", content=topic or "topic")
+    ]
+    discovered = WebResourceDiscoveryService().discover_candidates(
+        documents=discovery_docs,
+        external_urls=seed_urls or None,
+        min_relevance=0.0 if seed_urls else 0.60,
+    )
+    merged = _merge_recommendations(recs, discovered, max_results)
+
+    if as_json:
+        print(json.dumps(merged, indent=2, ensure_ascii=True))
+    else:
+        print(f"[OK] Found {len(merged)} recommended resource(s):")
+        for item in merged:
+            print(
+                f"  - [{item['relevance_score']:.2f}] {item['title']} "
+                f"-> {item['url']} ({item['source']})"
+            )
+    return 0
+
+
+def _load_merge_sources(sources: list[str]) -> tuple[list[dict[str, Any]], int]:
+    """Validate and load all merge source directories/files into notebook payload dicts."""
+    payloads: list[dict[str, Any]] = []
+    for raw_src in sources:
+        src_path = Path(raw_src)
+        if not src_path.exists():
+            print(f"[ERROR] Merge source not found: {raw_src}", file=sys.stderr)
+            return [], 1
+        try:
+            payloads.append(_load_notebook_payload(src_path))
+        except (ValidationError, OSError) as exc:
+            print(f"[ERROR] Failed to read merge source '{raw_src}': {exc}", file=sys.stderr)
+            return [], 1
+    return payloads, 0
+
+
+def handle_merge(args: argparse.Namespace) -> int:
+    """Handle merge subcommand across 2+ source notebooks with collision and isolation guards."""
+    sources: list[str] = list(getattr(args, "source", None) or [])
+    min_merge_sources = 2
+    if len(sources) < min_merge_sources:
+        print("[ERROR] At least 2 --source inputs are required for merge.", file=sys.stderr)
+        return 1
+
+    dest_name = str(args.dest).strip()
+    cfg = _get_config_store().load()
+    ws_root = getattr(args, "workspace_dir", None) or cfg.workspace_dir
+    vault_root = getattr(args, "vault_dir", None)
+
+    try:
+        dest_dir = resolve_notebook_dir(ws_root, dest_name)
+    except ValidationError as exc:
+        print(f"[ERROR] {exc}", file=sys.stderr)
+        return 1
+
+    source_payloads, err_code = _load_merge_sources(sources)
+    if err_code != 0:
+        return err_code
+
+    existing_titles: list[str] = []
+    notebooks_root = Path(ws_root).resolve() / "notebooks"
+    if notebooks_root.is_dir():
+        existing_titles.extend(p.name for p in notebooks_root.iterdir() if p.is_dir())
+    if dest_dir.exists() and dest_name not in existing_titles:
+        existing_titles.append(dest_name)
+
+    try:
+        result = MultiNotebookConsolidationEngine().consolidate_multi_notebooks(
+            source_notebooks=source_payloads,
+            target_notebook_name=dest_name,
+            dry_run=bool(args.dry_run),
+            allow_overwrite=bool(args.allow_overwrite),
+            existing_destination_titles=existing_titles,
+        )
+    except (ConsolidationError, ValidationError) as exc:
+        print(f"[ERROR] {exc}", file=sys.stderr)
+        return 1
+
+    print(
+        f"[OK] Merged {len(sources)} notebook(s) into '{dest_name}': "
+        f"{len(result.original_documents)} source(s) -> {len(result.bundles)} bundle(s) "
+        f"(saved {result.word_count_savings} words, dry_run={result.dry_run})."
+    )
+    for warning in result.unextractable_warnings:
+        print(f"[WARN] {warning}")
+
+    if not args.dry_run:
+        try:
+            _export_chained_targets(
+                notebook_name=dest_name,
+                bundles=result.bundles,
+                options=_ChainedExportOptions(
+                    to_disk=bool(args.to_disk),
+                    to_obsidian=bool(args.to_obsidian),
+                    workspace_dir=ws_root,
+                    vault_dir=vault_root,
+                ),
+            )
+        except ValidationError as exc:
+            print(f"[ERROR] {exc}", file=sys.stderr)
+            return 1
+
+    return 0
+
+
+def _collect_backup_documents(
+    source_dir: str | None,
+    source_file: str | None,
+) -> list[SourceDocument]:
+    """Collect backup documents from source_dir and/or source_file, raising ValidationError."""
+    documents: list[SourceDocument] = []
+    if source_dir:
+        dir_path = Path(source_dir)
+        if not dir_path.is_dir():
+            msg = f"Source directory not found: {source_dir}"
+            raise ValidationError(msg)
+        documents.extend(_load_notebook_payload(dir_path)["documents"])
+
+    if source_file:
+        file_path = Path(source_file)
+        if not file_path.is_file():
+            msg = f"Source file not found: {source_file}"
+            raise ValidationError(msg)
+        file_docs, _ = _load_documents_from_file(file_path)
+        documents.extend(file_docs)
+    return documents
+
+
+def _load_backup_documents(
+    source_dir: str | None,
+    source_file: str | None,
+) -> tuple[list[SourceDocument], int]:
+    """Validate and load backup input documents from source_dir and/or source_file."""
+    if not source_dir and not source_file:
+        print(
+            "[ERROR] Provide at least one of --source-dir or --source-file for backup.",
+            file=sys.stderr,
+        )
+        return [], 1
+
+    try:
+        documents = _collect_backup_documents(source_dir, source_file)
+    except (ValidationError, OSError) as exc:
+        print(f"[ERROR] {exc}", file=sys.stderr)
+        return [], 1
+
+    if not documents:
+        print("[ERROR] No source documents found to back up.", file=sys.stderr)
+        return [], 1
+
+    return documents, 0
+
+
+def handle_backup(args: argparse.Namespace) -> int:
+    """Handle backup subcommand enforcing notebooks/<notebook_slug>/ isolation."""
+    notebook_name = str(args.notebook).strip()
+    documents, err_code = _load_backup_documents(
+        getattr(args, "source_dir", None),
+        getattr(args, "source_file", None),
+    )
+    if err_code != 0:
+        return err_code
+
+    cfg = _get_config_store().load()
+    backup_root = getattr(args, "backup_dir", None) or cfg.cloud_backup_dir or cfg.workspace_dir
+
+    try:
+        target_dir = resolve_notebook_dir(backup_root, notebook_name)
+        written = LocalNotebookExporter().extract_notebook_sources(
+            notebook_name_or_id=notebook_name,
+            output_dir=backup_root,
+            compact=False,
+            sources=documents,
+            isolate_notebook_dir=True,
+        )
+    except ValidationError as exc:
+        print(f"[ERROR] {exc}", file=sys.stderr)
+        return 1
+
+    print(
+        f"[OK] Backed up {len(written)} document(s) for notebook '{notebook_name}' to {target_dir}"
+    )
+
+    if bool(getattr(args, "to_obsidian", False)):
+        vault_root = (
+            getattr(args, "vault_dir", None)
+            or cfg.obsidian_vault_dir
+            or str(Path(backup_root) / "obsidian_vault")
+        )
+        slug = sanitize_notebook_slug(notebook_name)
+        obs_files = ObsidianExporter().export_vault(
+            list(documents),
+            vault_dir=vault_root,
+            notebook_name=notebook_name,
+        )
+        print(f"[OK] Exported {len(obs_files)} Obsidian note(s) to {Path(vault_root) / slug}")
+
+    return 0
+
+
 COMMAND_HANDLERS: dict[str, Callable[[argparse.Namespace], int]] = {
     "test-health": handle_test_health,
     "consolidate": handle_consolidate,
@@ -647,6 +1525,10 @@ COMMAND_HANDLERS: dict[str, Callable[[argparse.Namespace], int]] = {
     "web-dashboard": handle_web_dashboard,
     "auth": handle_auth,
     "watch": handle_watch,
+    "setup": handle_setup,
+    "recommend": handle_recommend,
+    "merge": handle_merge,
+    "backup": handle_backup,
 }
 
 

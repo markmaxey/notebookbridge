@@ -54,7 +54,7 @@ After logging in through the interactive browser window, your authenticated sess
 
 ## 3. CLI Subcommand Reference
 
-NotebookBridge provides 9 CLI subcommands implemented in [../src/notebookbridge/cli/\_\_init\_\_.py](../src/notebookbridge/cli/__init__.py):
+NotebookBridge provides 13 CLI subcommands implemented in [../src/notebookbridge/cli/\_\_init\_\_.py](../src/notebookbridge/cli/__init__.py):
 
 ### A. Preflight Health Verification (`test-health`)
 Verify disk capacity, environment readiness, and necessary binaries before initiating batch jobs:
@@ -62,16 +62,54 @@ Verify disk capacity, environment readiness, and necessary binaries before initi
 uv run notebookbridge test-health --path . --min-disk-gb 1.0
 ```
 
-### B. Document Consolidation & Compaction (`consolidate`)
-Consolidate raw document JSON payloads into word-capped bundles to respect target notebook capacities:
+### B. Zero-PII Setup & Configuration (`setup`)
+Initialize, safely inspect, update, or non-destructively reset `config.json` (preserving `state.json` and `notebooks/`):
+```bash
+uv run notebookbridge setup --zero-pii --default-target disk_only
+uv run notebookbridge setup --show
+uv run notebookbridge setup --reset
+```
+
+### C. Context-Aware Resource Recommendations (`recommend`)
+Discover and rank related web resources from a topic prompt, local source file, or seed URLs:
+```bash
+uv run notebookbridge recommend --topic "algorithmic bias" --max-results 5 --json
+```
+
+### D. Document Consolidation & Compaction (`consolidate`)
+Consolidate raw document JSON payloads and browser bookmarks into word-capped bundles with optional chained exports:
 ```bash
 uv run notebookbridge consolidate \
   --notebook-name research_vault \
   --max-words 500000 \
-  --source-file sources_batch.json
+  --source-file sources_batch.json \
+  --bookmarks bookmarks.html \
+  --to-disk \
+  --to-obsidian \
+  --backup-dir ./backups
 ```
 
-### C. Markdown Vault Extraction (`extract-notebook`)
+### E. Multi-Notebook Merge (`merge`)
+Deduplicate and merge 2+ existing notebook directories or JSON files into a destination notebook with collision and unextractable guards:
+```bash
+uv run notebookbridge merge \
+  --source ./notebooks/alpha \
+  --source ./notebooks/beta \
+  --dest "Merged Study" \
+  --to-disk
+```
+
+### F. Per-Notebook Isolated Backup (`backup`)
+Back up local notebook sources into isolated `notebooks/<notebook_slug>/` storage and optional Obsidian vault output:
+```bash
+uv run notebookbridge backup \
+  --notebook research_vault \
+  --source-dir ./notebooks/research_vault \
+  --backup-dir ./backups \
+  --to-obsidian
+```
+
+### G. Markdown Vault Extraction (`extract-notebook`)
 Extract ingested notebooks into structured local Markdown files formatted with front matter and wikilinks:
 ```bash
 uv run notebookbridge extract-notebook \
@@ -81,7 +119,7 @@ uv run notebookbridge extract-notebook \
   --max-words 500000
 ```
 
-### D. Idempotent State Management (`sync-state`)
+### H. Idempotent State Management (`sync-state`)
 Inspect or update mutation checkpoints in `state.json`:
 ```bash
 # Display summary of tracked state entries
@@ -95,13 +133,13 @@ uv run notebookbridge sync-state \
   --notebooklm-id nlm_doc_001
 ```
 
-### E. Telemetry Server (`web-dashboard`)
+### I. Telemetry Server (`web-dashboard`)
 Launch the standalone **[FastAPI](https://fastapi.tiangolo.com)** WebDashboard and REST ingestion service:
 ```bash
 uv run notebookbridge web-dashboard --host 127.0.0.1 --port 8000
 ```
 
-### F. Desktop GUI Dispatch (`gui`)
+### J. Desktop GUI Dispatch (`gui`)
 Launch the desktop application or serve the web GUI:
 ```bash
 # Desktop GUI
@@ -111,7 +149,7 @@ uv run notebookbridge gui
 uv run notebookbridge gui --web --no-browser --host 127.0.0.1 --port 8550
 ```
 
-### G. Diagnostics & Bug Reporting (`bug-report`)
+### K. Diagnostics & Bug Reporting (`bug-report`)
 Generate a PII-scrubbed diagnostic Markdown report and pre-filled GitHub issue URL:
 ```bash
 uv run notebookbridge bug-report \

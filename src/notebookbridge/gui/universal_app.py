@@ -1541,13 +1541,16 @@ def run_universal_app(  # noqa: PLR0913
         logger.info("Launching NotebookBridge Universal App (form_factor=%s)...", form_factor)
         app = NotebookBridgeUniversalApp(form_factor=form_factor)
 
-        def entrypoint_main(page: ft.Page) -> None:
-            if app is not None:
-                app.main(page)
-            if desktop_smoke_timeout is not None and desktop_smoke_timeout > 0:
+        if desktop_smoke_timeout is not None and desktop_smoke_timeout > 0:
+
+            def entrypoint_main(page: ft.Page) -> None:
+                if app is not None:
+                    app.main(page)
                 _schedule_desktop_smoke_shutdown(page, desktop_smoke_timeout)
 
-        ft_app.run(entrypoint_main, view=ft.AppView.FLET_APP)
+            ft_app.run(entrypoint_main, view=ft.AppView.FLET_APP)
+        else:
+            ft_app.run(app.main, view=ft.AppView.FLET_APP)
     finally:
         if app is not None:
             app._shutdown_session()  # noqa: SLF001

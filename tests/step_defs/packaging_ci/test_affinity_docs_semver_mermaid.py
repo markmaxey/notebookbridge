@@ -146,7 +146,7 @@ def then_verify_subcommands_workspaces_and_no_phantoms(
     subcommands: list[str] = docs_context["expected_subcommands"]
     workspaces: list[str] = docs_context["expected_workspaces"]
 
-    assert len(subcommands) == 9
+    assert len(subcommands) == 13
     assert len(workspaces) == 6
 
     for doc_name in ("README.md", "docs/USER_GUIDE.md"):
