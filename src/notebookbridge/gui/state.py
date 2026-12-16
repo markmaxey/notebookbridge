@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, Final
 from notebookbridge.adapters.atomic_json_state import AtomicJsonStateRepository
 from notebookbridge.adapters.watchlist_store import AtomicWatchlistRepository
 from notebookbridge.domain.exceptions import DomainError
+from notebookbridge.domain.models import resolve_notebook_dir, sanitize_notebook_slug
 from notebookbridge.domain.state import IngestionState, StateEntry
 from notebookbridge.domain.watchlist import (
     SourceChangeStatus,
@@ -33,8 +34,17 @@ if TYPE_CHECKING:
     )
 
 
+class UseCaseDestination(StrEnum):
+    """Destination workspaces for use-case driven navigation."""
+
+    IMPORT_PROCESS_EXPORT = "Import, Process & Export"
+    COMPACT_NOTEBOOK = "Compact a Notebook"
+    MERGE_NOTEBOOKS = "Merge Notebooks"
+    SETTINGS_TOOLS = "Settings & Tools"
+
+
 class WorkspaceName(StrEnum):
-    """Canonical ADR 0014 six-workspace navigation taxonomy."""
+    """Canonical ADR 0014 six-workspace navigation taxonomy (deprecated in Cap 32 Wave 3)."""
 
     SETUP_PRESETS = "Setup & Presets"
     SOURCES_DISCOVERY = "Sources & Discovery"
@@ -167,6 +177,18 @@ def _default_subtabs() -> dict[str, int]:
 
 
 @dataclass
+class NotebookWorkspaceSession:
+    """Per-notebook isolated workspace session state."""
+
+    notebook_slug: str
+    candidate_sources: list[dict[str, Any]] = field(default_factory=list)
+    extracted_documents: list[SourceDocument] = field(default_factory=list)
+    consolidated_bundles: list[ConsolidatedSource] = field(default_factory=list)
+    ingestion_state: IngestionState = field(default_factory=IngestionState)
+    last_compaction_result: Any = None
+
+
+@dataclass(init=False)
 class GuiWorkspaceState:
     """Single source of truth shared across all 6 GUI workspaces."""
 
@@ -180,10 +202,6 @@ class GuiWorkspaceState:
     max_words: int = 500_000
     log_level: str = "INFO"
     auto_compaction: bool = True
-    candidate_sources: list[dict[str, Any]] = field(default_factory=list)
-    extracted_documents: list[SourceDocument] = field(default_factory=list)
-    consolidated_bundles: list[ConsolidatedSource] = field(default_factory=list)
-    ingestion_state: IngestionState = field(default_factory=IngestionState)
     audio_artifacts: list[AudioDownloadArtifact] = field(default_factory=list)
     watchlist_entries: list[dict[str, Any]] = field(default_factory=list)
     change_summaries: list[dict[str, Any]] = field(default_factory=list)
@@ -195,17 +213,203 @@ class GuiWorkspaceState:
     auth_required: bool = False
     last_error: FriendlyErrorReport | None = None
     active_subtabs: dict[str, int] = field(default_factory=_default_subtabs)
+    sessions: dict[str, NotebookWorkspaceSession] = field(default_factory=dict)
+
+    def __init__(  # noqa: PLR0913
+        self,
+        state_dir: Path | str | None = None,
+        downloads_dir: Path | str | None = None,
+        *,
+        active_profile: GatedRegistrationProfile | None = None,
+        target_backend: str = "NotebookLM",
+        target_endpoint: str = "",
+        target_api_key: str = "",
+        consolidation_mode: ConsolidationMode = ConsolidationMode.FULL_SYNC,
+        max_words: int = 500_000,
+        log_level: str = "INFO",
+        auto_compaction: bool = True,
+        candidate_sources: list[dict[str, Any]] | None = None,
+        extracted_documents: list[SourceDocument] | None = None,
+        consolidated_bundles: list[ConsolidatedSource] | None = None,
+        ingestion_state: IngestionState | None = None,
+        audio_artifacts: list[AudioDownloadArtifact] | None = None,
+        watchlist_entries: list[dict[str, Any]] | None = None,
+        change_summaries: list[dict[str, Any]] | None = None,
+        auth_timeout_seconds: int = 300,
+        auth_headless: bool = False,
+        auth_profile_dir: str = "",
+        active_notebook: str = "NotebookBridge Sync",
+        live_notebooks: list[dict[str, str]] | None = None,
+        auth_required: bool = False,
+        last_error: FriendlyErrorReport | None = None,
+        active_subtabs: dict[str, int] | None = None,
+        sessions: dict[str, NotebookWorkspaceSession] | None = None,
+    ) -> None:
+        self.state_dir = (
+            Path(state_dir).expanduser() if state_dir is not None else _default_state_dir()
+        )
+        self.downloads_dir = (
+            Path(downloads_dir).expanduser()
+            if downloads_dir is not None
+            else _default_downloads_dir()
+        )
+        self.active_profile = active_profile
+        self.target_backend = target_backend
+        self.target_endpoint = target_endpoint
+        self.target_api_key = target_api_key
+        self.consolidation_mode = consolidation_mode
+        self.max_words = max_words
+        self.log_level = log_level
+        self.auto_compaction = auto_compaction
+        self.audio_artifacts = list(audio_artifacts) if audio_artifacts is not None else []
+        self.watchlist_entries = list(watchlist_entries) if watchlist_entries is not None else []
+        self.change_summaries = list(change_summaries) if change_summaries is not None else []
+        self.auth_timeout_seconds = auth_timeout_seconds
+        self.auth_headless = auth_headless
+        self.auth_profile_dir = auth_profile_dir
+        self.active_notebook = active_notebook
+        self.live_notebooks = list(live_notebooks) if live_notebooks is not None else []
+        self.auth_required = auth_required
+        self.last_error = last_error
+        self.active_subtabs = (
+            dict(active_subtabs) if active_subtabs is not None else _default_subtabs()
+        )
+        self.sessions = dict(sessions) if sessions is not None else {}
+
+        slug = sanitize_notebook_slug(self.active_notebook)
+        if slug not in self.sessions:
+            if (
+                candidate_sources is not None
+                or extracted_documents is not None
+                or consolidated_bundles is not None
+                or ingestion_state is not None
+            ):
+                init_state = (
+                    ingestion_state
+                    if ingestion_state is not None
+                    else self._load_or_seed_state(self.active_notebook)
+                )
+                self.sessions[slug] = NotebookWorkspaceSession(
+                    notebook_slug=slug,
+                    candidate_sources=list(candidate_sources)
+                    if candidate_sources is not None
+                    else [],
+                    extracted_documents=list(extracted_documents)
+                    if extracted_documents is not None
+                    else [],
+                    consolidated_bundles=list(consolidated_bundles)
+                    if consolidated_bundles is not None
+                    else [],
+                    ingestion_state=init_state,
+                )
+            else:
+                self.switch_notebook(self.active_notebook)
+
+        self.__post_init__()
 
     def __post_init__(self) -> None:
         self.state_dir = Path(self.state_dir).expanduser()
         self.downloads_dir = Path(self.downloads_dir).expanduser()
 
+    @property
+    def active_notebook_slug(self) -> str:
+        """Return the sanitized slug of the active notebook."""
+        return sanitize_notebook_slug(self.active_notebook)
+
+    @property
+    def active_session(self) -> NotebookWorkspaceSession:
+        """Return the active notebook session, initializing or loading if absent."""
+        slug = self.active_notebook_slug
+        if slug not in self.sessions:
+            return self.switch_notebook(self.active_notebook)
+        return self.sessions[slug]
+
+    @property
+    def candidate_sources(self) -> list[dict[str, Any]]:
+        """Return candidate sources for the active notebook session."""
+        return self.active_session.candidate_sources
+
+    @candidate_sources.setter
+    def candidate_sources(self, value: list[dict[str, Any]]) -> None:
+        self.active_session.candidate_sources = value
+
+    @property
+    def extracted_documents(self) -> list[SourceDocument]:
+        """Return extracted documents for the active notebook session."""
+        return self.active_session.extracted_documents
+
+    @extracted_documents.setter
+    def extracted_documents(self, value: list[SourceDocument]) -> None:
+        self.active_session.extracted_documents = value
+
+    @property
+    def consolidated_bundles(self) -> list[ConsolidatedSource]:
+        """Return consolidated bundles for the active notebook session."""
+        return self.active_session.consolidated_bundles
+
+    @consolidated_bundles.setter
+    def consolidated_bundles(self, value: list[ConsolidatedSource]) -> None:
+        self.active_session.consolidated_bundles = value
+
+    @property
+    def ingestion_state(self) -> IngestionState:
+        """Return ingestion state for the active notebook session."""
+        return self.active_session.ingestion_state
+
+    @ingestion_state.setter
+    def ingestion_state(self, value: IngestionState) -> None:
+        self.active_session.ingestion_state = value
+
+    def notebook_state_file(self, notebook_name: str | None = None) -> Path:
+        """Return the canonical per-notebook state file path."""
+        target_name = notebook_name if notebook_name is not None else self.active_notebook
+        nb_dir = resolve_notebook_dir(self.state_dir, target_name)
+        return nb_dir / "state.json"
+
+    def save_active_session_state(self) -> Path:
+        """Atomically persist the active session's ingestion_state to per-notebook state.json."""
+        target_file = self.notebook_state_file()
+        repo = AtomicJsonStateRepository(target_file)
+        repo.save(self.active_session.ingestion_state)
+        return target_file
+
+    def _load_or_seed_state(self, notebook_name: str) -> IngestionState:
+        """Load state from per-notebook state.json or non-destructively seed from legacy state."""
+        nb_file = self.notebook_state_file(notebook_name)
+        legacy_file = self.state_dir / "state.json"
+        if nb_file.is_file():
+            return AtomicJsonStateRepository(nb_file).load()
+        if legacy_file.is_file():
+            loaded_state = AtomicJsonStateRepository(legacy_file).load()
+            AtomicJsonStateRepository(nb_file).save(loaded_state)
+            return loaded_state
+        return IngestionState()
+
+    def switch_notebook(self, notebook_name: str) -> NotebookWorkspaceSession:
+        """Switch active notebook, loading or non-destructively seeding per-notebook state."""
+        self.active_notebook = notebook_name
+        slug = sanitize_notebook_slug(notebook_name)
+        if slug in self.sessions:
+            return self.sessions[slug]
+
+        loaded_state = self._load_or_seed_state(notebook_name)
+        session = NotebookWorkspaceSession(
+            notebook_slug=slug,
+            ingestion_state=loaded_state,
+        )
+        self.sessions[slug] = session
+        return session
+
     def sync_state_dir(self, new_dir: Path | str) -> None:
         """Update state_dir and reload ingestion_state and watchlist_entries atomically."""
         resolved = Path(new_dir).expanduser().resolve()
         self.state_dir = resolved
-        repo = AtomicJsonStateRepository(resolved / "state.json")
-        self.ingestion_state = repo.load()
+        nb_file = resolve_notebook_dir(resolved, self.active_notebook) / "state.json"
+        if nb_file.is_file():
+            self.ingestion_state = AtomicJsonStateRepository(nb_file).load()
+        else:
+            repo = AtomicJsonStateRepository(resolved / "state.json")
+            self.ingestion_state = repo.load()
         watchlist_repo = AtomicWatchlistRepository(resolved / "watchlist.json")
         existing_wh = {
             e.get("entry_id"): (e.get("webhook_url", ""), e.get("webhook_secret", ""))
