@@ -14,6 +14,7 @@
 | [test_docs_navigation_and_toc_gate.py](test_docs_navigation_and_toc_gate.py) | [docs_navigation_and_toc_gate.feature](../../features/packaging_ci/docs_navigation_and_toc_gate.feature) |
 | [test_docs_pr_review_gate_workflow.py](test_docs_pr_review_gate_workflow.py) | [docs_pr_review_gate_workflow.feature](../../features/packaging_ci/docs_pr_review_gate_workflow.feature) |
 | [test_gherkin_domain_organization_guard.py](test_gherkin_domain_organization_guard.py) | [gherkin_domain_organization_guard.feature](../../features/packaging_ci/gherkin_domain_organization_guard.feature) |
+| [test_git_optimal_test_corpus.py](test_git_optimal_test_corpus.py) | [git_optimal_test_corpus.feature](../../features/packaging_ci/git_optimal_test_corpus.feature) |
 | [test_macos_nightly_ci_workflow.py](test_macos_nightly_ci_workflow.py) | [macos_nightly_ci_workflow.feature](../../features/packaging_ci/macos_nightly_ci_workflow.feature) |
 | [test_package_matrix_sbom.py](test_package_matrix_sbom.py) | [package_matrix_sbom.feature](../../features/packaging_ci/package_matrix_sbom.feature) |
 | [test_packaging_ci_version_bdd.py](test_packaging_ci_version_bdd.py) | [packaging_ci_version_bdd.feature](../../features/packaging_ci/packaging_ci_version_bdd.feature) |

@@ -4,6 +4,7 @@ Repository-wide static sample inputs used across parser, consolidation, and GUI 
 
 ## Fixture Data Directories
 
+- [corpus/README.md](corpus/README.md) — Dynamic Python synthetic multi-format test corpus builders
 - `sample_sources/` *(scanned directly by source-discovery & GUI E2E tests — kept free of extra Markdown files)*:
   - [sample.html](sample_sources/sample.html) — Sample HTML document with article structure
   - [sample.md](sample_sources/sample.md) — Sample Markdown source document

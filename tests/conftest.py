@@ -8,9 +8,18 @@ from typing import TYPE_CHECKING
 import pytest
 from flet.controls.context import _context_page
 
+from tests.fixtures.corpus.builders import CorpusArtifacts, build_all_corpus_artifacts
+
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
+
+
+@pytest.fixture(scope="session")
+def synthetic_corpus(tmp_path_factory: pytest.TempPathFactory) -> CorpusArtifacts:
+    """Build and return session-scoped deterministic multi-format synthetic corpus artifacts."""
+    corpus_dir = tmp_path_factory.getbasetemp() / "corpus"
+    return build_all_corpus_artifacts(corpus_dir)
 
 
 @pytest.fixture(autouse=True)
