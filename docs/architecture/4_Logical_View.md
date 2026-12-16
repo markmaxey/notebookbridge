@@ -7,6 +7,7 @@ The Logical View describes the object-oriented and functional structure of the [
 - [1. Domain Class & Entity Model](#1-domain-class--entity-model)
 - [2. Service, Adapter, Packaging & GUI Model](#2-service-adapter-packaging--gui-model)
   - [2.1 Capability 32 Desktop & Isolation Contracts](#21-capability-32-desktop--isolation-contracts)
+  - [2.2 Capability 33-35 Shared Source Library, Bipartite Sync Ledger & Material 3 Contracts](#22-capability-33-35-shared-source-library-bipartite-sync-ledger--material-3-contracts)
 - [3. State Entity Relationship (ER) Model](#3-state-entity-relationship-er-model)
 - [4. Exception Hierarchy](#4-exception-hierarchy)
 - [5. Architectural Component Summary](#5-architectural-component-summary)
@@ -27,7 +28,7 @@ classDiagram
 
     class SourceCapacityMetric {
         +source_id: str
-        +title: str
+        +doc_title: str
         +word_count: int
         +byte_size: int
         +capacity_limit_words: int
@@ -68,6 +69,28 @@ classDiagram
         +metadata: ContextMetadata
         +content_hash: ContentHash
         +word_count: int
+    }
+
+    class SourceLibraryEntry {
+        +source_id: str
+        +file_path: Path
+        +content_hash: ContentHash
+        +logical_hash: ContentHash
+        +metadata: ContextMetadata
+        +word_count: int
+        +linked_notebooks: tuple
+        +tombstoned: bool
+        +refcount: int
+    }
+
+    class BlobMetadataRecord {
+        +doc_title: str
+        +source_url: str
+        +author: str
+        +created_at: str
+        +filename: str
+        +content_type: str
+        +resource_location: str
     }
 
     class ConsolidatedSource {
@@ -153,6 +176,8 @@ classDiagram
 
     SourceDocument *-- ContextMetadata
     SourceDocument *-- ContentHash
+    SourceLibraryEntry *-- ContextMetadata
+    SourceLibraryEntry *-- ContentHash
     ConsolidatedSource *-- ContentHash
     Notebook o-- ConsolidatedSource
     IngestionState *-- StateEntry
@@ -174,6 +199,7 @@ classDiagram
         +validate_profile() ValidationResult
         +check_environment_health() ValidationResult
         +check_session_health() ValidationResult
+        +run_health_check() SystemHealthReport
         +validate_all() ValidationResult
     }
 
@@ -252,29 +278,28 @@ To support standalone `flet-desktop` execution, minimal `config.json` onboarding
 classDiagram
     class UseCaseDestination {
         <<StrEnum>>
-        IMPORT_PROCESS_EXPORT
+        UPDATE_NOTEBOOK
+        SOURCE_LIBRARY
         COMPACT_NOTEBOOK
         MERGE_NOTEBOOKS
         SETTINGS_TOOLS
     }
 
     class AppConfig {
-
         +schema_version: int
-        +setup_completed: bool
+        +theme_mode: str
         +profile_name: str
         +workspace_dir: str
         +state_dir: str
         +downloads_dir: str
-        +default_export_target: str
         +obsidian_vault_dir: str
         +cloud_backup_dir: str
         +target_endpoint: str
         +primary_email: str
+        +are_configured_paths_writable() bool
     }
 
     class NotebookPathLayout {
-
         +notebook_slug: str
         +workspace_dir: Path
         +notebook_dir: Path
@@ -283,7 +308,6 @@ classDiagram
     }
 
     class NotebookWorkspaceSession {
-
         +notebook_slug: str
         +candidate_sources: list
         +extracted_documents: list
@@ -293,57 +317,160 @@ classDiagram
     }
 
     class BookmarkSelectionItem {
-
         +id: str
         +url: str
-        +title: str
+        +item_title: str
         +folder: str
         +selected: bool
     }
 
-    GuiWorkspaceState *-- NotebookWorkspaceSession : sessions[slug]
+    GuiWorkspaceState *-- NotebookWorkspaceSession : sessions_by_slug
     GuiWorkspaceState ..> UseCaseDestination : active_use_case
     NotebookWorkspaceSession ..> NotebookPathLayout : isolated_paths
+```
+
+### 2.2 Capability 33-35 Shared Source Library, Bipartite Sync Ledger & Material 3 Contracts
+
+Capabilities 33–35 introduce headless services, bipartite ledger persistence, Material 3 theme models, and system health check probe contracts:
+
+```mermaid
+classDiagram
+    class SourceLibraryService {
+        +workspace_dir: Path
+        +scan_library() list
+        +filter_and_sort() list
+        +persist_uncompacted() list
+        +vacuum() int
+    }
+
+    class SyncLedgerService {
+        +state_dir: Path
+        +load_ledger() SyncMappingLedger
+        +commit_export_mapping() None
+        +get_linked_notebooks() dict
+        +reconcile_pending_deletes() None
+    }
+
+    class NotebookSyncCoordinator {
+        +library_service: SourceLibraryService
+        +ledger_service: SyncLedgerService
+        +execute_export() ExportResult
+        +remove_sources_from_notebook() None
+        +delete_local_sources() None
+    }
+
+    class SyncMappingLedger {
+        +schema_version: int
+        +entries: dict
+        +bundles: dict
+    }
+
+    class SyncLedgerEntry {
+        +source_id: str
+        +part_index: int
+        +doc_title: str
+        +content_hash: ContentHash
+        +logical_hash: ContentHash
+        +target_type: str
+        +notebook_slug: str
+        +bundle_id: str
+        +remote_source_id: str
+        +last_synced_at: str
+        +locally_deleted: bool
+    }
+
+    class BundleManifest {
+        +bundle_id: str
+        +generation: int
+        +remote_source_id: str
+        +member_source_ids: list
+        +member_content_hashes: dict
+        +word_count: int
+        +pending_delete: bool
+    }
+
+    class SemanticPalette {
+        +surface: str
+        +on_surface: str
+        +primary: str
+        +on_primary: str
+        +error: str
+        +on_error: str
+        +container_low: str
+        +get_semantic_palette(is_dark: bool) SemanticPalette
+    }
+
+    class HealthCheckProbe {
+        +name: str
+        +status: str
+        +duration_ms: float
+        +message: str
+        +fix_hint: str
+    }
+
+    NotebookSyncCoordinator ..> SourceLibraryService : delegates
+    NotebookSyncCoordinator ..> SyncLedgerService : commits
+    SyncMappingLedger *-- SyncLedgerEntry
+    SyncMappingLedger *-- BundleManifest
 ```
 
 ---
 
 ## 3. State Entity Relationship (ER) Model
 
-The state persistence schema represents the structure written to and loaded from `state.json` via `AtomicJsonStateRepository`.
+The legacy state persistence schema represents `state.json` via `AtomicJsonStateRepository`, while Capability 33 introduces the bipartite `SyncMappingLedger` schema persisted in `sync_ledger.json` and CAS blob records in `.library/blobs/<sha256>.meta.json`.
 
 ```mermaid
 erDiagram
-    INGESTION_STATE ||--|{ STATE_ENTRY : contains
-    STATE_ENTRY {
-        string source_id PK "Unique identifier of input source document"
-        string content_hash "SHA-256 hex string (64 characters)"
-        string logical_hash "Logical whitespace/NFC-normalized SHA-256 hash"
-        string notebooklm_id "Remote Target assigned source identifier"
-        string url "Canonical source URL metadata (TD-022)"
-        string last_synced_at "ISO-8601 UTC timestamp"
-    }
+    SYNC_MAPPING_LEDGER ||--|{ SYNC_LEDGER_ENTRY : contains
+    SYNC_MAPPING_LEDGER ||--|{ BUNDLE_MANIFEST : tracks
+    SOURCE_LIBRARY_ENTRY ||--o| BLOB_METADATA_RECORD : sidecar
 
-    NOTEBOOK ||--|{ CONSOLIDATED_SOURCE : bundles
-    NOTEBOOK {
-        string id PK "Notebook topic identifier"
-        string name "Topic name (e.g. Research, Kingdom Investing)"
-        string description "Optional description text"
-    }
-
-    CONSOLIDATED_SOURCE ||--|{ SOURCE_DOCUMENT : composed_of
-    CONSOLIDATED_SOURCE {
-        string id PK "Bundle identifier"
-        string title "Bundle title"
-        string content "Aggregated Markdown text (<= 500k words)"
-        string composite_hash "SHA-256 of full bundle text"
-    }
-
-    SOURCE_DOCUMENT {
-        string id PK "Original document source identifier"
+    SYNC_LEDGER_ENTRY {
+        string composite_key PK "source_id::part_index::target_type::notebook_slug"
+        string source_id "Normalized document identifier"
+        int part_index "0 for unsplit or 1..K for large splits"
         string title "Original title"
-        string content "Raw text payload"
-        string content_hash "SHA-256 hash of single document"
+        string content_hash "SHA-256 of raw body bytes"
+        string logical_hash "SHA-256 of normalized text"
+        string target_type "notebooklm or non-notebooklm target"
+        string notebook_slug "Associated notebook slug"
+        string bundle_id "Bundle ID or null"
+        string remote_source_id "Remote source ID or null"
+        string last_synced_at "ISO-8601 UTC timestamp"
+        boolean locally_deleted "True if local file was removed"
+    }
+
+    BUNDLE_MANIFEST {
+        string composite_key PK "target_type::notebook_slug::bundle_id"
+        string bundle_id "Composite bundle identifier"
+        int generation "Incremental bundle version"
+        string remote_source_id "Remote NotebookLM source ID"
+        string member_source_ids "JSON list of member source IDs"
+        string member_content_hashes "JSON map of source ID to SHA-256"
+        int word_count "Aggregated bundle word count <= 450k"
+        boolean pending_delete "True during two-phase replacement"
+    }
+
+    SOURCE_LIBRARY_ENTRY {
+        string source_id PK "Normalized relative path or slug"
+        string file_path "Absolute path to local .md file"
+        string content_hash "SHA-256 over raw body bytes"
+        string logical_hash "SHA-256 over normalized text"
+        int word_count "Computed word count"
+        boolean tombstoned "True if local .md deleted but blob exists"
+        int refcount "Active bundle reference count"
+    }
+
+    BLOB_METADATA_RECORD {
+        string sha256 PK "Content-addressed blob SHA-256"
+        string title "Original title preserved offline"
+        string source_url "Original source URL"
+        string author "Original author"
+        string created_at "Creation timestamp"
+        string filename "Original filename"
+        string content_type "Original MIME type"
+        string resource_location "Original disk or URL location"
     }
 ```
 
@@ -386,11 +513,17 @@ classDiagram
 | Component | Layer | Module Path | Status | Primary Responsibility |
 |---|---|---|---|---|
 | `ContentHash`, `ContextMetadata`, `SourceDocument`, `ConsolidatedSource`, `Notebook` | Domain (Cap 0) | `notebookbridge.domain.models` | Implemented | Pure domain entities & SHA-256 value objects |
+| `SourceLibraryEntry`, `BlobMetadataRecord` | Domain (Cap 33) | `notebookbridge.domain.models` | Planned | Source Library entity and CAS blob sidecar metadata models |
 | `IngestionState`, `StateRepository` | Domain (Cap 0) | `notebookbridge.domain.state` | Implemented | Idempotent state aggregate & persistence protocol |
+| `SyncMappingLedger`, `SyncLedgerEntry`, `BundleManifest` | Services (Cap 33) | `notebookbridge.services.sync_ledger` | Planned | Bipartite sync ledger data models and atomic persistence |
 | `NotebookLMGateway`, `SummarizationGatewayProtocol` | Domain (Cap 1/26/27) | `notebookbridge.domain.protocols` | Implemented | Remote NotebookLM gateway & change summarization protocols |
 | `WatchlistEntry`, `ContentDelta`, `ChangeSummaryArtifact` | Domain (Cap 27) | `notebookbridge.domain.watchlist` | Implemented | Periodic watchlist entry, section diff delta & summary artifact models |
 | `TargetProvider` | Domain (Cap 11) | `notebookbridge.domain.target` | Implemented | Multi-target backend protocol |
-| `ConsolidationService`, `PreflightValidator`, `EthicalCrawlingPolicy` | Services (Cap 0/19) | `notebookbridge.services.*` | Implemented | Consolidation, disk/session preflight, `robots.txt` policy |
+| `ConsolidationService`, `EthicalCrawlingPolicy` | Services (Cap 0/19) | `notebookbridge.services.*` | Implemented | Consolidation, disk/session preflight, `robots.txt` policy |
+| `PreflightValidator` | Services (Cap 0/34) | `notebookbridge.services.validation` | Implemented | Preflight validation and 6-probe synchronous `run_health_check()` |
+| `SourceLibraryService` | Services (Cap 33) | `notebookbridge.services.source_library` | Planned | Uncompacted Markdown indexing, YAML frontmatter, CAS blobs, and refcount vacuum |
+| `SyncLedgerService` | Services (Cap 33) | `notebookbridge.services.sync_ledger` | Planned | Atomic `sync_ledger.json` + `ledger_audit.jsonl` store and one-way v1 migration |
+| `NotebookSyncCoordinator` | Services (Cap 33) | `notebookbridge.services.notebook_sync_coordinator` | Planned | Cross-notebook export fanout, two-phase selective pruning, and safe local deletion |
 | `ContentDiffAnalyzer`, `WatchlistMonitorService` | Services (Cap 27) | `notebookbridge.services.diff_analyzer`, `watchlist_monitor` | Implemented | `difflib` section deltas, ETag/SHA-256 polling, archival & Tray/Webhook alerts |
 | `AtomicJsonStateRepository` | Adapters (Cap 8) | `notebookbridge.adapters.atomic_json_state` | Implemented | Atomic temp-file replacement `state.json` store |
 | `AtomicWatchlistRepository` | Adapters (Cap 27) | `notebookbridge.adapters.watchlist_store` | Implemented | Atomic `watchlist.json` & baseline snapshot store |
@@ -399,7 +532,12 @@ classDiagram
 | `AudioSTTFallbackPipeline`, `FasterWhisperSTTEngine` | Services (Cap 14/15/26) | `notebookbridge.services.audio_downloader` | Implemented (`faster-whisper` & passthrough) | `$0.00` local STT & NotebookLM native media passthrough |
 | `CISecurityGate`, `CVEAuditService`, `ASTSecurityService` | Services (Cap 22/26) | `notebookbridge.services.*` | Implemented | Real `pip-audit`, AST, and `bandit` security gate |
 | `SPDXSBOMGenerator` | Packaging (Cap 11/26) | `notebookbridge.packaging.sbom` | Implemented | Full transitive `uv.lock` [SPDX](https://spdx.dev) 2.3 JSON SBOM generator |
-| `CLI Dispatcher` | Application (Cap 0–27) | `notebookbridge.cli` | Implemented | 9 CLI subcommands (`test-health`, `consolidate`, `sync-state`, `bug-report`, `extract-notebook`, `gui`, `web-dashboard`, `auth`, `watch`) |
-| `GuiWorkspaceState`, `PipelineCoordinator`, [`targets.py`](../../src/notebookbridge/gui/targets.py), `Workspace Builders (x6)` | GUI (Cap 25/26) | `notebookbridge.gui.*` | Implemented | Six [Flet](https://flet.dev) `1.1.4` workspaces, `REMOTE_SERVER`, error banner, `FilePicker`, & decoupled target providers |
-| `NotebookBridgeUniversalApp`, `WebDashboard` | GUI (Cap 5/24/25/26) | `notebookbridge.gui.universal_app`, `web_dashboard` | Implemented | Adaptive Flet shell & [FastAPI](https://fastapi.tiangolo.com) + WebSocket server (`/api/v1/jobs/ingest`) |
+| `CLI Dispatcher` | Application (Cap 0–34) | `notebookbridge.cli` | Implemented | CLI subcommands with planned additions (`library`, `health`, `bug-report`) |
+| `EncryptedTeamVault`, `ViralityShareEngine` | Presets (Cap 11/12) | `notebookbridge.presets.*` | Retired (Cap 34) | Scheduled for removal in Capability 34 |
+| `Material 3 Theme & SemanticPalette` | GUI (Cap 35) | `notebookbridge.gui.theme` | Planned | Centralized Material 3 palette with WCAG AA token contrast and light/dark modes |
+| `SourceLibraryView` | GUI (Cap 33) | `notebookbridge.gui.views.source_library` | Planned | Passive view controller for metadata filtering, multi-column sorting, and reuse |
+| `GuiWorkspaceState`, `PipelineCoordinator`, [`targets.py`](../../src/notebookbridge/gui/targets.py) | GUI (Cap 25/26/35) | `notebookbridge.gui.*` | Implemented | Thread-safe `run_background_task` returning pure I/O DTOs marshaled to UI loop |
+| `Modular Workspace Builders (x6)` | GUI (Cap 25) | `notebookbridge.gui.workspaces` | Retired (Cap 35) | Scheduled for removal in Capability 35 in favor of 5 destination views |
+| `NotebookBridgeUniversalApp`, `WebDashboard` | GUI (Cap 5/24/25/35) | `notebookbridge.gui.universal_app`, `web_dashboard` | Implemented | 5-Destination Material 3 shell & [FastAPI](https://fastapi.tiangolo.com) ASGI server |
 | `OSSchedulerAdapter` | Adapters (Cap 31.4) | `notebookbridge.adapters.os_scheduler` | Implemented | Cross-platform OS background schedule installer (`crontab`, `launchd`, `schtasks`) |
+| `Synthetic Corpus Builders` | Testing (Cap 34) | `tests.fixtures.corpus.builders` | Planned | Deterministic cross-OS PDF, OCR image, DOCX, XLSX, and WAV binary corpus generators |

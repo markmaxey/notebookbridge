@@ -21,10 +21,12 @@ flowchart LR
             JSON_REPO["AtomicJsonStateRepository"]
         end
 
-        subgraph LocalFS ["Local Storage & File System"]
-            STATE_FILE["notebooks/slug/state.json & config.json"]
-            TMP_FILE["state.json.tmp.uuid<br/>(Atomic Temporary Write File)"]
-            INPUT_DOCS["notebooks/slug/ Local Docs, Obsidian Vault/slug & Downloads"]
+        subgraph LocalFS ["Local Storage & File System (platformdirs)"]
+            PLATFORM_DIRS["platformdirs Storage Layout<br/>(user_data_dir with legacy ~/.notebookbridge fallback)"]
+            STATE_FILE["sync_ledger.json, ledger_audit.jsonl & config.json v2"]
+            CAS_STORE[".library/blobs/<sha256> + .meta.json<br/>(Content-Addressed CAS Blobs)"]
+            TMP_FILE["sync_ledger.json.tmp.uuid<br/>(Atomic Temporary Write File)"]
+            INPUT_DOCS["Source Library .md Files, Obsidian Vault & Downloads"]
             PW_PROFILE["Persistent Chromium Profile<br/>(OS-Native AppData / ~/.config)"]
             LOGS["errors.log, diagnostics.zip & sbom.spdx.json"]
         end
@@ -33,9 +35,9 @@ flowchart LR
             PLAYWRIGHT_PROC["Playwright Chromium<br/>(Auth, Upload & Media Gateway)"]
         end
 
-        subgraph DesktopUI["Universal GUI & Live WebDashboard Subsystem"]
+        subgraph DesktopUI ["Universal GUI & Live WebDashboard Subsystem"]
             TRAY_PROC["System Tray Daemon<br/>(pystray / TrayScheduler)"]
-            FLET_UI["Flet 1.1.4 Standalone Desktop Window (flet-desktop)<br/>(3 Use Cases + Settings and Tools / --web Fallback)"]
+            FLET_UI["Flet 1.1.4 Standalone Desktop Window (flet-desktop)<br/>(5 Destinations / Material 3 / --web Fallback)"]
             WEB_DASH["WebDashboard ASGI Server<br/>(uvicorn + WS + /api/v1/jobs/ingest)"]
         end
     end
@@ -57,9 +59,11 @@ flowchart LR
     DOMAIN_SVC --> JSON_REPO
     JSON_REPO -->|Atomic File Write & Rename| TMP_FILE
     TMP_FILE -->|Replace| STATE_FILE
-    DOMAIN_SVC -->|Read/Write| INPUT_DOCS
+    DOMAIN_SVC -->|CAS Blob Store| CAS_STORE
+    DOMAIN_SVC -->|Read/Write Sources| INPUT_DOCS
     DOMAIN_SVC -->|Write Diagnostics| LOGS
     DOMAIN_SVC -->|Ethical Policy Check| ROBOTS_HTTP
+    PLATFORM_DIRS --> LocalFS
 
     CLI_PROC -->|auth & Sync| PLAYWRIGHT_PROC
     PLAYWRIGHT_PROC -->|Persisted Session Cookies| PW_PROFILE
@@ -78,8 +82,8 @@ flowchart LR
 
 | Node / Runtime | Platform / Binary Requirements | Network / I-O Protocols | Security & Privacy Boundaries | Status |
 |---|---|---|---|---|
-| **Python CLI & GUI Engine** | Python 3.11+ / [PyInstaller](https://pyinstaller.org) on Linux, macOS, Windows | Standard I/O, Local File System, [Flet](https://flet.dev) (`flet-desktop` `FLET_APP`) | Zero elevated privileges; PII scrubbed from logs/reports; `xvfb-run` + Windows `--desktop-smoke-timeout` | Implemented (`3-OS CI smoke`) |
-| **State Repository** | Local File System (JSON format) | Atomic File Replacement (`replace`) | Single-writer atomic replace; hashes/IDs only (no passwords) | Implemented |
+| **Python CLI & GUI Engine** | Python 3.11+ / [PyInstaller](https://pyinstaller.org) on Linux, macOS, Windows | Standard I/O, Local File System, [Flet](https://flet.dev) (`flet-desktop` `FLET_APP`), `platformdirs>=4.3.0` | Zero elevated privileges; PII scrubbed from logs/reports; `xvfb-run` + Windows `--desktop-smoke-timeout`; auto-created standard paths | Implemented (`3-OS CI smoke`) |
+| **State Repository & CAS Store** | Local File System (`sync_ledger.json`, `ledger_audit.jsonl`, `config.json` v2, and `.library/blobs/<sha256>`) | Atomic File Replacement (`replace`) with retry | Single-writer atomic replace; hashes/IDs only (no passwords); CAS body preservation | Implemented / Planned (Cap 33) |
 | **Playwright Subprocess** | Headless/Headed Chromium (`[Playwright](https://playwright.dev) install chromium`) | CDP / HTTPS | Persistent profile directory (`NOTEBOOKLM_USER_DATA_DIR`); zero credential logging | Implemented (`has_saved_session` & media gateway) |
 | **WebDashboard Server** | [FastAPI](https://fastapi.tiangolo.com) + Uvicorn ASGI (`127.0.0.1` default) | HTTP REST + WebSockets (`/ws/status`, `/ws/metrics`) | Localhost origin regex CORS; injectable `job_executor` | Implemented (`/api/v1/jobs/ingest`) |
 | **Universal IMAP Adapter** | Python `imaplib` + SSL/TLS | Outbound IMAPS Port 993 | Read-only verification/attachment extraction | Implemented |

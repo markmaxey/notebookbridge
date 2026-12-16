@@ -25,6 +25,11 @@ flowchart LR
     Dom --> F10["gui_cli_parity_and_quick_ingest.feature"]
     Dom --> F11["use_case_gui_shell_layout.feature"]
     Dom --> F12["jit_setup_wizard_and_bookmarks.feature"]
+    Dom --> F13["jit_destination_creation.feature"]
+    Dom --> F14["gui_streamlining_and_rebrand.feature"]
+    Dom --> F15["zero_blocker_jit_defaults.feature"]
+    Dom --> F16["gui_theme_and_navigation.feature"]
+    Dom --> F17["gui_ergonomics_and_copy.feature"]
 ```
 
 ## Feature & Step Binding Matrix
@@ -44,3 +49,8 @@ flowchart LR
 | [gui_cli_parity_and_quick_ingest.feature](gui_cli_parity_and_quick_ingest.feature) | 31.2 CLI-to-GUI Parity, Quick Ingest and Dry-Run Diff Preview | 3 | Capability 31 (31.2) — Completed | [test_gui_cli_parity_and_quick_ingest.py](../../step_defs/setup_presets/test_gui_cli_parity_and_quick_ingest.py) |
 | [use_case_gui_shell_layout.feature](use_case_gui_shell_layout.feature) | 32.2 Use-Case Sidebar, Per-Notebook Disk Isolation, Unified Status Bar, and Settings Menu | 3 | Capability 32 (32.2) — Implemented | `Implemented` |
 | [jit_setup_wizard_and_bookmarks.feature](jit_setup_wizard_and_bookmarks.feature) | 32.3 Minimal config.json, Just-In-Time Setup, Warnings, Tooltips, and Bookmark Checklist | 5 | Capability 32 (32.3) — Implemented | `Implemented` |
+| [jit_destination_creation.feature](jit_destination_creation.feature) | Just-In-Time Destination Selection and Inline Creation | 1 | Capability 33 (33.4) — Planned | Planned |
+| [gui_streamlining_and_rebrand.feature](gui_streamlining_and_rebrand.feature) | GUI Workflow Rebrand and Legacy Surface Removal | 2 | Capability 34 (34.1) — Planned | Planned |
+| [zero_blocker_jit_defaults.feature](zero_blocker_jit_defaults.feature) | Zero-Blocker Default Directories and True JIT Prompts | 2 | Capability 34 (34.2) — Planned | Planned |
+| [gui_theme_and_navigation.feature](gui_theme_and_navigation.feature) | Material 3 Theme Parity, Visual Hierarchy, and 5-Destination Navigation | 2 | Capability 35 (35.1) — Planned | Planned |
+| [gui_ergonomics_and_copy.feature](gui_ergonomics_and_copy.feature) | Form Ergonomics, Keyboard Submit, Plain-Language Copy, and Safeguards | 2 | Capability 35 (35.2) — Planned | Planned |

@@ -1,26 +1,26 @@
 # Gherkin Features & Capability Traceability Atlas (`tests/features/`)
 
-Master traceability hub linking every Capability (`0`–`32`) and Feature in [ADR 0009](../../docs/adr/0009-wsjf-feature-prioritization-matrix.md) and [Completed Capabilities](../../docs/archive/wsjf/completed-capabilities.md) to its domain-organized `.feature` files and [pytest-bdd](https://pytest-bdd.readthedocs.io) step definitions ([ADR 0015](../../docs/adr/0015-docs-navigation-gherkin-taxonomy-and-pr-review-gate.md)).
+Master traceability hub linking every Capability (`0`–`35`) and Feature in [ADR 0009](../../docs/adr/0009-wsjf-feature-prioritization-matrix.md) and [Completed Capabilities](../../docs/archive/wsjf/completed-capabilities.md) to its domain-organized `.feature` files and [pytest-bdd](https://pytest-bdd.readthedocs.io) step definitions ([ADR 0015](../../docs/adr/0015-docs-navigation-gherkin-taxonomy-and-pr-review-gate.md)).
 
 ## Table of Contents
 
 - [Domain Architecture & Traceability Flow](#domain-architecture--traceability-flow)
 - [9 Canonical Test Domains](#9-canonical-test-domains)
-- [Capability-to-Feature-to-Gherkin Matrix (Cap 0–32)](#capability-to-feature-to-gherkin-matrix-cap-032)
+- [Capability-to-Feature-to-Gherkin Matrix (Cap 0–35)](#capability-to-feature-to-gherkin-matrix-cap-035)
 
 ## Domain Architecture & Traceability Flow
 
 ```mermaid
 flowchart LR
     WSJF["ADR 0009 & Archive WSJF"] --> Core["core_domain/ (12)"]
-    WSJF --> Setup["setup_presets/ (13)"]
-    WSJF --> Sources["sources_discovery/ (20)"]
-    WSJF --> Proc["processing_targets/ (28)"]
+    WSJF --> Setup["setup_presets/ (18)"]
+    WSJF --> Sources["sources_discovery/ (21)"]
+    WSJF --> Proc["processing_targets/ (30)"]
     WSJF --> Audio["audio_studio/ (6)"]
-    WSJF --> Mon["monitoring_diagnostics/ (17)"]
+    WSJF --> Mon["monitoring_diagnostics/ (19)"]
     WSJF --> Sec["security_resilience/ (9)"]
-    WSJF --> E2E["e2e/ (16)"]
-    WSJF --> Pkg["packaging_ci/ (16)"]
+    WSJF --> E2E["e2e/ (17)"]
+    WSJF --> Pkg["packaging_ci/ (17)"]
 ```
 
 ## 9 Canonical Test Domains
@@ -28,16 +28,16 @@ flowchart LR
 | Domain Folder | Features | Step Defs Folder | Focus Area |
 | :--- | :---: | :--- | :--- |
 | [core_domain/README.md](core_domain/README.md) | 12 | [step_defs/core_domain/](../step_defs/core_domain/README.md) | Core domain models, state aggregates, consolidation, validation, crawl policy, CLI dispatcher, and atomic state store. |
-| [setup_presets/README.md](setup_presets/README.md) | 13 | [step_defs/setup_presets/](../step_defs/setup_presets/README.md) | First-run setup wizard, HelpLinker, storage configuration, bookmarks, presets, virality sharing, and universal GUI shell. |
-| [sources_discovery/README.md](sources_discovery/README.md) | 20 | [step_defs/sources_discovery/](../step_defs/sources_discovery/README.md) | Multi-format parsers, HTML cleaning, dynamic web scraping, OCR, IMAP/Gmail, cloud scrapers, media playlists, and web discovery. |
-| [processing_targets/README.md](processing_targets/README.md) | 28 | [step_defs/processing_targets/](../step_defs/processing_targets/README.md) | Boilerplate scrubbing, deduplication, bundling, pruning, compaction, clustering, [Playwright](https://playwright.dev) gateway, and TargetProvider contracts. |
+| [setup_presets/README.md](setup_presets/README.md) | 18 | [step_defs/setup_presets/](../step_defs/setup_presets/README.md) | First-run setup wizard, HelpLinker, storage configuration, bookmarks, presets, virality sharing, and universal GUI shell. |
+| [sources_discovery/README.md](sources_discovery/README.md) | 21 | [step_defs/sources_discovery/](../step_defs/sources_discovery/README.md) | Multi-format parsers, HTML cleaning, dynamic web scraping, OCR, IMAP/Gmail, cloud scrapers, media playlists, and web discovery. |
+| [processing_targets/README.md](processing_targets/README.md) | 30 | [step_defs/processing_targets/](../step_defs/processing_targets/README.md) | Boilerplate scrubbing, deduplication, bundling, pruning, compaction, clustering, [Playwright](https://playwright.dev) gateway, and TargetProvider contracts. |
 | [audio_studio/README.md](audio_studio/README.md) | 6 | [step_defs/audio_studio/](../step_defs/audio_studio/README.md) | Audio overview generation, local [faster-whisper](https://github.com/SYSTRAN/faster-whisper) STT fallback, Google passthrough, audio downloading, and citation lineage. |
-| [monitoring_diagnostics/README.md](monitoring_diagnostics/README.md) | 17 | [step_defs/monitoring_diagnostics/](../step_defs/monitoring_diagnostics/README.md) | WebDashboard, WebSockets, system metrics, tray scheduler, OS background scheduling, source inspector, diagnostics, bug reporter, and webhooks. |
+| [monitoring_diagnostics/README.md](monitoring_diagnostics/README.md) | 19 | [step_defs/monitoring_diagnostics/](../step_defs/monitoring_diagnostics/README.md) | WebDashboard, WebSockets, system metrics, tray scheduler, OS background scheduling, source inspector, diagnostics, bug reporter, and webhooks. |
 | [security_resilience/README.md](security_resilience/README.md) | 9 | [step_defs/security_resilience/](../step_defs/security_resilience/README.md) | Retries, batch checkpoints, session recovery, subprocess guard, CVE audit, AST security gates, and RBAC encrypted vault. |
-| [e2e/README.md](e2e/README.md) | 16 | [step_defs/e2e/](../step_defs/e2e/README.md) | End-to-end system integration, batch scale, benchmarks, Playwright browser E2E, control-tree matrix, hybrid smoke, live acceptance, and per-use-case E2E specs. |
-| [packaging_ci/README.md](packaging_ci/README.md) | 16 | [step_defs/packaging_ci/](../step_defs/packaging_ci/README.md) | [PyInstaller](https://pyinstaller.org) packaging, desktop installers, SBOM generation, SemVer sync, 100% BDD compliance, doc governance, and PR review gates. |
+| [e2e/README.md](e2e/README.md) | 17 | [step_defs/e2e/](../step_defs/e2e/README.md) | End-to-end system integration, batch scale, benchmarks, Playwright browser E2E, control-tree matrix, hybrid smoke, live acceptance, and per-use-case E2E specs. |
+| [packaging_ci/README.md](packaging_ci/README.md) | 17 | [step_defs/packaging_ci/](../step_defs/packaging_ci/README.md) | [PyInstaller](https://pyinstaller.org) packaging, desktop installers, SBOM generation, SemVer sync, 100% BDD compliance, doc governance, and PR review gates. |
 
-## Capability-to-Feature-to-Gherkin Matrix (Cap 0–32)
+## Capability-to-Feature-to-Gherkin Matrix (Cap 0–35)
 
 | Capability | Feature | Status | Gherkin `.feature` File(s) | Bound Step / E2E Module(s) |
 | :--- | :--- | :--- | :--- | :--- |
@@ -171,3 +171,15 @@ flowchart LR
 | Capability 32 | **32.4** CLI Use-Case Parity (`setup`, `recommend`, `merge`, `backup`, `consolidate` Chaining) | Implemented ([ADR 16](../../docs/adr/0016-use-case-driven-desktop-gui-and-cli-parity.md)) | [cli_use_case_parity.feature](core_domain/cli_use_case_parity.feature) | [test_cli_use_case_parity.py](../step_defs/core_domain/test_cli_use_case_parity.py) |
 | Capability 32 | **32.5** High-Level `README.md` + Separate GUI & CLI Use-Case Guides | Implemented ([ADR 16](../../docs/adr/0016-use-case-driven-desktop-gui-and-cli-parity.md)) | [use_case_docs_and_diagrams.feature](packaging_ci/use_case_docs_and_diagrams.feature) | [test_use_case_docs_and_diagrams.py](../step_defs/packaging_ci/test_use_case_docs_and_diagrams.py) |
 | Capability 32 | **32.6** Per-Use-Case End-to-End BDD Suites (`UC-1`–`UC-3`, `Settings & Tools`) | Implemented ([ADR 16](../../docs/adr/0016-use-case-driven-desktop-gui-and-cli-parity.md)) | [uc_import_process_export_e2e.feature](e2e/uc_import_process_export_e2e.feature)<br>[uc_compact_notebook_e2e.feature](e2e/uc_compact_notebook_e2e.feature)<br>[uc_merge_notebooks_e2e.feature](e2e/uc_merge_notebooks_e2e.feature)<br>[uc_settings_tools_e2e.feature](e2e/uc_settings_tools_e2e.feature) | [test_uc_import_process_export_e2e.py](../step_defs/e2e/test_uc_import_process_export_e2e.py)<br>[test_uc_compact_notebook_e2e.py](../step_defs/e2e/test_uc_compact_notebook_e2e.py)<br>[test_uc_merge_notebooks_e2e.py](../step_defs/e2e/test_uc_merge_notebooks_e2e.py)<br>[test_uc_settings_tools_e2e.py](../step_defs/e2e/test_uc_settings_tools_e2e.py) |
+| Capability 33 | **33.1** Source Library & Metadata Filtering/Sorting | Planned | [source_library_metadata.feature](sources_discovery/source_library_metadata.feature) | Planned |
+| Capability 33 | **33.2** Multi-Notebook Compaction & Sync Ledger | Planned | [multi_notebook_sync_ledger.feature](processing_targets/multi_notebook_sync_ledger.feature) | Planned |
+| Capability 33 | **33.3** Selective Remote Pruning & Safe Local Deletion | Planned | [selective_source_pruning.feature](processing_targets/selective_source_pruning.feature) | Planned |
+| Capability 33 | **33.4** JIT Destination Picker & Inline Creation | Planned | [jit_destination_creation.feature](setup_presets/jit_destination_creation.feature) | Planned |
+| Capability 34 | **34.1** Rebrand Update Notebook & Retire Legacy Clutter | Planned | [gui_streamlining_and_rebrand.feature](setup_presets/gui_streamlining_and_rebrand.feature) | Planned |
+| Capability 34 | **34.2** Zero-Blocker `platformdirs` Defaults & JIT Prompts | Planned | [zero_blocker_jit_defaults.feature](setup_presets/zero_blocker_jit_defaults.feature) | Planned |
+| Capability 34 | **34.3** System Health Check & Non-`gh` Bug Report | Planned | [consolidated_health_and_bug_report.feature](monitoring_diagnostics/consolidated_health_and_bug_report.feature) | Planned |
+| Capability 34 | **34.4** GUI Fixes: Help URI, Scrollbar & Switch Notebook | Planned | [gui_navigation_scroll_and_help_e2e.feature](e2e/gui_navigation_scroll_and_help_e2e.feature) | Planned |
+| Capability 34 | **34.5** Git-Optimal Static & Deterministic Binary Corpus | Planned | [git_optimal_test_corpus.feature](packaging_ci/git_optimal_test_corpus.feature) | Planned |
+| Capability 35 | **35.1** M3 Theme Parity, Hierarchy & 5-Dest Nav | Planned | [gui_theme_and_navigation.feature](setup_presets/gui_theme_and_navigation.feature) | Planned |
+| Capability 35 | **35.2** Form Ergonomics, Plain Copy & Safeguards | Planned | [gui_ergonomics_and_copy.feature](setup_presets/gui_ergonomics_and_copy.feature) | Planned |
+| Capability 35 | **35.3** Thread-Safe Updates & Thin View Services | Planned | [gui_async_and_service_boundaries.feature](monitoring_diagnostics/gui_async_and_service_boundaries.feature) | Planned |

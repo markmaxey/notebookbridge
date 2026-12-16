@@ -18,6 +18,7 @@ flowchart LR
     T1 --> UC2["uc_compact_notebook_e2e.feature"]
     T1 --> UC3["uc_merge_notebooks_e2e.feature"]
     T1 --> ST["uc_settings_tools_e2e.feature"]
+    T2 --> GNS["gui_navigation_scroll_and_help_e2e.feature"]
 ```
 
 ## Tier 1: Primary Use-Case E2E Suites
@@ -49,3 +50,4 @@ Non-functional quality, harness readiness, session determinism, scale/performanc
 | [live_acceptance.feature](live_acceptance.feature) | Live Acceptance Test Suite | 1 | Capability 11 (11.2) | [test_live_acceptance.py](../../step_defs/e2e/test_live_acceptance.py) |
 | [smoke_fixtures_and_package_probes.feature](smoke_fixtures_and_package_probes.feature) | 26.2b Smoke Fixtures and Published Package Probe Verification | 3 | Capability 26 (26.2) | [test_fixtures.py](../../../tests/e2e/smoke/test_fixtures.py), [test_published_packages_probe.py](../../../tests/e2e/smoke/test_published_packages_probe.py) |
 | [synthetic_batch_scale.feature](synthetic_batch_scale.feature) | Synthetic Multi-Format Offline Batch Scale Test Suite | 2 | Capability 19 (19.1) | [test_batch_scale.py](../../../tests/e2e/test_batch_scale.py) |
+| [gui_navigation_scroll_and_help_e2e.feature](gui_navigation_scroll_and_help_e2e.feature) | GUI Help Link, Vertical Scrollbar, and Switch Notebook Fix | 1 | Capability 34 (34.4) — Planned | Planned |

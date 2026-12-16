@@ -3,8 +3,14 @@
 ## Table of Contents
 
 - [Core Ingestion & Sync Workflow (Baseline)](#core-ingestion--sync-workflow-baseline)
+- [Capability 25 & 26 GUI-Orchestrated Local & REMOTE_SERVER Workflow](#capability-25--26-gui-orchestrated-local--remote_server-workflow)
+- [Capability 26 $0.00 Media STT Fallback & Native Passthrough Workflow](#capability-26-000-media-stt-fallback--native-passthrough-workflow)
 - [Capability 29 Pre-Implementation Docs-Only GitHub PR Review Gate](#capability-29-pre-implementation-docs-only-github-pr-review-gate)
 - [Capability 32 Use-Case Desktop Pipeline & JIT Setup](#capability-32-use-case-desktop-pipeline--jit-setup)
+- [Capability 33 Source Library Metadata Filtering, Reuse & CAS Storage Workflow](#capability-33-source-library-metadata-filtering-reuse--cas-storage-workflow)
+- [Capability 33 Multi-Notebook Export-Time Compaction & Sync Ledger Workflow](#capability-33-multi-notebook-export-time-compaction--sync-ledger-workflow)
+- [Capability 33 Two-Phase Selective Remote Pruning & Safe Local Deletion Workflow](#capability-33-two-phase-selective-remote-pruning--safe-local-deletion-workflow)
+- [Capability 34 6-Probe Health Check & Zero-gh 2-Step Bug Reporting Workflow](#capability-34-6-probe-health-check--zero-gh-2-step-bug-reporting-workflow)
 - [Workflow Step Summary](#workflow-step-summary)
 
 ## Core Ingestion & Sync Workflow (Baseline)
@@ -42,9 +48,9 @@ sequenceDiagram
 
 ---
 
-### Capability 25 & 26 GUI-Orchestrated Local & `REMOTE_SERVER` Workflow
+## Capability 25 & 26 GUI-Orchestrated Local & REMOTE_SERVER Workflow
 
-This sequence diagram illustrates how the [Flet](https://flet.dev) Universal GUI (`UseCaseDestination` shell) executes end-user workflows safely via `PipelineCoordinator`, either locally or via `REMOTE_SERVER` HTTP/WebSocket dispatch to `WebDashboard`.
+This sequence diagram illustrates how the [Flet](https://flet.dev) Universal GUI executes end-user workflows safely via `PipelineCoordinator`, either locally or via `REMOTE_SERVER` HTTP/WebSocket dispatch to `WebDashboard`.
 
 ```mermaid
 sequenceDiagram
@@ -78,7 +84,7 @@ sequenceDiagram
 
 ---
 
-### Capability 26 `$0.00` Media STT Fallback & Native Passthrough Workflow
+## Capability 26 $0.00 Media STT Fallback & Native Passthrough Workflow
 
 ```mermaid
 sequenceDiagram
@@ -113,7 +119,7 @@ sequenceDiagram
 
 ---
 
-### Capability 29 Pre-Implementation Docs-Only GitHub PR Review Gate
+## Capability 29 Pre-Implementation Docs-Only GitHub PR Review Gate
 
 This workflow details the Stage C documentation review loop introduced by [ADR 0015](../adr/0015-docs-navigation-gherkin-taxonomy-and-pr-review-gate.md) so humans review rendered specs, C4+4+1 [Mermaid](https://mermaid.js.org) diagrams, plans, and planned `.feature` scenarios on GitHub before Stage D coding starts.
 
@@ -141,7 +147,7 @@ sequenceDiagram
 
 ## Capability 32 Use-Case Desktop Pipeline & JIT Setup
 
-Defined in [ADR 0016](../adr/0016-use-case-driven-desktop-gui-and-cli-parity.md), Capability 32 streamlines desktop onboarding via minimal `config.json` (`AppConfigStore`), routes primary workflows into **3 Use Cases** (`UC-1`–`UC-3`) + **`Settings & Tools`**, and runs heavy scans asynchronously via `PipelineCoordinator.run_background_task` into isolated `notebooks/<notebook_slug>/` directories.
+Defined in [ADR 0016](../adr/0016-use-case-driven-desktop-gui-and-cli-parity.md), Capability 32 streamlines desktop onboarding via minimal `config.json` (`AppConfigStore`), routes primary workflows into use-case views, and runs heavy scans asynchronously via `PipelineCoordinator.run_background_task` into isolated `notebooks/<notebook_slug>/` directories.
 
 ```mermaid
 sequenceDiagram
@@ -156,10 +162,10 @@ sequenceDiagram
     User->>App: Launch notebookbridge-gui (FLET_APP)
     App->>Cfg: load_config()
     alt config.json incomplete
-        App-->>User: Open ST-1 Setup and Preferences (No Email Required)
+        App-->>User: Open Settings & Tools (No Email Required)
         User->>Cfg: Save writable folders and default target
     end
-    App-->>User: Open UC-1 Import, Process and Export
+    App-->>User: Open Update Notebook
     User->>App: Select files, bookmarks, or URLs (Step 1)
     App->>Coord: run_background_task(scan_or_parse_bookmarks)
     Coord-->>Session: Stage candidate_sources for active notebook_slug
@@ -175,10 +181,151 @@ sequenceDiagram
 
 ---
 
+## Capability 33 Source Library Metadata Filtering, Reuse & CAS Storage Workflow
+
+Under Capability 33, raw sources are kept uncompacted in the Source Library with full YAML frontmatter and content-addressed blobs (`.library/blobs/<sha256>` + `.meta.json`), enabling rich filtering and multi-notebook reuse without duplicating disk storage.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User as Desktop / CLI User
+    participant View as SourceLibraryView [Planned]
+    participant Lib as SourceLibraryService [Planned]
+    participant Ledger as SyncLedgerService [Planned]
+    participant FS as Local Filesystem & CAS Blobs
+
+    User->>View: Open Source Library & enter filter criteria
+    View->>Lib: scan_library(workspace_dir)
+    Lib->>FS: Index .md files (excluding .library/ and dotdirs)
+    FS-->>Lib: Raw markdown documents & YAML frontmatter
+    Lib->>Ledger: get_linked_notebooks_for_sources(source_ids)
+    Ledger-->>Lib: Dynamic mapping (derived in-memory)
+    Lib->>Lib: filter_and_sort(criteria, sort_column)
+    Lib-->>View: Filtered SourceLibraryEntry list
+    User->>View: Select sources & click Stage for Notebook Sync
+    View-->>User: Staged sources populated in Update Notebook with zero re-parsing
+```
+
+---
+
+## Capability 33 Multi-Notebook Export-Time Compaction & Sync Ledger Workflow
+
+When exporting uncompacted sources, `NotebookSyncCoordinator` compacts bundles per [Google NotebookLM](https://notebooklm.google.com) target dynamically while keeping raw local files uncompacted, committing bipartite ledger entries per target.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User as Desktop / CLI Operator
+    participant Coord as NotebookSyncCoordinator [Planned]
+    participant Lib as SourceLibraryService [Planned]
+    participant Engine as SingleNotebookCompactionEngine
+    participant Ledger as SyncLedgerService [Planned]
+    participant Target as NotebookLM / Multi-Target Gateways
+
+    User->>Coord: execute_export(sources, target_notebooks, non_nlm_targets)
+    Coord->>Lib: persist_uncompacted(sources)
+    Lib->>Lib: Write raw .md + .library/blobs/<sha256> + .meta.json
+    loop For each NotebookLM notebook
+        Coord->>Ledger: get_active_bundles(notebook_slug)
+        Ledger-->>Coord: existing_bundles (available_slots = max(1, 45 - count))
+        Coord->>Engine: pack_notebook_bundles(sources, available_slots)
+        Engine-->>Coord: composite_bundles (<= 450,000 words each)
+        Coord->>Target: upload_bundle(notebook_slug, bundle)
+        Target-->>Coord: remote_source_id
+        Coord->>Ledger: commit_export_mapping(notebook_slug, bundle, remote_source_id)
+        Ledger->>Ledger: Atomic save sync_ledger.json & append ledger_audit.jsonl
+    end
+    opt Non-NotebookLM targets (Obsidian, AnythingLLM, LocalRAG)
+        Coord->>Target: export_uncompacted_sources(target, sources)
+        Coord->>Ledger: commit_target_entry(target_type, source_id)
+    end
+    Coord-->>User: Export complete (partial failures isolated with retry_failed_only)
+```
+
+---
+
+## Capability 33 Two-Phase Selective Remote Pruning & Safe Local Deletion Workflow
+
+When removing sources from a remote notebook, `NotebookSyncCoordinator` resolves surviving sibling sources, uploads the replacement bundle $B'$, and then deletes obsolete bundle $B$. If local deletion is requested, linked-notebook warnings guard active references and CAS blobs are retained until active refcounts reach zero.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User as Desktop / CLI Operator
+    participant Coord as NotebookSyncCoordinator [Planned]
+    participant Ledger as SyncLedgerService [Planned]
+    participant Lib as SourceLibraryService [Planned]
+    participant Target as NotebookLMTargetProvider
+
+    alt Selective Remote Removal
+        User->>Coord: remove_sources_from_notebook(notebook_slug, target_source_ids)
+        Coord->>Ledger: find_affected_bundles(notebook_slug, target_source_ids)
+        Coord->>Lib: resolve_surviving_siblings(bundle, surviving_ids)
+        Note over Coord,Lib: Abort if sibling missing unless delete_full_bundle confirmed
+        Coord->>Target: Phase 1 upload_source(B_prime) yields new_remote_id
+        Coord->>Ledger: mark_pending_delete(old_bundle_id, new_remote_id)
+        Coord->>Target: Phase 2: delete_source(old_remote_id)
+        Coord->>Ledger: commit_bundle_replacement(old_bundle_id, B_prime)
+        Coord->>Lib: vacuum(active_ledger)
+    else Safe Local File Deletion
+        User->>Coord: delete_local_sources(source_ids, remove_remote=False)
+        Coord->>Ledger: get_linked_notebooks(source_ids)
+        Note over User,Coord: Warn if sources linked to remote notebooks
+        Coord->>Lib: unlink_source_markdown(source_ids)
+        Note over Lib: Retain .library/blobs/<sha256> while active bundle refcount > 0
+    end
+    Coord-->>User: Operation completed safely
+```
+
+---
+
+## Capability 34 6-Probe Health Check & Zero-gh 2-Step Bug Reporting Workflow
+
+Capability 34 provides a synchronous 6-probe System Health Check and a guided 2-step browser/clipboard/zip GitHub Bug Reporter that functions with zero `gh` CLI dependencies.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User as Desktop User
+    participant View as SettingsToolsView
+    participant Val as PreflightValidator
+    participant Diag as DiagnosticExporter
+    participant Bug as GitHubBugReporter
+    participant OS as OS File Manager & Browser
+
+    alt 6-Probe System Health Check
+        User->>View: Click Run System Health Check
+        View->>Val: run_health_check() [Synchronous pure I/O]
+        Val->>Val: Probe 1: Disk space (<= 500ms)
+        Val->>Val: Probe 2: Writable directories (workspace/state/downloads)
+        Val->>Val: Probe 3: Playwright Chromium installation
+        Val->>Val: Probe 4: Session cookie validity (<= 1.0s)
+        Val->>Val: Probe 5: Tesseract OCR (guarded, WARN if missing)
+        Val->>Val: Probe 6: Network reachability (notebooklm.google.com)
+        Val-->>View: SystemHealthReport (Pass/Warn/Fail with fix hints)
+    else Two-Step GitHub Bug Reporting
+        User->>View: Request Bug Report
+        View->>Diag: export_diagnostic_bundle(scrub_pii=True)
+        Diag->>Diag: Scrub PII (<DATA_DIR>, <USER>, emails, tokens)
+        Diag->>Diag: Cap errors.log to trailing 2MB / 5,000 lines
+        Diag-->>View: diagnostics-timestamp.zip
+        View->>Bug: build_github_issue_url(report_summary) [<= 1800 chars]
+        Bug-->>View: Truncated issue URL
+        View->>View: Copy unabridged scrubbed markdown to clipboard (ft.Clipboard)
+        View->>OS: Reveal diagnostics zip in OS file manager
+        View->>OS: Open browser to pre-populated GitHub issue URL
+        Note over User,OS: Step 1: Paste clipboard into GitHub issue body
+        Note over User,OS: Step 2: Drag and drop diagnostics zip into issue
+    end
+```
+
+---
+
 ## Workflow Step Summary
 
-1. **Pre-Flight Environment & Session Health Check:** `PreflightValidator` checks disk space (>1GB), PII email format, and [Google NotebookLM](https://notebooklm.google.com) session cookies (`check_session_health` / `notebookbridge auth`).
-2. **Ethical Crawl Verification:** `EthicalCrawlingPolicy` parses `robots.txt` and enforces polite rate throttling before web crawling.
-3. **Document Consolidation & Media Transcription:** `ConsolidationService` bundles documents under ~500,000 words; uncaptioned media routes through Tier 1 captions, local `$0.00` `faster-whisper`, or `$0.00` NotebookLM native passthrough.
-4. **Idempotent Delta Sync Check:** `AtomicJsonStateRepository` loads `state.json`, compares SHA-256 `ContentHash` values, and skips unchanged bundles.
-5. **UI Synchronization & Atomic Persist:** Wired `TargetProvider` (`PlaywrightNotebookLMGateway`, `AnythingLLMProvider`, `LocalRAGProvider`, `ObsidianTargetProvider`) uploads bundles and updates `state.json` atomically while streaming `HardenedEventHub` telemetry.
+1. **Zero-Blocker Startup & Health Check:** Auto-initialized `platformdirs` storage launches immediately without setup gates; `PreflightValidator.run_health_check()` executes 6 bounded probes.
+2. **Source Library Ingestion & Metadata Tagging:** Uncompacted Markdown sources are indexed with YAML frontmatter, body `ContentHash`, and CAS body blobs (`.library/blobs/<sha256>` + `.meta.json`).
+3. **Export-Time Target-Specific Compaction:** `NotebookSyncCoordinator` preserves uncompacted local sources while delegating target-specific bundle packing (`<= 450,000` words) to `SingleNotebookCompactionEngine`.
+4. **Bipartite Sync Mapping Persistence:** `SyncLedgerService` records `(source_id, part_index, target_type, notebook_slug)` and bundle manifests in atomic `sync_ledger.json` with an append-only `ledger_audit.jsonl` audit trail.
+5. **Two-Phase Crash-Safe Pruning & Recovery:** Remote bundle pruning uploads replacement $B'$ before deleting $B$; `reconcile_pending_deletes()` guarantees crash recovery.
+6. **Zero-`gh` Diagnostics & Issue Reporting:** 1-click bug report scrubs PII, copies Markdown to clipboard, reveals the diagnostic zip, and opens GitHub issue creation in the browser.

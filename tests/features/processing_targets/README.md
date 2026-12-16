@@ -40,6 +40,8 @@ flowchart LR
     Dom --> F25["target_provider_domain.feature"]
     Dom --> F26["mutation_triggered_compaction.feature"]
     Dom --> F27["live_notebooklm_sync_and_merge.feature"]
+    Dom --> F28["multi_notebook_sync_ledger.feature"]
+    Dom --> F29["selective_source_pruning.feature"]
 ```
 
 ## Feature & Step Binding Matrix
@@ -74,3 +76,5 @@ flowchart LR
 | [target_provider_domain.feature](target_provider_domain.feature) | TargetProvider Domain Protocol | 1 | Capability 11 (11.1), Capability 11 (11.1) | [test_target_provider_domain.py](../../step_defs/processing_targets/test_target_provider_domain.py) |
 | [mutation_triggered_compaction.feature](mutation_triggered_compaction.feature) | 30.2 Mutation-Triggered Source Compaction and Capacity Re-Packing | 3 | Capability 30 (30.2) — Completed | [test_mutation_triggered_compaction.py](../../step_defs/processing_targets/test_mutation_triggered_compaction.py) |
 | [live_notebooklm_sync_and_merge.feature](live_notebooklm_sync_and_merge.feature) | 31.1 Live NotebookLM Discovery, Single-Target Update and Multi-Notebook Merge | 4 | Capability 31 (31.1) — Completed | [test_live_notebooklm_sync_and_merge.py](../../step_defs/processing_targets/test_live_notebooklm_sync_and_merge.py) |
+| [multi_notebook_sync_ledger.feature](multi_notebook_sync_ledger.feature) | Multi-Notebook Compaction and Sync Mapping Ledger | 2 | Capability 33 (33.2) — Planned | Planned |
+| [selective_source_pruning.feature](selective_source_pruning.feature) | Selective Remote Removal and Safe Local Deletion | 2 | Capability 33 (33.3) — Planned | Planned |
