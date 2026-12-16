@@ -351,6 +351,7 @@ uv run notebookbridge auth --user-data-dir ~/.config/notebooklm/playwright --tim
 | `pytesseract` / `pillow` | OCR text recognition from images using `Pillow` grayscale, contrast enhancement, and binarization/thresholding preprocessing |
 | `cryptography` | Encrypted credential vault and HMAC webhook signing |
 | `tenacity` / `pyyaml` / `pysocks` | Resilient retries, Obsidian YAML front matter, and proxy support |
+| `platformdirs` | OS-standard configuration and data directory resolution |
 | `pyinstaller` | Native single-file executable packaging for Windows (`.exe`), macOS (`.dmg`), and Linux distributions |
 | `faster-whisper` *(optional `[stt]` extra)* | `$0.00` local audio/video Speech-to-Text fallback |
 
