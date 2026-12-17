@@ -7,6 +7,7 @@ from __future__ import annotations
 from pathlib import Path  # noqa: TC003
 from typing import Any
 
+import flet as ft
 import httpx
 import pytest
 from pytest_bdd import given, scenario, then, when
@@ -101,6 +102,7 @@ def given_on_step_3_export(tmp_path: Path) -> dict[str, Any]:
             )
             self.config_store = store
             self._page = None
+            self._target_gateway = gw
             self.status_message = ""
 
         def set_status_bar(self, msg: str, **_kwargs: Any) -> None:
@@ -251,3 +253,48 @@ def then_new_target_created_and_preselected(step_context: dict[str, Any]) -> Non
     assert created_ok is True
     assert view._inline_create_error_text.visible is False
     assert "Quantum Computing" in view.selected_export_notebooks
+
+    # Verify _apply_mounted_update handles unmounted vs mounted controls safely
+    unmounted_ctrl = ft.Text("unmounted")
+    view._apply_mounted_update(unmounted_ctrl)  # Safely no-ops without raising RuntimeError
+
+    class _MockMountedControl:
+        def __init__(self) -> None:
+            self.page = object()
+            self.updated = False
+
+        def update(self) -> None:
+            self.updated = True
+
+    mock_mounted = _MockMountedControl()
+    view._apply_mounted_update(mock_mounted)
+    assert mock_mounted.updated is True
+
+    # Verify multi-notebook checklist export dispatches across all selected notebooks
+    view.selected_export_notebooks = {"Quantum Computing", "Quantum Workspace"}
+    view.state.extracted_documents = [
+        SourceDocument(id="doc_jit_1", title="JIT Doc 1", content="Sample content")
+    ]
+    view.dest_notebooklm = True
+
+    dispatched_notebooks: list[str] = []
+    orig_exec = view.coordinator.execute_target_pipeline
+
+    def tracking_execute(*args: Any, **kwargs: Any) -> Any:
+        dispatched_notebooks.append(kwargs.get("notebook_name", ""))
+        return orig_exec(*args, **kwargs)
+
+    view.coordinator.execute_target_pipeline = tracking_execute
+    results = view.execute_export()
+    assert any("[OK]" in r for r in results)
+    assert set(dispatched_notebooks) == {"Quantum Computing", "Quantum Workspace"}
+
+    # Fallback to active notebook when selected_export_notebooks is empty
+    dispatched_notebooks.clear()
+    view.selected_export_notebooks = set()
+    view.state.active_notebook = "Fallback Notebook"
+    view.state.extracted_documents = [
+        SourceDocument(id="doc_jit_fallback", title="Fallback Doc", content="Content")
+    ]
+    view.execute_export()
+    assert dispatched_notebooks == ["Fallback Notebook"]

@@ -33,6 +33,8 @@ from notebookbridge.services.sync_ledger import SyncLedgerService
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from notebookbridge.domain.target import TargetProvider
+
 MAX_PREVIEW_ITEMS: Final[int] = 5
 
 DATE_FIELDS: Final[list[tuple[str, str]]] = [
@@ -241,8 +243,8 @@ class SourceLibraryView:
 
     def _apply_mounted_update(self, control: ft.Control) -> None:
         """Safely update a Flet control only if attached to an active page."""
-        with contextlib.suppress(Exception):
-            if getattr(control, "_page", None) is not None:
+        with contextlib.suppress(RuntimeError, AttributeError):
+            if getattr(control, "page", None) is not None:
                 control.update()
 
     def build(self) -> ft.Control:
@@ -719,22 +721,89 @@ class SourceLibraryView:
             c = _worker()
             _on_done(c)
 
-    def _create_remove_dialog(
+    def _execute_batch_notebook_removal(
         self,
-        nb_slug: str,
-        selected: list[SourceLibraryEntry],
-        source_ids: list[str],
+        notebook_map: dict[str, list[SourceLibraryEntry]],
         ws_dir: Path,
         st_dir: Path,
+    ) -> None:
+        def _worker() -> None:
+            sync_coord = getattr(self.app, "sync_coordinator", None)
+            if sync_coord is None:
+                sync_coord = NotebookSyncCoordinator(
+                    self.source_library_service, SyncLedgerService(st_dir)
+                )
+            provider: TargetProvider | None = getattr(self.app, "_target_provider", None)
+            if provider is None:
+                gateway = getattr(self.app, "_target_gateway", None)
+                if gateway is not None:
+                    provider = build_target_provider("NotebookLM", gateway=gateway)
+                else:
+                    provider = build_target_provider("LocalRAG")
+            for nb_slug, entries in notebook_map.items():
+                nb_source_ids = [e.source_id for e in entries]
+                with contextlib.suppress(Exception):
+                    sync_coord.remove_sources_from_notebook(
+                        notebook_slug=nb_slug,
+                        source_ids=nb_source_ids,
+                        workspace_dir=ws_dir,
+                        target_provider=provider,
+                        delete_full_bundle=bool(self._delete_full_bundle_chk.value),
+                    )
+
+        coord = getattr(self.app, "coordinator", None)
+        if coord is not None:
+            coord.run_background_task(
+                _worker, page=self.page, on_complete=lambda _: self._on_refresh_clicked()
+            )
+        else:
+            _worker()
+            self._on_refresh_clicked()
+
+    def create_remove_dialog(
+        self,
+        target_notebooks: dict[str, list[SourceLibraryEntry]] | str,
+        selected: list[SourceLibraryEntry] | None = None,
+        _source_ids: list[str] | None = None,
+        ws_dir: Path | None = None,
+        st_dir: Path | None = None,
     ) -> ft.AlertDialog:
+        if isinstance(target_notebooks, str):
+            notebook_map: dict[str, list[SourceLibraryEntry]] = {target_notebooks: selected or []}
+            active_selected = selected or []
+        else:
+            notebook_map = target_notebooks
+            active_selected = selected or list(
+                {e.source_id: e for entries in notebook_map.values() for e in entries}.values()
+            )
+
+        if ws_dir is None or st_dir is None:
+            cfg_store = getattr(self.app, "config_store", None)
+            loaded_cfg = cfg_store.load() if cfg_store else None
+            ws_dir = ws_dir or (Path(loaded_cfg.workspace_dir) if loaded_cfg else Path("workspace"))
+            st_dir = st_dir or (Path(loaded_cfg.state_dir) if loaded_cfg else Path("state"))
+
+        nb_count = len(notebook_map)
+        if nb_count == 1:
+            single_nb = next(iter(notebook_map))
+            dialog_title = f"Remove from '{single_nb}'?"
+            dialog_desc = (
+                f"Remove {len(active_selected)} source(s) from '{single_nb}'. "
+                "Local files will remain intact."
+            )
+        else:
+            nb_list_str = ", ".join(f"'{nb}'" for nb in sorted(notebook_map))
+            dialog_title = f"Remove from {nb_count} Linked Notebooks?"
+            dialog_desc = (
+                f"Remove {len(active_selected)} source(s) across linked notebooks: {nb_list_str}. "
+                "Local files will remain intact."
+            )
+
         dlg = ft.AlertDialog(
-            title=ft.Text(f"Remove from '{nb_slug}'?"),
+            title=ft.Text(dialog_title),
             content=ft.Column(
                 controls=[
-                    ft.Text(
-                        f"Remove {len(selected)} source(s) from '{nb_slug}'. "
-                        "Local files will remain intact."
-                    ),
+                    ft.Text(dialog_desc),
                     self._delete_full_bundle_chk,
                 ],
                 tight=True,
@@ -747,31 +816,7 @@ class SourceLibraryView:
             dlg.open = False
             if self.page is not None:
                 self.page.update()
-
-            def _worker() -> None:
-                coord = NotebookSyncCoordinator(
-                    self.source_library_service, SyncLedgerService(st_dir)
-                )
-                provider = getattr(self.app, "_target_provider", None)
-                if provider is None:
-                    provider = build_target_provider("NotebookLM")
-                with contextlib.suppress(Exception):
-                    coord.remove_sources_from_notebook(
-                        notebook_slug=nb_slug,
-                        source_ids=source_ids,
-                        workspace_dir=ws_dir,
-                        target_provider=provider,
-                        delete_full_bundle=bool(self._delete_full_bundle_chk.value),
-                    )
-
-            coord = getattr(self.app, "coordinator", None)
-            if coord is not None:
-                coord.run_background_task(
-                    _worker, page=self.page, on_complete=lambda _: self._on_refresh_clicked()
-                )
-            else:
-                _worker()
-                self._on_refresh_clicked()
+            self._execute_batch_notebook_removal(notebook_map, ws_dir, st_dir)
 
         def _on_cancel(_e: Any = None) -> None:  # noqa: ANN401
             dlg.open = False
@@ -788,6 +833,8 @@ class SourceLibraryView:
         ]
         return dlg
 
+    _create_remove_dialog = create_remove_dialog
+
     def _on_remove_from_notebook_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
         selected = [e for e in self._entries if e.source_id in self._selected_entry_ids]
         if not selected:
@@ -795,23 +842,25 @@ class SourceLibraryView:
             self._apply_mounted_update(self._status_text)
             return
 
-        candidate_nbs: set[str] = set()
+        notebook_to_sources: dict[str, list[SourceLibraryEntry]] = {}
         for e in selected:
-            candidate_nbs.update(e.linked_notebooks)
-        if not candidate_nbs:
+            for nb in e.linked_notebooks:
+                if nb:
+                    notebook_to_sources.setdefault(nb, []).append(e)
+
+        if not notebook_to_sources:
             self._status_text.value = (
                 "[WARN] Selected sources are not linked to any active notebook in the ledger."
             )
             self._apply_mounted_update(self._status_text)
             return
 
-        nb_slug = min(candidate_nbs)
         cfg_store = getattr(self.app, "config_store", None)
-        ws_dir = Path(cfg_store.load().workspace_dir) if cfg_store else Path("workspace")
-        st_dir = Path(cfg_store.load().state_dir) if cfg_store else Path("state")
-        source_ids = [e.source_id for e in selected]
+        loaded_cfg = cfg_store.load() if cfg_store else None
+        ws_dir = Path(loaded_cfg.workspace_dir) if loaded_cfg else Path("workspace")
+        st_dir = Path(loaded_cfg.state_dir) if loaded_cfg else Path("state")
 
-        dlg = self._create_remove_dialog(nb_slug, selected, source_ids, ws_dir, st_dir)
+        dlg = self.create_remove_dialog(notebook_to_sources, selected, ws_dir=ws_dir, st_dir=st_dir)
         if self.page is not None:
             self.page.overlay.append(dlg)
             dlg.open = True

@@ -4,8 +4,10 @@
 
 from __future__ import annotations
 
+import dataclasses
 from typing import TYPE_CHECKING, Any
 
+import flet as ft
 import pytest
 import yaml
 from pytest_bdd import given, scenario, then, when
@@ -494,15 +496,106 @@ def then_selected_items_staged_directly(context: dict[str, Any]) -> None:
     # GUI Add to Notebook(s) and Delete Locally dialog checks
     view: Any = context.get("gui_view")
     app: Any = context.get("gui_app")
-    if view is not None and app is not None:
-        view.set_selected_entries(selected)
-        view._on_add_to_notebooks_clicked()
-        assert len(app.opened_update_entries) == 1
-        assert app.opened_update_entries[0].source_id == "doc_py_arch"
+    if view is None or app is None:
 
-        dlg = view.create_delete_locally_dialog()
-        assert dlg.title.value == "Delete selected local sources?"
-        assert view._also_remove_remote_chk.value is False
+        class MockApp:
+            def __init__(self) -> None:
+                self.opened_update_entries: list[SourceLibraryEntry] = []
+                self.source_library_service = service
+                self.config_store = None
+                self._page = None
+                self.status_message = ""
+                self.sync_coordinator = None
+
+            def open_source_library_selection_in_update(
+                self, entries: list[SourceLibraryEntry]
+            ) -> None:
+                self.opened_update_entries = list(entries)
+
+            def set_status_bar(self, msg: str, **_kwargs: Any) -> None:
+                self.status_message = msg
+
+        app = MockApp()
+        view = SourceLibraryView(app)
+        view.set_entries(context["entries"])
+        context["gui_view"] = view
+        context["gui_app"] = app
+
+    view.set_selected_entries(selected)
+    view._on_add_to_notebooks_clicked()
+    assert len(app.opened_update_entries) == 1
+    assert app.opened_update_entries[0].source_id == "doc_py_arch"
+
+    delete_dlg = view.create_delete_locally_dialog()
+    assert delete_dlg.title.value == "Delete selected local sources?"
+    assert view._also_remove_remote_chk.value is False
+
+    # Verify _apply_mounted_update handles unmounted vs mounted controls safely
+    unmounted_ctrl = ft.Text("unmounted")
+    view._apply_mounted_update(unmounted_ctrl)  # Safely no-ops without raising RuntimeError
+
+    class _MockMountedControl:
+        def __init__(self) -> None:
+            self.page = object()
+            self.updated = False
+
+        def update(self) -> None:
+            self.updated = True
+
+    mock_mounted = _MockMountedControl()
+    view._apply_mounted_update(mock_mounted)
+    assert mock_mounted.updated is True
+
+    # Verify multi-notebook batch removal in SourceLibraryView
+    entry_alpha = dataclasses.replace(
+        selected[0],
+        linked_notebooks=("python-core",),
+    )
+    all_entries: list[SourceLibraryEntry] = context.get("entries", [])
+    other_entry = next(
+        (e for e in all_entries if e.source_id != selected[0].source_id), selected[0]
+    )
+    entry_beta = dataclasses.replace(
+        other_entry,
+        source_id="doc_cpp_guide",
+        linked_notebooks=("cpp-deep-dive",),
+    )
+    view.set_entries([entry_alpha, entry_beta])
+    view.set_selected_entries([entry_alpha, entry_beta])
+
+    remove_dlg = view.create_remove_dialog(
+        {"python-core": [entry_alpha], "cpp-deep-dive": [entry_beta]},
+        [entry_alpha, entry_beta],
+    )
+    assert "2 Linked Notebooks" in str(remove_dlg.title.value)
+    assert "cpp-deep-dive" in str(remove_dlg.content.controls[0].value)
+    assert "python-core" in str(remove_dlg.content.controls[0].value)
+
+    # Verify confirm callback dispatches removal across all linked notebooks without skipping
+    class _TrackingSyncCoordinator:
+        def __init__(self) -> None:
+            self.removal_calls: list[tuple[str, list[str]]] = []
+
+        def remove_sources_from_notebook(
+            self,
+            notebook_slug: str,
+            source_ids: list[str],
+            **_kwargs: Any,
+        ) -> None:
+            self.removal_calls.append((notebook_slug, list(source_ids)))
+
+    tracking_sync = _TrackingSyncCoordinator()
+    app.sync_coordinator = tracking_sync
+
+    # Execute confirmation callback
+    confirm_btn: Any = remove_dlg.actions[1]
+    confirm_btn.on_click()
+
+    assert {c[0] for c in tracking_sync.removal_calls} == {"python-core", "cpp-deep-dive"}
+    py_calls = [c for c in tracking_sync.removal_calls if c[0] == "python-core"]
+    assert py_calls[0][1] == ["doc_py_arch"]
+    cpp_calls = [c for c in tracking_sync.removal_calls if c[0] == "cpp-deep-dive"]
+    assert cpp_calls[0][1] == ["doc_cpp_guide"]
 
 
 @then("existing linked notebook relationships remain intact in the sync ledger")

@@ -398,8 +398,8 @@ class ImportExportView:
 
     def _apply_mounted_update(self, control: ft.Control) -> None:
         """Safely update a Flet control only if attached to an active page."""
-        with contextlib.suppress(Exception):
-            if getattr(control, "_page", None) is not None:
+        with contextlib.suppress(RuntimeError, AttributeError):
+            if getattr(control, "page", None) is not None:
                 control.update()
 
     def update_page(self) -> None:
@@ -896,12 +896,21 @@ class ImportExportView:
                 gateway=getattr(self.app, "_target_gateway", None),
             )
             if provider:
-                self.coordinator.execute_target_pipeline(
-                    self.state,
-                    notebook_name=self.state.active_notebook,
-                    target_provider=provider,
-                    added_or_updated=docs,
-                )
+                if self.selected_export_notebooks:
+                    target_notebooks = [nb for nb in sorted(self.selected_export_notebooks) if nb]
+                elif self.state.active_notebook:
+                    target_notebooks = [self.state.active_notebook]
+                else:
+                    target_notebooks = ["default"]
+                if not target_notebooks:
+                    target_notebooks = [self.state.active_notebook or "default"]
+                for nb in target_notebooks:
+                    self.coordinator.execute_target_pipeline(
+                        self.state,
+                        notebook_name=nb,
+                        target_provider=provider,
+                        added_or_updated=docs,
+                    )
         except Exception as exc:  # noqa: BLE001
             logger.warning("Target export warning: %s", exc)
             return f"{target_name} (Deferred) [WARN]"
