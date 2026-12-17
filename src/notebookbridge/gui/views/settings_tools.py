@@ -1,15 +1,18 @@
 """Settings & Tools view module for NotebookBridge desktop GUI.
 
-Implements:
-- ST-1: Setup & Preferences (minimal setup, warnings, tooltips, Delete & Recreate, Advanced)
-- ST-2: Activity Log & Metrics (system metrics, activity log stream, WebDashboard controls)
-- ST-3: Diagnostics & Bug Report (preflight health check, PII-scrubbed ZIP, 1-click Bug Reporter)
+Manages:
+- Preferences & Storage Folders (workspace, state, downloads, theme mode, non-destructive reset)
+- Activity Log & Metrics (system metrics, activity log stream, WebDashboard controls)
+- Diagnostics & Bug Report (6-probe health check, PII-scrubbed ZIP, 2-step GitHub Bug Reporter)
 """
 
 from __future__ import annotations
 
 import contextlib
 import os
+import shutil
+import subprocess  # nosec B404
+import sys
 import time
 from pathlib import Path
 from typing import Any, Self
@@ -19,8 +22,17 @@ import flet as ft
 from notebookbridge.cli.bug_reporter import GitHubBugReporter, create_bug_report
 from notebookbridge.gui.config import AppConfig, AppConfigStore
 from notebookbridge.gui.diagnostics import export_diagnostics_gui_action
+from notebookbridge.gui.theme import (
+    SPACING_S,
+    SPACING_XS,
+    get_semantic_palette,
+)
 from notebookbridge.services.metrics_service import SystemMetrics, SystemMetricsCollector
-from notebookbridge.services.validation import PreflightValidator, ValidationResult
+from notebookbridge.services.validation import (
+    PreflightValidator,
+    SystemHealthReport,
+    ValidationResult,
+)
 
 BugReporter = GitHubBugReporter
 
@@ -44,6 +56,37 @@ def _is_directory_writable(path_str: str) -> bool:
         return os.access(p, os.W_OK)
     except OSError:
         return False
+
+
+def _is_gh_cli_available() -> bool:
+    """Check if GitHub CLI is installed and authenticated."""
+    if not shutil.which("gh"):
+        return False
+    try:
+        proc = subprocess.run(  # nosec B603, B607
+            ["gh", "auth", "status"],  # noqa: S607
+            capture_output=True,
+            timeout=2.0,
+            check=False,
+        )
+    except Exception:  # noqa: BLE001
+        return False
+    else:
+        return proc.returncode == 0
+
+
+def _reveal_in_os_file_manager(folder_path: Path) -> None:
+    """Open folder in OS-native file manager without raising exceptions."""
+    try:
+        resolved = str(folder_path.resolve())
+        if sys.platform == "win32":
+            os.startfile(resolved)  # type: ignore[attr-defined] # nosec B606 # noqa: S606
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", resolved])  # nosec B603, B607 # noqa: S603, S607
+        else:
+            subprocess.Popen(["xdg-open", resolved])  # nosec B603, B607 # noqa: S603, S607
+    except Exception:  # noqa: BLE001, S110 # nosec B110
+        pass
 
 
 class IncompleteWarningResult(tuple[bool, str]):
@@ -75,12 +118,15 @@ class IncompleteWarningResult(tuple[bool, str]):
 
 
 class SettingsToolsView:
-    """View managing Setup & Preferences, Activity & Metrics, and Diagnostics & Bug Reporting."""
+    """View managing Preferences, Activity & Metrics, and Diagnostics & Bug Reporting."""
 
     def __init__(self, app: Any, active_section: str | None = "setup") -> None:  # noqa: ANN401
         """Initialize SettingsToolsView with application reference and active section."""
         self.app: Any = app
-        self.active_section: str = (active_section or "setup").strip().lower()
+        raw_section = (active_section or "setup").strip().lower()
+        self.active_section: str = (
+            "setup" if raw_section in ("setup", "preferences") else raw_section
+        )
 
         # Resolve config store and config
         if app is not None and hasattr(app, "config_store") and app.config_store is not None:
@@ -108,38 +154,158 @@ class SettingsToolsView:
         self.last_metrics_time: str = "Never"
         self.dashboard_url: str | None = getattr(self.coordinator, "dashboard_url", None)
 
+        # Built container cache
+        self.built_control: ft.Control | None = None
+
         # UI Controls Initialization
         self._init_controls()
 
-    def _make_field_row(self, control: ft.Control, tooltip_text: str | None = None) -> ft.Row:
-        """Wrap control with a companion '?' IconButton carrying tooltip guidance."""
-        text = (
-            tooltip_text if tooltip_text is not None else str(getattr(control, "tooltip", "") or "")
+    @property
+    def page(self) -> ft.Page | None:
+        """Return attached Flet Page instance if mounted."""
+        if self.app is not None:
+            return getattr(self.app, "_page", None) or getattr(self.app, "page", None)
+        return None
+
+    def _apply_mounted_update(self, ctrl: ft.Control) -> None:
+        """Safely update control only when attached to active page."""
+        try:
+            if ctrl.page is not None:
+                ctrl.update()
+        except (RuntimeError, AttributeError):
+            pass
+
+    def _open_dialog(self, dlg: ft.AlertDialog) -> None:
+        """Display an AlertDialog on the active page overlay."""
+        pg = self.page
+        if pg is not None:
+            if hasattr(pg, "show_dialog") and callable(pg.show_dialog):
+                with contextlib.suppress(Exception):
+                    pg.show_dialog(dlg)
+            if hasattr(pg, "overlay") and isinstance(pg.overlay, list) and dlg not in pg.overlay:
+                pg.overlay.append(dlg)
+            dlg.open = True
+            with contextlib.suppress(Exception):
+                pg.update()
+
+    def _close_dialog(self, dlg: ft.AlertDialog) -> None:
+        """Dismiss an AlertDialog from the active page overlay."""
+        dlg.open = False
+        pg = self.page
+        if pg is not None:
+            if hasattr(pg, "pop_dialog") and callable(pg.pop_dialog):
+                with contextlib.suppress(Exception):
+                    popped = pg.pop_dialog()
+                    if popped is not None:
+                        return
+            with contextlib.suppress(Exception):
+                pg.update()
+
+    def _open_file_picker(self, picker: ft.FilePicker, title: str) -> None:
+        """Mount and open native directory picker dialog."""
+        pg = self.page
+        if pg is not None and hasattr(pg, "overlay") and isinstance(pg.overlay, list):
+            if picker not in pg.overlay:
+                pg.overlay.append(picker)
+                with contextlib.suppress(Exception):
+                    pg.update()
+            loop = None
+            with contextlib.suppress(Exception):
+                loop = getattr(pg, "loop", None)
+            if (
+                loop is not None
+                and hasattr(loop, "is_running")
+                and loop.is_running()
+                and hasattr(pg, "run_task")
+                and callable(pg.run_task)
+            ):
+                with contextlib.suppress(Exception):
+                    pg.run_task(picker.get_directory_path, dialog_title=title)
+                return
+        with contextlib.suppress(Exception):
+            res = picker.get_directory_path(dialog_title=title)
+            if hasattr(res, "close"):
+                res.close()
+
+    def _on_workspace_dir_picked(self, e: ft.FilePickerResultEvent) -> None:
+        path_val = getattr(e, "path", None)
+        if path_val:
+            self.workspace_dir_field.value = str(path_val)
+            self._apply_mounted_update(self.workspace_dir_field)
+
+    def _on_state_dir_picked(self, e: ft.FilePickerResultEvent) -> None:
+        path_val = getattr(e, "path", None)
+        if path_val:
+            self.state_dir_field.value = str(path_val)
+            self._apply_mounted_update(self.state_dir_field)
+
+    def _on_downloads_dir_picked(self, e: ft.FilePickerResultEvent) -> None:
+        path_val = getattr(e, "path", None)
+        if path_val:
+            self.downloads_dir_field.value = str(path_val)
+            self._apply_mounted_update(self.downloads_dir_field)
+
+    def _show_help_dialog(self, title: str, description: str) -> None:
+        """Show accessible help explanation modal."""
+        dlg = ft.AlertDialog(
+            title=ft.Text(f"{title} Guidance", weight=ft.FontWeight.BOLD),
+            content=ft.Text(description, size=14),
+            actions=[
+                ft.TextButton(
+                    "Close",
+                    tooltip="Close help dialog",
+                    on_click=lambda _: self._close_dialog(dlg),
+                )
+            ],
+            actions_alignment=ft.MainAxisAlignment.END,
         )
+        self._open_dialog(dlg)
+
+    def _make_field_row(
+        self,
+        control: ft.Control,
+        label: str,
+        help_text: str,
+        picker: ft.FilePicker | None = None,
+    ) -> ft.Row:
+        """Wrap control with Browse... button and companion '?' guidance modal trigger."""
         help_btn = ft.IconButton(
             icon=ft.Icons.HELP_OUTLINE,
-            tooltip=text,
+            tooltip=f"Help: {label}",
             icon_size=18,
+            on_click=lambda _: self._show_help_dialog(label, help_text),
         )
+        row_controls: list[ft.Control] = [ft.Container(content=control, expand=True)]
+        if picker is not None:
+            browse_btn = ft.OutlinedButton(
+                "Browse...",
+                icon=ft.Icons.FOLDER_OPEN,
+                tooltip=f"Browse for {label}",
+                on_click=lambda _: self._open_file_picker(picker, f"Select {label}"),
+            )
+            row_controls.append(browse_btn)
+        row_controls.append(help_btn)
         return ft.Row(
-            controls=[ft.Container(content=control, expand=True), help_btn],
+            controls=row_controls,
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            spacing=SPACING_S,
         )
 
     def _init_controls(self) -> None:
         """Initialize all Flet controls for the three functional sections."""
-        # ST-1 Setup & Preferences Form Controls
+        # FilePickers for Native Folder Selection
+        self._workspace_picker = ft.FilePicker(on_result=self._on_workspace_dir_picked)
+        self._state_picker = ft.FilePicker(on_result=self._on_state_dir_picked)
+        self._downloads_picker = ft.FilePicker(on_result=self._on_downloads_dir_picked)
+
+        # Preferences & Setup Controls
         self.profile_name_field = ft.TextField(
             label="Profile Name",
             value=self.config.profile_name or "",
             hint_text="Anonymous Local",
             helper="Defaults to Anonymous Local when blank",
             tooltip="Your local profile name. Leave blank for Anonymous Local use.",
-        )
-        setattr(  # noqa: B010
-            self.profile_name_field,
-            "helper_text",
-            "Defaults to Anonymous Local when blank",
+            on_submit=lambda _: self.complete_setup(),
         )
 
         self.primary_email_field = ft.TextField(
@@ -147,90 +313,42 @@ class SettingsToolsView:
             value=self.config.primary_email or "",
             hint_text="user@example.com",
             helper="Optional: Omitted from required setup for zero-PII local use",
-            tooltip=(
-                "Optional primary email. Omitted from required setup and can be left "
-                "blank for zero-PII local use."
-            ),
-        )
-        setattr(  # noqa: B010
-            self.primary_email_field,
-            "helper_text",
-            "Optional: Omitted from required setup for zero-PII local use",
+            tooltip="Optional primary email. Omitted from required setup for zero-PII local use.",
+            on_submit=lambda _: self.complete_setup(),
         )
 
         self.workspace_dir_field = ft.TextField(
             label="Workspace Folder",
             value=self.config.workspace_dir,
             tooltip="Directory where NotebookBridge workspace data and notebooks are stored.",
+            on_submit=lambda _: self.complete_setup(),
         )
 
         self.state_dir_field = ft.TextField(
             label="State Folder",
             value=self.config.state_dir,
             tooltip="Directory where state.json and runtime session files are stored.",
+            on_submit=lambda _: self.complete_setup(),
         )
 
         self.downloads_dir_field = ft.TextField(
             label="Downloads Folder",
             value=self.config.downloads_dir,
             tooltip="Directory where downloaded audio, transcripts, and export files are saved.",
+            on_submit=lambda _: self.complete_setup(),
         )
 
-        self.export_target_dropdown = ft.Dropdown(
-            label="Default Export Target",
-            value=self.config.default_export_target or "disk_only",
+        self.theme_mode_dropdown = ft.Dropdown(
+            label="Theme Mode",
+            value=(self.config.theme_mode or "system").capitalize(),
             options=[
-                ft.dropdown.Option("disk_only", text="Disk Only"),
-                ft.dropdown.Option("NotebookLM", text="Google NotebookLM"),
-                ft.dropdown.Option("Obsidian", text="Obsidian Local Vault"),
-                ft.dropdown.Option("AnythingLLM", text="AnythingLLM Workspace"),
-                ft.dropdown.Option("LocalRAG", text="Local RAG Vector Store"),
+                ft.dropdown.Option("System"),
+                ft.dropdown.Option("Light"),
+                ft.dropdown.Option("Dark"),
             ],
-            tooltip=(
-                "Primary destination for exported notebooks (Disk only, NotebookLM, "
-                "Obsidian, AnythingLLM, or LocalRAG)."
-            ),
+            tooltip="Choose application appearance (System, Light, or Dark).",
+            on_select=self._on_theme_mode_changed,
         )
-
-        # Collapsed Advanced Section for Team Vault, RBAC, and Preset Sharing
-        self.vault_key_field = ft.TextField(
-            label="Team Encrypted Vault Key",
-            password=True,
-            can_reveal_password=True,
-            tooltip="Passphrase used to decrypt shared team vaults.",
-        )
-        self.rbac_role_dropdown = ft.Dropdown(
-            label="Team RBAC Role",
-            value="Admin",
-            options=[
-                ft.dropdown.Option("Admin", text="Administrator"),
-                ft.dropdown.Option("Member", text="Team Member"),
-                ft.dropdown.Option("Viewer", text="Read-only Viewer"),
-            ],
-            tooltip="Role-based access control level for shared enterprise workspaces.",
-        )
-        self.preset_share_field = ft.TextField(
-            label="Preset Virality Sharing URL",
-            hint_text="https://notebookbridge.example.com/presets/share",
-            tooltip="Remote endpoint for sharing ingestion presets with team members.",
-        )
-        self.advanced_tile = ft.ExpansionTile(
-            title=ft.Text("Advanced: Team Vault, RBAC & Preset Sharing"),
-            controls=[
-                ft.Container(
-                    content=ft.Column(
-                        controls=[
-                            self._make_field_row(self.vault_key_field),
-                            self._make_field_row(self.rbac_role_dropdown),
-                            self._make_field_row(self.preset_share_field),
-                        ],
-                        spacing=10,
-                    ),
-                    padding=ft.Padding.only(top=8, bottom=8, left=16, right=16),
-                )
-            ],
-        )
-        setattr(self.advanced_tile, "initially_expanded", False)  # noqa: B010
 
         # Warning & Status Banners
         self.warning_text = ft.Text("", color=ft.Colors.RED_800, weight=ft.FontWeight.W_500)
@@ -266,24 +384,21 @@ class SettingsToolsView:
             margin=ft.Margin.only(bottom=10),
         )
 
-        # Action Buttons for ST-1
+        # Action Buttons
         self.complete_setup_button = ft.FilledButton(
             "Complete Setup",
             icon=ft.Icons.CHECK_CIRCLE,
-            tooltip="Save configuration and complete first-run setup.",
+            tooltip="Save configuration and complete preferences setup.",
             on_click=lambda _: self.complete_setup(),
         )
         self.reset_setup_button = ft.OutlinedButton(
-            "Delete & Recreate Setup",
+            "Reset Preferences",
             icon=ft.Icons.DELETE_FOREVER,
-            tooltip=(
-                "Reset config.json (setup_completed=False) without deleting state.json "
-                "or notebooks."
-            ),
-            on_click=lambda _: self.delete_and_recreate_setup(),
+            tooltip="Reset preferences to defaults preserving state.json and notebooks.",
+            on_click=lambda _: self._open_reset_preferences_dialog(),
         )
 
-        # ST-2 Activity Log & Metrics Controls
+        # Activity Log & Metrics Controls
         self.cpu_metric_text = ft.Text("CPU Usage: --%", size=14, weight=ft.FontWeight.W_500)
         self.ram_metric_text = ft.Text("RAM Usage: -- MB", size=14, weight=ft.FontWeight.W_500)
         self.metrics_timestamp_text = ft.Text("Last Sample: Never", size=12, italic=True)
@@ -306,14 +421,23 @@ class SettingsToolsView:
             ft.Text(f"[{time.strftime('%H:%M:%S')}] Activity monitor ready.")
         )
 
-        # ST-3 Diagnostics & Bug Report Controls
+        # Diagnostics & Bug Report Controls
         self.health_status_text = ft.Text("Environment Health: Not checked yet", size=14)
         self.export_status_text = ft.Text("", size=13)
+        self._health_probes_column = ft.Column(spacing=6)
+
+        self.health_check_button = ft.FilledButton(
+            "Run Preflight Health Check",
+            icon=ft.Icons.HEALTH_AND_SAFETY,
+            tooltip="Run 6 bounded system health probes.",
+            on_click=lambda _: self.run_system_health_check(),
+        )
 
         self.bug_error_field = ft.TextField(
             label="Error Message",
             hint_text="Describe the error or paste the error summary",
             tooltip="Sanitized error description for the issue.",
+            on_submit=lambda _: self.create_bug_report_action(),
         )
         self.bug_traceback_field = ft.TextField(
             label="Traceback (Optional)",
@@ -329,26 +453,7 @@ class SettingsToolsView:
 
         # Navigation Header Bar
         self.section_nav_row = ft.Row(
-            controls=[
-                ft.OutlinedButton(
-                    "Setup & Preferences",
-                    icon=ft.Icons.SETTINGS,
-                    tooltip="Configure storage paths and defaults.",
-                    on_click=lambda _: self.set_section("setup"),
-                ),
-                ft.OutlinedButton(
-                    "Activity Log & Metrics",
-                    icon=ft.Icons.QUERY_STATS,
-                    tooltip="View real-time CPU/RAM usage and background activity.",
-                    on_click=lambda _: self.set_section("activity"),
-                ),
-                ft.OutlinedButton(
-                    "Diagnostics & Bug Report",
-                    icon=ft.Icons.BUG_REPORT,
-                    tooltip="Run preflight checks and package sanitized diagnostics.",
-                    on_click=lambda _: self.set_section("diagnostics"),
-                ),
-            ],
+            controls=self._build_nav_buttons(),
             spacing=10,
         )
 
@@ -357,23 +462,131 @@ class SettingsToolsView:
             expand=True,
         )
 
+    def _on_theme_mode_changed(self, e: ft.ControlEvent | None = None) -> None:
+        """Handle live theme mode change and persist to config.json."""
+        val = getattr(getattr(e, "control", None), "value", None) or getattr(
+            self.theme_mode_dropdown, "value", "System"
+        )
+        mode = str(val).lower()
+        if mode not in ("system", "light", "dark"):
+            mode = "system"
+        self.config.theme_mode = mode
+        self.config_store.save(self.config)
+        if self.app is not None and hasattr(self.app, "apply_theme_mode"):
+            self.app.apply_theme_mode(mode)
+
+    def _open_reset_preferences_dialog(self) -> None:
+        """Open the non-destructive Reset Preferences confirmation modal."""
+        dlg = ft.AlertDialog(
+            title=ft.Text("Reset preferences to defaults?", weight=ft.FontWeight.BOLD),
+            content=ft.Text(
+                "Your Source Library, sync ledger, and local notebooks will not be deleted.",
+                size=14,
+            ),
+            actions_alignment=ft.MainAxisAlignment.END,
+        )
+
+        def _confirm_reset(_e: ft.ControlEvent | None = None) -> None:
+            self._close_dialog(dlg)
+            self.delete_and_recreate_setup()
+
+        dlg.actions = [
+            ft.TextButton(
+                "Cancel",
+                tooltip="Keep current preferences",
+                on_click=lambda _: self._close_dialog(dlg),
+            ),
+            ft.FilledButton(
+                "Reset Preferences",
+                tooltip="Reset preferences to defaults",
+                on_click=_confirm_reset,
+            ),
+        ]
+        self._open_dialog(dlg)
+
+    def _build_nav_buttons(self) -> list[ft.Control]:
+        """Build section navigation buttons with FilledTonalButton for active section."""
+        is_setup = self.active_section in ("setup", "preferences")
+        is_act = self.active_section == "activity"
+        is_diag = self.active_section == "diagnostics"
+
+        b_setup = (
+            ft.FilledTonalButton(
+                "Setup & Preferences",
+                icon=ft.Icons.SETTINGS,
+                tooltip="Configure storage paths and defaults.",
+                on_click=lambda _: self.set_section("setup"),
+            )
+            if is_setup
+            else ft.OutlinedButton(
+                "Setup & Preferences",
+                icon=ft.Icons.SETTINGS,
+                tooltip="Configure storage paths and defaults.",
+                on_click=lambda _: self.set_section("setup"),
+            )
+        )
+
+        b_act = (
+            ft.FilledTonalButton(
+                "Activity Log & Metrics",
+                icon=ft.Icons.QUERY_STATS,
+                tooltip="View real-time CPU/RAM usage and background activity.",
+                on_click=lambda _: self.set_section("activity"),
+            )
+            if is_act
+            else ft.OutlinedButton(
+                "Activity Log & Metrics",
+                icon=ft.Icons.QUERY_STATS,
+                tooltip="View real-time CPU/RAM usage and background activity.",
+                on_click=lambda _: self.set_section("activity"),
+            )
+        )
+
+        b_diag = (
+            ft.FilledTonalButton(
+                "Diagnostics & Bug Report",
+                icon=ft.Icons.BUG_REPORT,
+                tooltip="Run preflight checks and package sanitized diagnostics.",
+                on_click=lambda _: self.set_section("diagnostics"),
+            )
+            if is_diag
+            else ft.OutlinedButton(
+                "Diagnostics & Bug Report",
+                icon=ft.Icons.BUG_REPORT,
+                tooltip="Run preflight checks and package sanitized diagnostics.",
+                on_click=lambda _: self.set_section("diagnostics"),
+            )
+        )
+
+        return [b_setup, b_act, b_diag]
+
+    def select_section(self, section: str) -> None:
+        """Select active section ('preferences'/'setup', 'activity', 'diagnostics')."""
+        normalized = section.strip().lower()
+        if normalized in ("preferences", "setup"):
+            target = "setup"
+        elif normalized in ("activity", "diagnostics"):
+            target = normalized
+        else:
+            target = "setup"
+        self.set_section(target)
+
     def set_section(self, section: str) -> None:
-        """Switch active section and refresh content area."""
+        """Switch active section, update tab highlights, and refresh content area."""
         normalized = section.strip().lower()
         if normalized not in ("setup", "activity", "diagnostics"):
             normalized = "setup"
         self.active_section = normalized
+        self.section_nav_row.controls = self._build_nav_buttons()
         self.content_area.content = self._render_section(self.active_section)
         self.update_page()
 
     def update_page(self) -> None:
         """Safely trigger Flet page update if page is attached."""
-        page = None
-        if self.app is not None:
-            page = getattr(self.app, "_page", None) or getattr(self.app, "page", None)
-        if page is not None:
+        pg = self.page
+        if pg is not None:
             with contextlib.suppress(Exception):
-                page.update()
+                pg.update()
 
     def show_warning(self, message: str) -> None:
         """Display an impact warning banner."""
@@ -403,10 +616,7 @@ class SettingsToolsView:
         self.update_page()
 
     def check_incomplete_warning(self) -> IncompleteWarningResult:
-        """Check if required storage folders are missing or invalid.
-
-        Returns an IncompleteWarningResult tuple (is_incomplete, warning_message).
-        """
+        """Check if required storage folders are missing or invalid."""
         ws = (self.workspace_dir_field.value or "").strip()
         st = (self.state_dir_field.value or "").strip()
         dl = (self.downloads_dir_field.value or "").strip()
@@ -439,11 +649,7 @@ class SettingsToolsView:
         return IncompleteWarningResult(is_incomplete=False, message="")
 
     def attempt_leave_setup(self, force: bool = False) -> bool:  # noqa: FBT001, FBT002
-        """Attempt to navigate away from setup.
-
-        Surfaces confirmation warning explaining exact functional impact if setup
-        is incomplete or storage paths are invalid before allowing user to proceed.
-        """
+        """Attempt to navigate away from setup."""
         if force:
             self.clear_warning()
             return True
@@ -468,10 +674,7 @@ class SettingsToolsView:
         self.config.workspace_dir = (self.workspace_dir_field.value or "").strip()
         self.config.state_dir = (self.state_dir_field.value or "").strip()
         self.config.downloads_dir = (self.downloads_dir_field.value or "").strip()
-        self.config.default_export_target = (
-            self.export_target_dropdown.value or "disk_only"
-        ).strip()
-        self.config.setup_completed = True
+        self.config.theme_mode = (self.theme_mode_dropdown.value or "system").lower()
 
         self.config_store.save(self.config)
 
@@ -482,16 +685,16 @@ class SettingsToolsView:
         return True
 
     def delete_and_recreate_setup(self) -> AppConfig:
-        """Reset config.json (setup_completed=False) while preserving state.json and notebooks/."""
+        """Reset config.json while preserving state.json and notebooks/."""
         reset_cfg = self.config_store.reset_non_destructive()
         self.config = reset_cfg
 
         self.profile_name_field.value = ""
         self.primary_email_field.value = ""
-        self.export_target_dropdown.value = "disk_only"
         self.workspace_dir_field.value = reset_cfg.workspace_dir
         self.state_dir_field.value = reset_cfg.state_dir
         self.downloads_dir_field.value = reset_cfg.downloads_dir
+        self.theme_mode_dropdown.value = reset_cfg.theme_mode.capitalize()
 
         msg = (
             "Setup has been reset (setup_completed=False). "
@@ -561,6 +764,7 @@ class SettingsToolsView:
         """Run preflight environment health checks."""
         ws_dir = (self.workspace_dir_field.value or self.config.workspace_dir or ".").strip()
         result = self.validator.check_environment_health(path=ws_dir)
+        self.run_system_health_check()
         if result.is_valid:
             free_gb = result.metrics.get("free_disk_gb", "N/A")
             msg = f"Environment Healthy: {free_gb} GB free disk space. All checks passed."
@@ -576,6 +780,103 @@ class SettingsToolsView:
         self.update_page()
         return result
 
+    def _health_check_worker(self) -> SystemHealthReport:
+        ws_dir = (self.workspace_dir_field.value or self.config.workspace_dir or ".").strip()
+        st_dir = (self.state_dir_field.value or self.config.state_dir or ".").strip()
+        dl_dir = (self.downloads_dir_field.value or self.config.downloads_dir or ".").strip()
+        return self.validator.run_health_check(
+            workspace_dir=ws_dir,
+            state_dir=st_dir,
+            downloads_dir=dl_dir,
+        )
+
+    def _on_health_check_complete(self, report: SystemHealthReport) -> None:
+        is_dark = (
+            getattr(self.page, "theme_mode", None) == ft.ThemeMode.DARK
+            or getattr(self.config, "theme_mode", "") == "dark"
+        )
+        palette = get_semantic_palette(is_dark=is_dark)
+        self._health_probes_column.controls.clear()
+
+        for probe in report.probes:
+            status = probe.status
+            if status == "PASS":
+                c_fg = palette.success
+                c_bg = palette.success_bg
+            elif status == "WARN":
+                c_fg = palette.warning
+                c_bg = palette.warning_bg
+            else:
+                c_fg = palette.error
+                c_bg = palette.error_bg
+
+            badge = ft.Container(
+                content=ft.Text(status, size=11, weight=ft.FontWeight.BOLD, color=c_fg),
+                bgcolor=c_bg,
+                border_radius=4,
+                padding=ft.Padding.symmetric(horizontal=8, vertical=3),
+            )
+            row = ft.Row(
+                controls=[
+                    badge,
+                    ft.Text(probe.name, weight=ft.FontWeight.W_600, size=13),
+                    ft.Text(
+                        f"- {probe.message}",
+                        size=12,
+                        color=ft.Colors.ON_SURFACE_VARIANT,
+                        expand=True,
+                    ),
+                    ft.Text(f"{probe.latency_ms:.1f}ms", size=11, color=ft.Colors.GREY_600),
+                ],
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                spacing=SPACING_S,
+            )
+            self._health_probes_column.controls.append(row)
+
+        if report.passed:
+            msg = f"Environment Healthy: System health check passed ({report.overall_status})."
+            self.health_status_text.value = msg
+            self.health_status_text.color = ft.Colors.GREEN_700
+        else:
+            msg = f"Environment Issues: System health check failed ({report.overall_status})."
+            self.health_status_text.value = msg
+            self.health_status_text.color = ft.Colors.RED_700
+
+        self.append_log(msg)
+        self._apply_mounted_update(self._health_probes_column)
+        self._apply_mounted_update(self.health_status_text)
+        self._apply_mounted_update(self.health_check_button)
+        self.update_page()
+
+    def _on_health_check_error(self, exc: Exception) -> None:
+        msg = f"Health check failed with error: {exc}"
+        self.health_status_text.value = msg
+        self.health_status_text.color = ft.Colors.RED_700
+        self.append_log(msg)
+        self._apply_mounted_update(self.health_status_text)
+        self._apply_mounted_update(self.health_check_button)
+        self.update_page()
+
+    def run_system_health_check(self) -> None:
+        """Run 6-probe bounded system health check off the UI thread."""
+        self.health_status_text.value = "Running 6 system health probes..."
+        self.health_status_text.color = ft.Colors.ON_SURFACE_VARIANT
+        self._apply_mounted_update(self.health_status_text)
+
+        if self.coordinator is not None and hasattr(self.coordinator, "run_background_task"):
+            self.coordinator.run_background_task(
+                self._health_check_worker,
+                page=self.page,
+                on_complete=self._on_health_check_complete,
+                on_error=self._on_health_check_error,
+            )
+        else:
+            try:
+                rep = self._health_check_worker()
+                self._on_health_check_complete(rep)
+            except Exception as exc:  # noqa: BLE001
+                self._on_health_check_error(exc)
+
     def export_diagnostic_bundle(self) -> Path:
         """Export PII-scrubbed diagnostic bundle ZIP to downloads directory."""
         dl_dir_str = (self.downloads_dir_field.value or self.config.downloads_dir or ".").strip()
@@ -589,12 +890,168 @@ class SettingsToolsView:
         self.update_page()
         return zip_path
 
+    def _open_bug_report_modal(
+        self,
+        report_md: str,
+        zip_path: Path,
+        url: str,
+    ) -> None:
+        """Show guided 2-step GitHub Bug Report modal."""
+        dlg = ft.AlertDialog(
+            title=ft.Text("Create a GitHub Bug Report", weight=ft.FontWeight.BOLD),
+            content=ft.Column(
+                controls=[
+                    ft.Text(
+                        "1. Paste clipboard diagnostics into the opened GitHub issue tab",
+                        weight=ft.FontWeight.BOLD,
+                        size=14,
+                    ),
+                    ft.Text(
+                        "The scrubbed error diagnostics have been copied to your clipboard. "
+                        "Paste them into the new issue description.",
+                        size=12,
+                    ),
+                    ft.TextField(
+                        label="Scrubbed Bug Report Markdown (Fallback)",
+                        value=report_md,
+                        multiline=True,
+                        min_lines=3,
+                        max_lines=5,
+                        read_only=True,
+                        tooltip="Select and copy if clipboard access was blocked",
+                    ),
+                    ft.Container(height=SPACING_S),
+                    ft.Text(
+                        "2. Drag and drop diagnostics-<timestamp>.zip into your new GitHub issue",
+                        weight=ft.FontWeight.BOLD,
+                        size=14,
+                    ),
+                    ft.Text(
+                        f"A sanitized diagnostic bundle was saved to:\n{zip_path.name}",
+                        size=12,
+                        color=ft.Colors.ON_SURFACE_VARIANT,
+                    ),
+                ],
+                spacing=SPACING_XS,
+                tight=True,
+                scroll=ft.ScrollMode.AUTO,
+            ),
+            actions_alignment=ft.MainAxisAlignment.END,
+        )
+
+        actions = self._build_bug_report_actions(dlg, zip_path, report_md, url)
+        dlg.actions = actions
+        self._open_dialog(dlg)
+
+    def _open_issue_url(self, url: str) -> None:
+        pg = self.page
+        launch_fn: Any = getattr(pg, "launch_url", None)
+        if callable(launch_fn):
+            with contextlib.suppress(Exception):
+                launch_fn(url)
+
+    def _build_gh_submit_button(
+        self,
+        dlg: ft.AlertDialog,
+        zip_path: Path,
+        report_md: str,
+    ) -> ft.OutlinedButton:
+        def _submit_via_gh(_e: ft.ControlEvent | None = None) -> None:
+            self._close_dialog(dlg)
+
+            def _worker() -> tuple[int, str]:
+                res = subprocess.run(  # nosec B603, B607 # noqa: S603
+                    [  # noqa: S607
+                        "gh",
+                        "issue",
+                        "create",
+                        "--title",
+                        f"Bug: {zip_path.name}",
+                        "--body",
+                        report_md,
+                    ],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                )
+                return res.returncode, res.stdout or res.stderr
+
+            def _on_done(result: tuple[int, str]) -> None:
+                code, out = result
+                msg = (
+                    "GitHub issue submitted successfully."
+                    if code == 0
+                    else f"gh error ({code}): {out.strip()}"
+                )
+                self.append_log(msg)
+                with contextlib.suppress(RuntimeError, AttributeError):
+                    if getattr(self.export_status_text, "page", None) is not None:
+                        self.export_status_text.value = msg
+                        self.export_status_text.update()
+
+            def _on_err(exc: Exception) -> None:
+                self.append_log(f"Failed to run gh CLI: {exc}")
+
+            if self.coordinator is not None and hasattr(self.coordinator, "run_background_task"):
+                self.coordinator.run_background_task(
+                    _worker,
+                    page=self.page,
+                    on_complete=_on_done,
+                    on_error=_on_err,
+                )
+            else:
+                try:
+                    _on_done(_worker())
+                except Exception as exc:  # noqa: BLE001
+                    _on_err(exc)
+
+        return ft.OutlinedButton(
+            "Submit directly via gh CLI",
+            icon=ft.Icons.TERMINAL,
+            tooltip="Submit issue directly using authenticated gh CLI",
+            on_click=_submit_via_gh,
+        )
+
+    def _build_bug_report_actions(
+        self,
+        dlg: ft.AlertDialog,
+        zip_path: Path,
+        report_md: str,
+        url: str,
+    ) -> list[ft.Control]:
+        actions: list[ft.Control] = []
+        if _is_gh_cli_available():
+            actions.append(self._build_gh_submit_button(dlg, zip_path, report_md))
+
+        actions.extend(
+            [
+                ft.OutlinedButton(
+                    "Open GitHub Issue",
+                    icon=ft.Icons.OPEN_IN_BROWSER,
+                    tooltip="Open pre-filled GitHub issue in web browser",
+                    on_click=lambda _: self._open_issue_url(url),
+                ),
+                ft.OutlinedButton(
+                    "Reveal in File Manager",
+                    icon=ft.Icons.FOLDER_OPEN,
+                    tooltip="Open downloads folder containing diagnostic zip",
+                    on_click=lambda _: _reveal_in_os_file_manager(zip_path.parent),
+                ),
+                ft.TextButton(
+                    "Close",
+                    tooltip="Close dialog",
+                    on_click=lambda _: self._close_dialog(dlg),
+                ),
+            ]
+        )
+        return actions
+
     def create_bug_report_action(
         self,
         error_message: str | None = None,
         traceback_str: str | None = None,
     ) -> tuple[str, str]:
-        """Generate sanitized bug report markdown and GitHub issue URL."""
+        """Generate sanitized bug report markdown and GitHub issue URL with 2-step modal."""
         err_msg = error_message or (self.bug_error_field.value or "Unexpected GUI Error").strip()
         tb = traceback_str or (self.bug_traceback_field.value or "").strip()
         md_body = self.bug_reporter.generate_report_markdown(err_msg, tb)
@@ -605,13 +1062,30 @@ class SettingsToolsView:
         self.bug_report_url_text.visible = True
         self.append_log(f"GitHub Bug Report prepared: {title}")
 
-        page = None
-        if self.app is not None:
-            page = getattr(self.app, "_page", None) or getattr(self.app, "page", None)
-        if page is not None and hasattr(page, "launch_url"):
-            with contextlib.suppress(Exception):
-                page.launch_url(url)
+        zip_path = self.export_diagnostic_bundle()
 
+        # Copy scrubbed markdown to clipboard
+        pg = self.page
+        if pg is not None:
+            cb = ft.Clipboard()
+            svcs: Any = getattr(pg, "services", None)
+            if svcs is not None and hasattr(svcs, "register"):
+                with contextlib.suppress(Exception):
+                    svcs.register(cb)
+            loop = None
+            with contextlib.suppress(Exception):
+                loop = getattr(pg, "loop", None)
+            if loop is not None and hasattr(loop, "is_running") and loop.is_running():
+                run_task_fn: Any = getattr(pg, "run_task", None)
+                if callable(run_task_fn):
+                    with contextlib.suppress(Exception):
+                        run_task_fn(cb.set, md_body)
+            launch_url_fn: Any = getattr(pg, "launch_url", None)
+            if callable(launch_url_fn):
+                with contextlib.suppress(Exception):
+                    launch_url_fn(url)
+
+        self._open_bug_report_modal(md_body, zip_path, url)
         self.update_page()
         return md_body, url
 
@@ -639,22 +1113,47 @@ class SettingsToolsView:
         return self._build_setup_section()
 
     def _build_setup_section(self) -> ft.Control:
-        """Build ST-1 Setup & Preferences panel."""
+        """Build Preferences & Storage Folders panel."""
         return ft.Column(
             controls=[
                 ft.Text("Setup & Preferences", size=18, weight=ft.FontWeight.BOLD),
                 ft.Text(
-                    "Configure local storage folders and primary export targets.",
+                    "Configure local storage folders and application appearance.",
                     italic=True,
                 ),
-                self._make_field_row(self.profile_name_field),
-                self._make_field_row(self.primary_email_field),
-                self._make_field_row(self.workspace_dir_field),
-                self._make_field_row(self.state_dir_field),
-                self._make_field_row(self.downloads_dir_field),
-                self._make_field_row(self.export_target_dropdown),
-                ft.Divider(height=15),
-                self.advanced_tile,
+                self._make_field_row(
+                    self.profile_name_field,
+                    "Profile Name",
+                    "Your local profile label. Defaults to Anonymous Local when empty.",
+                ),
+                self._make_field_row(
+                    self.primary_email_field,
+                    "Primary Email",
+                    "Optional email address for notebook alerts. Omitted for zero-PII local use.",
+                ),
+                self._make_field_row(
+                    self.workspace_dir_field,
+                    "Workspace Folder",
+                    "Root directory where local source documents and journals reside.",
+                    picker=self._workspace_picker,
+                ),
+                self._make_field_row(
+                    self.state_dir_field,
+                    "State Folder",
+                    "Directory where runtime state.json and diagnostics are stored.",
+                    picker=self._state_picker,
+                ),
+                self._make_field_row(
+                    self.downloads_dir_field,
+                    "Downloads Folder",
+                    "Directory where audio, transcripts, and exported ZIP archives are saved.",
+                    picker=self._downloads_picker,
+                ),
+                self._make_field_row(
+                    self.theme_mode_dropdown,
+                    "Theme Mode",
+                    "Choose application appearance: System follows OS mode, Light, or Dark.",
+                ),
                 ft.Divider(height=15),
                 ft.Row(
                     controls=[self.complete_setup_button, self.reset_setup_button],
@@ -667,7 +1166,7 @@ class SettingsToolsView:
         )
 
     def _build_activity_section(self) -> ft.Control:
-        """Build ST-2 Activity Log & Metrics panel."""
+        """Build Activity Log & Metrics panel."""
         metrics_card = ft.Card(
             content=ft.Container(
                 content=ft.Column(
@@ -710,10 +1209,7 @@ class SettingsToolsView:
                                 ft.FilledButton(
                                     "Start Web Dashboard",
                                     icon=ft.Icons.PLAY_ARROW,
-                                    tooltip=(
-                                        "Start in-process FastAPI/Uvicorn server for "
-                                        "remote monitoring."
-                                    ),
+                                    tooltip="Start in-process server for remote monitoring.",
                                     on_click=lambda _: self.start_dashboard(),
                                 ),
                                 ft.OutlinedButton(
@@ -779,51 +1275,19 @@ class SettingsToolsView:
         )
 
     def _build_diagnostics_section(self) -> ft.Control:
-        """Build ST-3 Diagnostics & Bug Report panel."""
+        """Build Diagnostics & Bug Report panel."""
         preflight_card = ft.Card(
             content=ft.Container(
                 content=ft.Column(
                     controls=[
                         ft.Text(
-                            "Preflight Environment Health",
+                            "System Health Check",
                             size=15,
                             weight=ft.FontWeight.W_600,
                         ),
                         self.health_status_text,
-                        ft.FilledButton(
-                            "Run Preflight Health Check",
-                            icon=ft.Icons.HEALTH_AND_SAFETY,
-                            tooltip="Check disk space and filesystem readiness.",
-                            on_click=lambda _: self.run_preflight_check(),
-                        ),
-                    ],
-                    spacing=10,
-                ),
-                padding=12,
-            )
-        )
-
-        bundle_card = ft.Card(
-            content=ft.Container(
-                content=ft.Column(
-                    controls=[
-                        ft.Text(
-                            "PII-Scrubbed Diagnostic Archive",
-                            size=15,
-                            weight=ft.FontWeight.W_600,
-                        ),
-                        ft.Text(
-                            "Export an anonymized ZIP archive containing system environment logs, "
-                            "scrubbed config, and sanitized tracebacks for troubleshooting.",
-                            size=13,
-                        ),
-                        self.export_status_text,
-                        ft.FilledButton(
-                            "Export Diagnostic Bundle (.zip)",
-                            icon=ft.Icons.FILE_DOWNLOAD,
-                            tooltip="Export PII-scrubbed diagnostic archive.",
-                            on_click=lambda _: self.export_diagnostic_bundle(),
-                        ),
+                        self._health_probes_column,
+                        self.health_check_button,
                     ],
                     spacing=10,
                 ),
@@ -843,6 +1307,7 @@ class SettingsToolsView:
                         self.bug_error_field,
                         self.bug_traceback_field,
                         self.bug_report_url_text,
+                        self.export_status_text,
                         ft.FilledButton(
                             "Create GitHub Bug Report",
                             icon=ft.Icons.BUG_REPORT,
@@ -860,7 +1325,6 @@ class SettingsToolsView:
             controls=[
                 ft.Text("Diagnostics & Bug Report", size=18, weight=ft.FontWeight.BOLD),
                 preflight_card,
-                bundle_card,
                 bug_report_card,
             ],
             spacing=12,
@@ -870,7 +1334,7 @@ class SettingsToolsView:
 
     def build(self) -> ft.Control:
         """Build and return the root Flet UI container for Settings & Tools."""
-        return ft.Container(
+        root = ft.Container(
             content=ft.Column(
                 controls=[
                     ft.Text("Settings & Tools", size=22, weight=ft.FontWeight.BOLD),
@@ -888,10 +1352,13 @@ class SettingsToolsView:
                 ],
                 spacing=10,
                 expand=True,
+                scroll=ft.ScrollMode.AUTO,
             ),
             padding=15,
             expand=True,
         )
+        self.built_control = root
+        return root
 
 
 def build_settings_tools_view(app: Any, section: str = "setup") -> ft.Control:  # noqa: ANN401

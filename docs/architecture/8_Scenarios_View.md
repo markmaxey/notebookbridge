@@ -33,11 +33,11 @@ flowchart TB
         F151["15.1 State & Download Dirs"]
         F252["25.2 Setup Workspace"]
         F261A["26.1 auth CLI/GUI & Share Import"]
-        F334["33.4 JIT Destination Creation [Planned]"]
-        F341["34.1 Streamline & Rebrand [Planned]"]
-        F342["34.2 Zero-Blocker Defaults [Planned]"]
-        F351["35.1 M3 Theme & 5-Dest Nav [Planned]"]
-        F352["35.2 Form Ergonomics [Planned]"]
+        F334["33.4 JIT Destination Creation"]
+        F341["34.1 Streamline & Rebrand"]
+        F342["34.2 Zero-Blocker Defaults"]
+        F351["35.1 M3 Theme & 5-Dest Nav"]
+        F352["35.2 Form Ergonomics"]
     end
 
     subgraph AffinitySources ["2. Sources & Discovery"]
@@ -54,7 +54,7 @@ flowchart TB
         F253["25.3 Sources Workspace"]
         F266["26.6 faster-whisper & NLM Media"]
         F271["27.1 Watchlist & Change Detection"]
-        F331["33.1 Source Library Metadata [Planned]"]
+        F331["33.1 Source Library Metadata"]
     end
 
     subgraph AffinityProcess ["3. Process & Targets"]
@@ -74,8 +74,8 @@ flowchart TB
         F301["30.1 Logical Hash, Versioning & url"]
         F302["30.2 Mutation Compaction"]
         F311["31.1 Live NotebookLM List & Merge"]
-        F332["33.2 Multi-Notebook Sync Ledger [Planned]"]
-        F333["33.3 Selective Pruning [Planned]"]
+        F332["33.2 Multi-Notebook Sync Ledger"]
+        F333["33.3 Selective Pruning"]
     end
 
     subgraph AffinityStudio ["4. Audio Studio"]
@@ -120,10 +120,10 @@ flowchart TB
         F304["30.4 TD-001/002/003/021 Fixes"]
         F312["31.2 CLI-GUI Parity (Quick Ingest Retired)"]
         F313["31.3 User-First Docs & LLOC"]
-        F343["34.3 Health Check & Bug Report [Planned]"]
-        F344["34.4 Help Link & Scroll Fix [Planned]"]
-        F345["34.5 Synthetic Corpus Builders [Planned]"]
-        F353["35.3 Thread-Safe Views [Planned]"]
+        F343["34.3 Health Check & Bug Report"]
+        F344["34.4 Help Link & Scroll Fix"]
+        F345["34.5 Synthetic Corpus Builders"]
+        F353["35.3 Thread-Safe Views"]
     end
 
     AffinitySetup --> AffinitySources
@@ -141,7 +141,7 @@ flowchart TB
 flowchart TB
     subgraph UseCases ["5 Primary Destinations (Cap 33-35)"]
         DEST1["Update Notebook (replaces Import, Process & Export)"]
-        DEST2["Source Library [Planned]"]
+        DEST2["Source Library"]
         DEST3["Compact a Notebook"]
         DEST4["Merge Notebooks"]
         DEST5["Settings & Tools"]
@@ -152,7 +152,7 @@ flowchart TB
     DEST5 -.-> DEST1
 ```
 
-Per Capabilities 33–35 and [ADR 0009](../adr/0009-wsjf-feature-prioritization-matrix.md), GUI navigation consolidates from the legacy layout into **5 Primary Destinations** (`Update Notebook`, `Source Library [Planned]`, `Compact a Notebook`, `Merge Notebooks`, and `Settings & Tools`), retiring legacy `gui/workspaces/`, `encrypted_vault.py`, `virality.py`, `Quick Ingest`, and `Default Export Target`. See [tests/features/README.md](../../tests/features/README.md) for the complete Cap `0`–`35` mapping and Tier 1 E2E `.feature` contracts.
+Per Capabilities 33–35 and [ADR 0009](../adr/0009-wsjf-feature-prioritization-matrix.md), GUI navigation consolidates from the legacy layout into **5 Primary Destinations** (`Update Notebook`, `Source Library`, `Compact a Notebook`, `Merge Notebooks`, and `Settings & Tools`), retiring legacy `gui/workspaces/`, `encrypted_vault.py`, `virality.py`, `Quick Ingest`, and `Default Export Target`. See [tests/features/README.md](../../tests/features/README.md) for the complete Cap `0`–`35` mapping and Tier 1 E2E `.feature` contracts.
 
 ---
 
@@ -200,7 +200,7 @@ flowchart LR
         UC53("Simulate Spawn, Symlinks, Mocked OS & Viewports on Linux")
     end
 
-    subgraph Cap33to35Cases ["Capabilities 33-35 Use Cases (Planned)"]
+    subgraph Cap33to35Cases ["Capabilities 33-35 Use Cases"]
         UC57("Filter, Sort & Reuse Source Library Documents")
         UC58("Multi-Notebook Compaction & Bipartite Sync Ledger")
         UC59("Two-Phase Selective Pruning & Safe Local Deletion")
@@ -382,10 +382,10 @@ All 12 feature specifications for Capabilities 33, 34, and 35 are organized acro
 
 | Rank | Feature | Feature AC | Gherkin Feature File(s) | CoD | Job Size | WSJF | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| 1 | **33.4** JIT Destination Picker & Inline Creation | Prompt export destinations JIT and create missing targets inline | [jit_destination_creation.feature](../../tests/features/setup_presets/jit_destination_creation.feature) | 21 | 2 | 10.5 | Planned |
-| 2 | **33.2** Multi-Notebook Compaction & Sync Ledger | Compact per NotebookLM target and record bipartite ledger | [multi_notebook_sync_ledger.feature](../../tests/features/processing_targets/multi_notebook_sync_ledger.feature) | 27 | 3 | 9.0 | Planned |
-| 3 | **33.1** Source Library & Metadata Filtering/Sorting | List, filter, and sort local sources by timestamps, location, and type | [source_library_metadata.feature](../../tests/features/sources_discovery/source_library_metadata.feature) | 24 | 3 | 8.0 | Planned |
-| 4 | **33.3** Selective Remote Pruning & Safe Local Deletion | Remove from NotebookLM (re-packing bundles) or delete locally safely | [selective_source_pruning.feature](../../tests/features/processing_targets/selective_source_pruning.feature) | 24 | 3 | 8.0 | Planned |
+| 1 | **33.4** JIT Destination Picker & Inline Creation | Prompt export destinations JIT and create missing targets inline | [jit_destination_creation.feature](../../tests/features/setup_presets/jit_destination_creation.feature) | 21 | 2 | 10.5 | Done |
+| 2 | **33.2** Multi-Notebook Compaction & Sync Ledger | Compact per NotebookLM target and record bipartite ledger | [multi_notebook_sync_ledger.feature](../../tests/features/processing_targets/multi_notebook_sync_ledger.feature) | 27 | 3 | 9.0 | Done |
+| 3 | **33.1** Source Library & Metadata Filtering/Sorting | List, filter, and sort local sources by timestamps, location, and type | [source_library_metadata.feature](../../tests/features/sources_discovery/source_library_metadata.feature) | 24 | 3 | 8.0 | Done |
+| 4 | **33.3** Selective Remote Pruning & Safe Local Deletion | Remove from NotebookLM (re-packing bundles) or delete locally safely | [selective_source_pruning.feature](../../tests/features/processing_targets/selective_source_pruning.feature) | 24 | 3 | 8.0 | Done |
 
 #### Capability 33 Gherkin Traceability
 - **33.1** `Source Library Metadata Filtering and Sorting` ([source_library_metadata.feature](../../tests/features/sources_discovery/source_library_metadata.feature)):
@@ -405,11 +405,11 @@ All 12 feature specifications for Capabilities 33, 34, and 35 are organized acro
 
 | Rank | Feature | Feature AC | Gherkin Feature File(s) | CoD | Job Size | WSJF | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| 1 | **34.4** GUI Fixes: Help URI, Scrollbar & Switch Notebook | Valid Help link, main-pane vertical scroll, and idle progress bar | [gui_navigation_scroll_and_help_e2e.feature](../../tests/features/e2e/gui_navigation_scroll_and_help_e2e.feature) | 24 | 1 | 24.0 | Planned |
-| 2 | **34.1** Rebrand Update Notebook & Retire Legacy Clutter | Remove `UC`, Quick Ingest, Team Vault/RBAC, and Default Target | [gui_streamlining_and_rebrand.feature](../../tests/features/setup_presets/gui_streamlining_and_rebrand.feature) | 24 | 2 | 12.0 | Planned |
-| 3 | **34.2** Zero-Blocker `platformdirs` Defaults & JIT Prompts | Auto-init storage paths and prompt missing values only JIT | [zero_blocker_jit_defaults.feature](../../tests/features/setup_presets/zero_blocker_jit_defaults.feature) | 24 | 2 | 12.0 | Planned |
-| 4 | **34.3** System Health Check & Non-`gh` Bug Report | Full preflight health check + browser/clipboard/zip bug reporter | [consolidated_health_and_bug_report.feature](../../tests/features/monitoring_diagnostics/consolidated_health_and_bug_report.feature) | 21 | 2 | 10.5 | Planned |
-| 5 | **34.5** Git-Optimal Static & Deterministic Binary Corpus | Commit small text/DOM fixtures; synthesize binary inputs in Python | [git_optimal_test_corpus.feature](../../tests/features/packaging_ci/git_optimal_test_corpus.feature) | 18 | 2 | 9.0 | Planned |
+| 1 | **34.4** GUI Fixes: Help URI, Scrollbar & Switch Notebook | Valid Help link, main-pane vertical scroll, and idle progress bar | [gui_navigation_scroll_and_help_e2e.feature](../../tests/features/e2e/gui_navigation_scroll_and_help_e2e.feature) | 24 | 1 | 24.0 | Done |
+| 2 | **34.1** Rebrand Update Notebook & Retire Legacy Clutter | Remove `UC`, Quick Ingest, Team Vault/RBAC, and Default Target | [gui_streamlining_and_rebrand.feature](../../tests/features/setup_presets/gui_streamlining_and_rebrand.feature) | 24 | 2 | 12.0 | Done |
+| 3 | **34.2** Zero-Blocker `platformdirs` Defaults & JIT Prompts | Auto-init storage paths and prompt missing values only JIT | [zero_blocker_jit_defaults.feature](../../tests/features/setup_presets/zero_blocker_jit_defaults.feature) | 24 | 2 | 12.0 | Done |
+| 4 | **34.3** System Health Check & Non-`gh` Bug Report | Full preflight health check + browser/clipboard/zip bug reporter | [consolidated_health_and_bug_report.feature](../../tests/features/monitoring_diagnostics/consolidated_health_and_bug_report.feature) | 21 | 2 | 10.5 | Done |
+| 5 | **34.5** Git-Optimal Static & Deterministic Binary Corpus | Commit small text/DOM fixtures; synthesize binary inputs in Python | [git_optimal_test_corpus.feature](../../tests/features/packaging_ci/git_optimal_test_corpus.feature) | 18 | 2 | 9.0 | Done |
 
 #### Capability 34 Gherkin Traceability
 - **34.1** `GUI Workflow Rebrand and Legacy Surface Removal` ([gui_streamlining_and_rebrand.feature](../../tests/features/setup_presets/gui_streamlining_and_rebrand.feature)):
@@ -431,9 +431,9 @@ All 12 feature specifications for Capabilities 33, 34, and 35 are organized acro
 
 | Rank | Feature | Feature AC | Gherkin Feature File(s) | CoD | Job Size | WSJF | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| 1 | **35.1** M3 Theme Parity, Hierarchy & 5-Dest Nav | Live System/Light/Dark theme, M3 scale, 5 primary nav items | [gui_theme_and_navigation.feature](../../tests/features/setup_presets/gui_theme_and_navigation.feature) | 21 | 2 | 10.5 | Planned |
-| 2 | **35.2** Form Ergonomics, Plain Copy & Safeguards | Keyboard submit, Undo/confirmations, plain-language copy | [gui_ergonomics_and_copy.feature](../../tests/features/setup_presets/gui_ergonomics_and_copy.feature) | 21 | 2 | 10.5 | Planned |
-| 3 | **35.3** Thread-Safe Updates & Thin View Services | UI-loop marshaling, busy locks, decoupled view services | [gui_async_and_service_boundaries.feature](../../tests/features/monitoring_diagnostics/gui_async_and_service_boundaries.feature) | 24 | 3 | 8.0 | Planned |
+| 1 | **35.1** M3 Theme Parity, Hierarchy & 5-Dest Nav | Live System/Light/Dark theme, M3 scale, 5 primary nav items | [gui_theme_and_navigation.feature](../../tests/features/setup_presets/gui_theme_and_navigation.feature) | 21 | 2 | 10.5 | Done |
+| 2 | **35.2** Form Ergonomics, Plain Copy & Safeguards | Keyboard submit, Undo/confirmations, plain-language copy | [gui_ergonomics_and_copy.feature](../../tests/features/setup_presets/gui_ergonomics_and_copy.feature) | 21 | 2 | 10.5 | Done |
+| 3 | **35.3** Thread-Safe Updates & Thin View Services | UI-loop marshaling, busy locks, decoupled view services | [gui_async_and_service_boundaries.feature](../../tests/features/monitoring_diagnostics/gui_async_and_service_boundaries.feature) | 24 | 3 | 8.0 | Done |
 
 #### Capability 35 Gherkin Traceability
 - **35.1** `Material 3 Theme Parity, Visual Hierarchy, and 5-Destination Navigation` ([gui_theme_and_navigation.feature](../../tests/features/setup_presets/gui_theme_and_navigation.feature)):

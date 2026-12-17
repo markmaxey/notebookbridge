@@ -31,4 +31,4 @@ Feature: 25.7a GUI E2E Harness Preflight Policy and Ephemeral Subprocess Lifecyc
   Scenario: Desktop NavigationRail selection switches active view on a running Session loop
     Given a desktop NotebookBridgeUniversalApp mounted on a real running Flet Session loop
     When the NavigationRail emits a change event to index 1
-    Then the active view should switch to "Compact a Notebook"
+    Then the active view should switch to "Source Library"

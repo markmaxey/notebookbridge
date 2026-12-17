@@ -56,7 +56,7 @@ After logging in through the interactive browser window, your authenticated sess
 
 ## 3. CLI Subcommand Reference
 
-NotebookBridge provides 13 CLI subcommands implemented in [../src/notebookbridge/cli/\_\_init\_\_.py](../src/notebookbridge/cli/__init__.py):
+NotebookBridge provides 15 CLI subcommands implemented in [../src/notebookbridge/cli/\_\_init\_\_.py](../src/notebookbridge/cli/__init__.py):
 
 ### A. Preflight Health Verification (`test-health`)
 Verify disk capacity, environment readiness, and necessary binaries before initiating batch jobs:
@@ -67,7 +67,7 @@ uv run notebookbridge test-health --path . --min-disk-gb 1.0
 ### B. Zero-PII Setup & Configuration (`setup`)
 Initialize, safely inspect, update, or non-destructively reset `config.json` (preserving `state.json` and `notebooks/`):
 ```bash
-uv run notebookbridge setup --zero-pii --default-target disk_only
+uv run notebookbridge setup --zero-pii
 uv run notebookbridge setup --show
 uv run notebookbridge setup --reset
 ```
@@ -157,6 +157,30 @@ Generate a PII-scrubbed diagnostic Markdown report and pre-filled GitHub issue U
 uv run notebookbridge bug-report \
   --message "Ingestion timed out during large PDF upload" \
   --out bug_report.md
+```
+
+### L. Unified System Health Checks (`health`)
+Run preflight environment checks and inspect storage and network readiness:
+```bash
+uv run notebookbridge health
+uv run notebookbridge health --json --workspace-dir ~/NotebookBridge
+```
+
+### M. Source Library Management (`library`)
+Query uncompacted source documents, losslessly prune remote notebooks, delete local sources, and reconcile pending cleanup:
+```bash
+# List and filter sources
+uv run notebookbridge library list --query "distributed" --type markdown
+uv run notebookbridge library list --notebook "Research Vault" --json
+
+# Prune sources from a remote notebook and repack bundles losslessly
+uv run notebookbridge library prune --notebook "Research Vault" --source-id doc-001 doc-002
+
+# Delete local sources and vacuum unreferenced CAS blobs
+uv run notebookbridge library delete --source-id doc-001 --remove-remote
+
+# Reconcile interrupted deletions and vacuum orphaned CAS blobs
+uv run notebookbridge library reconcile --notebook "Research Vault"
 ```
 
 ---

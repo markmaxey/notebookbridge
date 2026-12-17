@@ -1,15 +1,36 @@
 """NotebookLM, AnythingLLM, and LocalRAG target provider adapter implementations."""
 
 import dataclasses
+import re
+from pathlib import Path
 from typing import Any
 
 import httpx
 
+from notebookbridge.domain.exceptions import ValidationError
 from notebookbridge.domain.models import SourceDocument
 from notebookbridge.domain.protocols import NotebookLMGateway
 from notebookbridge.domain.target import TargetProvider
 
 _HTTP_NOT_FOUND = 404
+
+
+def validate_destination_name(title: str) -> str:
+    """Validate destination name rejecting empty, punctuation-only, or path traversal segments."""
+    if not isinstance(title, str):
+        msg = f"Destination title must be a string, got {type(title).__name__}."
+        raise ValidationError(msg)
+    stripped = title.strip()
+    if not stripped:
+        msg = "Destination title cannot be empty or whitespace only."
+        raise ValidationError(msg)
+    if ".." in stripped or ".." in Path(stripped).parts:
+        msg = f"Path traversal '..' is not allowed in destination title '{title}'."
+        raise ValidationError(msg)
+    if not re.search(r"\w", stripped):
+        msg = f"Destination title must contain alphanumeric characters: '{title}'."
+        raise ValidationError(msg)
+    return stripped
 
 
 class NotebookLMTargetProvider(TargetProvider):
@@ -24,7 +45,8 @@ class NotebookLMTargetProvider(TargetProvider):
 
     def ensure_notebook_exists(self, title: str) -> str:
         """Ensure notebook with title exists on Google NotebookLM and return remote ID."""
-        return self.gateway.select_notebook(title)
+        valid_title = validate_destination_name(title)
+        return self.gateway.select_notebook(valid_title)
 
     def upload_document(self, notebook_id: str, document: SourceDocument) -> str:
         """Upload source document to designated Google NotebookLM notebook."""
@@ -74,14 +96,17 @@ class AnythingLLMProvider(TargetProvider):
 
     def ensure_notebook_exists(self, title: str) -> str:
         """Ensure an AnythingLLM workspace with the given title exists and return workspace slug."""
+        valid_title = validate_destination_name(title)
         headers = {}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
-        res = self.client.post("/api/v1/workspace/new", json={"name": title}, headers=headers)
+        res = self.client.post("/api/v1/workspace/new", json={"name": valid_title}, headers=headers)
         res.raise_for_status()
         data = res.json()
         workspace = data.get("workspace", {})
-        slug: str = workspace.get("slug") or workspace.get("id") or title.lower().replace(" ", "-")
+        slug: str = (
+            workspace.get("slug") or workspace.get("id") or valid_title.lower().replace(" ", "-")
+        )
         return slug
 
     def upload_document(self, notebook_id: str, document: SourceDocument) -> str:
@@ -181,10 +206,11 @@ class LocalRAGProvider(TargetProvider):
 
     def ensure_notebook_exists(self, title: str) -> str:
         """Ensure a vector DB collection with the given title exists and return collection ID."""
-        res = self.client.post("/api/v1/rag/collections", json={"name": title})
+        valid_title = validate_destination_name(title)
+        res = self.client.post("/api/v1/rag/collections", json={"name": valid_title})
         res.raise_for_status()
         data = res.json()
-        collection_id: str = data.get("collection_id") or title.lower().replace(" ", "_")
+        collection_id: str = data.get("collection_id") or valid_title.lower().replace(" ", "_")
         return collection_id
 
     def upload_document(self, notebook_id: str, document: SourceDocument) -> str:

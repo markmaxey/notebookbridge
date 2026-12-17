@@ -139,7 +139,7 @@ def when_load_and_resave_state(context: dict[str, Any]) -> None:
     with (
         patch.object(Path, "replace", autospec=True, side_effect=mock_replace),
         patch(
-            "notebookbridge.adapters.atomic_json_state.time.sleep",
+            "threading.Event.wait",
             side_effect=recorded_delays.append,
         ),
     ):

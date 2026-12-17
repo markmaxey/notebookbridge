@@ -5,7 +5,7 @@ Feature: 32.4 CLI Use-Case Parity across Setup, Recommend, Merge, Backup, and Ch
 
   Scenario: Initialize, inspect, reset, and configure zero-PII setup via notebookbridge setup
     Given the notebookbridge CLI entrypoint
-    When the user runs "notebookbridge setup" with "--zero-pii", "--show", "--workspace-dir", "--default-target", or "--reset"
+    When the user runs "notebookbridge setup" with "--zero-pii", "--show", "--workspace-dir", or "--reset"
     Then config.json is initialized, displayed safely, updated with validated writable directories, or non-destructively reset while preserving state.json
 
   Scenario: Chain consolidate destination flags and run recommend, merge, and backup CLI commands

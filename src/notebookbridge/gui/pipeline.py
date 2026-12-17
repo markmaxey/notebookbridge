@@ -411,9 +411,7 @@ class PipelineCoordinator:
         dry_run: bool = False,
     ) -> CompactionResult:
         """Execute single-notebook compaction engine on workspace mutations."""
-        state_file = workspace_state.state_dir / "state.json"
-        state_repo = AtomicJsonStateRepository(state_file)
-        engine = SingleNotebookCompactionEngine(state_repository=state_repo)
+        engine = SingleNotebookCompactionEngine()
 
         provider = target_provider
         if provider is None:

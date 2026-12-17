@@ -62,7 +62,6 @@ from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp, run_uni
 from notebookbridge.gui.views.import_export import ImportExportView
 from notebookbridge.gui.web_dashboard import WebDashboard
 from notebookbridge.gui.workspaces.state_diagnostics import StateDiagnosticsWorkspace
-from notebookbridge.presets.virality import ViralityShareEngine
 from notebookbridge.services.audio_downloader import (
     AudioDownloaderService,
     AudioDownloadGatewayProtocol,
@@ -71,8 +70,6 @@ from notebookbridge.utils.packaging import DEFAULT_SPEC_CONTENT
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-
-    from notebookbridge.gui.workspaces.setup_presets import SetupPresetsWorkspace
 
 
 class InMemoryConnection(Connection):
@@ -1304,21 +1301,17 @@ def then_verify_remote_dispatch_and_targets_decoupling(remote_context: dict[str,
 
 @scenario(
     "../../features/e2e/gui_production_parity_ux.feature",
-    (
-        "Importing preset share links, inspecting detailed source tokens, "
-        "and viewing global error banner"
-    ),
+    ("Inspecting detailed source tokens and viewing global error banner"),
 )
-def test_share_link_import_inspect_modal_and_global_error_banner() -> None:
-    """BDD Scenario 4: Share link import, token inspect modal, and global error banner."""
+def test_inspect_modal_and_global_error_banner() -> None:
+    """BDD Scenario 4: Token inspect modal and global error banner."""
 
 
 @given(
-    "a mounted NotebookBridgeUniversalApp with a preset share link, synced state entries, "
-    "and a failing action",
+    "a mounted NotebookBridgeUniversalApp with synced state entries and a failing action",
     target_fixture="ux_context",
 )
-def given_mounted_app_with_share_link_and_state(
+def given_mounted_app_with_synced_state(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> dict[str, Any]:
@@ -1361,78 +1354,22 @@ def given_mounted_app_with_share_link_and_state(
     app.main(page)
     assert sess.get_page_patch() is not None
 
-    share_url = ViralityShareEngine().generate_share_link(
-        "shared_obsidian_team",
-        {
-            "name": "shared_obsidian_team",
-            "description": "Shared team Obsidian preset",
-            "target_provider": "obsidian",
-            "boilerplate_clean_level": "aggressive",
-        },
-    )
-
     return {
         "tmp_path": tmp_path,
         "app": app,
         "sess": sess,
         "page": page,
-        "share_url": share_url,
         "doc_content": doc_content,
         "doc_hash": str(doc_hash),
     }
 
 
-@when(
-    'the user imports the share link, clicks "Inspect" on a state entry, '
-    "and triggers a validation error across views"
-)
-def when_import_share_link_inspect_entry_and_trigger_error(ux_context: dict[str, Any]) -> None:
+@when('the user clicks "Inspect" on a state entry and triggers a validation error across views')
+def when_inspect_entry_and_trigger_error(ux_context: dict[str, Any]) -> None:
     app: NotebookBridgeUniversalApp = ux_context["app"]
     page: ft.Page = ux_context["page"]
-    share_url: str = ux_context["share_url"]
 
-    setup_ws = cast(
-        "SetupPresetsWorkspace",
-        app._workspaces[WorkspaceName.SETUP_PRESETS.value],  # noqa: SLF001
-    )
-    setup_root = setup_ws.build()
-
-    # 1. Malformed share link triggers friendly error + global banner (Clear Error)
-    import_field = _find_textfield(_walk_controls(setup_root), "Import Shared Preset URL")
-    import_field.value = "https://notebookbridge.com/share?invalid=1"
-    _click_button(_walk_controls(setup_root), "Import Share Link")
-
-    ux_context["malformed_error"] = app.workspace_state.last_error
-    banner_after_malformed = app._error_banner_container  # noqa: SLF001
-    ux_context["banner_visible_after_malformed"] = bool(
-        banner_after_malformed is not None and banner_after_malformed.visible
-    )
-    ux_context["banner_texts_after_malformed"] = _all_texts(_walk_controls(banner_after_malformed))
-
-    _click_button(_walk_controls(banner_after_malformed), "Clear Error")
-    ux_context["error_after_clear"] = app.workspace_state.last_error
-    ux_context["banner_visible_after_clear"] = bool(
-        banner_after_malformed is not None and banner_after_malformed.visible
-    )
-
-    # 2. Valid share link registers preset and updates dropdown + target_backend
-    import_field.value = share_url
-    _click_button(_walk_controls(setup_root), "Import Share Link")
-
-    ux_context["imported_preset"] = setup_ws._presets.get_preset("shared_obsidian_team")  # noqa: SLF001
-    ux_context["dropdown_value"] = (
-        setup_ws._preset_dropdown_ref.value  # noqa: SLF001
-        if setup_ws._preset_dropdown_ref is not None  # noqa: SLF001
-        else None
-    )
-    dropdown_opts = (
-        setup_ws._preset_dropdown_ref.options  # noqa: SLF001
-        if setup_ws._preset_dropdown_ref is not None  # noqa: SLF001
-        else []
-    )
-    ux_context["dropdown_options"] = [opt.key for opt in dropdown_opts]
-
-    # 3. State Inspector: click "Inspect" on src_inspect_1 -> opens AlertDialog
+    # 1. State Inspector: click "Inspect" on src_inspect_1 -> opens AlertDialog
     diag_ws = cast(
         "StateDiagnosticsWorkspace",
         app._workspaces[WorkspaceName.STATE_SETTINGS_DIAGNOSTICS.value],  # noqa: SLF001
@@ -1448,7 +1385,7 @@ def when_import_share_link_inspect_entry_and_trigger_error(ux_context: dict[str,
         for act in (inspect_dialog.actions or [])
     )
 
-    # 4. Trigger validation error and verify banner persists across views
+    # 2. Trigger validation error and verify banner persists across views
     app._report_error(ValidationError("Simulated cross-view validation error"))  # noqa: SLF001
     ux_context["content_container_same"] = True
     ux_context["inner_control_identity_same"] = True
@@ -1460,7 +1397,7 @@ def when_import_share_link_inspect_entry_and_trigger_error(ux_context: dict[str,
         banner_across_workspaces[ws_name] = bool(banner is not None and banner.visible)
     ux_context["banner_across_workspaces"] = banner_across_workspaces
 
-    # 5. Minimal host stub without _sync_error_banner must never raise AttributeError
+    # 3. Minimal host stub without _sync_error_banner must never raise AttributeError
     stub = _HostAppStub(
         state_dir=ux_context["tmp_path"] / "stub_state",
         downloads_dir=ux_context["tmp_path"] / "stub_downloads",
@@ -1474,27 +1411,12 @@ def when_import_share_link_inspect_entry_and_trigger_error(ux_context: dict[str,
 
 
 @then(
-    "ViralityShareEngine.decode_share_link should apply the preset, "
-    "the inspect modal should show char/word/token stats, "
+    "the inspect modal should show char/word/token stats "
     "and the global error banner should render on every workspace"
 )
-def then_verify_share_inspect_and_error_banner(ux_context: dict[str, Any]) -> None:
+def then_verify_inspect_and_error_banner(ux_context: dict[str, Any]) -> None:
     app: NotebookBridgeUniversalApp = ux_context["app"]
     page: ft.Page = ux_context["page"]
-
-    # Share link error + recovery + valid preset registration
-    assert ux_context["malformed_error"] is not None
-    assert ux_context["banner_visible_after_malformed"] is True
-    malformed_banner_text = "\n".join(ux_context["banner_texts_after_malformed"])
-    assert "invalid" in malformed_banner_text.lower() or "data" in malformed_banner_text.lower()
-    assert ux_context["error_after_clear"] is None
-    assert ux_context["banner_visible_after_clear"] is False
-
-    assert ux_context["imported_preset"]["name"] == "shared_obsidian_team"
-    assert ux_context["dropdown_value"] == "shared_obsidian_team"
-    assert "shared_obsidian_team" in ux_context["dropdown_options"]
-    assert app.workspace_state.target_backend == "Obsidian"
-    assert app.get_config_value("target_backend") == "Obsidian"
 
     # Detailed source inspection modal
     dialog = ux_context["inspect_dialog"]

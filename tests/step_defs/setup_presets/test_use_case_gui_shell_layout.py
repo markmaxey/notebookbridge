@@ -51,7 +51,6 @@ def desktop_gui_renders(context: dict[str, Any], tmp_path) -> None:
     config_file = tmp_path / "config.json"
     store = AppConfigStore(config_file)
     cfg = store.load()
-    cfg.setup_completed = True
     store.save(cfg)
 
     app = NotebookBridgeUniversalApp(form_factor="DESKTOP", config_store=store)
@@ -80,14 +79,11 @@ def inspect_navigation_rail(context: dict[str, Any]) -> None:
             if isinstance(c, ft.NavigationRail):
                 rail = c
             elif (
-                isinstance(c, ft.PopupMenuButton)
-                and getattr(c, "tooltip", "") == "Settings & Tools"
+                isinstance(c, ft.NavigationRailDestination)
+                and getattr(c, "label", "") == "Settings & Tools"
             ):
                 settings_menu = c
-            elif (
-                isinstance(c, ft.Container)
-                and getattr(c, "tooltip", "") == "Open Setup & Profile Preferences"
-            ):
+            elif isinstance(c, ft.Container) and getattr(c, "tooltip", "") == "Open Preferences":
                 profile_badge_container = c
             elif isinstance(c, ft.Text) and c.value == "Anonymous Local":
                 profile_badge = c
@@ -110,11 +106,9 @@ def inspect_navigation_rail(context: dict[str, Any]) -> None:
 def verify_sidebar_items(context: dict[str, Any]) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
     rail = context["rail"]
-    settings_menu = context["settings_menu"]
     profile_badge = context["profile_badge"]
 
     assert rail is not None
-    assert settings_menu is not None
     assert profile_badge is not None
 
     rail_labels = [
@@ -124,29 +118,32 @@ def verify_sidebar_items(context: dict[str, Any]) -> None:
         for dest in rail.destinations
     ]
     assert rail_labels == [
-        UseCaseDestination.IMPORT_PROCESS_EXPORT.value,
+        UseCaseDestination.UPDATE_NOTEBOOK.value,
+        UseCaseDestination.SOURCE_LIBRARY.value,
         UseCaseDestination.COMPACT_NOTEBOOK.value,
         UseCaseDestination.MERGE_NOTEBOOKS.value,
+        UseCaseDestination.SETTINGS_TOOLS.value,
     ]
 
-    # Verify BDD fix coverage for NavigationRail and Profile Badge
     app.navigate_to_view(UseCaseDestination.SETTINGS_TOOLS.value, "setup")
     assert app._desktop_rail is not None  # noqa: SLF001
-    assert app._desktop_rail.selected_index is None  # noqa: SLF001
+    assert app._desktop_rail.selected_index == 4  # noqa: SLF001
     app.navigate_to_view(UseCaseDestination.COMPACT_NOTEBOOK.value)
-    assert app._desktop_rail.selected_index == 1  # noqa: SLF001
+    assert app._desktop_rail.selected_index == 2  # noqa: SLF001
     badge_container = context["profile_badge_container"]
     assert badge_container is not None
     assert badge_container.on_click is not None
     badge_container.on_click(None)
     assert app.active_view == UseCaseDestination.SETTINGS_TOOLS.value
-    assert app._active_section == "setup"  # noqa: SLF001
-    assert app._desktop_rail.selected_index is None  # noqa: SLF001
+    assert app._active_section == "preferences"  # noqa: SLF001
+    assert app._desktop_rail.selected_index == 4  # noqa: SLF001
 
     assert app.get_view_names() == [
-        UseCaseDestination.IMPORT_PROCESS_EXPORT.value,
+        UseCaseDestination.UPDATE_NOTEBOOK.value,
+        UseCaseDestination.SOURCE_LIBRARY.value,
         UseCaseDestination.COMPACT_NOTEBOOK.value,
         UseCaseDestination.MERGE_NOTEBOOKS.value,
+        UseCaseDestination.SETTINGS_TOOLS.value,
     ]
 
     with pytest.raises(ValueError, match="Audio Studio"):
@@ -158,14 +155,13 @@ def in_import_process_export(context: dict[str, Any], tmp_path) -> None:
     config_file = tmp_path / "config.json"
     store = AppConfigStore(config_file)
     cfg = store.load()
-    cfg.setup_completed = True
     store.save(cfg)
 
     app = NotebookBridgeUniversalApp(form_factor="DESKTOP", config_store=store)
     page = MagicMock()
     page.title = ""
     app.main(page)
-    app.navigate_to_view(UseCaseDestination.IMPORT_PROCESS_EXPORT.value)
+    app.navigate_to_view(UseCaseDestination.UPDATE_NOTEBOOK.value)
     context["app"] = app
 
 
@@ -211,7 +207,7 @@ def verify_uc1_layout(context: dict[str, Any]) -> None:
 
     with patch("notebookbridge.gui.help_linker.HelpLinker.open_help_in_browser") as mock_open:
         app.open_contextual_guide()
-        mock_open.assert_called_once_with(HelpTopic.UC1_IMPORT_EXPORT)
+        mock_open.assert_called_once_with(HelpTopic.UPDATE_NOTEBOOK)
 
 
 @given("an existing NotebookLM notebook containing extractable sources and unextractable items")
@@ -219,7 +215,6 @@ def notebook_with_mixed_sources(context: dict[str, Any], tmp_path) -> None:
     config_file = tmp_path / "config.json"
     store = AppConfigStore(config_file)
     cfg = store.load()
-    cfg.setup_completed = True
     store.save(cfg)
 
     app = NotebookBridgeUniversalApp(form_factor="DESKTOP", config_store=store)

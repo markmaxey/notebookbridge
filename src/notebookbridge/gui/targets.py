@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import re
+import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -10,6 +12,7 @@ from notebookbridge.adapters.target_provider import (
     AnythingLLMProvider,
     LocalRAGProvider,
     NotebookLMTargetProvider,
+    validate_destination_name,
 )
 from notebookbridge.domain.exceptions import ValidationError
 from notebookbridge.domain.models import ContextMetadata, SourceDocument
@@ -22,6 +25,36 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
     from notebookbridge.domain.protocols import NotebookLMGateway
+
+
+def validate_writable_destination_dir(path: Path | str) -> Path:
+    """Validate and create a writable destination directory, rejecting traversal."""
+    if not path or not str(path).strip():
+        msg = "Destination directory path cannot be empty."
+        raise ValidationError(msg)
+    raw = Path(path)
+    if ".." in raw.parts:
+        msg = f"Path traversal '..' is not allowed in destination path '{path}'."
+        raise ValidationError(msg)
+    resolved = raw.expanduser().resolve()
+    if resolved.exists() and not resolved.is_dir():
+        msg = f"Destination path is an existing non-directory file: '{resolved}'."
+        raise ValidationError(msg)
+    try:
+        resolved.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        msg = f"Cannot create destination directory '{resolved}': {exc}"
+        raise ValidationError(msg) from exc
+
+    probe = resolved / f".nb_write_probe_{os.getpid()}_{threading.get_ident()}.tmp"
+    try:
+        probe.touch()
+        probe.unlink(missing_ok=True)
+    except OSError as exc:
+        msg = f"Destination directory '{resolved}' is not writable: {exc}"
+        raise ValidationError(msg) from exc
+
+    return resolved
 
 
 class ObsidianTargetProvider(TargetProvider):
@@ -41,7 +74,8 @@ class ObsidianTargetProvider(TargetProvider):
 
     def ensure_notebook_exists(self, title: str) -> str:
         """Ensure an Obsidian vault subdirectory exists for title and return its ID."""
-        cleaned = re.sub(r"[^\w\s-]", "", title).strip()
+        cleaned_title = validate_destination_name(title)
+        cleaned = re.sub(r"[^\w\s-]", "", cleaned_title).strip()
         folder_name = re.sub(r"[-\s]+", "_", cleaned).strip("_").lower() or "notebook_vault"
         target_dir = self.vault_dir / folder_name
         target_dir.mkdir(parents=True, exist_ok=True)
@@ -281,4 +315,10 @@ def execute_target_ingestion(  # noqa: PLR0913
     }
 
 
-__all__ = ["ObsidianTargetProvider", "build_target_provider", "execute_target_ingestion"]
+__all__ = [
+    "ObsidianTargetProvider",
+    "build_target_provider",
+    "execute_target_ingestion",
+    "validate_destination_name",
+    "validate_writable_destination_dir",
+]

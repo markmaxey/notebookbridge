@@ -27,12 +27,15 @@ flowchart TB
 | [deduplication_service.py](deduplication_service.py) | Cross-run SHA-256 content deduplication |
 | [notebook_compaction.py](notebook_compaction.py) | Single-notebook compaction and local `.nb`/Markdown export |
 | [notebook_consolidation.py](notebook_consolidation.py) | Multi-notebook merge and compaction engine |
+| [notebook_sync_coordinator.py](notebook_sync_coordinator.py) | Cross-notebook export fanout, compaction/merge orchestration, two-phase selective pruning, and safe local deletion |
 | [parallel_extractor.py](parallel_extractor.py) | Worker-pool async extraction acceleration |
 | [payload_cache.py](payload_cache.py) | Content-addressed payload cache and fast digest index |
 | [pruning_service.py](pruning_service.py) | Relevance/boilerplate pruning with content-loss guardrail |
 | [redundancy_pruning.py](redundancy_pruning.py) | Paragraph-level logical redundancy pruning |
 | [semantic_clustering.py](semantic_clustering.py) | Topic clustering and auto-categorization pipeline |
+| [source_library.py](source_library.py) | Uncompacted Source Library YAML frontmatter indexing, CAS blobs, and refcount vacuum |
 | [streaming_compactor.py](streaming_compactor.py) | Streaming buffer zero-copy compaction |
+| [sync_ledger.py](sync_ledger.py) | Bipartite sync ledger and one-way legacy state migration |
 
 ## Audio, Discovery & Target Services
 

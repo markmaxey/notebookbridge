@@ -37,31 +37,36 @@ if TYPE_CHECKING:
 class UseCaseDestination(StrEnum):
     """Destination workspaces for use-case driven navigation."""
 
-    IMPORT_PROCESS_EXPORT = "Import, Process & Export"
+    UPDATE_NOTEBOOK = "Update Notebook"
+    SOURCE_LIBRARY = "Source Library"
     COMPACT_NOTEBOOK = "Compact a Notebook"
     MERGE_NOTEBOOKS = "Merge Notebooks"
     SETTINGS_TOOLS = "Settings & Tools"
 
 
-class WorkspaceName(StrEnum):
-    """Canonical ADR 0014 six-workspace navigation taxonomy (deprecated in Cap 32 Wave 3)."""
+@dataclass
+class SourceLibraryFilterState:
+    """In-memory filter criteria for the Source Library view."""
 
-    SETUP_PRESETS = "Setup & Presets"
-    SOURCES_DISCOVERY = "Sources & Discovery"
-    PROCESS_TARGETS = "Process & Targets"
-    AUDIO_STUDIO = "Audio Studio"
-    MONITOR_EXTRACT = "Monitor & Extract"
-    STATE_SETTINGS_DIAGNOSTICS = "State, Settings & Diagnostics"
+    search_query: str = ""
+    start_date: str = ""
+    end_date: str = ""
+    date_field: str = "original_timestamp"
+    location_prefix: str = ""
+    content_type: str = ""
+    linked_notebook: str = ""
+    sort_by: str = "title"
+    sort_descending: bool = False
 
 
-VIEW_ALIASES: Final[dict[str, tuple[str, int]]] = {
-    "Source Checklist": (WorkspaceName.SOURCES_DISCOVERY, 0),
-    "Progress Monitor": (WorkspaceName.MONITOR_EXTRACT, 0),
-    "Notebook Extractor": (WorkspaceName.MONITOR_EXTRACT, 1),
-    "State Inspector": (WorkspaceName.STATE_SETTINGS_DIAGNOSTICS, 0),
-    "Settings & Overrides": (WorkspaceName.STATE_SETTINGS_DIAGNOSTICS, 1),
-    "Diagnostics": (WorkspaceName.STATE_SETTINGS_DIAGNOSTICS, 2),
-}
+@dataclass
+class ClearStagedSnapshot:
+    """Snapshot of cleared staged items to support undo."""
+
+    candidate_sources: list[dict[str, Any]] = field(default_factory=list)
+    extracted_documents: list[SourceDocument] = field(default_factory=list)
+    consolidated_bundles: list[ConsolidatedSource] = field(default_factory=list)
+
 
 _ERROR_CATALOG: Final[dict[str, tuple[str, str]]] = {
     "ValidationError": (
@@ -151,14 +156,19 @@ class FriendlyErrorTranslator:
 
         raw_title, raw_guidance = mapping
         raw_message = str(exc).strip() or exc_type_name
-        raw_summary = f"{exc_type_name}: {raw_message}"
+        clean_title = raw_title.replace("[OK]", "").replace("[WARN]", "").strip()
+        clean_guidance = raw_guidance.replace("[OK]", "").replace("[WARN]", "").strip()
+        clean_message = (
+            raw_message.replace("[OK]", "").replace("[WARN]", "").replace("(Deferred)", "").strip()
+        )
+        raw_summary = f"{exc_type_name}: {clean_message}"
         raw_tb = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)).strip()
         if not raw_tb:
             raw_tb = raw_summary
 
         return FriendlyErrorReport(
-            title=sanitize_pii(raw_title),
-            user_guidance=sanitize_pii(raw_guidance),
+            title=sanitize_pii(clean_title),
+            user_guidance=sanitize_pii(clean_guidance),
             technical_summary=sanitize_pii(raw_summary),
             traceback_text=sanitize_pii(raw_tb),
         )
@@ -173,7 +183,7 @@ def _default_downloads_dir() -> Path:
 
 
 def _default_subtabs() -> dict[str, int]:
-    return {workspace.value: 0 for workspace in WorkspaceName}
+    return {dest.value: 0 for dest in UseCaseDestination}
 
 
 @dataclass

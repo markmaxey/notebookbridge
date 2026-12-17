@@ -23,7 +23,7 @@ Feature: 32.3 Minimal config.json, Just-In-Time Setup, Warnings, Tooltips, and B
     When the bookmark file is loaded in the bookmark checklist
     Then the user can toggle Select All, Deselect All, entire folders, and individual bookmark items before staging them into Step 1 Import
 
-  Scenario: Display plain-English labels, tooltips, and collapsed Advanced Team Sharing controls
+  Scenario: Display plain-English labels, tooltips, and clickable help guidance without legacy Team Vault controls
     Given Setup & Preferences renders for a new user
     When inspecting form labels, help icons, and secondary sections
-    Then controls display plain-English labels with "?" tooltip guidance and Team Vault, RBAC, and Preset Sharing stay collapsed under Advanced
+    Then controls display plain-English labels with "?" tooltip guidance and legacy Team Vault, RBAC, and Preset Sharing controls are absent

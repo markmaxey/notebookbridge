@@ -1,19 +1,45 @@
 """Pre-flight system health and PII validation service."""
 
+from __future__ import annotations
+
 import contextlib
 import json
 import shutil
 import sqlite3
 import time
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from http import HTTPStatus
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
+from uuid import uuid4
 
 import httpx
 
+from notebookbridge.adapters.playwright_gateway import resolve_default_playwright_profile_dir
 from notebookbridge.domain.exceptions import ValidationError
 from notebookbridge.domain.models import EMAIL_REGEX, GatedRegistrationProfile
+
+
+@dataclass(frozen=True)
+class HealthCheckProbe:
+    """Bounded preflight probe result."""
+
+    probe_id: str
+    name: str
+    status: Literal["PASS", "WARN", "FAIL"]
+    message: str
+    latency_ms: float
+
+
+@dataclass(frozen=True)
+class SystemHealthReport:
+    """Comprehensive system preflight health report."""
+
+    probes: list[HealthCheckProbe]
+    overall_status: Literal["PASS", "WARN", "FAIL"]
+    passed: bool
+    timestamp: str
 
 
 def _extract_cookies_from_json(user_data_dir: Path) -> dict[str, str]:
@@ -223,11 +249,15 @@ class PreflightValidator:
     def check_session_health(
         self,
         endpoint: str = "https://notebooklm.google.com",
-        user_data_dir: str | Path = "~/.config/notebooklm/playwright",
+        user_data_dir: str | Path | None = None,
         timeout: float = 0.5,
     ) -> ValidationResult:
         """Perform fast HTTP session health preflight check with latency and redirect metrics."""
-        user_path = Path(user_data_dir).expanduser()
+        user_path = (
+            resolve_default_playwright_profile_dir()
+            if user_data_dir is None
+            else Path(user_data_dir).expanduser()
+        )
         cookies = _extract_cookies(user_path)
         warnings: list[str] = []
         if not cookies:
@@ -291,7 +321,7 @@ class PreflightValidator:
 
     def check_google_session(
         self,
-        user_data_dir: str | Path = "~/.config/notebooklm/playwright",
+        user_data_dir: str | Path | None = None,
         timeout: float = 0.5,
     ) -> bool:
         """Perform fast HTTP preflight check (<500ms) for Google NotebookLM session validity.
@@ -310,3 +340,213 @@ class PreflightValidator:
             timeout=timeout,
         )
         return result.is_valid
+
+    def _probe_disk_space(self, workspace_dir: Path | str | None) -> HealthCheckProbe:
+        start = time.perf_counter()
+        target_ws = Path(workspace_dir).resolve() if workspace_dir else Path.cwd()
+        probe_path = target_ws
+        while not probe_path.exists() and probe_path.parent != probe_path:
+            probe_path = probe_path.parent
+        try:
+            usage = shutil.disk_usage(probe_path)
+            free_gb = usage.free / (1024**3)
+            if free_gb >= self.min_disk_gb:
+                disk_status: Literal["PASS", "WARN", "FAIL"] = "PASS"
+                disk_msg = (
+                    f"Available disk space: {free_gb:.2f} GB (minimum: {self.min_disk_gb:.1f} GB)"
+                )
+            else:
+                disk_status = "FAIL"
+                disk_msg = (
+                    f"Insufficient disk space: {free_gb:.2f} GB free "
+                    f"(minimum: {self.min_disk_gb:.1f} GB)"
+                )
+        except OSError as exc:
+            disk_status = "FAIL"
+            disk_msg = f"Failed to check disk usage at {target_ws}: {exc}"
+        disk_lat = round((time.perf_counter() - start) * 1000.0, 2)
+        return HealthCheckProbe(
+            probe_id="disk_space",
+            name="Disk Space",
+            status=disk_status,
+            message=disk_msg,
+            latency_ms=disk_lat,
+        )
+
+    def _probe_writable_paths(
+        self,
+        workspace_dir: Path | str | None,
+        state_dir: Path | str | None,
+        downloads_dir: Path | str | None,
+    ) -> HealthCheckProbe:
+        start = time.perf_counter()
+        paths_to_test = [
+            Path(workspace_dir).resolve() if workspace_dir else Path.cwd() / "workspace",
+            Path(state_dir).resolve() if state_dir else Path.cwd() / "state",
+            Path(downloads_dir).resolve() if downloads_dir else Path.cwd() / "downloads",
+        ]
+        unwritable: list[str] = []
+        for p in paths_to_test:
+            try:
+                p.mkdir(parents=True, exist_ok=True)
+                probe_file = p / f".probe_write_{uuid4().hex[:8]}"
+                probe_file.write_text("probe", encoding="utf-8")
+                probe_file.unlink(missing_ok=True)
+            except Exception as exc:  # noqa: BLE001
+                unwritable.append(f"{p.name} ({exc})")
+
+        if unwritable:
+            write_status: Literal["PASS", "WARN", "FAIL"] = "FAIL"
+            write_msg = f"Unwritable directories: {', '.join(unwritable)}"
+        else:
+            write_status = "PASS"
+            write_msg = f"All {len(paths_to_test)} required storage directories are writable"
+        write_lat = round((time.perf_counter() - start) * 1000.0, 2)
+        return HealthCheckProbe(
+            probe_id="writable_paths",
+            name="Writable Paths",
+            status=write_status,
+            message=write_msg,
+            latency_ms=write_lat,
+        )
+
+    def _probe_playwright_profile(self, user_data_dir: Path | str | None) -> HealthCheckProbe:
+        start = time.perf_counter()
+        effective_profile_dir = (
+            Path(user_data_dir).expanduser().resolve()
+            if user_data_dir is not None
+            else resolve_default_playwright_profile_dir()
+        )
+        if effective_profile_dir.is_dir():
+            pw_status: Literal["PASS", "WARN", "FAIL"] = "PASS"
+            pw_msg = f"Playwright profile directory found at {effective_profile_dir}"
+        else:
+            try:
+                effective_profile_dir.mkdir(parents=True, exist_ok=True)
+                pw_status = "PASS"
+                pw_msg = f"Playwright profile initialized at {effective_profile_dir}"
+            except Exception as exc:  # noqa: BLE001
+                pw_status = "WARN"
+                pw_msg = f"Playwright profile directory not initialized: {exc}"
+        pw_lat = round((time.perf_counter() - start) * 1000.0, 2)
+        return HealthCheckProbe(
+            probe_id="playwright_profile",
+            name="Playwright Profile",
+            status=pw_status,
+            message=pw_msg,
+            latency_ms=pw_lat,
+        )
+
+    def _probe_session_health(
+        self, user_data_dir: Path | str | None, timeout: float
+    ) -> HealthCheckProbe:
+        start = time.perf_counter()
+        effective_profile_dir = (
+            Path(user_data_dir).expanduser().resolve()
+            if user_data_dir is not None
+            else resolve_default_playwright_profile_dir()
+        )
+        session_res = self.check_session_health(
+            endpoint="https://notebooklm.google.com",
+            user_data_dir=effective_profile_dir,
+            timeout=timeout,
+        )
+        if session_res.is_valid:
+            sess_status: Literal["PASS", "WARN", "FAIL"] = "PASS"
+            sess_msg = "Google NotebookLM authenticated session active"
+        elif any("No session cookies" in w for w in session_res.warnings):
+            sess_status = "WARN"
+            sess_msg = "No Google NotebookLM session cookies found; sign-in recommended"
+        elif session_res.metrics.get("redirected"):
+            sess_status = "WARN"
+            loc = session_res.metrics.get("redirect_location") or "login"
+            sess_msg = f"Session redirected to {loc}"
+        else:
+            sess_status = "WARN" if not session_res.errors else "FAIL"
+            errs = "; ".join(session_res.errors) if session_res.errors else "Unknown session error"
+            sess_msg = f"Session check failed: {errs}"
+        sess_lat = round((time.perf_counter() - start) * 1000.0, 2)
+        return HealthCheckProbe(
+            probe_id="session_health",
+            name="Session Health",
+            status=sess_status,
+            message=sess_msg,
+            latency_ms=sess_lat,
+        )
+
+    def _probe_tesseract_ocr(self) -> HealthCheckProbe:
+        start = time.perf_counter()
+        tess_bin = shutil.which("tesseract")
+        if tess_bin:
+            tess_status: Literal["PASS", "WARN", "FAIL"] = "PASS"
+            tess_msg = f"Tesseract OCR binary found: {tess_bin}"
+        else:
+            tess_status = "WARN"  # Missing Tesseract is WARN, never FAIL
+            tess_msg = "Tesseract OCR binary not found on PATH (optional for image extraction)"
+        tess_lat = round((time.perf_counter() - start) * 1000.0, 2)
+        return HealthCheckProbe(
+            probe_id="tesseract_ocr",
+            name="Tesseract OCR",
+            status=tess_status,
+            message=tess_msg,
+            latency_ms=tess_lat,
+        )
+
+    def _probe_network(self, timeout: float) -> HealthCheckProbe:
+        start = time.perf_counter()
+        try:
+            with httpx.Client(timeout=timeout, follow_redirects=True) as client:
+                net_resp = client.get("https://notebooklm.google.com")
+                if net_resp.status_code < HTTPStatus.INTERNAL_SERVER_ERROR:
+                    net_status: Literal["PASS", "WARN", "FAIL"] = "PASS"
+                    net_msg = f"NotebookLM service reachable (HTTP {net_resp.status_code})"
+                else:
+                    net_status = "FAIL"
+                    net_msg = f"NotebookLM returned server error HTTP {net_resp.status_code}"
+        except Exception as exc:  # noqa: BLE001
+            net_status = "FAIL"
+            net_msg = f"Network connectivity failed to https://notebooklm.google.com: {exc}"
+        net_lat = round((time.perf_counter() - start) * 1000.0, 2)
+        return HealthCheckProbe(
+            probe_id="network",
+            name="Network Connectivity",
+            status=net_status,
+            message=net_msg,
+            latency_ms=net_lat,
+        )
+
+    def run_health_check(
+        self,
+        workspace_dir: Path | str | None = None,
+        state_dir: Path | str | None = None,
+        downloads_dir: Path | str | None = None,
+        user_data_dir: Path | str | None = None,
+        network_timeout: float = 1.0,
+    ) -> SystemHealthReport:
+        """Execute 6 synchronous bounded health check probes."""
+        effective_timeout = min(max(network_timeout, 0.1), 1.0)
+        probes: list[HealthCheckProbe] = [
+            self._probe_disk_space(workspace_dir),
+            self._probe_writable_paths(workspace_dir, state_dir, downloads_dir),
+            self._probe_playwright_profile(user_data_dir),
+            self._probe_session_health(user_data_dir, effective_timeout),
+            self._probe_tesseract_ocr(),
+            self._probe_network(effective_timeout),
+        ]
+
+        if any(p.status == "FAIL" for p in probes):
+            overall_status: Literal["PASS", "WARN", "FAIL"] = "FAIL"
+            passed = False
+        elif any(p.status == "WARN" for p in probes):
+            overall_status = "WARN"
+            passed = True
+        else:
+            overall_status = "PASS"
+            passed = True
+
+        return SystemHealthReport(
+            probes=probes,
+            overall_status=overall_status,
+            passed=passed,
+            timestamp=datetime.now(UTC).isoformat(),
+        )

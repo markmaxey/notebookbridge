@@ -90,7 +90,7 @@ An event-driven relay adapter sending update events, status notifications, and p
 
 #### Encrypted Team Vault & RBAC Engine (Deprecated / Retired from GUI)
 
-A legacy Capability 12 cryptographic preset-sharing and role-based access control adapter ([encrypted_vault.py](src/notebookbridge/presets/encrypted_vault.py)); retired from the desktop GUI surface in favor of single-user local storage.
+A legacy Capability 12 cryptographic preset-sharing and role-based access control adapter (`encrypted_vault.py`, retired in Capability 34); removed from the codebase in favor of single-user local storage.
 
 #### Content Pruning Engine (Domain Service)
 

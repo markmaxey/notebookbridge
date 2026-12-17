@@ -26,7 +26,7 @@ from notebookbridge.domain.state import IngestionState
 from notebookbridge.extractors.boilerplate_filter import BoilerplateFilter
 from notebookbridge.gui.pipeline import build_target_provider
 from notebookbridge.gui.state import WorkspaceName
-from notebookbridge.gui.workspaces._base import BaseWorkspace
+from ._base import BaseWorkspace
 from notebookbridge.services.bundle_optimizer import BundleOptimizer
 from notebookbridge.services.consolidation import ConsolidationMode, ConsolidationService
 from notebookbridge.services.deduplication_service import DeduplicationService

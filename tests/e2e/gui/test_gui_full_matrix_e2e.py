@@ -176,11 +176,9 @@ def seeded_flet_desktop_server_url(
         AppConfigStore(config_path=cfg_path).save(
             AppConfig(
                 profile_name="Matrix E2E User",
-                default_export_target="disk_only",
                 workspace_dir=str(ws_dir),
                 state_dir=str(state_dir),
                 downloads_dir=str(dl_dir),
-                setup_completed=True,
             )
         )
         sub_env = os.environ.copy()
@@ -246,9 +244,9 @@ def when_browser_drives_primary_destinations(context: dict[str, Any]) -> None:
     _enable_flet_accessibility(page, url, width=1280, height=800)
     _clear_error_banner_if_present(page)
 
-    # 1. UC-1: Import, Process & Export — scan deterministic sample fixtures
-    _click_nav_destination(page, "Import, Process & Export")
-    expect(_semantic_by_text(page, "UC-1: Import, Process & Export").first).to_be_visible(
+    # 1. Update Notebook — scan deterministic sample fixtures
+    _click_nav_destination(page, "Update Notebook")
+    expect(_semantic_by_text(page, "Update Notebook").first).to_be_visible(
         timeout=_FLET_BOOT_TIMEOUT_MS
     )
     _click_flet_button(page, "Files & Folders")
@@ -258,29 +256,25 @@ def when_browser_drives_primary_destinations(context: dict[str, Any]) -> None:
         timeout=_UI_ACTION_TIMEOUT_MS
     )
 
-    # 2. UC-2: Compact a Notebook
+    # 2. Compact a Notebook
     _click_nav_destination(page, "Compact a Notebook")
-    expect(_semantic_by_text(page, "UC-2: Compact a Notebook").first).to_be_visible(
+    expect(_semantic_by_text(page, "Compact a Notebook").first).to_be_visible(
         timeout=_UI_ACTION_TIMEOUT_MS
     )
 
-    # 3. UC-3: Merge Notebooks
+    # 3. Merge Notebooks
     _click_nav_destination(page, "Merge Notebooks")
     expect(_semantic_by_text(page, "Merge Notebooks").first).to_be_visible(
         timeout=_UI_ACTION_TIMEOUT_MS
     )
 
     # 4. Settings & Tools -> Diagnostics & Bug Report
-    _semantic_by_text(page, "Settings & Tools").first.wait_for(
-        state="visible", timeout=_UI_ACTION_TIMEOUT_MS
-    )
-    _semantic_by_text(page, "Settings & Tools").first.click()
-    page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
-    diag_item = _semantic_by_text(page, "Diagnostics & Bug Report").first
-    diag_item.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
-    diag_item.click()
+    _click_nav_destination(page, "Settings & Tools")
+    _click_flet_button(page, "Diagnostics & Bug Report")
     _click_flet_button(page, "Run Preflight Health Check")
-    expect(_semantic_by_text(page, "Preflight").first).to_be_visible(timeout=_UI_ACTION_TIMEOUT_MS)
+    expect(_semantic_by_text(page, "Environment Healthy").first).to_be_visible(
+        timeout=_UI_ACTION_TIMEOUT_MS
+    )
 
     context["matrix_completed"] = True
 
@@ -324,14 +318,8 @@ def when_click_launch_web_dashboard_and_open_url(context: dict[str, Any]) -> Non
     _enable_flet_accessibility(page, url, width=1280, height=800)
     _clear_error_banner_if_present(page)
 
-    _semantic_by_text(page, "Settings & Tools").first.wait_for(
-        state="visible", timeout=_UI_ACTION_TIMEOUT_MS
-    )
-    _semantic_by_text(page, "Settings & Tools").first.click()
-    page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
-    setup_item = _semantic_by_text(page, "Activity Log & Metrics").first
-    setup_item.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
-    setup_item.click()
+    _click_nav_destination(page, "Settings & Tools")
+    _click_flet_button(page, "Activity Log & Metrics")
     _click_flet_button(page, "Start Web Dashboard")
 
     url_node = _semantic_by_text(page, "http://127.0.0.1:").first
@@ -598,14 +586,8 @@ def when_trigger_errors_and_help_dialog(context: dict[str, Any]) -> None:
     )
 
     # 2. Verify global error banner remains visible after switching to Settings & Tools
-    _semantic_by_text(page, "Settings & Tools").first.wait_for(
-        state="visible", timeout=_UI_ACTION_TIMEOUT_MS
-    )
-    _semantic_by_text(page, "Settings & Tools").first.click()
-    page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
-    setup_item = _semantic_by_text(page, "Diagnostics & Bug Report").first
-    setup_item.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
-    setup_item.click()
+    _click_nav_destination(page, "Settings & Tools")
+    _click_flet_button(page, "Diagnostics & Bug Report")
 
     clear_btn = page.get_by_role("button", name=re.compile(r"^Clear Error$"))
     expect(clear_btn.first).to_be_visible(timeout=_UI_ACTION_TIMEOUT_MS)

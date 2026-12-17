@@ -37,9 +37,10 @@ NotebookBridge streamlines ingestion into 3 core capabilities, backed by OS-nati
 
 ## 🧭 Workflows by Functional Affinity (GUI & CLI)
 
-NotebookBridge workflows are structured around **3 Primary Use Cases** and consolidated settings.
+NotebookBridge workflows are structured around **5 Primary Destinations** and consolidated settings.
 
-- **Import, Process & Export**: Gather from local/cloud/web, deduplicate, and export.
+- **Update Notebook**: Gather from local/cloud/web, deduplicate, and export.
+- **Source Library**: Search, filter, and organize local Markdown sources across notebooks.
 - **Compact a Notebook**: Shrink oversized notebooks in-place or via a new target.
 - **Merge Notebooks**: Deduplicate and unify multiple notebooks.
 - **Settings & Tools**: Minimal configuration, Activity Logs, and Diagnostics.
@@ -85,7 +86,7 @@ For full workflow diagrams and step-by-step details, see:
 
 **Consuming Target Tools:** Google NotebookLM, Obsidian, Logseq, AnythingLLM, LocalRAG, Playwright.
 
-**Core 3rd-Party Dependencies (Python):** beautifulsoup4, cryptography, fastapi, [Flet](https://flet.dev), flet-desktop, flet-web, httpx, openpyxl, pdfplumber, pillow (bundled for OCR, no heavy computer vision libraries required), [Playwright](https://playwright.dev), [PyInstaller](https://pyinstaller.org), pysocks, pytesseract, python-docx, python-pptx, pyyaml, tenacity, trafilatura, uvicorn, websockets, faster-whisper.
+**Core 3rd-Party Dependencies (Python):** beautifulsoup4, cryptography, fastapi, [Flet](https://flet.dev), flet-desktop, flet-web, httpx, openpyxl, pdfplumber, pillow (bundled for OCR, no heavy computer vision libraries required), platformdirs, [Playwright](https://playwright.dev), [PyInstaller](https://pyinstaller.org), pysocks, pytesseract, python-docx, python-pptx, pyyaml, tenacity, trafilatura, uvicorn, websockets, faster-whisper.
 
 ---
 

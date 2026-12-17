@@ -23,7 +23,7 @@ from notebookbridge.domain.models import ContextMetadata, SourceDocument
 from notebookbridge.extractors.media import ItemSelectionFilter, MediaTranscriptExtractor
 from notebookbridge.extractors.recursive_url_crawler import RecursiveUrlCrawler
 from notebookbridge.gui.state import WorkspaceName
-from notebookbridge.gui.workspaces._base import BaseWorkspace
+from ._base import BaseWorkspace
 from notebookbridge.services.audio_downloader import AudioSTTFallbackPipeline
 from notebookbridge.services.policy import EthicalCrawlingPolicy
 from notebookbridge.services.resource_recommender import (

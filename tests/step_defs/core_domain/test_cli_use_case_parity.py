@@ -102,7 +102,7 @@ def given_cli_entrypoint(cli_ctx: dict[str, Any]) -> None:
 
 @when(
     'the user runs "notebookbridge setup" with "--zero-pii", "--show", '
-    '"--workspace-dir", "--default-target", or "--reset"'
+    '"--workspace-dir", or "--reset"'
 )
 def when_running_setup_variants(
     cli_ctx: dict[str, Any],
@@ -120,8 +120,6 @@ def when_running_setup_variants(
             str(cli_ctx["st_dir"]),
             "--downloads-dir",
             str(cli_ctx["dl_dir"]),
-            "--default-target",
-            "disk_only",
         ],
         capsys,
     )
@@ -146,8 +144,6 @@ def when_running_setup_variants(
             "Researcher",
             "--workspace-dir",
             str(cli_ctx["ws_dir_2"]),
-            "--default-target",
-            "obsidian",
         ],
         capsys,
     )
@@ -183,10 +179,11 @@ def then_verify_setup_variants(cli_ctx: dict[str, Any]) -> None:
     assert out.isascii()
     assert err.isascii()
     cfg_zero = cli_ctx["after_zero_pii"]
-    assert cfg_zero["setup_completed"] is True
+    assert cfg_zero["schema_version"] == 2
+    assert "setup_completed" not in cfg_zero
+    assert "default_export_target" not in cfg_zero
     assert cfg_zero["profile_name"] == ""
     assert cfg_zero["primary_email"] == ""
-    assert cfg_zero["default_export_target"] == "disk_only"
     assert Path(cfg_zero["workspace_dir"]) == cli_ctx["ws_dir"].resolve()
 
     # Safe display masks PII
@@ -196,12 +193,11 @@ def then_verify_setup_variants(cli_ctx: dict[str, Any]) -> None:
     assert "sensitive@example.com" not in out
     assert "[REDACTED]" in out
 
-    # Validated directory + target update
+    # Validated directory update
     code, out, err = runs["update"]
     assert code == 0, f"setup update failed: {err}"
     cfg_upd = cli_ctx["after_update"]
     assert cfg_upd["profile_name"] == "Researcher"
-    assert cfg_upd["default_export_target"] == "obsidian"
     assert Path(cfg_upd["workspace_dir"]) == cli_ctx["ws_dir_2"].resolve()
     assert cli_ctx["ws_dir_2"].is_dir()
 
@@ -216,10 +212,11 @@ def then_verify_setup_variants(cli_ctx: dict[str, Any]) -> None:
     assert code == 0
     assert out.isascii()
     cfg_reset = cli_ctx["after_reset"]
-    assert cfg_reset["setup_completed"] is False
+    assert cfg_reset["schema_version"] == 2
+    assert "setup_completed" not in cfg_reset
+    assert "default_export_target" not in cfg_reset
     assert cfg_reset["profile_name"] == ""
     assert cfg_reset["primary_email"] == ""
-    assert cfg_reset["default_export_target"] == "disk_only"
     assert cli_ctx["state_file"].exists()
     assert "src1" in cli_ctx["state_file"].read_text(encoding="utf-8")
     assert cli_ctx["nb_doc"].exists()
@@ -551,6 +548,50 @@ def when_running_consolidate_recommend_merge_backup(
         capsys,
     )
 
+    # 7. Bug report subcommand
+    runs["bug_report"] = _run_cli(
+        [
+            "bug-report",
+            "--message",
+            "Test CLI error",
+            "--out",
+            str(cli_ctx["tmp_path"] / "bug.md"),
+        ],
+        capsys,
+    )
+    runs["bug_report_error"] = _run_cli(
+        [
+            "bug-report",
+            "--error",
+            "Test CLI error",
+            "--output-zip",
+            str(cli_ctx["tmp_path"] / "bug.zip"),
+        ],
+        capsys,
+    )
+
+    # 8. Health subcommand
+    runs["health"] = _run_cli(["health"], capsys)
+    runs["health_json"] = _run_cli(["health", "--json"], capsys)
+
+    # 9. Library subcommands
+    runs["library_list"] = _run_cli(
+        ["library", "list", "--workspace-dir", ws_dir],
+        capsys,
+    )
+    runs["library_list_json"] = _run_cli(
+        ["library", "list", "--workspace-dir", ws_dir, "--json"],
+        capsys,
+    )
+    runs["library_reconcile"] = _run_cli(
+        ["library", "reconcile", "--workspace-dir", ws_dir],
+        capsys,
+    )
+    runs["library_delete"] = _run_cli(
+        ["library", "delete", "--source-id", "doc_bias_1", "--workspace-dir", ws_dir],
+        capsys,
+    )
+
 
 @then(
     "every command enforces per-notebook isolation under notebooks/<notebook_slug>/, "
@@ -562,15 +603,35 @@ def then_verify_consolidate_recommend_merge_backup(cli_ctx: dict[str, Any]) -> N
     vault_dir: Path = cli_ctx["vault_dir"]
     backup_dir: Path = cli_ctx["backup_dir"]
 
-    # Verify all 13 subcommands registered
-    assert len(COMMAND_HANDLERS) == 13
-    for cmd in ("setup", "recommend", "merge", "backup", "consolidate"):
+    # Verify all 15 subcommands registered
+    assert len(COMMAND_HANDLERS) == 15
+    for cmd in (
+        "setup",
+        "recommend",
+        "merge",
+        "backup",
+        "consolidate",
+        "health",
+        "library",
+    ):
         assert cmd in COMMAND_HANDLERS
 
     # Every run produces ASCII-only stdout/stderr
     for name, (_, out, err) in runs.items():
         assert out.isascii(), f"Non-ASCII stdout in {name}: {out!r}"
         assert err.isascii(), f"Non-ASCII stderr in {name}: {err!r}"
+
+    assert runs["bug_report"][0] == 0
+    assert runs["bug_report_error"][0] == 0
+    assert (cli_ctx["tmp_path"] / "bug.zip").exists()
+
+    assert runs["health"][0] in (0, 1)
+    assert runs["health_json"][0] in (0, 1)
+
+    assert runs["library_list"][0] == 0
+    assert runs["library_list_json"][0] == 0
+    assert runs["library_reconcile"][0] == 0
+    assert runs["library_delete"][0] == 0
 
     # 1. Chained consolidate outputs under notebooks/ai_research_2026/ and obsidian vault
     code, out, err = runs["consolidate_chained"]

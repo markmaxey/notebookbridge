@@ -7,6 +7,7 @@ import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote, urlparse
 
 import pytest
 from pytest_bdd import given, scenario, then, when
@@ -204,7 +205,13 @@ def then_verify_capability_mapping_and_gui_anchors(docs_context: dict[str, Any])
     assert len(opened_urls) == 7
     for url in opened_urls:
         doc_part, anchor_part = url.split("#", 1)
-        doc_path = REPO_ROOT / doc_part
+        if doc_part.startswith("file://"):
+            parsed_path = unquote(urlparse(doc_part).path)
+            if parsed_path.startswith("/") and len(parsed_path) > 2 and parsed_path[2] == ":":
+                parsed_path = parsed_path[1:]
+            doc_path = Path(parsed_path)
+        else:
+            doc_path = REPO_ROOT / doc_part
         assert doc_path.exists(), f"Guide URL target missing: {doc_path}"
         doc_text = doc_path.read_text(encoding="utf-8")
         assert re.search(rf'id=["\']{re.escape(anchor_part)}["\']', doc_text) or (

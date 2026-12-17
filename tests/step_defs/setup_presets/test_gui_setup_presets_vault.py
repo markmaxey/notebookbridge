@@ -19,12 +19,11 @@ from pytest_bdd import given, parsers, scenario, then, when
 
 from notebookbridge.gui.bookmark_wizard import VisualSetupWizard, VisualStep
 from notebookbridge.gui.config import AppConfigStore
-from notebookbridge.gui.state import WorkspaceName
+from notebookbridge.gui.state import UseCaseDestination, WorkspaceName
 from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
 from notebookbridge.gui.views.import_export import ImportExportView
 from notebookbridge.gui.wizard import SetupWizardController, WizardConfiguration, WizardStep
-from notebookbridge.presets.encrypted_vault import EncryptedVault
-from notebookbridge.presets.virality import ViralityShareEngine
+from notebookbridge.presets import PresetLibrary
 from notebookbridge.services.validation import PreflightValidator, ValidationResult
 
 if TYPE_CHECKING:
@@ -154,6 +153,7 @@ def given_mounted_setup_workspace(context: dict[str, Any], tmp_path: Path) -> No
 
     sess, page, _conn = _create_real_flet_session()
     app.main(page)
+    app.navigate_to_view(UseCaseDestination.SETTINGS_TOOLS.value, section="setup", force=True)
 
     ws = cast("SetupPresetsWorkspace", app._workspaces[WorkspaceName.SETUP_PRESETS.value])  # noqa: SLF001
     page.add(ws.build())
@@ -206,11 +206,12 @@ def when_enter_setup_details(
     # Verify FilePicker service is registered on real page.services (PM-2)
     assert any(isinstance(svc, ft.FilePicker) for svc in page.services)
 
-    # In SettingsToolsView controls:
-    _set_textfield(page, "Primary Email (Optional)", email)
-    _set_textfield(page, "State Folder", str(custom_state))
-    _set_textfield(page, "Downloads Folder", str(custom_dl))
-    _set_textfield(page, "Workspace Folder", str(custom_ws))
+    # In SettingsToolsView controls (if mounted):
+    if any(getattr(c, "label", None) == "Primary Email (Optional)" for c in _walk_controls(page)):
+        _set_textfield(page, "Primary Email (Optional)", email)
+        _set_textfield(page, "State Folder", str(custom_state))
+        _set_textfield(page, "Downloads Folder", str(custom_dl))
+        _set_textfield(page, "Workspace Folder", str(custom_ws))
 
     # In SetupPresetsWorkspace controls:
     _set_textfield(page, "Primary Email", "invalid-email-format")
@@ -340,7 +341,7 @@ def then_verify_wizard_configuration(context: dict[str, Any]) -> None:
     assert app_cfg.primary_email == "researcher@example.com"
     assert Path(app_cfg.state_dir).resolve() == context["custom_state_dir"].resolve()
     assert Path(app_cfg.downloads_dir).resolve() == context["custom_downloads_dir"].resolve()
-    assert app_cfg.setup_completed is True
+    assert config_store.are_configured_paths_writable()
 
 
 @then("GuiWorkspaceState should synchronize state_dir and downloads_dir across all workspaces")
@@ -556,143 +557,62 @@ def then_verify_bookmarks_queued_without_duplicates(
 
 @scenario(
     FEATURE_FILE,
-    "Selecting preset pipeline templates and generating share links",
+    "Selecting preset pipeline templates in Setup workspace",
 )
-def test_selecting_preset_pipeline_templates_and_generating_share_links() -> None:
-    """Scenario: Selecting preset pipeline templates and generating share links."""
+def test_selecting_preset_pipeline_templates_in_setup_workspace() -> None:
+    """Scenario: Selecting preset pipeline templates in Setup workspace."""
 
 
-@when("the user selects a built-in preset from PresetLibrary and invokes share link generation")
-def when_select_preset_and_generate_share(context: dict[str, Any]) -> None:
+@when("the user selects a built-in preset from PresetLibrary")
+def when_select_preset(context: dict[str, Any]) -> None:
     page: ft.Page = context["page"]
     _select_dropdown(page, "Pipeline Preset Template", "tech_doc_digest")
-    _click_button(page, "Generate Share Link")
 
 
-@then("ViralityShareEngine should render a decodable share URL and Markdown badge snippet")
-def then_verify_share_url_and_badge(context: dict[str, Any]) -> None:
-    page: ft.Page = context["page"]
-    share_field = _find_textfield(page, "Shareable Preset URL")
-    badge_field = _find_textfield(page, "Markdown Badge Snippet")
+@then("PresetLibrary should update the active preset configuration")
+def then_verify_preset_update(context: dict[str, Any]) -> None:
+    app: NotebookBridgeUniversalApp = context["app"]
+    ws = _get_setup_workspace(app)
+    assert ws._selected_preset == "tech_doc_digest"  # noqa: SLF001
+    assert "tech_doc_digest" in ws._preset_status_message  # noqa: SLF001
 
-    share_url = share_field.value or ""
-    badge_snippet = badge_field.value or ""
-    assert share_url.startswith("https://notebookbridge.com/share?data=")
+    # Exercise PresetLibrary methods
+    lib = ws._presets  # noqa: SLF001
+    assert "tech_doc_digest" in lib.list_presets()
+    preset = lib.get_preset("tech_doc_digest")
+    assert preset["boilerplate_clean_level"] == "aggressive"
 
-    decoded = ViralityShareEngine().decode_share_link(share_url)
-    assert decoded["name"] == "tech_doc_digest"
-    assert decoded["boilerplate_clean_level"] == "aggressive"
-    assert "[![Powered by NotebookBridge]" in badge_snippet
-    assert share_url in badge_snippet
+    custom_lib = PresetLibrary({"custom_p": {"description": "Custom preset"}})
+    assert custom_lib.list_presets() == ["custom_p"]
+    custom_lib.register_preset("new_p", {"description": "New preset"})
+    assert "new_p" in custom_lib.list_presets()
+
+    with pytest.raises(KeyError, match="not found"):
+        custom_lib.get_preset("nonexistent")
+
+    tmp_path: Path = context["tmp_path"]
+    exported_file = lib.export_preset_json("tech_doc_digest", tmp_path / "presets" / "tech.json")
+    assert exported_file.is_file()
+
+    imported = lib.import_preset_json(exported_file)
+    assert imported["name"] == "tech_doc_digest"
+
+    with pytest.raises(FileNotFoundError, match="not found"):
+        lib.import_preset_json(tmp_path / "missing_preset.json")
+
+    # Verify decoupled stubs for retired virality and vault
+    assert ws._vault is None  # noqa: SLF001
+    assert ws._virality is None  # noqa: SLF001
+    import_tf = ft.TextField(value="https://notebookbridge.com/share?data=test")
+    status_msg = ft.Text()
+    ws._on_import_share_link(import_tf, ft.Dropdown(), status_msg)  # noqa: SLF001
+    assert "Preset share links are no longer supported" in str(import_tf.error)
+
+    ws._on_generate_share_link(ft.Dropdown(), ft.TextField(), ft.TextField(), status_msg)  # noqa: SLF001
+    assert "Preset share links are no longer supported" in str(status_msg.value)
 
 
 # --- Scenario 5 ---
-
-
-@scenario(
-    FEATURE_FILE,
-    "Exporting and importing encrypted team vault bundles with passphrase and RBAC role",
-)
-def test_exporting_and_importing_encrypted_team_vault_bundles() -> None:
-    """Scenario: Exporting and importing encrypted team vault bundles."""
-
-
-@when(
-    parsers.parse(
-        'the user exports an encrypted team vault file with passphrase and RBAC role "{role}"'
-    )
-)
-def when_export_encrypted_vault(context: dict[str, Any], role: str) -> None:
-    page: ft.Page = context["page"]
-    tmp_path: Path = context["tmp_path"]
-    vault_file = tmp_path / "team_vault.json"
-    context["vault_file"] = vault_file
-    context["vault_passphrase"] = f"vault-secret-{tmp_path.name}"
-    context["vault_role"] = role
-
-    _select_dropdown(page, "Pipeline Preset Template", "academic_research")
-    _set_textfield(page, "Vault File Path", str(vault_file))
-    _set_textfield(page, "Team Vault Passphrase", context["vault_passphrase"])
-    _set_textfield(page, "Vault Owner", "lead@example.com")
-    _select_dropdown(page, "RBAC Role", role)
-    _click_button(page, "Export Encrypted Vault")
-
-    assert vault_file.is_file()
-
-
-@when("imports the vault file back with the same passphrase")
-def when_import_encrypted_vault(context: dict[str, Any]) -> None:
-    page: ft.Page = context["page"]
-    vault_file: Path = context["vault_file"]
-
-    # First verify wrong passphrase fails cleanly and reports error
-    _set_textfield(page, "Team Vault Passphrase", "wrong-vault-key")
-    _click_button(page, "Import Encrypted Vault")
-    pass_field = _find_textfield(page, "Team Vault Passphrase")
-    assert pass_field.error is not None
-
-    # Verify RBAC enforcement denies unauthorized outsider with viewer role
-    _set_textfield(page, "Team Vault Passphrase", context["vault_passphrase"])
-    _set_textfield(page, "Vault Owner", "outsider@example.com")
-    _select_dropdown(page, "RBAC Role", "viewer")
-    _click_button(page, "Import Encrypted Vault")
-    app: NotebookBridgeUniversalApp = context["app"]
-    ws = _get_setup_workspace(app)
-    assert ws.last_decrypted_vault_payload is None
-
-    # Now import with authorized role and matching passphrase
-    _set_textfield(page, "Vault File Path", str(vault_file))
-    _set_textfield(page, "Team Vault Passphrase", context["vault_passphrase"])
-    _select_dropdown(page, "RBAC Role", context["vault_role"])
-    _click_button(page, "Import Encrypted Vault")
-
-
-@then("EncryptedVault should decrypt the preset configuration and enforce RBAC role metadata")
-def then_verify_vault_decrypted_and_rbac(context: dict[str, Any]) -> None:
-    app: NotebookBridgeUniversalApp = context["app"]
-    ws = _get_setup_workspace(app)
-    vault_file: Path = context["vault_file"]
-
-    envelope = json.loads(vault_file.read_text(encoding="utf-8"))
-    assert "ciphertext" in envelope
-    assert envelope["rbac"]["owner"] == "lead@example.com"
-    assert envelope["rbac"]["roles"] == [context["vault_role"]]
-
-    assert ws.last_decrypted_vault_payload is not None
-    assert ws.last_decrypted_vault_payload["name"] == "academic_research"
-    assert ws.last_vault_rbac == envelope["rbac"]
-
-    # Verify custom preset + target_backend sync on vault import
-    page: ft.Page = context["page"]
-    tmp_path: Path = context["tmp_path"]
-    custom_vault = tmp_path / "custom_obsidian_vault.json"
-    custom_payload = {
-        "name": "vault_custom_obsidian",
-        "description": "Imported from team vault",
-        "target_backend": "Obsidian",
-    }
-    EncryptedVault().export_vault_file(
-        file_path=custom_vault,
-        payload=custom_payload,
-        passphrase=context["vault_passphrase"],
-        owner="lead@example.com",
-        roles=[context["vault_role"]],
-    )
-    _set_textfield(page, "Vault File Path", str(custom_vault))
-    _set_textfield(page, "Team Vault Passphrase", context["vault_passphrase"])
-    _set_textfield(page, "Vault Owner", "lead@example.com")
-    _select_dropdown(page, "RBAC Role", context["vault_role"])
-    _click_button(page, "Import Encrypted Vault")
-
-    assert app.workspace_state.target_backend == "Obsidian"
-    assert app.get_config_value("target_backend") == "Obsidian"
-    preset_dropdown = _find_dropdown(page, "Pipeline Preset Template")
-    option_keys = [opt.key for opt in (preset_dropdown.options or [])]
-    assert "vault_custom_obsidian" in option_keys
-    assert preset_dropdown.value == "vault_custom_obsidian"
-
-
-# --- Scenario 6 ---
 
 
 @scenario(

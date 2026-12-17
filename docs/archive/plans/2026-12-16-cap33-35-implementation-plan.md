@@ -634,22 +634,22 @@ Commit: `git add src/notebookbridge/services/notebook_sync_coordinator.py src/no
   - Off-thread 6-probe **System Health Check** + 2-step zero-`gh` **Create a GitHub Bug Report** modal (`ft.Clipboard` in `page.services` via `page.run_task(clipboard.set, report_md)` + copyable fallback + OS folder reveal + optional secondary `"Submit directly via gh CLI"` shortcut)
   - Flet `1.1.4` constructor props `helper` / `expanded` without legacy `setattr` shims (`TD-030`).
 
-- [ ] **Step 1: Write failing BDD & Playwright E2E tests for Settings & Tools, scroll, Help URI & Switch Notebook**
+- [x] **Step 1: Write failing BDD & Playwright E2E tests for Settings & Tools, scroll, Help URI & Switch Notebook**
 
 Create `tests/step_defs/e2e/test_gui_navigation_scroll_and_help_e2e.py` (binding [tests/features/e2e/gui_navigation_scroll_and_help_e2e.feature](../../../tests/features/e2e/gui_navigation_scroll_and_help_e2e.feature)) and update Playwright helpers/matrices for the 5 destinations and unique `flt-semantics` labels. Verify:
 - Rendered browser check confirms `scrollHeight > clientHeight` on tall workflows, `Help / User Guide` resolves valid URI/anchor without errors, and `Switch Notebook` finishes with `progress=0.0`.
 - `Theme Mode` switches Light/Dark cleanly without wiping cached view inputs.
 
-- [ ] **Step 2: Run targeted tests to verify Red failure**
+- [x] **Step 2: Run targeted tests to verify Red failure**
 
 Run: `uv run pytest tests/step_defs/e2e/test_gui_navigation_scroll_and_help_e2e.py tests/step_defs/e2e/test_uc_settings_tools_e2e.py -v --no-cov`
 Expected: FAIL.
 
-- [ ] **Step 3: Implement `SettingsToolsView` upgrades & synchronize Playwright E2E suite**
+- [x] **Step 3: Implement `SettingsToolsView` upgrades & synchronize Playwright E2E suite**
 
 Implement `SettingsToolsView` updates (`select_section`, `Theme Mode`, `Browse...`, `?` dialogs, `Reset Preferences` modal, 6-probe health check, 2-step Bug Report modal with `ft.Clipboard`, typed `helper`/`expanded` Flet `1.1.4` props), remove legacy `ST-*` / `Default Export Target` / `Incomplete Setup` modal, and update `tests/e2e/gui/` helpers & matrices.
 
-- [ ] **Step 4: Verify Task 3.4 gate (including live `gui_e2e` Playwright tests) and commit**
+- [x] **Step 4: Verify Task 3.4 gate (including live `gui_e2e` Playwright tests) and commit**
 
 Run:
 ```bash
@@ -667,8 +667,8 @@ Commit: `git add src/notebookbridge/gui/views/settings_tools.py src/notebookbrid
 
 Before updating [docs/adr/0009-wsjf-feature-prioritization-matrix.md](../../adr/0009-wsjf-feature-prioritization-matrix.md) (`Planned` -> `Done`), marking `TD-023` and `TD-027`–`TD-030` resolved in [docs/backlog/tech-debt-register.md](../../backlog/tech-debt-register.md), refreshing `smart-docs` LLOC telemetry, and running the [PyInstaller](https://pyinstaller.org) smoke check:
 
-- [ ] **Step 1: Update ADR 0009 statuses, Tech Debt register & `smart-docs` LLOC**
-- [ ] **Step 2: Run full pre-commit validation & PyInstaller smoke**
+- [x] **Step 1: Update ADR 0009 statuses, Tech Debt register & `smart-docs` LLOC**
+- [x] **Step 2: Run full pre-commit validation & PyInstaller smoke**
 
 Run:
 ```bash

@@ -37,15 +37,15 @@
 Under Capabilities 33–35, NotebookBridge transitions from the legacy 6-workspace / 3-use-case GUI shell into a streamlined **5-Destination Material 3 Desktop Architecture**:
 
 1. **`Update Notebook`:** Unified intake, document staging, and multi-target push with automatic uncompacted Source Library storage.
-2. **`Source Library` (`[Planned]`):** Rich metadata filtering, multi-column sorting, offline content-addressed body recovery (`.library/blobs/<sha256>`), and selective remote/local pruning.
+2. **`Source Library`:** Rich metadata filtering, multi-column sorting, offline content-addressed body recovery (`.library/blobs/<sha256>`), and selective remote/local pruning.
 3. **`Compact a Notebook`:** Standalone single-notebook composite re-packing with single `Preview Compaction` / `Compact Notebook` controls.
 4. **`Merge Notebooks`:** Cross-notebook synthesis into a new target with collision prevention and native `FilePicker` directory browsing.
 5. **`Settings & Tools`:** Preferences (theme mode, directories, targets), 6-probe System Health Check, 2-step zero-`gh` GitHub Bug Reporter, and diagnostic bundle export.
 
 ### Capabilities 33–35 Strategic Summary
-- **Capability 33 (`Shared Source Library, Metadata Selection & Multi-Notebook Sync Ledger`):** Introduces `SourceLibraryService [Planned]`, `SyncLedgerService [Planned]`, and `NotebookSyncCoordinator [Planned]` to preserve raw uncompacted sources on disk, pack composite bundles per NotebookLM target, maintain an atomic bipartite ledger (`sync_ledger.json` + `ledger_audit.jsonl`), and support two-phase selective remote pruning.
-- **Capability 34 (`Streamlined Workflows, Zero-Blocker Defaults & Consolidated Diagnostics`):** Replaces blocking setup screens with auto-initialized `platformdirs` defaults, purges legacy clutter (`gui/workspaces/`, `encrypted_vault.py`, `virality.py`, `Quick Ingest`, `Default Export Target`), resolves Help URIs to local HTML viewers with anchor jumping, expands the synchronous 6-probe System Health Check, and introduces deterministic synthetic cross-OS corpus builders (`tests/fixtures/corpus/builders.py [Planned]`).
-- **Capability 35 (`Material 3 Visual System, Form Ergonomics & Thread-Safe Views`):** Implements a centralized Material 3 theme module (`theme.py [Planned]`) with WCAG AA token contrast, keyboard `on_submit` forms, 5-second `SnackBar` Undo for staging, plain-language error cards, and thread-safe background workers in `PipelineCoordinator.run_background_task` returning pure I/O DTOs marshaled to the UI loop.
+- **Capability 33 (`Shared Source Library, Metadata Selection & Multi-Notebook Sync Ledger`):** Implements `SourceLibraryService`, `SyncLedgerService`, and `NotebookSyncCoordinator` to preserve raw uncompacted sources on disk, pack composite bundles per NotebookLM target, maintain an atomic bipartite ledger (`sync_ledger.json` + `ledger_audit.jsonl`), and support two-phase selective remote pruning.
+- **Capability 34 (`Streamlined Workflows, Zero-Blocker Defaults & Consolidated Diagnostics`):** Replaces blocking setup screens with auto-initialized `platformdirs` defaults, purges legacy clutter (`gui/workspaces/`, `encrypted_vault.py`, `virality.py`, `Quick Ingest`, `Default Export Target`), resolves Help URIs to local HTML viewers with anchor jumping, expands the synchronous 6-probe System Health Check, and introduces deterministic synthetic cross-OS corpus builders (`tests/fixtures/corpus/builders.py`).
+- **Capability 35 (`Material 3 Visual System, Form Ergonomics & Thread-Safe Views`):** Implements a centralized Material 3 theme module (`theme.py`) with WCAG AA token contrast, keyboard `on_submit` forms, 5-second `SnackBar` Undo for staging, plain-language error cards, and thread-safe background workers in `PipelineCoordinator.run_background_task` returning pure I/O DTOs marshaled to the UI loop.
 
 ## Project Structure ([src/notebookbridge/](../../src/notebookbridge/))
 
@@ -53,18 +53,16 @@ Under Capabilities 33–35, NotebookBridge transitions from the legacy 6-workspa
 src/notebookbridge/
 ├── __init__.py
 ├── cli/                       # Entrypoint Dispatcher & Bug Reporter
-│   ├── __init__.py            # 13 Subcommands (test-health, consolidate, sync-state, bug-report, extract-notebook, gui, web-dashboard, auth, watch, setup, recommend, merge, backup) + library, health
+│   ├── __init__.py            # Subcommands (test-health, consolidate, sync-state, bug-report, extract-notebook, gui, web-dashboard, auth, watch, setup, recommend, merge, backup, library, health)
 │   ├── __main__.py
 │   └── bug_reporter.py        # 1-Click PII-Scrubbed GitHub Bug Reporter (Zero-gh browser/clipboard flow)
 ├── packaging/                 # Package Distribution & Transitive SBOM Generation
 │   ├── sbom.py                # Transitive uv.lock SPDX 2.3 JSON SBOM Generator
 │   └── distribution.py        # Distribution Matrix Inspector & Spec Generator
-├── presets/                   # Workflow Presets & Built-in Templates
-│   ├── library.py             # Preset Library & Built-in Workflows
-│   ├── encrypted_vault.py     # [Scheduled for removal in Cap 34] Legacy Encrypted Team Vault & RBAC
-│   └── virality.py            # [Scheduled for removal in Cap 34] Legacy Preset Share Engine & Badges
+├── presets/                   # Workflow Presets & Built-in Templates (encrypted_vault.py & virality.py retired in Cap 34)
+│   └── library.py             # Preset Library & Built-in Workflows
 ├── domain/                    # Pure Domain Layer (Zero third-party imports)
-│   ├── models.py              # Core entities & VOs (SourceDocument, Notebook, ContextMetadata)
+│   ├── models.py              # Core entities & VOs (SourceDocument, Notebook, ContextMetadata, SourceLibraryEntry)
 │   ├── protocols.py           # NotebookLMGateway, AudioDownloadGatewayProtocol & SummarizationGatewayProtocol
 │   ├── state.py               # IngestionState & StateRepository Protocol
 │   ├── target.py              # TargetProvider Protocol
@@ -73,9 +71,9 @@ src/notebookbridge/
 │   ├── watchlist.py           # WatchlistEntry, ContentDelta, ChangeSummaryArtifact
 │   └── exceptions.py          # Domain Exceptions
 ├── services/                  # Business Logic & Core Domain Services
-│   ├── source_library.py [Planned] # SourceLibraryService (YAML frontmatter + CAS blobs & metadata sidecars)
-│   ├── sync_ledger.py [Planned]    # SyncLedgerService (atomic sync_ledger.json + ledger_audit.jsonl)
-│   ├── notebook_sync_coordinator.py [Planned] # NotebookSyncCoordinator (cross-notebook orchestration)
+│   ├── source_library.py      # SourceLibraryService (YAML frontmatter + CAS blobs & metadata sidecars)
+│   ├── sync_ledger.py         # SyncLedgerService (atomic sync_ledger.json + ledger_audit.jsonl)
+│   ├── notebook_sync_coordinator.py # NotebookSyncCoordinator (cross-notebook orchestration)
 │   ├── consolidation.py       # ConsolidationService
 │   ├── deduplication_service.py # DeduplicationService & SourceChangeStatus
 │   ├── diff_analyzer.py       # ContentDiffAnalyzer & Delta Digest Packaging
@@ -124,18 +122,17 @@ src/notebookbridge/
 │   └── web/routers/           # FastAPI WebSocket & Metrics Routers
 ├── gui/                       # Universal Flet GUI & Remote WebDashboard
 │   ├── universal_app.py       # Canonical Flet 1.1.4 Shell (5-Destination NavRail/NavBar)
-│   ├── theme.py [Planned]     # Material 3 Theme Module (SemanticPalette, Light/Dark Modes)
+│   ├── theme.py               # Material 3 Theme Module (SemanticPalette, Light/Dark Modes)
 │   ├── config.py              # AppConfig (v2 schema) & AppConfigStore (platformdirs defaults)
-│   ├── views/                 # 5 Destination Views
+│   ├── views/                 # 5 Destination Views (legacy workspaces/ retired in Cap 35)
 │   │   ├── import_export.py   # Update Notebook View (uncompacted Source Library auto-save)
-│   │   ├── source_library.py [Planned] # Source Library View (filtering, sorting, selective deletion)
+│   │   ├── source_library.py  # Source Library View (filtering, sorting, selective deletion)
 │   │   ├── compact_notebook.py# Compact a Notebook View (consolidated preview/execute controls)
 │   │   ├── merge_notebooks.py # Merge Notebooks View (collision checks, FilePicker browsing)
 │   │   └── settings_tools.py  # Settings & Tools View (Preferences, Health Check, Bug Reporter)
 │   ├── state.py               # GuiWorkspaceState, UseCaseDestination (5 destinations), Session State
 │   ├── pipeline.py            # PipelineCoordinator (LOCAL_ENGINE & REMOTE_SERVER, thread-safe I/O DTOs)
 │   ├── targets.py             # Shared ObsidianTargetProvider & build_target_provider
-│   ├── workspaces/            # [Scheduled for removal in Cap 35] Legacy 6 Modular Workspace Builders
 │   ├── web_dashboard.py       # FastAPI + uvicorn Live WebDashboard UI (/api/v1/jobs/ingest)
 │   ├── wizard.py              # First-Run Setup Wizard Controller (Minimal + JIT)
 │   ├── bookmark_wizard.py     # Visual Setup Wizard & Folder/Item Bookmark Checklist
@@ -148,7 +145,7 @@ src/notebookbridge/
 ```
 
 Synthetic test fixtures:
-- `tests/fixtures/corpus/builders.py [Planned]` (Deterministic cross-OS synthetic corpus builders for PDF, OCR, DOCX, XLSX, and WAV inputs).
+- [tests/fixtures/corpus/builders.py](../../tests/fixtures/corpus/builders.py) (Deterministic cross-OS synthetic corpus builders for PDF, OCR, DOCX, XLSX, and WAV inputs).
 
 ## Architecture Views Navigation (C4 + 4+1)
 

@@ -355,7 +355,7 @@ def verify_audio_studio_removed(context: dict[str, Any]) -> None:
 
     # Import/Export is present and contains media
     app = context["app"]
-    app.navigate_to_view(UseCaseDestination.IMPORT_PROCESS_EXPORT.value)
+    app.navigate_to_view(UseCaseDestination.UPDATE_NOTEBOOK.value)
 
     # Check media ingestion availability
     media_present = False

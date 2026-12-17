@@ -1,12 +1,19 @@
 """PII-free diagnostic support bundle exporter."""
 
+from __future__ import annotations
+
+import contextlib
+import getpass
 import json
+import os
 import platform
 import re
 import sys
 import zipfile
 from pathlib import Path
 from typing import Any
+
+import platformdirs
 
 from notebookbridge import __version__
 
@@ -21,18 +28,56 @@ SECRET_KEY_REGEX = re.compile(
     re.IGNORECASE,
 )
 
+_MIN_PII_TOKEN_LEN = 2
+
 
 def sanitize_pii(text: str) -> str:
-    """Scrub sensitive PII (emails, tokens, passwords, user home paths, IPs) from text."""
+    """Scrub sensitive PII (emails, tokens, passwords, user home paths, IPs, env dirs) from text."""
     sanitized = EMAIL_REGEX.sub("[REDACTED_EMAIL]", text)
     sanitized = TOKEN_REGEX.sub("[REDACTED_TOKEN]", sanitized)
-    sanitized = PATH_REGEX.sub("[REDACTED_PATH]", sanitized)
     sanitized = IP_REGEX.sub("[REDACTED_IP]", sanitized)
-    return SECRET_KEY_REGEX.sub(r"\1[REDACTED_SECRET]", sanitized)
+    sanitized = SECRET_KEY_REGEX.sub(r"\1[REDACTED_SECRET]", sanitized)
+
+    # Tokenize user data and config directories
+    with contextlib.suppress(Exception):
+        data_dir = str(Path(platformdirs.user_data_dir("NotebookBridge")).resolve())
+        sanitized = sanitized.replace(data_dir, "<DATA_DIR>")
+        sanitized = sanitized.replace(data_dir.replace("\\", "/"), "<DATA_DIR>")
+
+    with contextlib.suppress(Exception):
+        config_dir = str(Path(platformdirs.user_config_dir("NotebookBridge")).resolve())
+        sanitized = sanitized.replace(config_dir, "<CONFIG_DIR>")
+        sanitized = sanitized.replace(config_dir.replace("\\", "/"), "<CONFIG_DIR>")
+
+    # Tokenize environment directory paths (LOCALAPPDATA, APPDATA, USERPROFILE, HOME)
+    for env_key in ("LOCALAPPDATA", "APPDATA", "USERPROFILE", "HOME"):
+        env_val = os.environ.get(env_key)
+        if env_val and len(env_val.strip()) > _MIN_PII_TOKEN_LEN:
+            val_clean = env_val.strip()
+            val_fwd = val_clean.replace("\\", "/")
+            val_bwd = val_clean.replace("/", "\\")
+            for v in (val_clean, val_fwd, val_bwd):
+                sanitized = sanitized.replace(v, f"<{env_key}>")
+
+    # Tokenize username
+    with contextlib.suppress(Exception):
+        user_name = getpass.getuser()
+        if (
+            user_name
+            and len(user_name) > _MIN_PII_TOKEN_LEN
+            and user_name.lower() not in ("root", "admin", "administrator")
+        ):
+            sanitized = re.sub(rf"\b{re.escape(user_name)}\b", "<USER>", sanitized)
+
+    # Scrub general Unix / Windows user home paths
+    return PATH_REGEX.sub("[REDACTED_PATH]", sanitized)
 
 
 class DiagnosticExporter:
     """Exporter that packages system metadata and sanitized logs into a diagnostic zip bundle."""
+
+    MAX_LOG_BYTES: int = 2 * 1024 * 1024  # 2 MB
+    MAX_LOG_LINES: int = 5000
 
     def collect_system_info(self) -> dict[str, Any]:
         """Collect non-PII system runtime information."""
@@ -41,7 +86,7 @@ class DiagnosticExporter:
             "platform": platform.platform(),
             "architecture": platform.architecture()[0],
             "system": platform.system(),
-            "package": "notebooklm",
+            "package": "notebookbridge",
             "version": __version__,
         }
 
@@ -58,7 +103,18 @@ class DiagnosticExporter:
 
             if log_file_path and log_file_path.exists():
                 raw_logs = log_file_path.read_text(encoding="utf-8", errors="replace")
-                sanitized_logs = sanitize_pii(raw_logs)
+                lines = raw_logs.splitlines(keepends=True)
+                if len(lines) > self.MAX_LOG_LINES:
+                    lines = lines[-self.MAX_LOG_LINES :]
+                capped_text = "".join(lines)
+                raw_bytes = capped_text.encode("utf-8")
+                if len(raw_bytes) > self.MAX_LOG_BYTES:
+                    raw_bytes = raw_bytes[-self.MAX_LOG_BYTES :]
+                    capped_text = raw_bytes.decode("utf-8", errors="ignore")
+                    if "\n" in capped_text:
+                        capped_text = capped_text.split("\n", 1)[1]
+
+                sanitized_logs = sanitize_pii(capped_text)
                 zf.writestr("errors.log", sanitized_logs.encode("utf-8"))
             else:
                 zf.writestr("errors.log", "No error log file recorded.\n")

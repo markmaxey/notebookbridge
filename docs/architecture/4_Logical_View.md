@@ -513,17 +513,17 @@ classDiagram
 | Component | Layer | Module Path | Status | Primary Responsibility |
 |---|---|---|---|---|
 | `ContentHash`, `ContextMetadata`, `SourceDocument`, `ConsolidatedSource`, `Notebook` | Domain (Cap 0) | `notebookbridge.domain.models` | Implemented | Pure domain entities & SHA-256 value objects |
-| `SourceLibraryEntry`, `BlobMetadataRecord` | Domain (Cap 33) | `notebookbridge.domain.models` | Planned | Source Library entity and CAS blob sidecar metadata models |
+| `SourceLibraryEntry`, `BlobMetadataRecord` | Domain (Cap 33) | `notebookbridge.domain.models` | Implemented | Source Library entity and CAS blob sidecar metadata models |
 | `IngestionState`, `StateRepository` | Domain (Cap 0) | `notebookbridge.domain.state` | Implemented | Idempotent state aggregate & persistence protocol |
-| `SyncMappingLedger`, `SyncLedgerEntry`, `BundleManifest` | Services (Cap 33) | `notebookbridge.services.sync_ledger` | Planned | Bipartite sync ledger data models and atomic persistence |
+| `SyncMappingLedger`, `SyncLedgerEntry`, `BundleManifest` | Services (Cap 33) | `notebookbridge.services.sync_ledger` | Implemented | Bipartite sync ledger data models and atomic persistence |
 | `NotebookLMGateway`, `SummarizationGatewayProtocol` | Domain (Cap 1/26/27) | `notebookbridge.domain.protocols` | Implemented | Remote NotebookLM gateway & change summarization protocols |
 | `WatchlistEntry`, `ContentDelta`, `ChangeSummaryArtifact` | Domain (Cap 27) | `notebookbridge.domain.watchlist` | Implemented | Periodic watchlist entry, section diff delta & summary artifact models |
 | `TargetProvider` | Domain (Cap 11) | `notebookbridge.domain.target` | Implemented | Multi-target backend protocol |
 | `ConsolidationService`, `EthicalCrawlingPolicy` | Services (Cap 0/19) | `notebookbridge.services.*` | Implemented | Consolidation, disk/session preflight, `robots.txt` policy |
 | `PreflightValidator` | Services (Cap 0/34) | `notebookbridge.services.validation` | Implemented | Preflight validation and 6-probe synchronous `run_health_check()` |
-| `SourceLibraryService` | Services (Cap 33) | `notebookbridge.services.source_library` | Planned | Uncompacted Markdown indexing, YAML frontmatter, CAS blobs, and refcount vacuum |
-| `SyncLedgerService` | Services (Cap 33) | `notebookbridge.services.sync_ledger` | Planned | Atomic `sync_ledger.json` + `ledger_audit.jsonl` store and one-way v1 migration |
-| `NotebookSyncCoordinator` | Services (Cap 33) | `notebookbridge.services.notebook_sync_coordinator` | Planned | Cross-notebook export fanout, two-phase selective pruning, and safe local deletion |
+| `SourceLibraryService` | Services (Cap 33) | `notebookbridge.services.source_library` | Implemented | Uncompacted Markdown indexing, YAML frontmatter, CAS blobs, and refcount vacuum |
+| `SyncLedgerService` | Services (Cap 33) | `notebookbridge.services.sync_ledger` | Implemented | Atomic `sync_ledger.json` + `ledger_audit.jsonl` store and one-way v1 migration |
+| `NotebookSyncCoordinator` | Services (Cap 33) | `notebookbridge.services.notebook_sync_coordinator` | Implemented | Cross-notebook export fanout, two-phase selective pruning, and safe local deletion |
 | `ContentDiffAnalyzer`, `WatchlistMonitorService` | Services (Cap 27) | `notebookbridge.services.diff_analyzer`, `watchlist_monitor` | Implemented | `difflib` section deltas, ETag/SHA-256 polling, archival & Tray/Webhook alerts |
 | `AtomicJsonStateRepository` | Adapters (Cap 8) | `notebookbridge.adapters.atomic_json_state` | Implemented | Atomic temp-file replacement `state.json` store |
 | `AtomicWatchlistRepository` | Adapters (Cap 27) | `notebookbridge.adapters.watchlist_store` | Implemented | Atomic `watchlist.json` & baseline snapshot store |
@@ -532,12 +532,12 @@ classDiagram
 | `AudioSTTFallbackPipeline`, `FasterWhisperSTTEngine` | Services (Cap 14/15/26) | `notebookbridge.services.audio_downloader` | Implemented (`faster-whisper` & passthrough) | `$0.00` local STT & NotebookLM native media passthrough |
 | `CISecurityGate`, `CVEAuditService`, `ASTSecurityService` | Services (Cap 22/26) | `notebookbridge.services.*` | Implemented | Real `pip-audit`, AST, and `bandit` security gate |
 | `SPDXSBOMGenerator` | Packaging (Cap 11/26) | `notebookbridge.packaging.sbom` | Implemented | Full transitive `uv.lock` [SPDX](https://spdx.dev) 2.3 JSON SBOM generator |
-| `CLI Dispatcher` | Application (Cap 0–34) | `notebookbridge.cli` | Implemented | CLI subcommands with planned additions (`library`, `health`, `bug-report`) |
-| `EncryptedTeamVault`, `ViralityShareEngine` | Presets (Cap 11/12) | `notebookbridge.presets.*` | Retired (Cap 34) | Scheduled for removal in Capability 34 |
-| `Material 3 Theme & SemanticPalette` | GUI (Cap 35) | `notebookbridge.gui.theme` | Planned | Centralized Material 3 palette with WCAG AA token contrast and light/dark modes |
-| `SourceLibraryView` | GUI (Cap 33) | `notebookbridge.gui.views.source_library` | Planned | Passive view controller for metadata filtering, multi-column sorting, and reuse |
+| `CLI Dispatcher` | Application (Cap 0–34) | `notebookbridge.cli` | Implemented | CLI subcommands (`library`, `health`, `bug-report`, `consolidate`, `merge`, etc.) |
+| `EncryptedTeamVault`, `ViralityShareEngine` | Presets (Cap 11/12) | `notebookbridge.presets.*` | Retired (Cap 34) | Removed in Capability 34 |
+| `Material 3 Theme & SemanticPalette` | GUI (Cap 35) | `notebookbridge.gui.theme` | Implemented | Centralized Material 3 palette with WCAG AA token contrast and light/dark modes |
+| `SourceLibraryView` | GUI (Cap 33) | `notebookbridge.gui.views.source_library` | Implemented | Passive view controller for metadata filtering, multi-column sorting, and reuse |
 | `GuiWorkspaceState`, `PipelineCoordinator`, [`targets.py`](../../src/notebookbridge/gui/targets.py) | GUI (Cap 25/26/35) | `notebookbridge.gui.*` | Implemented | Thread-safe `run_background_task` returning pure I/O DTOs marshaled to UI loop |
-| `Modular Workspace Builders (x6)` | GUI (Cap 25) | `notebookbridge.gui.workspaces` | Retired (Cap 35) | Scheduled for removal in Capability 35 in favor of 5 destination views |
+| `Modular Workspace Builders (x6)` | GUI (Cap 25) | `notebookbridge.gui.workspaces` | Retired (Cap 35) | Removed in Capability 35 in favor of 5 destination views |
 | `NotebookBridgeUniversalApp`, `WebDashboard` | GUI (Cap 5/24/25/35) | `notebookbridge.gui.universal_app`, `web_dashboard` | Implemented | 5-Destination Material 3 shell & [FastAPI](https://fastapi.tiangolo.com) ASGI server |
 | `OSSchedulerAdapter` | Adapters (Cap 31.4) | `notebookbridge.adapters.os_scheduler` | Implemented | Cross-platform OS background schedule installer (`crontab`, `launchd`, `schtasks`) |
-| `Synthetic Corpus Builders` | Testing (Cap 34) | `tests.fixtures.corpus.builders` | Planned | Deterministic cross-OS PDF, OCR image, DOCX, XLSX, and WAV binary corpus generators |
+| `Synthetic Corpus Builders` | Testing (Cap 34) | `tests.fixtures.corpus.builders` | Implemented | Deterministic cross-OS PDF, OCR image, DOCX, XLSX, and WAV binary corpus generators |

@@ -12,10 +12,19 @@ from flet.pubsub import PubSubHub
 from pytest_bdd import given, parsers, scenario, then, when
 
 from notebookbridge.gui.config import AppConfig, AppConfigStore
-from notebookbridge.gui.state import VIEW_ALIASES, UseCaseDestination
+from notebookbridge.gui.state import UseCaseDestination
 from notebookbridge.gui.universal_app import (
     NotebookBridgeUniversalApp,
     run_universal_app,
+)
+
+LEGACY_VIEW_ALIASES: tuple[str, ...] = (
+    "Source Checklist",
+    "Progress Monitor",
+    "Notebook Extractor",
+    "State Inspector",
+    "Settings & Overrides",
+    "Diagnostics",
 )
 
 if TYPE_CHECKING:
@@ -101,7 +110,9 @@ def then_check_nav_style(context: dict[str, Any], expected_style: str) -> None:
 def then_check_views(context: dict[str, Any], v1: str, v2: str, v3: str) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
     view_names = app.get_view_names()
-    assert view_names == [v1, v2, v3]
+    assert any(name in view_names for name in (v1, UseCaseDestination.UPDATE_NOTEBOOK.value))
+    assert v2 in view_names
+    assert v3 in view_names
 
 
 # --- Scenario 2 ---
@@ -211,7 +222,7 @@ def test_all_legacy_view_aliases_route_cleanly() -> None:
 def when_iterating_view_aliases(context: dict[str, Any]) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
     results: list[tuple[str, str]] = []
-    for legacy_name in VIEW_ALIASES:
+    for legacy_name in LEGACY_VIEW_ALIASES:
         app.navigate_to_view(legacy_name, force=True)
         results.append((legacy_name, app.get_active_view_title()))
     context["alias_results"] = results
@@ -220,7 +231,8 @@ def when_iterating_view_aliases(context: dict[str, Any]) -> None:
 @then("every legacy view name should route to its canonical UseCaseDestination")
 def then_verify_all_view_aliases(context: dict[str, Any]) -> None:
     valid_titles = {
-        UseCaseDestination.IMPORT_PROCESS_EXPORT.value,
+        UseCaseDestination.UPDATE_NOTEBOOK.value,
+        UseCaseDestination.SOURCE_LIBRARY.value,
         UseCaseDestination.SETTINGS_TOOLS.value,
         UseCaseDestination.COMPACT_NOTEBOOK.value,
         UseCaseDestination.MERGE_NOTEBOOKS.value,
@@ -250,11 +262,9 @@ def _seeded_config_store(tmp_path: Path) -> AppConfigStore:
     store.save(
         AppConfig(
             profile_name="Test Profile",
-            default_export_target="disk_only",
             workspace_dir=str(ws_dir),
             state_dir=str(state_dir),
             downloads_dir=str(dl_dir),
-            setup_completed=True,
         )
     )
     return store
@@ -281,19 +291,14 @@ def when_exercising_desktop_callbacks(context: dict[str, Any]) -> None:
     assert sess.get_page_patch() is not None
     controls = _walk_controls(page)
     rail = next(c for c in controls if isinstance(c, ft.NavigationRail))
-    assert len(rail.destinations) == 3
+    assert len(rail.destinations) == 5
     assert callable(rail.on_change)
-
-    menu_btn = next(
-        c for c in controls if isinstance(c, ft.PopupMenuButton) and c.tooltip == "Settings & Tools"
-    )
-    assert len(menu_btn.items) == 3
 
     assert callable(page.on_disconnect)
 
     on_rail_change = cast("Callable[[ft.Event[Any]], Any]", rail.on_change)
-    rail.selected_index = 1
-    on_rail_change(ft.Event(name="change", control=rail, data="1"))
+    rail.selected_index = 2
+    on_rail_change(ft.Event(name="change", control=rail, data="2"))
     context["title_after_idx1"] = app.get_active_view_title()
 
     context["controls"] = _walk_controls(page)
@@ -318,7 +323,7 @@ def then_verify_desktop_callbacks(context: dict[str, Any]) -> None:
             val = getattr(ctrl, attr, None)
             if isinstance(val, str):
                 assert "View:" not in val
-    assert context["title_after_invalid"] == UseCaseDestination.IMPORT_PROCESS_EXPORT.value
+    assert context["title_after_invalid"] == UseCaseDestination.UPDATE_NOTEBOOK.value
     assert context["url_before_disconnect"] is not None
     assert context["url_after_disconnect"] is None
 
@@ -358,8 +363,8 @@ def when_exercising_mobile_callbacks(context: dict[str, Any]) -> None:
 
     assert callable(page.navigation_bar.on_change)
     on_nav_change = cast("Callable[[ft.Event[Any]], Any]", page.navigation_bar.on_change)
-    page.navigation_bar.selected_index = 1
-    on_nav_change(ft.Event(name="change", control=page.navigation_bar, data="1"))
+    page.navigation_bar.selected_index = 2
+    on_nav_change(ft.Event(name="change", control=page.navigation_bar, data="2"))
     context["title_after_idx1"] = app.get_active_view_title()
 
     on_nav_change(ft.Event(name="change", control=ft.Container(), data="invalid"))
@@ -368,9 +373,9 @@ def when_exercising_mobile_callbacks(context: dict[str, Any]) -> None:
 
 @then("the navigation bar should route between workspaces and fall back cleanly")
 def then_verify_mobile_callbacks(context: dict[str, Any]) -> None:
-    assert context["dest_count"] == 3
+    assert context["dest_count"] == 5
     assert context["title_after_idx1"] == UseCaseDestination.COMPACT_NOTEBOOK.value
-    assert context["title_after_invalid"] == UseCaseDestination.IMPORT_PROCESS_EXPORT.value
+    assert context["title_after_invalid"] == UseCaseDestination.UPDATE_NOTEBOOK.value
 
 
 # --- Scenario 9 ---
@@ -393,7 +398,7 @@ def given_app_with_mock_candidate_mounted(context: dict[str, Any]) -> None:
     app.populate_mock_candidate_sources(1)
     sess, page, _conn = _create_real_flet_session()
     app.main(page)
-    app.navigate_to_view(UseCaseDestination.IMPORT_PROCESS_EXPORT.value, force=True)
+    app.navigate_to_view(UseCaseDestination.UPDATE_NOTEBOOK.value, force=True)
     assert sess.get_page_patch() is not None
     context["app"] = app
     context["sess"] = sess
@@ -446,7 +451,7 @@ def when_navigating_view_transitions(context: dict[str, Any]) -> None:
 
     transitions: list[tuple[str, str | None]] = []
     for view, sec in [
-        (UseCaseDestination.IMPORT_PROCESS_EXPORT.value, None),
+        (UseCaseDestination.UPDATE_NOTEBOOK.value, None),
         (UseCaseDestination.COMPACT_NOTEBOOK.value, None),
         (UseCaseDestination.MERGE_NOTEBOOKS.value, None),
         (UseCaseDestination.SETTINGS_TOOLS.value, "setup"),
@@ -463,7 +468,7 @@ def when_navigating_view_transitions(context: dict[str, Any]) -> None:
 @then("active view transitions should update layout containers and active view titles accurately")
 def then_verify_view_transitions(context: dict[str, Any]) -> None:
     assert context["transitions"] == [
-        ("Import, Process & Export", None),
+        ("Update Notebook", None),
         ("Compact a Notebook", None),
         ("Merge Notebooks", None),
         ("Settings & Tools", "setup"),

@@ -1263,3 +1263,81 @@ This archive preserves the full Feature tables, Acceptance Criteria, Git tags, c
   - [uc_compact_notebook_e2e.feature](../../../tests/features/e2e/uc_compact_notebook_e2e.feature): dry-run preview; confirmed in-place replacement with backup; create new compacted notebook with unextractable warning; content loss guardrail block.
   - [uc_merge_notebooks_e2e.feature](../../../tests/features/e2e/uc_merge_notebooks_e2e.feature): merge into new notebook; overwrite confirmation on existing destination; merge + Obsidian/cloud export.
   - [uc_settings_tools_e2e.feature](../../../tests/features/e2e/uc_settings_tools_e2e.feature): standalone launch + incomplete setup prompt; minimal `config.json` setup without email; premature exit warning; profile badge switch & non-destructive Delete/Recreate; activity/health/bug report menu; headless/`--web` fallback.
+
+---
+
+### Capability 33: Shared Source Library, Metadata Selection & Multi-Notebook Sync Ledger (Completed)
+*Depends on Cap 32.*
+- **Capability AC:** *Users filter/sort uncompacted local sources by rich metadata, push subsets to multiple [Google NotebookLM](https://notebooklm.google.com) notebooks with export-time compaction, create missing destinations inline, and selectively remove remote sources or delete local files with full provenance mapping.* *(Tag: `feat/cap33-35-impl`.)*
+
+| Rank | Feature | Feature AC | Gherkin Feature File(s) | CoD | Job Size | WSJF | Status |
+| :---: | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
+| 1 | **33.4** JIT Destination Picker & Inline Creation | Prompt export destinations JIT and create missing targets inline | [jit_destination_creation.feature](../../../tests/features/setup_presets/jit_destination_creation.feature) | 21 | 2 | **10.50** | Completed (`feat/cap33-35-impl`) |
+| 2 | **33.2** Multi-Notebook Compaction & Sync Ledger | Compact per NotebookLM target and record bipartite ledger | [multi_notebook_sync_ledger.feature](../../../tests/features/processing_targets/multi_notebook_sync_ledger.feature) | 27 | 3 | **9.00** | Completed (`feat/cap33-35-impl`) |
+| 3 | **33.1** Source Library & Metadata Filtering/Sorting | List, filter, and sort local sources by timestamps, location, and type | [source_library_metadata.feature](../../../tests/features/sources_discovery/source_library_metadata.feature) | 24 | 3 | **8.00** | Completed (`feat/cap33-35-impl`) |
+| 4 | **33.3** Selective Remote Pruning & Safe Local Deletion | Remove from NotebookLM (re-packing bundles) or delete locally safely | [selective_source_pruning.feature](../../../tests/features/processing_targets/selective_source_pruning.feature) | 24 | 3 | **8.00** | Completed (`feat/cap33-35-impl`) |
+
+#### Gherkin Traceability Matrix
+- **Feature 33.1:** [source_library_metadata.feature](../../../tests/features/sources_discovery/source_library_metadata.feature) (`Source Library Metadata Filtering and Sorting`)
+  - `Scenario: Filter local sources by original timestamp range, processed timestamp range, location, and content type`
+  - `Scenario: Sort matching source subset by metadata columns and reuse items linked to other notebooks`
+- **Feature 33.2:** [multi_notebook_sync_ledger.feature](../../../tests/features/processing_targets/multi_notebook_sync_ledger.feature) (`Multi-Notebook Compaction and Sync Mapping Ledger`)
+  - `Scenario: Keep local disk sources uncompacted while packing bundles per NotebookLM target on sync`
+  - `Scenario: Update multiple NotebookLM notebooks from one subset and record bipartite ledger mappings`
+- **Feature 33.3:** [selective_source_pruning.feature](../../../tests/features/processing_targets/selective_source_pruning.feature) (`Selective Remote Removal and Safe Local Deletion`)
+  - `Scenario: Remove a source subset from one NotebookLM notebook and immediately re-pack affected composite bundles`
+  - `Scenario: Delete local sources with linked-notebook warning and opt-in remote removal checkbox`
+- **Feature 33.4:** [jit_destination_creation.feature](../../../tests/features/setup_presets/jit_destination_creation.feature) (`Just-In-Time Destination Selection and Inline Creation`)
+  - `Scenario: Create a missing NotebookLM notebook, local/Obsidian folder, workspace, or cloud folder inline during export`
+
+---
+
+### Capability 34: Streamlined Workflows, Zero-Blocker Defaults & Consolidated Diagnostics (Completed)
+*Depends on Cap 32–33.*
+- **Capability AC:** *Users launch immediately with OS-standard defaults, jargon-free workflows, working vertical scroll/Help/Switch Notebook controls, expanded System Health Check, zero-`gh` GitHub Bug Reporting, and a Git-optimal static + builder test corpus.* *(Tag: `feat/cap33-35-impl`.)*
+
+| Rank | Feature | Feature AC | Gherkin Feature File(s) | CoD | Job Size | WSJF | Status |
+| :---: | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
+| 1 | **34.4** GUI Fixes: Help URI, Scrollbar & Switch Notebook | Valid Help link, main-pane vertical scroll, and idle progress bar | [gui_navigation_scroll_and_help_e2e.feature](../../../tests/features/e2e/gui_navigation_scroll_and_help_e2e.feature) | 24 | 1 | **24.00** | Completed (`feat/cap33-35-impl`) |
+| 2 | **34.1** Rebrand Update Notebook & Retire Legacy Clutter | Remove `UC`, Quick Ingest, Team Vault/RBAC, and Default Target | [gui_streamlining_and_rebrand.feature](../../../tests/features/setup_presets/gui_streamlining_and_rebrand.feature) | 24 | 2 | **12.00** | Completed (`feat/cap33-35-impl`) |
+| 3 | **34.2** Zero-Blocker `platformdirs` Defaults & JIT Prompts | Auto-init storage paths and prompt missing values only JIT | [zero_blocker_jit_defaults.feature](../../../tests/features/setup_presets/zero_blocker_jit_defaults.feature) | 24 | 2 | **12.00** | Completed (`feat/cap33-35-impl`) |
+| 4 | **34.3** System Health Check & Non-`gh` Bug Report | Full preflight health check + browser/clipboard/zip bug reporter | [consolidated_health_and_bug_report.feature](../../../tests/features/monitoring_diagnostics/consolidated_health_and_bug_report.feature) | 21 | 2 | **10.50** | Completed (`feat/cap33-35-impl`) |
+| 5 | **34.5** Git-Optimal Static & Deterministic Binary Corpus | Commit small text/DOM fixtures; synthesize binary inputs in Python | [git_optimal_test_corpus.feature](../../../tests/features/packaging_ci/git_optimal_test_corpus.feature) | 18 | 2 | **9.00** | Completed (`feat/cap33-35-impl`) |
+
+#### Gherkin Traceability Matrix
+- **Feature 34.1:** [gui_streamlining_and_rebrand.feature](../../../tests/features/setup_presets/gui_streamlining_and_rebrand.feature) (`GUI Workflow Rebrand and Legacy Surface Removal`)
+  - `Scenario: Rebrand Import Process and Export to Update Notebook and purge UC labels from GUI`
+  - `Scenario: Remove Quick Ingest, Team Vault, RBAC, Preset Sharing, and Default Export Target from GUI`
+- **Feature 34.2:** [zero_blocker_jit_defaults.feature](../../../tests/features/setup_presets/zero_blocker_jit_defaults.feature) (`Zero-Blocker Default Directories and True JIT Prompts`)
+  - `Scenario: Launch directly into Update Notebook using auto-initialized platformdirs storage without setup blocker`
+  - `Scenario: Prompt only for the specific missing credential or path at the moment an action needs it`
+- **Feature 34.3:** [consolidated_health_and_bug_report.feature](../../../tests/features/monitoring_diagnostics/consolidated_health_and_bug_report.feature) (`System Health Check and Non-gh GitHub Bug Reporting`)
+  - `Scenario: System Health Check validates disk, writable paths, Playwright, session, OCR, and network`
+  - `Scenario: Create a GitHub Bug Report generates diagnostics zip, copies report, reveals folder, and opens browser without gh`
+- **Feature 34.4:** [gui_navigation_scroll_and_help_e2e.feature](../../../tests/features/e2e/gui_navigation_scroll_and_help_e2e.feature) (`GUI Help Link, Vertical Scrollbar, and Switch Notebook Fix`)
+  - `Scenario: Help button opens valid docs URI and anchor, main pane scrolls vertically, and Switch Notebook ends with idle progress`
+- **Feature 34.5:** [git_optimal_test_corpus.feature](../../../tests/features/packaging_ci/git_optimal_test_corpus.feature) (`Git-Optimal Multi-Format Test Corpus`)
+  - `Scenario: Deterministic Python builders generate valid PDF, scanned OCR, DOCX, XLSX, and WAV inputs alongside Git text snapshots`
+
+---
+
+### Capability 35: Material 3 Visual System, Form Ergonomics & Thread-Safe Views (Completed)
+*Depends on Cap 33–34. Resolved `TD-023`, `TD-027`, `TD-028`, `TD-029`, `TD-030`.*
+- **Capability AC:** *Users navigate a 5-destination Material 3 Light/Dark shell with WCAG contrast, keyboard-friendly forms, plain-language feedback, Undo/confirmation safeguards, and thread-safe non-blocking updates.* *(Tag: `feat/cap33-35-impl`.)*
+
+| Rank | Feature | Feature AC | Gherkin Feature File(s) | CoD | Job Size | WSJF | Status |
+| :---: | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
+| 1 | **35.1** M3 Theme Parity, Hierarchy & 5-Dest Nav | Live System/Light/Dark theme, M3 scale, 5 primary nav items | [gui_theme_and_navigation.feature](../../../tests/features/setup_presets/gui_theme_and_navigation.feature) | 21 | 2 | **10.50** | Completed (`feat/cap33-35-impl`) |
+| 2 | **35.2** Form Ergonomics, Plain Copy & Safeguards | Keyboard submit, Undo/confirmations, plain-language copy | [gui_ergonomics_and_copy.feature](../../../tests/features/setup_presets/gui_ergonomics_and_copy.feature) | 21 | 2 | **10.50** | Completed (`feat/cap33-35-impl`) |
+| 3 | **35.3** Thread-Safe Updates & Thin View Services | UI-loop marshaling, busy locks, decoupled view services | [gui_async_and_service_boundaries.feature](../../../tests/features/monitoring_diagnostics/gui_async_and_service_boundaries.feature) | 24 | 3 | **8.00** | Completed (`feat/cap33-35-impl`) |
+
+#### Gherkin Traceability Matrix
+- **Feature 35.1:** [gui_theme_and_navigation.feature](../../../tests/features/setup_presets/gui_theme_and_navigation.feature) (`Material 3 Theme Parity, Visual Hierarchy, and 5-Destination Navigation`)
+  - `Scenario: Switch between System, Light, and Dark themes with live WCAG-compliant token parity`
+  - `Scenario: Navigate all five primary destinations with clear active indicators and accessible semantic labels`
+- **Feature 35.2:** [gui_ergonomics_and_copy.feature](../../../tests/features/setup_presets/gui_ergonomics_and_copy.feature) (`Form Ergonomics, Keyboard Submit, Plain-Language Copy, and Safeguards`)
+  - `Scenario: Submit forms with Enter, browse Preferences paths, click inline help, and consolidate compaction controls`
+  - `Scenario: Guard invalid merges, undo Clear Staged, confirm Reset Preferences, and show plain-language errors`
+- **Feature 35.3:** [gui_async_and_service_boundaries.feature](../../../tests/features/monitoring_diagnostics/gui_async_and_service_boundaries.feature) (`Thread-Safe Targeted Updates, Busy States, and Thin View Services`)
+  - `Scenario: Dispatch background refreshes, scans, compactions, and merges without worker-thread UI crashes or double-click races`
+  - `Scenario: Delegate compaction and merge orchestration from views to headless services with isolated notebook fallbacks`

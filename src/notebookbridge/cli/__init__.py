@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import importlib
 import ipaddress
 import json
@@ -10,12 +11,10 @@ import os
 import sys
 import threading
 import webbrowser
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Sequence  # noqa: TC003
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
+from typing import Any
 
 from notebookbridge.adapters.json_state import JsonStateRepository
 from notebookbridge.adapters.os_scheduler import OSSchedulerAdapter, ScheduleFrequency
@@ -46,22 +45,146 @@ from notebookbridge.services.notebook_compaction import (
     SingleNotebookCompactionEngine,
 )
 from notebookbridge.services.notebook_consolidation import MultiNotebookConsolidationEngine
+from notebookbridge.services.notebook_sync_coordinator import NotebookSyncCoordinator
 from notebookbridge.services.resource_recommender import ResourceRecommendationEngine
+from notebookbridge.services.source_library import SourceFilterCriteria, SourceLibraryService
 from notebookbridge.services.subprocess_guard import SubprocessGuardError
+from notebookbridge.services.sync_ledger import SyncLedgerService
 from notebookbridge.services.validation import PreflightValidator
 from notebookbridge.services.watchlist_monitor import WatchlistMonitorService
 from notebookbridge.services.web_discovery import WebResourceDiscoveryService
+from notebookbridge.utils.diagnostics import DiagnosticExporter
 
 __all__ = ["GitHubBugReporter", "create_bug_report", "main"]
 
-ALLOWED_DEFAULT_TARGETS: tuple[str, ...] = (
-    "anythingllm",
-    "cloud_backup",
-    "disk_only",
-    "local_rag",
-    "notebooklm",
-    "obsidian",
-)
+
+class AppendOrExtendAction(argparse.Action):
+    """Custom action supporting both multiple flags and space-separated values."""
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: str | Sequence[Any] | None,
+        option_string: str | None = None,
+    ) -> None:
+        _ = (parser, option_string)
+        items = list(getattr(namespace, self.dest, None) or [])
+        if isinstance(values, list | tuple):
+            items.extend(values)
+        elif values is not None:
+            items.append(values)
+        setattr(namespace, self.dest, items)
+
+
+def _add_health_subparser(
+    subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> None:
+    health_parser = subparsers.add_parser(
+        "health", help="Run unified system preflight health and disk checks"
+    )
+    health_parser.add_argument(
+        "--json", action="store_true", help="Output health report in JSON format"
+    )
+    health_parser.add_argument(
+        "--workspace-dir", default=None, help="Target workspace directory for health probe"
+    )
+    health_parser.add_argument(
+        "--state-dir", default=None, help="Target state directory for health probe"
+    )
+    health_parser.add_argument(
+        "--downloads-dir", default=None, help="Target downloads directory for health probe"
+    )
+    health_parser.add_argument(
+        "--user-data-dir", default=None, help="Target Playwright user data directory"
+    )
+    health_parser.add_argument(
+        "--network-timeout", type=float, default=1.0, help="Network timeout in seconds"
+    )
+
+
+def _add_library_subparser(
+    subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> None:
+    library_parser = subparsers.add_parser(
+        "library", help="Manage local source library, metadata filtering, and notebook sync"
+    )
+    lib_subparsers = library_parser.add_subparsers(
+        dest="library_command", help="Library subcommands"
+    )
+
+    # list
+    list_parser = lib_subparsers.add_parser("list", help="List and filter source library documents")
+    list_parser.add_argument("--query", "-q", default="", help="Search query string")
+    list_parser.add_argument(
+        "--location", default="", help="Filter by folder location or path prefix"
+    )
+    list_parser.add_argument("--type", default="", help="Filter by original content type")
+    list_parser.add_argument("--notebook", default="", help="Filter by linked notebook slug")
+    list_parser.add_argument("--workspace-dir", default=None, help="Workspace root directory")
+    list_parser.add_argument("--state-dir", default=None, help="State root directory")
+    list_parser.add_argument("--json", action="store_true", help="Output matching sources as JSON")
+
+    # prune
+    prune_parser = lib_subparsers.add_parser(
+        "prune", help="Selectively remove sources from a notebook, re-packing bundles losslessly"
+    )
+    prune_parser.add_argument("--notebook", required=True, help="Target notebook slug")
+    prune_parser.add_argument(
+        "--source-id",
+        nargs="+",
+        action=AppendOrExtendAction,
+        required=True,
+        help="Source ID(s) to remove from notebook",
+    )
+    prune_parser.add_argument(
+        "--delete-full-bundle",
+        action="store_true",
+        help="Delete full bundle if siblings cannot be repacked",
+    )
+    prune_parser.add_argument(
+        "--allow-quota-swap",
+        action="store_true",
+        help="Allow temporary quota swap during bundle repack",
+    )
+    prune_parser.add_argument("--workspace-dir", default=None, help="Workspace root directory")
+    prune_parser.add_argument("--state-dir", default=None, help="State root directory")
+    prune_parser.add_argument(
+        "--target-type", default="notebooklm", help="Target provider backend (default: notebooklm)"
+    )
+
+    # delete
+    delete_parser = lib_subparsers.add_parser(
+        "delete", help="Safely delete local source documents and vacuum unreferenced CAS blobs"
+    )
+    delete_parser.add_argument(
+        "--source-id",
+        nargs="+",
+        action=AppendOrExtendAction,
+        required=True,
+        help="Source ID(s) or file paths to delete",
+    )
+    delete_parser.add_argument(
+        "--remove-remote",
+        action="store_true",
+        help="Also remove sources from linked remote notebooks",
+    )
+    delete_parser.add_argument("--workspace-dir", default=None, help="Workspace root directory")
+    delete_parser.add_argument("--state-dir", default=None, help="State root directory")
+    delete_parser.add_argument(
+        "--target-type", default="notebooklm", help="Target provider backend (default: notebooklm)"
+    )
+
+    # reconcile
+    reconcile_parser = lib_subparsers.add_parser(
+        "reconcile", help="Reconcile interrupted pending deletions and vacuum orphaned CAS blobs"
+    )
+    reconcile_parser.add_argument("--notebook", default=None, help="Optional target notebook slug")
+    reconcile_parser.add_argument("--workspace-dir", default=None, help="Workspace root directory")
+    reconcile_parser.add_argument("--state-dir", default=None, help="State root directory")
+    reconcile_parser.add_argument(
+        "--target-type", default="notebooklm", help="Target provider backend (default: notebooklm)"
+    )
 
 
 def _add_watch_subparser(
@@ -200,12 +323,6 @@ def _add_setup_subparser(
         "--downloads-dir",
         default=None,
         help="Writable directory for downloaded artifacts",
-    )
-    setup_parser.add_argument(
-        "--default-target",
-        default=None,
-        choices=ALLOWED_DEFAULT_TARGETS,
-        help="Default export target (e.g., disk_only, obsidian, notebooklm, cloud_backup)",
     )
     setup_parser.add_argument(
         "--reset",
@@ -442,9 +559,11 @@ def build_parser() -> argparse.ArgumentParser:
     bug_parser = subparsers.add_parser(
         "bug-report", help="Generate 1-click PII-scrubbed bug report"
     )
-    bug_parser.add_argument("--message", default="Unexpected error", help="Error message")
+    bug_parser.add_argument("--error", default=None, help="Error message")
+    bug_parser.add_argument("--message", default=None, help="Legacy alias for --error message")
     bug_parser.add_argument("--traceback", default="", help="Error traceback text")
     bug_parser.add_argument("--out", help="Output Markdown report file path")
+    bug_parser.add_argument("--output-zip", help="Output diagnostic zip bundle path")
 
     # extract-notebook subcommand
     extract_parser = subparsers.add_parser(
@@ -557,6 +676,8 @@ def build_parser() -> argparse.ArgumentParser:
     _add_recommend_subparser(subparsers)
     _add_merge_subparser(subparsers)
     _add_backup_subparser(subparsers)
+    _add_health_subparser(subparsers)
+    _add_library_subparser(subparsers)
 
     return parser
 
@@ -714,6 +835,12 @@ def _get_config_store(config_path: str | Path | None = None) -> Any:  # noqa: AN
     """Lazily instantiate AppConfigStore without eager GUI package imports."""
     config_mod = importlib.import_module("notebookbridge.gui.config")
     return config_mod.AppConfigStore(config_path=config_path)
+
+
+def _build_target_provider_lazy(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401
+    """Lazily invoke build_target_provider without eager GUI package imports."""
+    targets_mod = importlib.import_module("notebookbridge.gui.targets")
+    return targets_mod.build_target_provider(*args, **kwargs)
 
 
 def _load_config_safe() -> tuple[Any, int]:
@@ -971,16 +1098,268 @@ def handle_sync_state(args: argparse.Namespace) -> int:
 
 def handle_bug_report(args: argparse.Namespace) -> int:
     """Handle bug-report subcommand execution."""
-    out_path = Path(args.out) if args.out else None
+    error_msg = getattr(args, "error", None) or getattr(args, "message", None) or "Unexpected error"
+    traceback_str = getattr(args, "traceback", None) or ""
+    out_path = Path(args.out) if getattr(args, "out", None) else None
+
+    if getattr(args, "output_zip", None):
+        zip_path = Path(args.output_zip)
+        exporter = DiagnosticExporter()
+        exporter.export_bundle(zip_path)
+        print(f"[OK] Exported diagnostic bundle to {zip_path}")
+
     markdown_body, github_url = create_bug_report(
-        error_message=args.message,
-        traceback_str=args.traceback,
+        error_message=error_msg,
+        traceback_str=traceback_str,
         output_path=out_path,
     )
     print("Generated Bug Report:")
     print(markdown_body)
     print(f"\nGitHub Issue URL: {github_url}")
     return 0
+
+
+def handle_health(args: argparse.Namespace) -> int:
+    """Handle health subcommand execution."""
+    store = _get_config_store(config_path=getattr(args, "config_path", None))
+    try:
+        config = store.load()
+        ws_dir = getattr(args, "workspace_dir", None) or config.workspace_dir
+        st_dir = getattr(args, "state_dir", None) or config.state_dir
+        dl_dir = getattr(args, "downloads_dir", None) or config.downloads_dir
+    except (StateError, OSError, json.JSONDecodeError, KeyError):
+        ws_dir = getattr(args, "workspace_dir", None)
+        st_dir = getattr(args, "state_dir", None)
+        dl_dir = getattr(args, "downloads_dir", None)
+
+    user_data_dir = getattr(args, "user_data_dir", None)
+    net_timeout = getattr(args, "network_timeout", 1.0)
+
+    validator = PreflightValidator()
+    run_health_fn = getattr(validator, "run_health_check", None)
+    if callable(run_health_fn):
+        report = run_health_fn(
+            workspace_dir=ws_dir,
+            state_dir=st_dir,
+            downloads_dir=dl_dir,
+            user_data_dir=user_data_dir,
+            network_timeout=net_timeout,
+        )
+        if getattr(args, "json", False):
+            data = {
+                "passed": report.passed,
+                "overall_status": report.overall_status,
+                "timestamp": getattr(report, "timestamp", ""),
+                "probes": [asdict(p) if dataclasses.is_dataclass(p) else p for p in report.probes],
+            }
+            print(json.dumps(data, indent=2))
+        else:
+            tag = "[OK]" if report.passed else "[FAIL]"
+            print(f"{tag} System health: {report.overall_status}")
+            for probe in report.probes:
+                print(
+                    f"  - {probe.probe_id}: [{probe.status}] {probe.message} "
+                    f"({probe.latency_ms:.1f}ms)"
+                )
+        return 0 if report.passed else 1
+
+    # Compatibility fallback if Task 2.2 has not completed run_health_check yet
+    result = validator.check_environment_health(path=ws_dir or ".")
+    if getattr(args, "json", False):
+        data = {
+            "passed": result.is_valid,
+            "overall_status": "PASS" if result.is_valid else "FAIL",
+            "metrics": result.metrics,
+            "errors": result.errors,
+        }
+        print(json.dumps(data, indent=2))
+    else:
+        tag = "[OK]" if result.is_valid else "[FAIL]"
+        print(f"{tag} System health: {'PASS' if result.is_valid else 'FAIL'}")
+    return 0 if result.is_valid else 1
+
+
+def _handle_library_list(
+    args: argparse.Namespace,
+    ws_dir: Path,
+    lib_service: SourceLibraryService,
+    ledger_service: SyncLedgerService,
+) -> int:
+    """Handle library list subcommand."""
+    ledger = ledger_service.load_ledger()
+    entries = lib_service.index_workspace(workspace_dir=ws_dir, ledger=ledger)
+    criteria = SourceFilterCriteria(
+        query=getattr(args, "query", "") or "",
+        location_prefix=getattr(args, "location", "") or "",
+        content_type=getattr(args, "type", "") or "",
+        linked_notebook=getattr(args, "notebook", "") or "",
+    )
+    filtered = lib_service.filter_and_sort(entries, criteria)
+    if getattr(args, "json", False):
+        out_list = [
+            {
+                "source_id": e.source_id,
+                "title": e.title,
+                "path": str(e.path),
+                "original_content_type": e.original_content_type,
+                "word_count": e.word_count,
+                "original_timestamp": e.original_timestamp,
+                "processed_timestamp": e.processed_timestamp,
+                "linked_notebooks": list(e.linked_notebooks),
+            }
+            for e in filtered
+        ]
+        print(json.dumps(out_list, indent=2))
+    else:
+        print(f"[OK] Found {len(filtered)} matching source(s):")
+        for e in filtered:
+            linked_str = ", ".join(e.linked_notebooks) if e.linked_notebooks else "none"
+            print(
+                f"  - {e.source_id}: {e.title} "
+                f"({e.original_content_type}, {e.word_count} words) [Notebooks: {linked_str}]"
+            )
+    return 0
+
+
+def _handle_library_prune(
+    args: argparse.Namespace,
+    ws_dir: Path,
+    coordinator: NotebookSyncCoordinator,
+) -> int:
+    """Handle library prune subcommand."""
+    target_type = getattr(args, "target_type", "notebooklm")
+    try:
+        provider = _build_target_provider_lazy(target_type)
+    except (ValidationError, OSError) as exc:
+        print(f"[ERROR] Target provider '{target_type}' unavailable: {exc}", file=sys.stderr)
+        return 1
+    try:
+        res = coordinator.remove_sources_from_notebook(
+            notebook_slug=args.notebook,
+            source_ids=args.source_id,
+            workspace_dir=ws_dir,
+            target_provider=provider,
+            target_type=target_type,
+            delete_full_bundle=getattr(args, "delete_full_bundle", False),
+            allow_quota_swap=getattr(args, "allow_quota_swap", False),
+        )
+    except (ValidationError, StateError, OSError) as exc:
+        print(f"[ERROR] Prune failed: {exc}", file=sys.stderr)
+        return 1
+    else:
+        print(
+            f"[OK] Pruned {len(args.source_id)} source(s) from notebook '{args.notebook}' "
+            f"(deleted remote: {len(res.deleted_remote_ids)})"
+        )
+        return 0
+
+
+def _handle_library_delete(
+    args: argparse.Namespace,
+    ws_dir: Path,
+    coordinator: NotebookSyncCoordinator,
+) -> int:
+    """Handle library delete subcommand."""
+    target_type = getattr(args, "target_type", "notebooklm")
+    paths: list[Path] = []
+    for sid in args.source_id:
+        p = Path(sid)
+        if p.is_file():
+            paths.append(p)
+        elif (ws_dir / sid).exists():
+            paths.append(ws_dir / sid)
+        elif (ws_dir / f"{sid}.md").exists():
+            paths.append(ws_dir / f"{sid}.md")
+        else:
+            paths.append(ws_dir / f"{sid}.md")
+    remove_remote = getattr(args, "remove_remote", False)
+    target_provider = None
+    if remove_remote:
+        try:
+            target_provider = _build_target_provider_lazy(target_type)
+        except (ValidationError, OSError) as exc:
+            print(
+                f"[ERROR] Remote target provider '{target_type}' unavailable: {exc}",
+                file=sys.stderr,
+            )
+            return 1
+    try:
+        del_res = coordinator.delete_local_sources(
+            paths=paths,
+            workspace_dir=ws_dir,
+            remove_remote=remove_remote,
+            target_provider=target_provider,
+        )
+    except (ValidationError, StateError, OSError) as exc:
+        print(f"[ERROR] Delete failed: {exc}", file=sys.stderr)
+        return 1
+    else:
+        print(
+            f"[OK] Deleted {len(del_res.deleted_paths)} local source file(s) and "
+            f"tombstoned {len(del_res.tombstoned_blobs)} CAS blob(s)."
+        )
+        return 0
+
+
+def _handle_library_reconcile(
+    args: argparse.Namespace,
+    ws_dir: Path,
+    coordinator: NotebookSyncCoordinator,
+) -> int:
+    """Handle library reconcile subcommand."""
+    target_type = getattr(args, "target_type", "notebooklm")
+    try:
+        reconcile_provider = _build_target_provider_lazy(target_type)
+    except (ValidationError, OSError):
+        reconcile_provider = None
+    try:
+        remaining = coordinator.reconcile_pending_deletes(
+            workspace_dir=ws_dir,
+            target_provider=reconcile_provider,
+        )
+    except (ValidationError, StateError, OSError) as exc:
+        print(f"[ERROR] Reconcile failed: {exc}", file=sys.stderr)
+        return 1
+    else:
+        print(f"[OK] Reconciled pending deletions. Remaining pending: {remaining}")
+        return 0
+
+
+def handle_library(args: argparse.Namespace) -> int:
+    """Handle library subcommands (list, prune, delete, reconcile)."""
+    subcmd = getattr(args, "library_command", None)
+    if not subcmd:
+        print("[ERROR] Subcommand required: list, prune, delete, reconcile", file=sys.stderr)
+        return 1
+
+    store = _get_config_store(config_path=getattr(args, "config_path", None))
+    try:
+        cfg = store.load()
+        default_ws = cfg.workspace_dir
+        default_st = cfg.state_dir
+    except (StateError, OSError, json.JSONDecodeError, KeyError):
+        default_ws = "."
+        default_st = "."
+
+    ws_dir = Path(getattr(args, "workspace_dir", None) or default_ws).resolve()
+    st_dir = Path(getattr(args, "state_dir", None) or default_st).resolve()
+
+    lib_service = SourceLibraryService()
+    ledger_service = SyncLedgerService(st_dir)
+
+    if subcmd == "list":
+        return _handle_library_list(args, ws_dir, lib_service, ledger_service)
+
+    coordinator = NotebookSyncCoordinator(lib_service, ledger_service)
+    if subcmd == "prune":
+        return _handle_library_prune(args, ws_dir, coordinator)
+    if subcmd == "delete":
+        return _handle_library_delete(args, ws_dir, coordinator)
+    if subcmd == "reconcile":
+        return _handle_library_reconcile(args, ws_dir, coordinator)
+
+    print(f"[ERROR] Unknown library subcommand '{subcmd}'", file=sys.stderr)
+    return 1
 
 
 def handle_extract_notebook(args: argparse.Namespace) -> int:
@@ -1240,11 +1619,6 @@ def _apply_setup_updates(config: Any, args: argparse.Namespace) -> tuple[bool, i
         config.profile_name = str(profile_name).strip()
         mutated = True
 
-    default_target = getattr(args, "default_target", None)
-    if default_target is not None:
-        config.default_export_target = str(default_target).strip()
-        mutated = True
-
     if bool(getattr(args, "zero_pii", False)):
         config.primary_email = ""
         for attr in ("workspace_dir", "state_dir", "downloads_dir"):
@@ -1257,7 +1631,6 @@ def _apply_setup_updates(config: Any, args: argparse.Namespace) -> tuple[bool, i
                 )
                 return False, 1
             setattr(config, attr, str(resolved))
-        config.setup_completed = True
         mutated = True
 
     return mutated, 0
@@ -1571,6 +1944,8 @@ def handle_backup(args: argparse.Namespace) -> int:
 
 COMMAND_HANDLERS: dict[str, Callable[[argparse.Namespace], int]] = {
     "test-health": handle_test_health,
+    "health": handle_health,
+    "library": handle_library,
     "consolidate": handle_consolidate,
     "sync-state": handle_sync_state,
     "bug-report": handle_bug_report,

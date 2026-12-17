@@ -25,6 +25,9 @@ from notebookbridge.services.notebook_consolidation import (
     MultiNotebookConsolidationResult,
     validate_merge_destination_name,
 )
+from notebookbridge.services.notebook_sync_coordinator import NotebookSyncCoordinator
+from notebookbridge.services.source_library import SourceLibraryService
+from notebookbridge.services.sync_ledger import SyncLedgerService
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -38,10 +41,15 @@ MINIMUM_SOURCE_NOTEBOOKS: Final[int] = 2
 class MergeNotebooksView:
     """UC-3 view component for multi-notebook consolidation, collision guarding, and export."""
 
-    def __init__(self, app: Any) -> None:  # noqa: ANN401
+    def __init__(
+        self,
+        app: Any,  # noqa: ANN401
+        sync_coordinator: NotebookSyncCoordinator | None = None,
+    ) -> None:
         self.app: Any = app
         self.consolidation_engine = MultiNotebookConsolidationEngine()
         self.target_provider: Any = None
+        self._sync_coordinator: NotebookSyncCoordinator | None = sync_coordinator
 
         # Selection state
         self.selected_source_ids: set[str] = set()
@@ -69,6 +77,21 @@ class MergeNotebooksView:
         self.obsidian_vault_dir: Path | str | None = None
         self.cloud_backup_dir: Path | str | None = None
 
+        # Action Buttons
+        self._execute_merge_button = ft.FilledButton(
+            "Execute Merge",
+            icon=ft.Icons.CALL_MERGE,
+            tooltip="Select at least 2 notebooks to merge",
+            disabled=True,
+            on_click=lambda _e: self.execute_merge(),
+        )
+        self._preview_merge_button = ft.OutlinedButton(
+            "Dry-Run Preview",
+            icon=ft.Icons.PREVIEW,
+            tooltip="Preview merge without mutating targets",
+            on_click=lambda _e: self.preview_merge(),
+        )
+
         # Flet controls (lazily initialized in build())
         self._root_control: ft.Control | None = None
         self._source_checklist_column = ft.Column(spacing=6)
@@ -85,6 +108,7 @@ class MergeNotebooksView:
             hint_text="e.g. Consolidated Research",
             expand=True,
             on_change=self._on_dest_name_changed,
+            on_submit=self._on_dest_name_submitted,
         )
         self._allow_overwrite_checkbox = ft.Checkbox(
             label="Allow overwrite if destination notebook already exists",
@@ -151,13 +175,44 @@ class MergeNotebooksView:
             value=self.export_obsidian_enabled,
             on_change=self._on_export_obsidian_changed,
         )
+        self._obsidian_path_field = ft.TextField(
+            label="Obsidian Vault Directory",
+            value="",
+            hint_text="e.g. ~/Documents/Obsidian/Vault",
+            expand=True,
+            visible=False,
+            on_submit=self._on_dest_name_submitted,
+        )
+        self._obsidian_browse_button = ft.OutlinedButton(
+            "Browse...",
+            icon=ft.Icons.FOLDER_OPEN,
+            tooltip="Browse for Obsidian Vault folder",
+            visible=False,
+            on_click=self._on_browse_obsidian_clicked,
+        )
         self._backup_export_checkbox = ft.Checkbox(
             label="Cloud Storage Backup",
             value=self.export_cloud_backup_enabled,
             on_change=self._on_export_backup_changed,
         )
+        self._cloud_backup_path_field = ft.TextField(
+            label="Cloud Backup Directory",
+            value="",
+            hint_text="e.g. ~/Google Drive/NotebookBridge Backup",
+            expand=True,
+            visible=False,
+            on_submit=self._on_dest_name_submitted,
+        )
+        self._cloud_backup_browse_button = ft.OutlinedButton(
+            "Browse...",
+            icon=ft.Icons.FOLDER_OPEN,
+            tooltip="Browse for Cloud Backup folder",
+            visible=False,
+            on_click=self._on_browse_cloud_clicked,
+        )
+        self._cloud_browse_button = self._cloud_backup_browse_button
         self._status_text = ft.Text(self.status_message, italic=True, size=13)
-        self._progress_bar = ft.ProgressBar(visible=False)
+        self._progress_bar = ft.ProgressBar(visible=False, value=0.0)
         self._result_stats_column = ft.Column(spacing=4)
         self._result_card = ft.Card(
             content=ft.Container(
@@ -187,6 +242,31 @@ class MergeNotebooksView:
         return fallback
 
     @property
+    def sync_coordinator(self) -> NotebookSyncCoordinator:
+        """Return shared NotebookSyncCoordinator or construct a fallback."""
+        if self._sync_coordinator is not None:
+            return self._sync_coordinator
+        coord = getattr(self.app, "sync_coordinator", None)
+        if isinstance(coord, NotebookSyncCoordinator):
+            return coord
+        lib_service = getattr(self.app, "source_library_service", None)
+        if lib_service is None:
+            lib_service = SourceLibraryService()
+        ledger_service = getattr(self.app, "sync_ledger_service", None)
+        if ledger_service is None:
+            ledger_dir = Path(getattr(self.app, "workspace_dir", self.state.state_dir)) / ".ledger"
+            ledger_service = SyncLedgerService(ledger_dir)
+        coord = NotebookSyncCoordinator(
+            library_service=lib_service,
+            ledger_service=ledger_service,
+            consolidation_engine=self.consolidation_engine.consolidation_service,
+            multi_consolidation_engine=self.consolidation_engine,
+        )
+        with contextlib.suppress(Exception):
+            self.app.sync_coordinator = coord
+        return coord
+
+    @property
     def coordinator(self) -> PipelineCoordinator:
         """Return shared PipelineCoordinator or construct a fallback."""
         coord = getattr(self.app, "coordinator", None)
@@ -195,6 +275,12 @@ class MergeNotebooksView:
         fallback = PipelineCoordinator()
         self.app.coordinator = fallback
         return fallback
+
+    def _apply_mounted_update(self, control: ft.Control) -> None:
+        """Update a single Flet 1.1.4 control only while attached to a live page."""
+        if getattr(control, "page", None) is not None:
+            with contextlib.suppress(Exception):
+                control.update()
 
     @property
     def config_store(self) -> AppConfigStore:
@@ -393,16 +479,40 @@ class MergeNotebooksView:
             allow_overwrite=self.allow_overwrite,
         )
 
-        if not is_valid:
-            self.suggested_destination_name = suggested
-            warning_msg = (
-                f"Destination collision: '{dest_name}' already exists or collides "
-                f"with source titles. Suggested: '{suggested}'. "
-                "Enable overwrite confirmation to proceed."
+        num_selected = len(self.selected_source_ids)
+        if num_selected < MINIMUM_SOURCE_NOTEBOOKS:
+            self._execute_merge_button.disabled = True
+            self._execute_merge_button.tooltip = "Select at least 2 notebooks to merge"
+            self._selection_warning.value = (
+                f"Select at least {MINIMUM_SOURCE_NOTEBOOKS} notebooks to merge."
             )
+            self._selection_warning.visible = True
+        elif not is_valid:
+            self._execute_merge_button.disabled = True
+            self.suggested_destination_name = suggested
+            if dest_name in selected_titles:
+                warning_msg = (
+                    "Destination notebook cannot match a selected source notebook: "
+                    f"'{dest_name}' collides with source titles. Suggested: '{suggested}'."
+                )
+                self._execute_merge_button.tooltip = (
+                    "Destination notebook cannot match a selected source notebook"
+                )
+            else:
+                warning_msg = (
+                    f"Destination collision: '{dest_name}' already exists or collides "
+                    f"with source titles. Suggested: '{suggested}'. "
+                    "Enable overwrite confirmation to proceed."
+                )
+                self._execute_merge_button.tooltip = (
+                    f"Destination collision: '{dest_name}' already exists"
+                )
             self.collision_warning = warning_msg
             self._update_collision_banner(warning_msg)
         else:
+            self._execute_merge_button.disabled = False
+            self._execute_merge_button.tooltip = "Execute merge"
+            self._selection_warning.visible = False
             self.collision_warning = None
             self.suggested_destination_name = None
             self._update_collision_banner(None)
@@ -430,7 +540,11 @@ class MergeNotebooksView:
         self.set_allow_overwrite(allow_overwrite)
         return self.run_merge(dry_run=dry_run)
 
-    def run_merge(self, *, dry_run: bool = False) -> MultiNotebookConsolidationResult | None:
+    def run_merge(  # noqa: PLR0915
+        self,
+        *,
+        dry_run: bool = False,
+    ) -> MultiNotebookConsolidationResult | None:
         """Run multi-notebook merge with background dispatch via PipelineCoordinator."""
         if not self.is_selection_valid:
             msg = f"Please select at least {MINIMUM_SOURCE_NOTEBOOKS} source notebooks to merge."
@@ -458,14 +572,16 @@ class MergeNotebooksView:
         existing_titles = self._get_existing_titles()
 
         self.merge_in_progress = True
+        self._progress_bar.value = None
         self._progress_bar.visible = True
+        self._execute_merge_button.disabled = True
+        self._preview_merge_button.disabled = True
         self._set_status(
             f"Merging {len(selected_titles)} notebooks into '{dest_name}' (dry_run={dry_run})..."
         )
 
         def _task() -> MultiNotebookConsolidationResult:
-            engine = self.consolidation_engine
-            res = engine.consolidate_multi_notebooks(
+            res = self.sync_coordinator.execute_merge(
                 source_notebooks=source_groups,
                 target_notebook_name=dest_name,
                 target_provider=provider if (self.export_target_enabled and not dry_run) else None,
@@ -482,11 +598,18 @@ class MergeNotebooksView:
         def _on_success(result: MultiNotebookConsolidationResult) -> None:
             self.merge_in_progress = False
             self._progress_bar.visible = False
+            self._progress_bar.value = 0.0
+            self._preview_merge_button.disabled = False
             self.last_result = result
             self.unextractable_warnings = list(result.unextractable_warnings)
             self.skipped_unextractable = list(result.skipped_unextractable)
             self._update_unextractable_banner()
             self._render_result_summary(result)
+
+            if not result.dry_run:
+                self.set_allow_overwrite(False)
+
+            self.check_destination_collision()
 
             msg = (
                 f"Multi-notebook merge -> '{result.target_notebook_name}' "
@@ -501,6 +624,9 @@ class MergeNotebooksView:
         def _on_failure(exc: BaseException) -> None:
             self.merge_in_progress = False
             self._progress_bar.visible = False
+            self._progress_bar.value = 0.0
+            self._preview_merge_button.disabled = False
+            self.check_destination_collision()
             report = FriendlyErrorTranslator.translate(exc)
             self.state.last_error = report
             self._set_status(f"{report.title}: {report.user_guidance}", is_error=True)
@@ -609,7 +735,21 @@ class MergeNotebooksView:
                         ft.Text("Simultaneous Export Targets", weight=ft.FontWeight.BOLD, size=14),
                         self._target_export_checkbox,
                         self._obsidian_export_checkbox,
+                        ft.Row(
+                            controls=[
+                                self._obsidian_path_field,
+                                self._obsidian_browse_button,
+                            ],
+                            spacing=8,
+                        ),
                         self._backup_export_checkbox,
+                        ft.Row(
+                            controls=[
+                                self._cloud_backup_path_field,
+                                self._cloud_backup_browse_button,
+                            ],
+                            spacing=8,
+                        ),
                     ],
                     spacing=6,
                 ),
@@ -619,16 +759,8 @@ class MergeNotebooksView:
 
         action_section = ft.Row(
             controls=[
-                ft.OutlinedButton(
-                    "Dry-Run Preview",
-                    icon=ft.Icons.PREVIEW,
-                    on_click=lambda _e: self.preview_merge(),
-                ),
-                ft.FilledButton(
-                    "Execute Merge",
-                    icon=ft.Icons.CALL_MERGE,
-                    on_click=lambda _e: self.execute_merge(),
-                ),
+                self._preview_merge_button,
+                self._execute_merge_button,
             ],
             spacing=10,
         )
@@ -745,11 +877,20 @@ class MergeNotebooksView:
                 "skipped_unextractable": session_unext,
             }
 
-        # 4. Fallback to state extracted documents
+        # 4. Fallback to state extracted documents ONLY if matching active notebook
+        active_slug = sanitize_notebook_slug(self.state.active_notebook)
+        if slug == active_slug and self.state.extracted_documents:
+            return {
+                "name": title,
+                "title": title,
+                "documents": list(self.state.extracted_documents),
+                "skipped_unextractable": [],
+            }
+
         return {
             "name": title,
             "title": title,
-            "documents": list(self.state.extracted_documents),
+            "documents": [],
             "skipped_unextractable": [],
         }
 
@@ -982,17 +1123,46 @@ class MergeNotebooksView:
             val = self._target_export_checkbox.value
         self.export_target_enabled = bool(val)
 
+    def _on_dest_name_submitted(self, _e: Any = None) -> None:  # noqa: ANN401
+        """Handle keyboard Enter on destination or path inputs."""
+        if not self._execute_merge_button.disabled:
+            self.execute_merge()
+        else:
+            self.preview_merge()
+
+    def _on_browse_obsidian_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
+        """Handle browse button click for Obsidian Vault."""
+        picker = getattr(self.app, "_file_picker", None)
+        if picker is not None and hasattr(picker, "get_directory_path"):
+            picker.get_directory_path(dialog_title="Select Obsidian Vault Directory")
+        else:
+            self._set_status("File picker not attached to current session.")
+
+    def _on_browse_cloud_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
+        """Handle browse button click for Cloud Backup directory."""
+        picker = getattr(self.app, "_file_picker", None)
+        if picker is not None and hasattr(picker, "get_directory_path"):
+            picker.get_directory_path(dialog_title="Select Cloud Backup Directory")
+        else:
+            self._set_status("File picker not attached to current session.")
+
     def _on_export_obsidian_changed(self, e: Any = None) -> None:  # noqa: ANN401
         val = getattr(getattr(e, "control", None), "value", None)
         if val is None:
             val = self._obsidian_export_checkbox.value
         self.export_obsidian_enabled = bool(val)
+        self._obsidian_path_field.visible = bool(val)
+        self._obsidian_browse_button.visible = bool(val)
+        self.update_page()
 
     def _on_export_backup_changed(self, e: Any = None) -> None:  # noqa: ANN401
         val = getattr(getattr(e, "control", None), "value", None)
         if val is None:
             val = self._backup_export_checkbox.value
         self.export_cloud_backup_enabled = bool(val)
+        self._cloud_backup_path_field.visible = bool(val)
+        self._cloud_backup_browse_button.visible = bool(val)
+        self.update_page()
 
 
 def build_merge_notebooks_view(app: Any) -> ft.Control:  # noqa: ANN401

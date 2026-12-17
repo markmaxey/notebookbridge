@@ -19,6 +19,7 @@ Boilerplate scrubbing, deduplication, bundling, pruning, compaction, clustering,
 | [test_live_notebooklm_sync_and_merge.py](test_live_notebooklm_sync_and_merge.py) | [live_notebooklm_sync_and_merge.feature](../../features/processing_targets/live_notebooklm_sync_and_merge.feature) |
 | [test_local_notebook_source_extractor.py](test_local_notebook_source_extractor.py) | [local_notebook_source_extractor.feature](../../features/processing_targets/local_notebook_source_extractor.feature) |
 | [test_multi_backend_contracts.py](test_multi_backend_contracts.py) | [multi_backend_contracts.feature](../../features/processing_targets/multi_backend_contracts.feature) |
+| [test_multi_notebook_sync_ledger.py](test_multi_notebook_sync_ledger.py) | [multi_notebook_sync_ledger.feature](../../features/processing_targets/multi_notebook_sync_ledger.feature) |
 | [test_mutation_triggered_compaction.py](test_mutation_triggered_compaction.py) | [mutation_triggered_compaction.feature](../../features/processing_targets/mutation_triggered_compaction.feature) |
 | [test_non_notebooklm_contract_mocks.py](test_non_notebooklm_contract_mocks.py) | [non_notebooklm_contract_mocks.feature](../../features/processing_targets/non_notebooklm_contract_mocks.feature) |
 | [test_notebook_compaction.py](test_notebook_compaction.py) | [notebook_compaction.feature](../../features/processing_targets/notebook_compaction.feature) |
@@ -32,6 +33,7 @@ Boilerplate scrubbing, deduplication, bundling, pruning, compaction, clustering,
 | [test_pruning_service.py](test_pruning_service.py) | [pruning_service.feature](../../features/processing_targets/pruning_service.feature) |
 | [test_resource_metadata_retention.py](test_resource_metadata_retention.py) | [resource_metadata_retention.feature](../../features/processing_targets/resource_metadata_retention.feature) |
 | [test_resource_recommender.py](test_resource_recommender.py) | [resource_recommender.feature](../../features/processing_targets/resource_recommender.feature) |
+| [test_selective_source_pruning.py](test_selective_source_pruning.py) | [selective_source_pruning.feature](../../features/processing_targets/selective_source_pruning.feature) |
 | [test_semantic_clustering.py](test_semantic_clustering.py) | [semantic_clustering.feature](../../features/processing_targets/semantic_clustering.feature) |
 | [test_streaming_compaction_pipeline.py](test_streaming_compaction_pipeline.py) | [streaming_compaction_pipeline.feature](../../features/processing_targets/streaming_compaction_pipeline.feature) |
 | [test_target_engine.py](test_target_engine.py) | [target_engine.feature](../../features/processing_targets/target_engine.feature) |

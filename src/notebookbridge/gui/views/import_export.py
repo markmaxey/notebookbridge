@@ -35,10 +35,16 @@ from notebookbridge.gui.bookmark_wizard import (
 )
 from notebookbridge.gui.config import AppConfigStore
 from notebookbridge.gui.pipeline import PipelineCoordinator, build_target_provider
-from notebookbridge.gui.state import FriendlyErrorTranslator, GuiWorkspaceState
+from notebookbridge.gui.state import (
+    ClearStagedSnapshot,
+    FriendlyErrorTranslator,
+    GuiWorkspaceState,
+)
+from notebookbridge.gui.targets import validate_destination_name
 from notebookbridge.services.notebook_compaction import LocalNotebookExporter
 from notebookbridge.services.policy import EthicalCrawlingPolicy
 from notebookbridge.services.resource_recommender import ResourceRecommendationEngine
+from notebookbridge.services.source_library import SourceLibraryService
 
 if TYPE_CHECKING:
     from notebookbridge.gui.config import AppConfig
@@ -100,6 +106,7 @@ class ImportExportView:
         self._process_feedback_text = ft.Text("", size=13, weight=ft.FontWeight.W_500)
         self._export_feedback_text = ft.Text("", size=13, weight=ft.FontWeight.W_500)
         self._schedule_feedback_text = ft.Text("", size=12, color=ft.Colors.GREY_700)
+        self._error_card_container = ft.Container(visible=False)
 
         # Initialize sub-sections
         self._init_source_controls()
@@ -113,11 +120,13 @@ class ImportExportView:
             hint_text="e.g. Research Sync",
             expand=True,
             on_change=self._on_notebook_name_changed,
+            on_submit=self._on_switch_notebook_clicked,
         )
         self._file_path_field = ft.TextField(
             label="Directory or File Path to Ingest",
             hint_text="e.g. /home/user/documents or C:\\docs",
             expand=True,
+            on_submit=self._on_scan_files_clicked,
         )
         self._file_scan_status = ft.Text(
             "Ready to scan local path.", size=12, color=ft.Colors.GREY_700
@@ -126,15 +135,21 @@ class ImportExportView:
             label="Seed Web URL",
             hint_text="https://example.com/docs",
             expand=True,
+            on_submit=self._on_crawl_web_clicked,
         )
-        self._crawl_depth_field = ft.TextField(label="Max Depth", value="2", width=110)
-        self._crawl_max_pages_field = ft.TextField(label="Max Pages", value="10", width=110)
+        self._crawl_depth_field = ft.TextField(
+            label="Max Depth", value="2", width=110, on_submit=self._on_crawl_web_clicked
+        )
+        self._crawl_max_pages_field = ft.TextField(
+            label="Max Pages", value="10", width=110, on_submit=self._on_crawl_web_clicked
+        )
         self._robots_chk = ft.Checkbox(label="Respect robots.txt", value=True)
         self._crawl_status = ft.Text("Ready to crawl web URL.", size=12, color=ft.Colors.GREY_700)
         self._bookmark_path_field = ft.TextField(
             label="Browser Bookmark Export File",
             hint_text="bookmarks.html or bookmarks.json",
             expand=True,
+            on_submit=self._on_load_bookmarks_clicked,
         )
         self._bookmark_status = ft.Text(
             "Ready to load bookmarks.", size=12, color=ft.Colors.GREY_700
@@ -144,39 +159,75 @@ class ImportExportView:
             label="Cloud Drive URL (Google Drive, Dropbox, OneDrive)",
             hint_text="https://drive.google.com/drive/folders/...",
             expand=True,
+            on_submit=self._on_queue_cloud_clicked,
         )
         self._media_url_field = ft.TextField(
             label="Media URL (YouTube, Vimeo, Podcast RSS)",
             hint_text="https://youtube.com/watch?v=... or https://podcast.rss",
             expand=True,
+            on_submit=self._on_extract_media_clicked,
         )
-        self._media_max_items_field = ft.TextField(label="Max Items", value="5", width=110)
+        self._media_max_items_field = ft.TextField(
+            label="Max Items", value="5", width=110, on_submit=self._on_extract_media_clicked
+        )
         self._media_stt_chk = ft.Checkbox(label="Enable STT Fallback", value=True)
-        self._imap_host_field = ft.TextField(label="IMAP Host", value="imap.gmail.com", expand=True)
-        self._imap_port_field = ft.TextField(label="Port", value="993", width=100)
+        self._imap_host_field = ft.TextField(
+            label="IMAP Host",
+            value="imap.gmail.com",
+            expand=True,
+            on_submit=self._on_scan_imap_clicked,
+        )
+        self._imap_port_field = ft.TextField(
+            label="Port", value="993", width=100, on_submit=self._on_scan_imap_clicked
+        )
         self._imap_user_field = ft.TextField(
             label="IMAP Email / Username",
             value=self.config_store.load().primary_email,
             expand=True,
+            on_submit=self._on_scan_imap_clicked,
         )
         self._imap_pass_field = ft.TextField(
-            label="App Password", password=True, can_reveal_password=True, expand=True
+            label="App Password",
+            password=True,
+            can_reveal_password=True,
+            expand=True,
+            on_submit=self._on_scan_imap_clicked,
         )
-        self._imap_folder_field = ft.TextField(label="Folder", value="INBOX", width=130)
+        self._imap_folder_field = ft.TextField(
+            label="Folder", value="INBOX", width=130, on_submit=self._on_scan_imap_clicked
+        )
         self._imap_subject_field = ft.TextField(
-            label="Subject Filter Query", hint_text="e.g. Research Brief", expand=True
+            label="Subject Filter Query",
+            hint_text="e.g. Research Brief",
+            expand=True,
+            on_submit=self._on_scan_imap_clicked,
         )
         self._topic_field = ft.TextField(
             label="Topic / Keyword Query",
             hint_text="e.g. Machine learning optimization",
             expand=True,
+            on_submit=self._on_discover_resources_clicked,
         )
-        self._topic_max_field = ft.TextField(label="Max Results", value="5", width=110)
-        self._topic_rel_field = ft.TextField(label="Min Relevance (0-1)", value="0.6", width=130)
+        self._topic_max_field = ft.TextField(
+            label="Max Results", value="5", width=110, on_submit=self._on_discover_resources_clicked
+        )
+        self._topic_rel_field = ft.TextField(
+            label="Min Relevance (0-1)",
+            value="0.6",
+            width=130,
+            on_submit=self._on_discover_resources_clicked,
+        )
         self._existing_notebooks_dd = ft.Dropdown(
             label="Available Notebooks",
             options=[],
             expand=True,
+        )
+        self._candidate_filter_field = ft.TextField(
+            label="Filter staged sources",
+            hint_text="Search staged by title or path...",
+            expand=True,
+            on_change=self._on_candidate_filter_changed,
+            on_submit=self._on_candidate_filter_submitted,
         )
         self._candidate_container = ft.Container()
         self._source_chips_row = ft.Row(scroll=ft.ScrollMode.AUTO, spacing=8)
@@ -193,11 +244,17 @@ class ImportExportView:
             value=self.enable_boilerplate,
             on_change=self._on_boilerplate_changed,
         )
+        self._source_lib_always_chk = ft.Checkbox(
+            label="Source Library (Always Saved Uncompacted)",
+            value=True,
+            disabled=True,
+        )
         self._max_words_field = ft.TextField(
             label="Max Words per Bundle",
             value=str(self.max_words),
             width=180,
             on_change=self._on_max_words_changed,
+            on_submit=self._on_preview_diff_clicked,
         )
         self._sync_mode_dropdown = ft.Dropdown(
             label="Consolidation Mode",
@@ -211,6 +268,24 @@ class ImportExportView:
         )
 
     def _init_export_controls(self) -> None:
+        self.selected_export_notebooks: set[str] = {self.active_notebook_name}
+        self.available_export_notebooks: list[str] = [self.active_notebook_name]
+        self._inline_create_name_field = ft.TextField(
+            label="New destination name",
+            hint_text="Enter notebook or vault name",
+            expand=True,
+            on_submit=self._on_inline_create_submitted,
+        )
+        self._inline_create_error_text = ft.Text("", color=ft.Colors.ERROR, size=12, visible=False)
+        self._inline_create_btn = ft.FilledButton(
+            "Add Destination",
+            icon=ft.Icons.ADD,
+            tooltip="Create and select this destination",
+            on_click=self._on_inline_create_clicked,
+        )
+        self._export_notebooks_checklist = ft.Column(spacing=4)
+        self._render_export_notebooks_checklist()
+
         self._dest_disk_chk = ft.Checkbox(
             label="Keep on Disk Only",
             value=self.dest_disk_only,
@@ -243,6 +318,7 @@ class ImportExportView:
             value=loaded_cfg.obsidian_vault_dir,
             hint_text="e.g. /home/user/Obsidian/Vault",
             expand=True,
+            on_submit=self._on_save_obsidian_preferences_clicked,
         )
         ep_default = (
             loaded_cfg.target_endpoint
@@ -253,6 +329,7 @@ class ImportExportView:
             label="AnythingLLM Endpoint URL",
             value=ep_default,
             expand=True,
+            on_submit=self._on_save_anythingllm_preferences_clicked,
         )
         self._anythingllm_key_field = ft.TextField(
             label="AnythingLLM API Key",
@@ -260,12 +337,14 @@ class ImportExportView:
             password=True,
             can_reveal_password=True,
             expand=True,
+            on_submit=self._on_save_anythingllm_preferences_clicked,
         )
         self._cloud_backup_field = ft.TextField(
             label="Cloud Backup Directory",
             value=loaded_cfg.cloud_backup_dir,
             hint_text="e.g. /home/user/CloudBackup",
             expand=True,
+            on_submit=self._on_save_cloud_preferences_clicked,
         )
         self._obsidian_jit_container = ft.Container(visible=self.dest_obsidian)
         self._anythingllm_jit_container = ft.Container(visible=self.dest_anythingllm)
@@ -317,6 +396,12 @@ class ImportExportView:
 
     # --- Status & UI Update Helpers ---
 
+    def _apply_mounted_update(self, control: ft.Control) -> None:
+        """Safely update a Flet control only if attached to an active page."""
+        with contextlib.suppress(RuntimeError, AttributeError):
+            if getattr(control, "page", None) is not None:
+                control.update()
+
     def update_page(self) -> None:
         """Refresh mounted Flet page if attached."""
         sync_fn = getattr(self.app, "_sync_error_banner", None)
@@ -325,7 +410,8 @@ class ImportExportView:
             return
         page = getattr(self.app, "_page", None)
         if page is not None:
-            page.update()
+            with contextlib.suppress(Exception):
+                page.update()
 
     def _set_status(
         self, message: str, *, is_error: bool = False, progress: int | None = None
@@ -338,7 +424,7 @@ class ImportExportView:
         set_bar_fn = getattr(self.app, "set_status_bar", None)
         if callable(set_bar_fn):
             with contextlib.suppress(Exception):
-                set_bar_fn(message, progress=progress)
+                set_bar_fn(message, progress=progress or 0.0)
         elif hasattr(self.app, "_stage_status_label"):
             self.app._stage_status_label = message  # noqa: SLF001
             if progress is not None and hasattr(self.app, "_job_progress"):
@@ -358,7 +444,164 @@ class ImportExportView:
             feedback.value = warning_str
             feedback.color = ft.Colors.RED_700
         self._set_status(f"[WARN] {report.title}", is_error=True)
+
+        self._error_card_container.content = ft.Card(
+            content=ft.Container(
+                content=ft.Column(
+                    controls=[
+                        ft.Row(
+                            controls=[
+                                ft.Icon(ft.Icons.ERROR_OUTLINE, color=ft.Colors.ERROR, size=20),
+                                ft.Text(
+                                    report.title,
+                                    weight=ft.FontWeight.BOLD,
+                                    size=14,
+                                    color=ft.Colors.ERROR,
+                                ),
+                            ],
+                            spacing=8,
+                        ),
+                        ft.Text(report.user_guidance, size=13),
+                        ft.ExpansionTile(
+                            title=ft.Text("Technical Details", size=12),
+                            controls=[
+                                ft.Container(
+                                    content=ft.Text(str(exc), size=11, font_family="monospace"),
+                                    padding=8,
+                                    bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
+                                    border_radius=4,
+                                )
+                            ],
+                        ),
+                    ],
+                    spacing=8,
+                ),
+                padding=12,
+            )
+        )
+        self._error_card_container.visible = True
         self.update_page()
+
+    def _render_export_notebooks_checklist(self) -> None:
+        checks: list[ft.Control] = []
+        for nb in self.available_export_notebooks:
+            is_chk = nb in self.selected_export_notebooks
+
+            def _make_toggle(target_nb: str) -> Any:  # noqa: ANN401
+                def _handler(_e: Any = None) -> None:  # noqa: ANN401
+                    if target_nb in self.selected_export_notebooks:
+                        if len(self.selected_export_notebooks) > 1:
+                            self.selected_export_notebooks.remove(target_nb)
+                    else:
+                        self.selected_export_notebooks.add(target_nb)
+
+                return _handler
+
+            checks.append(
+                ft.Checkbox(
+                    label=nb,
+                    value=is_chk,
+                    on_change=_make_toggle(nb),
+                    tooltip=f"Select {nb} for export",
+                )
+            )
+        self._export_notebooks_checklist.controls = checks
+
+    def _inline_create_destination(self, name: str | None = None) -> bool:
+        """Validate and create missing destination inline without upfront setup friction."""
+        target_name = (
+            name if name is not None else self._inline_create_name_field.value or ""
+        ).strip()
+        try:
+            clean_name = validate_destination_name(target_name)
+        except ValidationError as exc:
+            self._inline_create_error_text.value = str(exc)
+            self._inline_create_error_text.visible = True
+            self._inline_create_name_field.error = str(exc)
+            self._apply_mounted_update(self._inline_create_error_text)
+            self._apply_mounted_update(self._inline_create_name_field)
+            return False
+
+        if clean_name not in self.available_export_notebooks:
+            self.available_export_notebooks.append(clean_name)
+        self.selected_export_notebooks.add(clean_name)
+
+        self._inline_create_error_text.value = ""
+        self._inline_create_error_text.visible = False
+        self._inline_create_name_field.error = None
+        self._inline_create_name_field.value = ""
+
+        self._render_export_notebooks_checklist()
+        self._apply_mounted_update(self._inline_create_error_text)
+        self._apply_mounted_update(self._inline_create_name_field)
+        self._apply_mounted_update(self._export_notebooks_checklist)
+        return True
+
+    def _on_inline_create_submitted(self, _e: Any = None) -> None:  # noqa: ANN401
+        self._inline_create_destination()
+
+    def _on_inline_create_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
+        self._inline_create_destination()
+
+    def _on_candidate_filter_changed(self, _e: Any = None) -> None:  # noqa: ANN401
+        self._update_candidate_list()
+        self.update_page()
+
+    def _on_candidate_filter_submitted(self, _e: Any = None) -> None:  # noqa: ANN401
+        self._update_candidate_list()
+        self.update_page()
+
+    def _upsert_extracted_document(self, doc: SourceDocument) -> None:
+        """Upsert document into extracted_documents and invalidate clear staged snapshot."""
+        setattr(self.state, "clear_staged_snapshot", None)  # noqa: B010
+        setattr(self.app, "_clear_staged_snapshot", None)  # noqa: B010
+        existing = next((d for d in self.state.extracted_documents if d.id == doc.id), None)
+        if existing is not None:
+            self.state.extracted_documents.remove(existing)
+        self.state.extracted_documents.append(doc)
+        cand = {
+            "id": doc.id,
+            "title": doc.title,
+            "file_type": "markdown",
+            "path_or_url": doc.metadata.resource_location or doc.url or "",
+            "content": doc.content,
+            "content_preview": doc.content[:200],
+            "selected": True,
+        }
+        self.state.merge_candidates([cand])
+        self._update_candidate_list()
+        self.update_page()
+
+    def _show_clear_undo_snack_bar(self) -> None:
+        """Display 5-second SnackBar with Undo action when staged sources are cleared."""
+        page = getattr(self.app, "_page", None)
+        snack = ft.SnackBar(
+            content=ft.Text("Staged sources cleared"),
+            action="Undo",
+            duration=5000,
+            on_action=lambda _e: self.undo_clear_staged(),
+        )
+        if page is not None:
+            page.snack_bar = snack
+            snack.open = True
+            with contextlib.suppress(Exception):
+                page.update()
+
+    def undo_clear_staged(self) -> None:
+        """Restore staged sources from snapshot across view switches."""
+        snapshot = getattr(self.state, "clear_staged_snapshot", None) or getattr(
+            self.app, "_clear_staged_snapshot", None
+        )
+        if isinstance(snapshot, ClearStagedSnapshot):
+            self.state.candidate_sources = list(snapshot.candidate_sources)
+            self.state.extracted_documents = list(snapshot.extracted_documents)
+            self.state.consolidated_bundles = list(snapshot.consolidated_bundles)
+            setattr(self.state, "clear_staged_snapshot", None)  # noqa: B010
+            setattr(self.app, "_clear_staged_snapshot", None)  # noqa: B010
+            self._update_candidate_list()
+            self._refresh_diff_view()
+            self._set_status(f"[OK] Restored staged sources for '{self.state.active_notebook}'.")
+            self.update_page()
 
     # --- File/Directory Picker Services ---
 
@@ -587,10 +830,17 @@ class ImportExportView:
                 max_words_val = int(self._max_words_field.value.strip())
 
         try:
+            src_lib_svc = (
+                getattr(self.app, "source_library_service", None) or SourceLibraryService()
+            )
+            for doc in docs:
+                with contextlib.suppress(Exception):
+                    src_lib_svc.write_source(doc, ws_dir)
+
             written = exporter.extract_notebook_sources(
                 notebook_name_or_id=self.state.active_notebook,
                 output_dir=ws_dir,
-                compact=self.state.auto_compaction,
+                compact=False,
                 max_words=max_words_val,
                 sources=docs,
                 isolate_notebook_dir=True,
@@ -646,12 +896,21 @@ class ImportExportView:
                 gateway=getattr(self.app, "_target_gateway", None),
             )
             if provider:
-                self.coordinator.execute_target_pipeline(
-                    self.state,
-                    notebook_name=self.state.active_notebook,
-                    target_provider=provider,
-                    added_or_updated=docs,
-                )
+                if self.selected_export_notebooks:
+                    target_notebooks = [nb for nb in sorted(self.selected_export_notebooks) if nb]
+                elif self.state.active_notebook:
+                    target_notebooks = [self.state.active_notebook]
+                else:
+                    target_notebooks = ["default"]
+                if not target_notebooks:
+                    target_notebooks = [self.state.active_notebook or "default"]
+                for nb in target_notebooks:
+                    self.coordinator.execute_target_pipeline(
+                        self.state,
+                        notebook_name=nb,
+                        target_provider=provider,
+                        added_or_updated=docs,
+                    )
         except Exception as exc:  # noqa: BLE001
             logger.warning("Target export warning: %s", exc)
             return f"{target_name} (Deferred) [WARN]"
@@ -749,9 +1008,9 @@ class ImportExportView:
             controls=[
                 ft.Row(
                     controls=[
-                        ft.Icon(ft.Icons.SYNC_ALT, size=24, color=ft.Colors.PRIMARY),
+                        ft.Icon(ft.Icons.UPLOAD_FILE, size=24, color=ft.Colors.PRIMARY),
                         ft.Text(
-                            "UC-1: Import, Process & Export",
+                            "Update Notebook",
                             size=20,
                             weight=ft.FontWeight.BOLD,
                         ),
@@ -759,8 +1018,8 @@ class ImportExportView:
                     spacing=8,
                 ),
                 ft.Text(
-                    "Universal multi-source ingestion, automated cleaning, per-notebook "
-                    "disk isolation, and multi-destination distribution.",
+                    "Universal multi-source ingestion, uncompacted Source Library persistence, "
+                    "per-notebook disk isolation, and multi-destination distribution.",
                     color=ft.Colors.ON_SURFACE_VARIANT,
                     size=13,
                 ),
@@ -777,6 +1036,7 @@ class ImportExportView:
                 controls=[
                     header_section,
                     ft.Divider(height=1),
+                    self._error_card_container,
                     card_step1,
                     card_step2,
                     card_step3,
@@ -861,6 +1121,7 @@ class ImportExportView:
                             controls=[
                                 self._dedup_chk,
                                 self._boilerplate_chk,
+                                self._source_lib_always_chk,
                                 self._max_words_field,
                                 self._sync_mode_dropdown,
                             ],
@@ -1315,6 +1576,7 @@ class ImportExportView:
             alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
         )
 
+        query = (self._candidate_filter_field.value or "").strip().lower()
         items: list[ft.Control] = []
         for idx, cand in enumerate(candidates):
             cid = str(cand.get("id") or idx)
@@ -1323,6 +1585,9 @@ class ImportExportView:
             url = str(cand.get("path_or_url") or "")
             is_sel = bool(cand.get("selected", True))
 
+            if query and query not in title.lower() and query not in url.lower():
+                continue
+
             def _make_candidate_toggle(index: int) -> Any:  # noqa: ANN401
                 return lambda e: self._on_toggle_candidate(index, e)
 
@@ -1330,15 +1595,18 @@ class ImportExportView:
                 label=f"[{ftype}] {title}" + (f" ({url})" if url and url != title else ""),
                 value=is_sel,
                 on_change=_make_candidate_toggle(idx),
+                tooltip=title,
             )
             items.append(chk)
 
         self._candidate_container.content = ft.Column(
             controls=[
                 header_row,
+                self._candidate_filter_field,
                 ft.Container(
-                    content=ft.Column(controls=items, spacing=2),
+                    content=ft.Column(controls=items, spacing=2, scroll=ft.ScrollMode.AUTO),
                     padding=6,
+                    height=200,
                     border=ft.Border.all(1, ft.Colors.OUTLINE_VARIANT),
                     border_radius=4,
                 ),
@@ -1454,12 +1722,31 @@ class ImportExportView:
             else "[OK] NotebookLM target provider ready."
         )
         self._notebooklm_note_container.content = ft.Container(
-            content=ft.Text(
-                auth_note,
-                size=12,
-                color=ft.Colors.AMBER_900 if self.state.auth_required else ft.Colors.GREEN_700,
+            content=ft.Column(
+                controls=[
+                    ft.Text(
+                        auth_note,
+                        size=12,
+                        color=(
+                            ft.Colors.AMBER_900 if self.state.auth_required else ft.Colors.GREEN_700
+                        ),
+                    ),
+                    ft.Text("Select Target Notebook(s):", size=13, weight=ft.FontWeight.W_500),
+                    self._export_notebooks_checklist,
+                    ft.Row(
+                        controls=[
+                            self._inline_create_name_field,
+                            self._inline_create_btn,
+                        ],
+                        spacing=8,
+                    ),
+                    self._inline_create_error_text,
+                ],
+                spacing=8,
             ),
-            padding=6,
+            padding=8,
+            border=ft.Border.all(1, ft.Colors.OUTLINE_VARIANT),
+            border_radius=4,
         )
 
     def _refresh_diff_view(self) -> None:
@@ -1983,11 +2270,21 @@ class ImportExportView:
         self.update_page()
 
     def _on_clear_candidates_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
+        snapshot = ClearStagedSnapshot(
+            candidate_sources=list(self.state.candidate_sources),
+            extracted_documents=list(self.state.extracted_documents),
+            consolidated_bundles=list(self.state.consolidated_bundles),
+        )
+        setattr(self.state, "clear_staged_snapshot", snapshot)  # noqa: B010
+        setattr(self.app, "_clear_staged_snapshot", snapshot)  # noqa: B010
+
         self.state.candidate_sources.clear()
         self.state.extracted_documents.clear()
+        self.state.consolidated_bundles.clear()
         self._update_candidate_list()
         self._refresh_diff_view()
         self._set_status(f"[OK] Cleared candidate sources for '{self.state.active_notebook}'.")
+        self._show_clear_undo_snack_bar()
         self.update_page()
 
     def _on_toggle_candidate(self, index: int, e: Any = None) -> None:  # noqa: ANN401

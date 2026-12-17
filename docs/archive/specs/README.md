@@ -8,3 +8,6 @@ This directory stores completed, implemented feature specifications transferred 
 - [2026-12-14-cap30-31-pre-mortem-audit.md](2026-12-14-cap30-31-pre-mortem-audit.md) — Stage B Pre-Mortem Fragility Audit (`FR-01`–`FR-10`, `TD-001`–`TD-022`).
 - [2026-12-15-cap32-use-case-gui-cli-design-spec.md](2026-12-15-cap32-use-case-gui-cli-design-spec.md) — Capability 32 (`v3.8.0`) EGM Technical Design Specification.
 - [2026-12-15-cap32-pre-mortem-audit.md](2026-12-15-cap32-pre-mortem-audit.md) — Stage B Pre-Mortem Fragility Audit for Capability 32 (`TD-023`–`TD-026`).
+- [2026-12-16-cap33-35-source-library-ux-and-m3-design.md](2026-12-16-cap33-35-source-library-ux-and-m3-design.md) — Capabilities 33–35 Unified EGM Technical Design Specification.
+- [2026-12-16-cap33-34-pre-mortem-audit.md](2026-12-16-cap33-34-pre-mortem-audit.md) — Stage B Pre-Mortem Fragility Audit for Capabilities 33 & 34 (`TD-027`–`TD-030`).
+- [2026-12-16-cap35-pre-mortem-delta.md](2026-12-16-cap35-pre-mortem-delta.md) — Stage B Pre-Mortem Delta for Capability 35.

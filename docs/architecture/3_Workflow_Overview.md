@@ -189,9 +189,9 @@ Under Capability 33, raw sources are kept uncompacted in the Source Library with
 sequenceDiagram
     autonumber
     actor User as Desktop / CLI User
-    participant View as SourceLibraryView [Planned]
-    participant Lib as SourceLibraryService [Planned]
-    participant Ledger as SyncLedgerService [Planned]
+    participant View as SourceLibraryView
+    participant Lib as SourceLibraryService
+    participant Ledger as SyncLedgerService
     participant FS as Local Filesystem & CAS Blobs
 
     User->>View: Open Source Library & enter filter criteria
@@ -216,10 +216,10 @@ When exporting uncompacted sources, `NotebookSyncCoordinator` compacts bundles p
 sequenceDiagram
     autonumber
     actor User as Desktop / CLI Operator
-    participant Coord as NotebookSyncCoordinator [Planned]
-    participant Lib as SourceLibraryService [Planned]
+    participant Coord as NotebookSyncCoordinator
+    participant Lib as SourceLibraryService
     participant Engine as SingleNotebookCompactionEngine
-    participant Ledger as SyncLedgerService [Planned]
+    participant Ledger as SyncLedgerService
     participant Target as NotebookLM / Multi-Target Gateways
 
     User->>Coord: execute_export(sources, target_notebooks, non_nlm_targets)
@@ -252,9 +252,9 @@ When removing sources from a remote notebook, `NotebookSyncCoordinator` resolves
 sequenceDiagram
     autonumber
     actor User as Desktop / CLI Operator
-    participant Coord as NotebookSyncCoordinator [Planned]
-    participant Ledger as SyncLedgerService [Planned]
-    participant Lib as SourceLibraryService [Planned]
+    participant Coord as NotebookSyncCoordinator
+    participant Ledger as SyncLedgerService
+    participant Lib as SourceLibraryService
     participant Target as NotebookLMTargetProvider
 
     alt Selective Remote Removal

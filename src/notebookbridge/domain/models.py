@@ -6,7 +6,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
-from typing import Self
+from typing import Any, Self
 
 from notebookbridge.domain.exceptions import ValidationError
 
@@ -586,3 +586,37 @@ class NotebookPathLayout:
             state_file=state_file,
             vault_dir=v_dir,
         )
+
+
+@dataclass(frozen=True)
+class SourceLibraryEntry:
+    """Domain record representing an indexed uncompacted Markdown source document."""
+
+    source_id: str
+    title: str
+    path: Path
+    content_hash: str
+    logical_hash: str
+    original_timestamp: str
+    processed_timestamp: str
+    original_source_location: str
+    original_content_type: str
+    author: str
+    tags: tuple[str, ...]
+    linked_notebooks: tuple[str, ...]
+    word_count: int
+
+    def __post_init__(self) -> None:
+        if isinstance(self.tags, list):
+            object.__setattr__(self, "tags", tuple(self.tags))
+        if isinstance(self.linked_notebooks, list):
+            object.__setattr__(self, "linked_notebooks", tuple(self.linked_notebooks))
+
+
+@dataclass(frozen=True)
+class BlobMetadataRecord:
+    """Sidecar metadata record associated with a content-addressed body blob."""
+
+    sha256: str
+    title: str
+    metadata: dict[str, Any]

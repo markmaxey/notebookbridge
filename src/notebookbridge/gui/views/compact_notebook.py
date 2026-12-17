@@ -25,6 +25,9 @@ from notebookbridge.services.notebook_compaction import (
     CompactionTargetMode,
     SingleNotebookCompactionEngine,
 )
+from notebookbridge.services.notebook_sync_coordinator import NotebookSyncCoordinator
+from notebookbridge.services.source_library import SourceLibraryService
+from notebookbridge.services.sync_ledger import SyncLedgerService
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -47,6 +50,7 @@ class CompactNotebookView:
         compaction_engine: SingleNotebookCompactionEngine | None = None,
         pruning_engine: SourcePruningEngine | None = None,
         target_provider: TargetProvider | None = None,
+        sync_coordinator: NotebookSyncCoordinator | None = None,
     ) -> None:
         self.app: Any = app
         self.compaction_engine: SingleNotebookCompactionEngine = (
@@ -54,6 +58,7 @@ class CompactNotebookView:
         )
         self.pruning_engine: SourcePruningEngine | None = pruning_engine
         self.target_provider: TargetProvider | None = target_provider
+        self._sync_coordinator: NotebookSyncCoordinator | None = sync_coordinator
 
         # State tracking
         self.target_mode: CompactionTargetMode = CompactionTargetMode.CREATE_NEW_NOTEBOOK
@@ -65,6 +70,8 @@ class CompactNotebookView:
         self.pruning_query: str = ""
         self._status_message: str = "Ready to preview or compact notebook."
         self.archive_dir_override: Path | None = None
+        self.is_compacting: bool = False
+        self.is_refreshing: bool = False
 
         # --- Flet Controls ---
         # 1. Source Notebook Selection
@@ -75,6 +82,7 @@ class CompactNotebookView:
             hint_text="Enter or select existing notebook name",
             expand=True,
             on_change=self._on_notebook_field_changed,
+            on_submit=self._on_field_submitted,
         )
         self.notebook_dropdown = ft.Dropdown(
             label="Select Notebook",
@@ -85,6 +93,7 @@ class CompactNotebookView:
         self.refresh_button = ft.FilledButton(
             "Refresh Live Notebooks",
             icon=ft.Icons.REFRESH,
+            tooltip="Refresh live notebooks inventory",
             on_click=self._on_refresh_clicked,
         )
 
@@ -115,6 +124,7 @@ class CompactNotebookView:
             value="",
             hint_text="Leave blank to default to '<name> (Compacted YYYY-MM-DD)'",
             expand=True,
+            on_submit=self._on_field_submitted,
         )
         self.unextractable_warning_column = ft.Column(spacing=4)
         self.unextractable_warning_container = ft.Container(
@@ -242,25 +252,24 @@ class CompactNotebookView:
         )
 
         # 5. Actions & Preview
+        self.preview_button = ft.OutlinedButton(
+            "Preview Compaction",
+            icon=ft.Icons.PREVIEW,
+            tooltip="Preview compaction statistics without mutating targets",
+            on_click=self._on_preview_clicked,
+        )
+        self.execute_button = ft.FilledButton(
+            "Compact Notebook",
+            icon=ft.Icons.COMPRESS,
+            tooltip="Execute compaction on the target notebook",
+            on_click=self._on_execute_clicked,
+        )
+        self.dry_run_button = self.preview_button
         self.dry_run_checkbox = ft.Checkbox(
             label="Dry-Run Preview Only",
             value=True,
+            visible=False,
             on_change=self._on_dry_run_changed,
-        )
-        self.preview_button = ft.FilledButton(
-            "Preview Compaction",
-            icon=ft.Icons.COMPRESS,
-            on_click=self._on_preview_clicked,
-        )
-        self.dry_run_button = ft.FilledButton(
-            "Dry-Run Preview",
-            icon=ft.Icons.PREVIEW,
-            on_click=self._on_preview_clicked,
-        )
-        self.execute_button = ft.OutlinedButton(
-            "Execute Compaction",
-            icon=ft.Icons.ARCHIVE,
-            on_click=self._on_execute_clicked,
         )
 
         # 6. Status & Metrics Output
@@ -296,6 +305,30 @@ class CompactNotebookView:
         return fallback
 
     @property
+    def sync_coordinator(self) -> NotebookSyncCoordinator:
+        """Return shared NotebookSyncCoordinator or construct a fallback."""
+        if self._sync_coordinator is not None:
+            return self._sync_coordinator
+        coord = getattr(self.app, "sync_coordinator", None)
+        if isinstance(coord, NotebookSyncCoordinator):
+            return coord
+        lib_service = getattr(self.app, "source_library_service", None)
+        if lib_service is None:
+            lib_service = SourceLibraryService()
+        ledger_service = getattr(self.app, "sync_ledger_service", None)
+        if ledger_service is None:
+            ledger_dir = Path(getattr(self.app, "workspace_dir", self.state.state_dir)) / ".ledger"
+            ledger_service = SyncLedgerService(ledger_dir)
+        coord = NotebookSyncCoordinator(
+            library_service=lib_service,
+            ledger_service=ledger_service,
+            compaction_engine=self.compaction_engine,
+        )
+        with contextlib.suppress(Exception):
+            self.app.sync_coordinator = coord
+        return coord
+
+    @property
     def coordinator(self) -> PipelineCoordinator:
         """Return shared PipelineCoordinator or construct a fallback."""
         coord = getattr(self.app, "coordinator", None)
@@ -308,6 +341,12 @@ class CompactNotebookView:
     def _page(self) -> ft.Page | None:
         """Retrieve attached Flet page if available."""
         return getattr(self.app, "_page", None)
+
+    def _apply_mounted_update(self, control: ft.Control) -> None:
+        """Update a single Flet 1.1.4 control only while attached to a live page."""
+        if getattr(control, "page", None) is not None:
+            with contextlib.suppress(Exception):
+                control.update()
 
     def update_page(self) -> None:
         """Refresh active Flet page if mounted."""
@@ -464,7 +503,9 @@ class CompactNotebookView:
             if session.extracted_documents:
                 return list(session.extracted_documents), unextractables
 
-        if self.state.extracted_documents:
+        # TD-029: Gate extracted_documents fallback strictly on matching active notebook slug
+        active_slug = sanitize_notebook_slug(self.state.active_notebook)
+        if slug == active_slug and self.state.extracted_documents:
             return list(self.state.extracted_documents), unextractables
 
         # 4. Fallback to candidate sources
@@ -743,18 +784,28 @@ class CompactNotebookView:
         provider = self._resolve_target_provider(dry_run=dry_run)
 
         try:
-            result = self.compaction_engine.compact_notebook(
-                notebook_name=notebook_name,
-                target_provider=provider if not dry_run else None,
-                dry_run=dry_run,
-                archive_dir=archive_root,
-                sources=sources,
-                max_words=self.state.max_words,
-                target_mode=target_mode,
-                confirm_replace=effective_confirm,
-                new_notebook_name=dest_new_name,
-                skipped_unextractable=unextractable,
-            )
+            if dry_run:
+                result = self.sync_coordinator.preview_compaction(
+                    notebook_name=notebook_name,
+                    sources=sources,
+                    max_words=self.state.max_words,
+                    archive_dir=archive_root,
+                    target_mode=target_mode,
+                    new_notebook_name=dest_new_name,
+                    skipped_unextractable=unextractable,
+                )
+            else:
+                result = self.sync_coordinator.execute_compaction(
+                    notebook_name=notebook_name,
+                    target_provider=provider,
+                    sources=sources,
+                    max_words=self.state.max_words,
+                    archive_dir=archive_root,
+                    target_mode=target_mode,
+                    confirm_replace=effective_confirm,
+                    new_notebook_name=dest_new_name,
+                    skipped_unextractable=unextractable,
+                )
         except ContentLossBlockedError as exc:
             self._handle_content_loss_blocked(exc)
             raise
@@ -801,6 +852,7 @@ class CompactNotebookView:
         else:
             self.unextractable_warning_container.visible = False
 
+        object.__setattr__(result, "dry_run", dry_run)
         self.update_page()
         return result
 
@@ -823,33 +875,41 @@ class CompactNotebookView:
             force_prune=force_prune,
         )
 
-    def refresh_live_notebooks(self) -> list[dict[str, str]]:
-        """Refresh live notebook inventory via target gateway or provider."""
-        notebooks: list[dict[str, str]] = []
+    def _fetch_live_notebooks_io(self) -> list[dict[str, str]]:
+        """Pure I/O fetcher for live notebooks without UI mutations."""
         gateway = getattr(self.app, "_target_gateway", None)
         provider = self.target_provider or getattr(self.app, "_target_provider", None)
 
         if gateway is not None and hasattr(gateway, "list_notebooks"):
             try:
-                notebooks = gateway.list_notebooks()
+                return list(gateway.list_notebooks())
             except Exception as exc:  # noqa: BLE001
-                self.record_error(exc, self.status_text)
+                logger.warning("Gateway list_notebooks failed: %s", exc)
         elif provider is not None and hasattr(provider, "list_notebooks"):
             try:
-                notebooks = provider.list_notebooks()
+                return list(provider.list_notebooks())
             except Exception as exc:  # noqa: BLE001
-                self.record_error(exc, self.status_text)
+                logger.warning("Provider list_notebooks failed: %s", exc)
         elif self.state.live_notebooks:
-            notebooks = list(self.state.live_notebooks)
+            return list(self.state.live_notebooks)
+        return []
 
-        self.state.live_notebooks = notebooks
-        self._sync_inventory_from_state()
-        msg = f"Refreshed {len(notebooks)} live notebook(s)."
-        self._set_status(msg)
-        self.update_page()
+    def refresh_live_notebooks(self, *, update_ui: bool = True) -> list[dict[str, str]]:
+        """Refresh live notebook inventory via target gateway or provider."""
+        notebooks = self._fetch_live_notebooks_io()
+        if update_ui:
+            self.state.live_notebooks = notebooks
+            self._sync_inventory_from_state()
+            msg = f"Refreshed {len(notebooks)} live notebook(s)."
+            self._set_status(msg)
+            self.update_page()
         return notebooks
 
     # --- UI Event Handlers ---
+
+    def _on_field_submitted(self, _e: Any = None) -> None:  # noqa: ANN401
+        """Handle keyboard Enter on input fields by triggering preview."""
+        self._on_preview_clicked()
 
     def _on_notebook_field_changed(self, e: Any = None) -> None:  # noqa: ANN401
         val = getattr(getattr(e, "control", None), "value", None)
@@ -926,28 +986,68 @@ class CompactNotebookView:
             val = self.dry_run_checkbox.value
 
     def _on_refresh_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
+        if self.is_refreshing or self.is_compacting:
+            return
+        self.is_refreshing = True
+        self.refresh_button.disabled = True
+        self._set_status("Refreshing live notebooks...")
+        self.update_page()
+
         def _task() -> list[dict[str, str]]:
-            return self.refresh_live_notebooks()
+            return self._fetch_live_notebooks_io()
+
+        def _on_complete(notebooks: list[dict[str, str]]) -> None:
+            self.is_refreshing = False
+            self.refresh_button.disabled = False
+            self.state.live_notebooks = notebooks
+            self._sync_inventory_from_state()
+            msg = f"Refreshed {len(notebooks)} live notebook(s)."
+            self._set_status(msg)
+            self.update_page()
+
+        def _on_error(exc: BaseException) -> None:
+            self.is_refreshing = False
+            self.refresh_button.disabled = False
+            self.record_error(exc, self.status_text)
+            self.update_page()
 
         self.coordinator.run_background_task(
             _task,
             page=self._page(),
-            on_complete=lambda _nbs: self.update_page(),
-            on_error=lambda exc: self.record_error(exc, self.status_text),
+            on_complete=_on_complete,
+            on_error=_on_error,
         )
 
     def _on_preview_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
+        if self.is_compacting:
+            return
+        self.is_compacting = True
+        self.preview_button.disabled = True
+        self.execute_button.disabled = True
+        self.refresh_button.disabled = True
+        self._set_status("Previewing compaction...")
+        self.update_page()
+
         def _task() -> CompactionResult:
             return self.preview_compaction()
 
         def _on_complete(_res: CompactionResult) -> None:
+            self.is_compacting = False
+            self.preview_button.disabled = False
+            self.execute_button.disabled = False
+            self.refresh_button.disabled = False
             self.update_page()
 
         def _on_error(exc: BaseException) -> None:
+            self.is_compacting = False
+            self.preview_button.disabled = False
+            self.execute_button.disabled = False
+            self.refresh_button.disabled = False
             if isinstance(exc, ContentLossBlockedError):
                 self._handle_content_loss_blocked(exc)
             else:
                 self.record_error(exc, self.status_text)
+            self.update_page()
 
         self.coordinator.run_background_task(
             _task,
@@ -957,17 +1057,42 @@ class CompactNotebookView:
         )
 
     def _on_execute_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
+        if self.is_compacting:
+            return
+        self.is_compacting = True
+        self.preview_button.disabled = True
+        self.execute_button.disabled = True
+        self.refresh_button.disabled = True
+        self._set_status("Executing compaction...")
+        self.update_page()
+
         def _task() -> CompactionResult:
             return self.execute_compaction()
 
-        def _on_complete(_res: CompactionResult) -> None:
+        def _on_complete(res: CompactionResult) -> None:
+            self.is_compacting = False
+            self.preview_button.disabled = False
+            self.execute_button.disabled = False
+            self.refresh_button.disabled = False
+            if not getattr(res, "dry_run", False):
+                self.confirm_replace_checkbox.value = False
+                self.force_prune_checkbox.value = False
+                if self.target_mode == CompactionTargetMode.REPLACE_IN_PLACE:
+                    self.target_mode = CompactionTargetMode.CREATE_NEW_NOTEBOOK
+                    self.target_mode_radio.value = CompactionTargetMode.CREATE_NEW_NOTEBOOK.value
+                    self._sync_mode_visibility()
             self.update_page()
 
         def _on_error(exc: BaseException) -> None:
+            self.is_compacting = False
+            self.preview_button.disabled = False
+            self.execute_button.disabled = False
+            self.refresh_button.disabled = False
             if isinstance(exc, ContentLossBlockedError):
                 self._handle_content_loss_blocked(exc)
             else:
                 self.record_error(exc, self.status_text)
+            self.update_page()
 
         self.coordinator.run_background_task(
             _task,
@@ -1107,7 +1232,6 @@ class CompactNotebookView:
                                 ft.Row(
                                     controls=[
                                         self.preview_button,
-                                        self.dry_run_button,
                                         self.execute_button,
                                     ],
                                     spacing=10,

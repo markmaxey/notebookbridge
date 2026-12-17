@@ -1,6 +1,9 @@
 """GUI Documentation & Help Linker."""
 
+import html
 import re
+import sys
+import tempfile
 import webbrowser
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -47,6 +50,12 @@ class HelpTopic(Enum):
     UC2_COMPACT = auto()
     UC3_MERGE = auto()
     SETTINGS_TOOLS = auto()
+    UPDATE_NOTEBOOK = auto()
+    SOURCE_LIBRARY = auto()
+    COMPACT_NOTEBOOK = auto()
+    MERGE_NOTEBOOKS = auto()
+    HEALTH_CHECK = auto()
+    BUG_REPORT = auto()
 
 
 class HelpLinker:
@@ -62,6 +71,12 @@ class HelpLinker:
         HelpTopic.UC2_COMPACT: ("USE_CASES_GUI.md", "uc2-compact"),
         HelpTopic.UC3_MERGE: ("USE_CASES_GUI.md", "uc3-merge"),
         HelpTopic.SETTINGS_TOOLS: ("USE_CASES_GUI.md", "settings-tools"),
+        HelpTopic.UPDATE_NOTEBOOK: ("USE_CASES_GUI.md", "update-notebook"),
+        HelpTopic.SOURCE_LIBRARY: ("USE_CASES_GUI.md", "source-library"),
+        HelpTopic.COMPACT_NOTEBOOK: ("USE_CASES_GUI.md", "compact-notebook"),
+        HelpTopic.MERGE_NOTEBOOKS: ("USE_CASES_GUI.md", "merge-notebooks"),
+        HelpTopic.HEALTH_CHECK: ("USER_GUIDE.md", "health-check"),
+        HelpTopic.BUG_REPORT: ("USER_GUIDE.md", "bug-report"),
         "SETUP_GATED_AUTH": ("USER_GUIDE.md", "gated-auth"),
         "STATE_STORAGE": ("USER_GUIDE.md", "state-storage"),
         "SYNC_ERRORS": ("USER_GUIDE.md", "troubleshooting-sync"),
@@ -71,14 +86,29 @@ class HelpLinker:
         "UC2_COMPACT": ("USE_CASES_GUI.md", "uc2-compact"),
         "UC3_MERGE": ("USE_CASES_GUI.md", "uc3-merge"),
         "SETTINGS_TOOLS": ("USE_CASES_GUI.md", "settings-tools"),
+        "UPDATE_NOTEBOOK": ("USE_CASES_GUI.md", "update-notebook"),
+        "SOURCE_LIBRARY": ("USE_CASES_GUI.md", "source-library"),
+        "COMPACT_NOTEBOOK": ("USE_CASES_GUI.md", "compact-notebook"),
+        "MERGE_NOTEBOOKS": ("USE_CASES_GUI.md", "merge-notebooks"),
+        "HEALTH_CHECK": ("USER_GUIDE.md", "health-check"),
+        "BUG_REPORT": ("USER_GUIDE.md", "bug-report"),
         "import-process-export": ("USE_CASES_GUI.md", "uc1-import-export"),
         "compact-a-notebook": ("USE_CASES_GUI.md", "uc2-compact"),
-        "merge-notebooks": ("USE_CASES_GUI.md", "uc3-merge"),
+        "merge-notebooks": ("USE_CASES_GUI.md", "merge-notebooks"),
         "settings-tools": ("USE_CASES_GUI.md", "settings-tools"),
+        "update-notebook": ("USE_CASES_GUI.md", "update-notebook"),
+        "source-library": ("USE_CASES_GUI.md", "source-library"),
+        "compact-notebook": ("USE_CASES_GUI.md", "compact-notebook"),
+        "health-check": ("USER_GUIDE.md", "health-check"),
+        "bug-report": ("USER_GUIDE.md", "bug-report"),
         "Import, Process & Export": ("USE_CASES_GUI.md", "uc1-import-export"),
         "Compact a Notebook": ("USE_CASES_GUI.md", "uc2-compact"),
-        "Merge Notebooks": ("USE_CASES_GUI.md", "uc3-merge"),
+        "Merge Notebooks": ("USE_CASES_GUI.md", "merge-notebooks"),
         "Settings & Tools": ("USE_CASES_GUI.md", "settings-tools"),
+        "Update Notebook": ("USE_CASES_GUI.md", "update-notebook"),
+        "Source Library": ("USE_CASES_GUI.md", "source-library"),
+        "Health Check": ("USER_GUIDE.md", "health-check"),
+        "Bug Report": ("USER_GUIDE.md", "bug-report"),
     }
 
     TOPIC_ANCHORS: ClassVar[dict[HelpTopic | str, str]] = {
@@ -91,6 +121,12 @@ class HelpLinker:
         HelpTopic.UC2_COMPACT: "uc2-compact",
         HelpTopic.UC3_MERGE: "uc3-merge",
         HelpTopic.SETTINGS_TOOLS: "settings-tools",
+        HelpTopic.UPDATE_NOTEBOOK: "update-notebook",
+        HelpTopic.SOURCE_LIBRARY: "source-library",
+        HelpTopic.COMPACT_NOTEBOOK: "compact-notebook",
+        HelpTopic.MERGE_NOTEBOOKS: "merge-notebooks",
+        HelpTopic.HEALTH_CHECK: "health-check",
+        HelpTopic.BUG_REPORT: "bug-report",
         "SETUP_GATED_AUTH": "gated-auth",
         "STATE_STORAGE": "state-storage",
         "SYNC_ERRORS": "troubleshooting-sync",
@@ -100,14 +136,29 @@ class HelpLinker:
         "UC2_COMPACT": "uc2-compact",
         "UC3_MERGE": "uc3-merge",
         "SETTINGS_TOOLS": "settings-tools",
+        "UPDATE_NOTEBOOK": "update-notebook",
+        "SOURCE_LIBRARY": "source-library",
+        "COMPACT_NOTEBOOK": "compact-notebook",
+        "MERGE_NOTEBOOKS": "merge-notebooks",
+        "HEALTH_CHECK": "health-check",
+        "BUG_REPORT": "bug-report",
         "import-process-export": "uc1-import-export",
         "compact-a-notebook": "uc2-compact",
-        "merge-notebooks": "uc3-merge",
+        "merge-notebooks": "merge-notebooks",
         "settings-tools": "settings-tools",
+        "update-notebook": "update-notebook",
+        "source-library": "source-library",
+        "compact-notebook": "compact-notebook",
+        "health-check": "health-check",
+        "bug-report": "bug-report",
         "Import, Process & Export": "uc1-import-export",
         "Compact a Notebook": "uc2-compact",
         "Merge Notebooks": "uc3-merge",
         "Settings & Tools": "settings-tools",
+        "Update Notebook": "update-notebook",
+        "Source Library": "source-library",
+        "Health Check": "health-check",
+        "Bug Report": "bug-report",
     }
 
     def __init__(
@@ -115,7 +166,15 @@ class HelpLinker:
         docs_dir: Path | str | None = None,
         browser_opener: Callable[[str], bool] | None = None,
     ) -> None:
-        self.docs_dir = Path(docs_dir) if docs_dir else Path("docs")
+        if docs_dir:
+            self.docs_dir = Path(docs_dir)
+        else:
+            meipass = getattr(sys, "_MEIPASS", None)
+            if meipass and (Path(meipass) / "docs").is_dir():
+                self.docs_dir = Path(meipass) / "docs"
+            else:
+                repo_docs = Path(__file__).resolve().parents[3] / "docs"
+                self.docs_dir = repo_docs if repo_docs.is_dir() else Path("docs")
         self.user_guide_path = self.docs_dir / "USER_GUIDE.md"
         self._browser_opener = browser_opener or webbrowser.open
 
@@ -138,10 +197,14 @@ class HelpLinker:
         return self._resolve_target(topic)[1]
 
     def get_documentation_url(self, topic: HelpTopic | str) -> str:
-        """Return file URL with anchor tag for specified topic."""
+        """Return file URL with anchor tag (or GitHub HTTPS fallback) for specified topic."""
         doc_filename, anchor = self._resolve_target(topic)
         doc_path = self.docs_dir / doc_filename
-        return f"{doc_path.as_posix()}#{anchor}"
+        if self.docs_dir.exists():
+            return f"{doc_path.resolve().as_uri()}#{anchor}"
+        return (
+            f"https://github.com/markmaxey/notebookbridge/blob/master/docs/{doc_filename}#{anchor}"
+        )
 
     @staticmethod
     def _scan_headings(lines: list[str]) -> list[_HeadingInfo]:
@@ -188,7 +251,8 @@ class HelpLinker:
             if idx in heading_by_line:
                 return idx, heading_by_line[idx].level
             for lookahead in range(idx + 1, len(lines)):
-                if not lines[lookahead].strip():
+                candidate = lines[lookahead].strip()
+                if not candidate or _STANDALONE_ANCHOR_RE.match(candidate):
                     continue
                 if lookahead in heading_by_line:
                     return lookahead, heading_by_line[lookahead].level
@@ -269,4 +333,53 @@ class HelpLinker:
         """Launch web browser pointing to help topic anchor."""
         url = self.get_documentation_url(topic)
         result = self._browser_opener(url)
+        return True if result is None else bool(result)
+
+    def open_topic(self, topic: HelpTopic | str) -> bool:
+        """Render local HTML viewer with matching anchor target and open in browser cleanly."""
+        doc_filename, anchor = self._resolve_target(topic)
+        doc_path = self.docs_dir / doc_filename
+
+        if doc_path.is_file():
+            try:
+                markdown_content = self.get_help_markdown(topic)
+                slug_anchor = _slugify_heading(anchor)
+                escaped_content = html.escape(markdown_content)
+                font_stack = (
+                    "-apple-system, BlinkMacSystemFont, 'Segoe UI', "
+                    "Roboto, Helvetica, Arial, sans-serif"
+                )
+                html_body = f"""<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>NotebookBridge Help - {html.escape(anchor)}</title>
+  <style>
+    body {{ font-family: {font_stack}; margin: 2rem; line-height: 1.6; color: #24292f; }}
+    pre {{ background: #f6f8fa; padding: 1rem; border-radius: 6px; white-space: pre-wrap; }}
+    h1, h2, h3 {{ border-bottom: 1px solid #d0d7de; padding-bottom: 0.3em; }}
+  </style>
+</head>
+<body>
+  <div id="{anchor}">
+    <div id="{slug_anchor}">
+      <pre>{escaped_content}</pre>
+    </div>
+  </div>
+</body>
+</html>
+"""
+                viewer_path = Path(tempfile.gettempdir()) / f"notebookbridge_help_{anchor}.html"
+                viewer_path.write_text(html_body, encoding="utf-8")
+                viewer_uri = viewer_path.resolve().as_uri()
+                result = self._browser_opener(viewer_uri)
+                return True if result is None else bool(result)
+            except Exception:  # noqa: BLE001
+                res = self._browser_opener(doc_path.resolve().as_uri())
+                return True if res is None else bool(res)
+
+        fallback_url = (
+            f"https://github.com/markmaxey/notebookbridge/blob/master/docs/{doc_filename}#{anchor}"
+        )
+        result = self._browser_opener(fallback_url)
         return True if result is None else bool(result)
