@@ -667,8 +667,8 @@ Commit: `git add src/notebookbridge/gui/views/settings_tools.py src/notebookbrid
 
 Before updating [docs/adr/0009-wsjf-feature-prioritization-matrix.md](../../adr/0009-wsjf-feature-prioritization-matrix.md) (`Planned` -> `Done`), marking `TD-023` and `TD-027`–`TD-030` resolved in [docs/backlog/tech-debt-register.md](../../backlog/tech-debt-register.md), refreshing `smart-docs` LLOC telemetry, and running the [PyInstaller](https://pyinstaller.org) smoke check:
 
-- [ ] **Step 1: Update ADR 0009 statuses, Tech Debt register & `smart-docs` LLOC**
-- [ ] **Step 2: Run full pre-commit validation & PyInstaller smoke**
+- [x] **Step 1: Update ADR 0009 statuses, Tech Debt register & `smart-docs` LLOC**
+- [x] **Step 2: Run full pre-commit validation & PyInstaller smoke**
 
 Run:
 ```bash

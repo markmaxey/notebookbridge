@@ -23,9 +23,9 @@ flowchart TD
 
     subgraph Services ["Core Services Layer (services/)"]
         CONSOLIDATION["services.consolidation & bundling"]
-        SOURCE_LIB["services.source_library [Planned]<br/>(SourceLibraryService & CAS Blobs)"]
-        SYNC_LEDGER["services.sync_ledger [Planned]<br/>(SyncLedgerService & Bipartite Ledger)"]
-        SYNC_COORD["services.notebook_sync_coordinator [Planned]<br/>(NotebookSyncCoordinator)"]
+        SOURCE_LIB["services.source_library<br/>(SourceLibraryService & CAS Blobs)"]
+        SYNC_LEDGER["services.sync_ledger<br/>(SyncLedgerService & Bipartite Ledger)"]
+        SYNC_COORD["services.notebook_sync_coordinator<br/>(NotebookSyncCoordinator)"]
         VALIDATION["services.validation & policy (6-Probe Health)"]
         RESILIENCE["services.resilience, checkpoint & session_recovery"]
         SECURITY["services.ci_security_gate, cve_audit & ast_security"]
@@ -49,14 +49,13 @@ flowchart TD
 
     subgraph GUI ["Universal Cross-Platform GUI Layer (gui/)"]
         UAPP["gui.universal_app (5-Destination NavRail/NavBar)"]
-        THEME_MOD["gui.theme [Planned]<br/>(Material 3 SemanticPalette & Themes)"]
+        THEME_MOD["gui.theme<br/>(Material 3 SemanticPalette & Themes)"]
         GCFG["gui.config (AppConfigStore config.json v2 & platformdirs)"]
         GVIEWS["gui.views (Update Notebook, Compact, Merge, Settings & Tools)"]
-        SOURCE_LIB_VIEW["gui.views.source_library [Planned]<br/>(SourceLibraryView)"]
+        SOURCE_LIB_VIEW["gui.views.source_library<br/>(SourceLibraryView)"]
         GSTATE["gui.state (GuiWorkspaceState, 5 Destinations & Session State)"]
         TARGETS["gui.targets (ObsidianTargetProvider, build_target_provider)"]
         PCOORD["gui.pipeline (PipelineCoordinator Thread-Safe DTO Marshaling)"]
-        WORKSPACES["gui.workspaces<br/>(Scheduled for removal in Cap 35)"]
         WEBDASH["gui.web_dashboard (POST /api/v1/jobs/ingest)"]
         HELP_LINKER["gui.help_linker (Multi-Doc Help Linker & Local HTML Viewer)"]
     end
@@ -68,7 +67,7 @@ flowchart TD
     end
 
     subgraph Testing ["Deterministic Test Corpus (tests/)"]
-        CORPUS_BUILDERS["tests.fixtures.corpus.builders [Planned]<br/>(Synthetic PDF, OCR, DOCX, XLSX, WAV)"]
+        CORPUS_BUILDERS["tests.fixtures.corpus.builders<br/>(Synthetic PDF, OCR, DOCX, XLSX, WAV)"]
     end
 
     subgraph Domain ["Pure Core Domain Layer (domain/) -- ZERO Third-Party Dependencies"]
@@ -168,6 +167,6 @@ To monitor codebase size independently of whitespace, comments, docstrings, and 
 
 | Scope | Path | Logical Lines of Code (LLOC) | Notes |
 | :--- | :--- | :---: | :--- |
-| **Production Source** | [src/notebookbridge/](../../src/notebookbridge/) | 15,955 | Excludes blank lines, comments, formatting, and docstrings |
-| **Test Suites** | [tests/](../../tests/) | 26,225 | BDD step definitions, fixtures, and E2E suites |
+| **Production Source** | [src/notebookbridge/](../../src/notebookbridge/) | 16,008 | Excludes blank lines, comments, formatting, and docstrings |
+| **Test Suites** | [tests/](../../tests/) | 26,271 | BDD step definitions, fixtures, and E2E suites |
 | **Automation Scripts** | [scripts/](../../scripts/) | 924 | Build, docs integrity, and CI helper utilities |

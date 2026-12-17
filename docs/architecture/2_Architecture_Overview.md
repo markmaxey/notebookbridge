@@ -29,16 +29,16 @@ graph TB
 
 ## Container Architecture (C4 Level 2)
 
-The Container diagram depicts the high-level boundary containers and execution environments within the software factory, including the 5-destination [Flet](https://flet.dev) GUI shell (`Update Notebook`, `Source Library [Planned]`, `Compact a Notebook`, `Merge Notebooks`, `Settings & Tools`), headless orchestration (`NotebookSyncCoordinator [Planned]`, `SourceLibraryService [Planned]`, `SyncLedgerService [Planned]`), live `WebDashboard` server (`REMOTE_SERVER` dispatch), `notebookbridge auth`, transitive `uv.lock` SBOM, `pip-audit`/`bandit` security scanning, and `$0.00` local `faster-whisper` STT / NotebookLM native media passthrough.
+The Container diagram depicts the high-level boundary containers and execution environments within the software factory, including the 5-destination [Flet](https://flet.dev) GUI shell (`Update Notebook`, `Source Library`, `Compact a Notebook`, `Merge Notebooks`, `Settings & Tools`), headless orchestration (`NotebookSyncCoordinator`, `SourceLibraryService`, `SyncLedgerService`), live `WebDashboard` server (`REMOTE_SERVER` dispatch), `notebookbridge auth`, transitive `uv.lock` SBOM, `pip-audit`/`bandit` security scanning, and `$0.00` local `faster-whisper` STT / NotebookLM native media passthrough.
 
 ```mermaid
 graph TB
     subgraph ClientEnv ["Client Environment (Desktop / Mobile / Localhost)"]
         CLI["NotebookBridge CLI Dispatcher<br/>(cli/__init__.py + auth + setup/library/health/bug-report)"]
-        FletGUI["Flet 1.1.4 Standalone Desktop GUI<br/>(5 Destinations, theme.py [Planned], SourceLibraryView [Planned])"]
+        FletGUI["Flet 1.1.4 Standalone Desktop GUI<br/>(5 Destinations, theme.py, SourceLibraryView)"]
         WebDash["Live WebDashboard ASGI Server<br/>(gui/web_dashboard.py + /api/v1/jobs/ingest)"]
-        DomainCore["Core Ingestion, Compaction & Orchestration Services<br/>(NotebookSyncCoordinator [Planned], SourceLibraryService [Planned])"]
-        StateStore["SyncLedgerService & CAS Storage [Planned]<br/>(sync_ledger.json + audit.jsonl + .library/blobs)"]
+        DomainCore["Core Ingestion, Compaction & Orchestration Services<br/>(NotebookSyncCoordinator, SourceLibraryService)"]
+        StateStore["SyncLedgerService & CAS Storage<br/>(sync_ledger.json + audit.jsonl + .library/blobs)"]
         Diagnostics["Diagnostic Exporter, Bug Reporter & Security/SBOM<br/>(diagnostics.py, ci_security_gate.py, sbom.py)"]
     end
 
@@ -71,7 +71,7 @@ graph TB
 
 ## Component Architecture (C4 Level 3)
 
-The Component diagram breaks down the module relationships within [src/notebookbridge/](../../src/notebookbridge/), highlighting Capabilities 33–35 headless services (`SourceLibraryService [Planned]`, `SyncLedgerService [Planned]`, `NotebookSyncCoordinator [Planned]`), Material 3 theme subsystem (`theme.py [Planned]`), view controllers (`SourceLibraryView [Planned]`), and retired legacy modules.
+The Component diagram breaks down the module relationships within [src/notebookbridge/](../../src/notebookbridge/), highlighting Capabilities 33–35 headless services (`SourceLibraryService`, `SyncLedgerService`, `NotebookSyncCoordinator`), Material 3 theme subsystem (`theme.py`), view controllers (`SourceLibraryView`), and retired legacy modules.
 
 ```mermaid
 graph TB
@@ -82,9 +82,9 @@ graph TB
     end
 
     subgraph ServiceLayer ["Service Layer"]
-        SourceLibSvc["source_library.py [Planned]<br/>(SourceLibraryService & CAS Blobs)"]
-        SyncLedgerSvc["sync_ledger.py [Planned]<br/>(SyncLedgerService & Bipartite Ledger)"]
-        SyncCoord["notebook_sync_coordinator.py [Planned]<br/>(NotebookSyncCoordinator Orchestration)"]
+        SourceLibSvc["source_library.py<br/>(SourceLibraryService & CAS Blobs)"]
+        SyncLedgerSvc["sync_ledger.py<br/>(SyncLedgerService & Bipartite Ledger)"]
+        SyncCoord["notebook_sync_coordinator.py<br/>(NotebookSyncCoordinator Orchestration)"]
         SingleComp["notebook_compaction.py<br/>(SingleNotebookCompactionEngine)"]
         Validation["validation.py<br/>(PreflightValidator 6-Probe Health)"]
         Policy["policy.py<br/>(EthicalCrawlingPolicy)"]
@@ -99,8 +99,8 @@ graph TB
         DynScraper["dynamic_scraper.py & html_cleaner.py"]
         IMAPAdapter["imap_adapter.py & gmail_scraper.py"]
         CloudStorage["cloud_storage.py"]
-        ThemeMod["gui/theme.py [Planned]<br/>(Material 3 SemanticPalette & Themes)"]
-        GuiShell["gui/universal_app.py, targets.py & views/ + config.py<br/>(5-Destination Shell, SourceLibraryView [Planned])"]
+        ThemeMod["gui/theme.py<br/>(Material 3 SemanticPalette & Themes)"]
+        GuiShell["gui/universal_app.py, targets.py & views/ + config.py<br/>(5-Destination Shell, SourceLibraryView)"]
         WebDashComp["gui/web_dashboard.py<br/>(POST /api/v1/jobs/ingest)"]
         HelpLinker["gui/help_linker.py<br/>(Multi-Doc Help Linker & Local HTML Viewer)"]
         SBOMGenerator["packaging/sbom.py<br/>(uv.lock Transitive SPDXSBOMGenerator)"]
@@ -135,8 +135,8 @@ graph TB
 ## Key Design Decisions & ADR Traceability
 
 1. **Layered DDD Architecture ([ADR 0001](../adr/0001-notebooklm-ingestion-architecture.md) & [ADR 0013](../adr/0013-notebookbridge-rebranding-multi-target-distribution-and-zero-pii-acceptance-testing.md)):** Domain logic in [src/notebookbridge/domain/](../../src/notebookbridge/domain/) has zero third-party dependencies, making state tracking and document consolidation unit-testable in isolation.
-2. **Dependency-First WSJF Roadmap ([ADR 0009](../adr/0009-wsjf-feature-prioritization-matrix.md)):** Capabilities 0–32 are implemented and verified; Capabilities 33–35 establish the Shared Source Library, Streamlined Workflows, Diagnostics, and Material 3 Ergonomic GUI (see the scenario atlas in [8_Scenarios_View.md](8_Scenarios_View.md)).
+2. **Dependency-First WSJF Roadmap ([ADR 0009](../adr/0009-wsjf-feature-prioritization-matrix.md)):** Capabilities 0–35 are implemented and verified (Capabilities 33–35 deliver the Shared Source Library, Streamlined Workflows, Diagnostics, and Material 3 Ergonomic GUI; see the scenario atlas in [8_Scenarios_View.md](8_Scenarios_View.md)).
 3. **Modern Python Toolchain Standard (`modern-python`):** Enforces `uv`, Python 3.11+, strict `uv run ty check` typing, `ruff` formatting/linting, `pytest-bdd` (>=80% coverage), and `Pillow` image preprocessing (`PIL`).
 4. **Unified Flet GUI & Two-Tier E2E ([ADR 0014](../adr/0014-unified-flet-gui-and-e2e-verification-architecture.md)):** Adaptive views share synchronized `GuiWorkspaceState`, event-loop-safe `PipelineCoordinator`, and decoupled [src/notebookbridge/gui/targets.py](../../src/notebookbridge/gui/targets.py) target factories.
 5. **Standalone Desktop & Use-Case Architecture ([ADR 0016](../adr/0016-use-case-driven-desktop-gui-and-cli-parity.md)):** Transitions to native `flet-desktop` (`ft.AppView.FLET_APP`), retiring GUI `Audio Studio` while keeping media ingestion inside unified flows, with minimal `config.json` + JIT prompts.
-6. **Shared Source Library, Streamlined Workflows & Material 3 Ergonomics ([ADR 0009](../adr/0009-wsjf-feature-prioritization-matrix.md), Capabilities 33–35):** Headless services (`SourceLibraryService [Planned]`, `SyncLedgerService [Planned]`, `NotebookSyncCoordinator [Planned]`) decouple state and CAS blob storage from UI. Material 3 visual system (`theme.py [Planned]`) ensures WCAG AA contrast, and zero-blocker `platformdirs` storage defaults allow immediate launch into the 5-destination shell while retiring legacy workspaces (`gui/workspaces/`), encrypted vaults, and unused preset sharing.
+6. **Shared Source Library, Streamlined Workflows & Material 3 Ergonomics ([ADR 0009](../adr/0009-wsjf-feature-prioritization-matrix.md), Capabilities 33–35):** Headless services (`SourceLibraryService`, `SyncLedgerService`, `NotebookSyncCoordinator`) decouple state and CAS blob storage from UI. Material 3 visual system (`theme.py`) ensures WCAG AA contrast, and zero-blocker `platformdirs` storage defaults allow immediate launch into the 5-destination shell after retiring legacy workspaces (`gui/workspaces/`), encrypted vaults, and unused preset sharing.

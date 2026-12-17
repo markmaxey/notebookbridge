@@ -334,10 +334,10 @@ Under Capability 33, selective remote pruning executes a safe two-phase upload-b
 sequenceDiagram
     autonumber
     actor Operator as GUI / CLI Operator
-    participant Coord as NotebookSyncCoordinator [Planned]
-    participant Ledger as SyncLedgerService [Planned]
+    participant Coord as NotebookSyncCoordinator
+    participant Ledger as SyncLedgerService
     participant Target as NotebookLMTargetProvider
-    participant Lib as SourceLibraryService [Planned]
+    participant Lib as SourceLibraryService
 
     opt Startup or CLI Reconcile Check
         Coord->>Ledger: reconcile_pending_deletes()
