@@ -557,6 +557,12 @@ def then_activity_diagnostics_run_cleanly_outside_sidebar(context: dict[str, Any
     assert health.is_valid is True
     assert "Environment Healthy:" in view.health_status_text.value
 
+    # System health probes with dark-theme badge styling
+    view.config.theme_mode = "dark"
+    view.run_system_health_check()
+    assert len(view._health_probes_column.controls) > 0  # noqa: SLF001
+    assert view._health_probes_column.controls[0].controls[0].bgcolor is not None  # noqa: SLF001
+
     # Sanitized diagnostic ZIP export
     assert zip_path.exists()
     assert zipfile.is_zipfile(zip_path)

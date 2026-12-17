@@ -3,17 +3,18 @@
 from __future__ import annotations
 
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 from pytest_bdd import given, scenario, then, when
 
-from notebookbridge.domain.models import SourceDocument
+from notebookbridge.domain.models import SourceDocument, SourceLibraryEntry
 from notebookbridge.gui.config import AppConfigStore
 from notebookbridge.gui.pipeline import PipelineCoordinator
 from notebookbridge.gui.state import GuiWorkspaceState
 from notebookbridge.gui.views.compact_notebook import CompactNotebookView
 from notebookbridge.gui.views.merge_notebooks import MergeNotebooksView
+from notebookbridge.gui.views.source_library import SourceLibraryView
 from notebookbridge.services.notebook_sync_coordinator import NotebookSyncCoordinator
 from notebookbridge.services.source_library import SourceLibraryService
 from notebookbridge.services.sync_ledger import SyncLedgerService
@@ -62,9 +63,12 @@ def async_context(tmp_path: Any) -> dict[str, Any]:
     mock_app.sync_coordinator = sync_coordinator
     mock_app.workspace_dir = tmp_path
     mock_app._page = MagicMock()  # noqa: SLF001
+    mock_app._page.session.connection.loop.is_running.return_value = False  # noqa: SLF001
 
     compact_view = CompactNotebookView(mock_app)
     merge_view = MergeNotebooksView(mock_app)
+    source_lib_view = SourceLibraryView(mock_app)
+    source_lib_view.build()
 
     return {
         "app": mock_app,
@@ -73,6 +77,7 @@ def async_context(tmp_path: Any) -> dict[str, Any]:
         "sync_coordinator": sync_coordinator,
         "compact_view": compact_view,
         "merge_view": merge_view,
+        "source_lib_view": source_lib_view,
         "tmp_path": tmp_path,
     }
 
@@ -123,6 +128,71 @@ def when_multiple_operations_triggered(async_context: dict[str, Any]) -> None:
         merge_view.merge_in_progress = False
 
     async_context["busy_lock_released_on_error"] = not merge_view.merge_in_progress
+
+    # 4. Regression test: SourceLibraryView._on_refresh_clicked fails in worker
+    source_lib_view: SourceLibraryView = async_context["source_lib_view"]
+    with patch.object(
+        source_lib_view.source_library_service,
+        "index_workspace",
+        side_effect=RuntimeError("Disk index failed"),
+    ):
+        source_lib_view._on_refresh_clicked()  # noqa: SLF001
+
+    assert source_lib_view._is_refreshing is False  # noqa: SLF001
+    assert source_lib_view._progress_bar.value == 0.0  # noqa: SLF001
+    assert source_lib_view._progress_bar.visible is False  # noqa: SLF001
+    assert "[ERROR]" in source_lib_view._status_text.value  # noqa: SLF001
+    assert "Disk index failed" in source_lib_view._status_text.value  # noqa: SLF001
+
+    # 5. Regression test: SourceLibraryView._execute_batch_notebook_removal error recovery
+    err_file = async_context["tmp_path"] / "err.md"
+    err_file.write_text("sample content")
+    test_entry = SourceLibraryEntry(
+        source_id="src-err",
+        title="Error Doc",
+        path=err_file,
+        content_hash="h1",
+        logical_hash="lh1",
+        original_timestamp="2026-12-16T00:00:00Z",
+        processed_timestamp="2026-12-16T00:00:00Z",
+        original_source_location="local",
+        original_content_type="text/markdown",
+        author="author",
+        tags=(),
+        linked_notebooks=("nb_err",),
+        word_count=50,
+    )
+    with patch.object(
+        async_context["sync_coordinator"],
+        "remove_sources_from_notebook",
+        side_effect=RuntimeError("Remote provider failed"),
+    ):
+        source_lib_view._execute_batch_notebook_removal(  # noqa: SLF001
+            notebook_map={"nb_err": [test_entry]},
+            ws_dir=async_context["tmp_path"],
+            st_dir=async_context["tmp_path"],
+        )
+
+    assert "[ERROR]" in source_lib_view._status_text.value  # noqa: SLF001
+    assert "Notebook removal failed" in source_lib_view._status_text.value  # noqa: SLF001
+    assert source_lib_view._progress_bar.value == 0.0  # noqa: SLF001
+    assert source_lib_view._progress_bar.visible is False  # noqa: SLF001
+
+    # 6. Regression test: SourceLibraryView._execute_local_deletion error recovery
+    with patch.object(
+        async_context["sync_coordinator"],
+        "delete_local_sources",
+        side_effect=RuntimeError("Local delete failed"),
+    ):
+        source_lib_view._execute_local_deletion(  # noqa: SLF001
+            selected=[test_entry],
+            remove_remote=False,
+        )
+
+    assert "[ERROR]" in source_lib_view._status_text.value  # noqa: SLF001
+    assert "Local deletion failed" in source_lib_view._status_text.value  # noqa: SLF001
+    assert source_lib_view._progress_bar.value == 0.0  # noqa: SLF001
+    assert source_lib_view._progress_bar.visible is False  # noqa: SLF001
 
 
 @then("worker threads perform pure I/O without directly mutating UI controls")

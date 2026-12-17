@@ -63,7 +63,7 @@ def _is_gh_cli_available() -> bool:
     if not shutil.which("gh"):
         return False
     try:
-        proc = subprocess.run(  # nosec B603, B607 # noqa: S603
+        proc = subprocess.run(  # nosec B603, B607
             ["gh", "auth", "status"],  # noqa: S607
             capture_output=True,
             timeout=2.0,
@@ -791,7 +791,11 @@ class SettingsToolsView:
         )
 
     def _on_health_check_complete(self, report: SystemHealthReport) -> None:
-        palette = get_semantic_palette(is_dark=False)
+        is_dark = (
+            getattr(self.page, "theme_mode", None) == ft.ThemeMode.DARK
+            or getattr(self.config, "theme_mode", "") == "dark"
+        )
+        palette = get_semantic_palette(is_dark=is_dark)
         self._health_probes_column.controls.clear()
 
         for probe in report.probes:

@@ -7,6 +7,7 @@ dynamic selection totals, and batch actions (Add to Notebook, Remove from Notebo
 from __future__ import annotations
 
 import contextlib
+import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, cast
 
@@ -34,6 +35,8 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from notebookbridge.domain.target import TargetProvider
+
+logger = logging.getLogger(__name__)
 
 MAX_PREVIEW_ITEMS: Final[int] = 5
 
@@ -616,16 +619,29 @@ class SourceLibraryView:
             for ctrl in (self._progress_bar, self._status_text):
                 self._apply_mounted_update(ctrl)
 
+        def _on_error(exc: BaseException) -> None:
+            self._is_refreshing = False
+            self._progress_bar.value = 0.0
+            self._progress_bar.visible = False
+            self._status_text.value = f"[ERROR] Indexing failed: {exc}"
+            for ctrl in (self._progress_bar, self._status_text):
+                self._apply_mounted_update(ctrl)
+
         coord = getattr(self.app, "coordinator", None)
         if coord is not None:
             coord.run_background_task(
                 _worker,
                 page=self.page,
                 on_complete=_on_done,
+                on_error=_on_error,
             )
         else:
-            res = _worker()
-            _on_done(res)
+            try:
+                res = _worker()
+            except Exception as exc:  # noqa: BLE001
+                _on_error(exc)
+            else:
+                _on_done(res)
 
     def _on_add_to_notebooks_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
         selected = [e for e in self._entries if e.source_id in self._selected_entry_ids]
@@ -694,6 +710,21 @@ class SourceLibraryView:
             dlg.open = True
             self.page.update()
 
+    def _resolve_target_provider(self) -> TargetProvider:
+        provider: TargetProvider | None = getattr(self.app, "_target_provider", None)
+        if provider is not None:
+            return provider
+        gateway = getattr(self.app, "_target_gateway", None)
+        if gateway is not None:
+            return build_target_provider("NotebookLM", gateway=gateway)
+        return build_target_provider("LocalRAG")
+
+    def _resolve_sync_coordinator(self, st_dir: Path) -> NotebookSyncCoordinator:
+        sync_coord: NotebookSyncCoordinator | None = getattr(self.app, "sync_coordinator", None)
+        if sync_coord is not None:
+            return sync_coord
+        return NotebookSyncCoordinator(self.source_library_service, SyncLedgerService(st_dir))
+
     def _execute_local_deletion(
         self,
         selected: list[SourceLibraryEntry],
@@ -703,9 +734,9 @@ class SourceLibraryView:
         ws_dir = Path(cfg_store.load().workspace_dir) if cfg_store else Path("workspace")
         st_dir = Path(cfg_store.load().state_dir) if cfg_store else Path("state")
         paths = [e.path for e in selected if e.path.exists()]
+        coord = self._resolve_sync_coordinator(st_dir)
 
         def _worker() -> int:
-            coord = NotebookSyncCoordinator(self.source_library_service, SyncLedgerService(st_dir))
             res = coord.delete_local_sources(paths, ws_dir, remove_remote=remove_remote)
             return len(res.deleted_paths)
 
@@ -714,12 +745,56 @@ class SourceLibraryView:
             self._status_text.value = f"[OK] Deleted {deleted_count} source(s) locally."
             self._on_refresh_clicked()
 
-        coord = getattr(self.app, "coordinator", None)
-        if coord is not None:
-            coord.run_background_task(_worker, page=self.page, on_complete=_on_done)
+        def _on_error(exc: BaseException) -> None:
+            self._status_text.value = f"[ERROR] Local deletion failed: {exc}"
+            self._progress_bar.value = 0.0
+            self._progress_bar.visible = False
+            for ctrl in (self._progress_bar, self._status_text):
+                self._apply_mounted_update(ctrl)
+
+        pipe_coord = getattr(self.app, "coordinator", None)
+        if pipe_coord is not None:
+            pipe_coord.run_background_task(
+                _worker,
+                page=self.page,
+                on_complete=_on_done,
+                on_error=_on_error,
+            )
         else:
-            c = _worker()
-            _on_done(c)
+            try:
+                c = _worker()
+            except Exception as exc:  # noqa: BLE001
+                _on_error(exc)
+            else:
+                _on_done(c)
+
+    def _run_batch_notebook_removal(
+        self,
+        notebook_map: dict[str, list[SourceLibraryEntry]],
+        ws_dir: Path,
+        provider: TargetProvider,
+        sync_coord: NotebookSyncCoordinator,
+        delete_full_bundle: bool,  # noqa: FBT001
+    ) -> None:
+        failed_notebooks: list[str] = []
+        for nb_slug, entries in notebook_map.items():
+            nb_source_ids = [e.source_id for e in entries]
+            try:
+                sync_coord.remove_sources_from_notebook(
+                    notebook_slug=nb_slug,
+                    source_ids=nb_source_ids,
+                    workspace_dir=ws_dir,
+                    target_provider=provider,
+                    delete_full_bundle=delete_full_bundle,
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Failed to remove sources from notebook %s: %s", nb_slug, exc)
+                failed_notebooks.append(nb_slug)
+
+        if failed_notebooks:
+            failed_str = ", ".join(failed_notebooks)
+            msg = f"Removal failed for {len(failed_notebooks)} notebook(s): {failed_str}"
+            raise ValidationError(msg)
 
     def _execute_batch_notebook_removal(
         self,
@@ -727,38 +802,44 @@ class SourceLibraryView:
         ws_dir: Path,
         st_dir: Path,
     ) -> None:
+        delete_full_bundle = bool(self._delete_full_bundle_chk.value)
+        sync_coord = self._resolve_sync_coordinator(st_dir)
+        provider = self._resolve_target_provider()
+
         def _worker() -> None:
-            sync_coord = getattr(self.app, "sync_coordinator", None)
-            if sync_coord is None:
-                sync_coord = NotebookSyncCoordinator(
-                    self.source_library_service, SyncLedgerService(st_dir)
-                )
-            provider: TargetProvider | None = getattr(self.app, "_target_provider", None)
-            if provider is None:
-                gateway = getattr(self.app, "_target_gateway", None)
-                if gateway is not None:
-                    provider = build_target_provider("NotebookLM", gateway=gateway)
-                else:
-                    provider = build_target_provider("LocalRAG")
-            for nb_slug, entries in notebook_map.items():
-                nb_source_ids = [e.source_id for e in entries]
-                with contextlib.suppress(Exception):
-                    sync_coord.remove_sources_from_notebook(
-                        notebook_slug=nb_slug,
-                        source_ids=nb_source_ids,
-                        workspace_dir=ws_dir,
-                        target_provider=provider,
-                        delete_full_bundle=bool(self._delete_full_bundle_chk.value),
-                    )
+            self._run_batch_notebook_removal(
+                notebook_map=notebook_map,
+                ws_dir=ws_dir,
+                provider=provider,
+                sync_coord=sync_coord,
+                delete_full_bundle=delete_full_bundle,
+            )
+
+        def _on_done(_res: object = None) -> None:
+            self._on_refresh_clicked()
+
+        def _on_error(exc: BaseException) -> None:
+            self._status_text.value = f"[ERROR] Notebook removal failed: {exc}"
+            self._progress_bar.value = 0.0
+            self._progress_bar.visible = False
+            for ctrl in (self._progress_bar, self._status_text):
+                self._apply_mounted_update(ctrl)
 
         coord = getattr(self.app, "coordinator", None)
         if coord is not None:
             coord.run_background_task(
-                _worker, page=self.page, on_complete=lambda _: self._on_refresh_clicked()
+                _worker,
+                page=self.page,
+                on_complete=_on_done,
+                on_error=_on_error,
             )
         else:
-            _worker()
-            self._on_refresh_clicked()
+            try:
+                _worker()
+            except Exception as exc:  # noqa: BLE001
+                _on_error(exc)
+            else:
+                _on_done()
 
     def create_remove_dialog(
         self,

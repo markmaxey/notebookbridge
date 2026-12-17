@@ -284,9 +284,35 @@ def then_surviving_siblings_resolved(pruning_context: dict[str, Any]) -> None:
     assert del_calls[0] < up_calls[0]
 
     # 3. Interrupted Phase-2 pending_delete crash reconciliation
-    ledger_service.mark_pending_delete("notebooklm", "nb_crash", "b_interrupted")
+    team_manifest = BundleManifest(
+        bundle_id="b_team_interrupted",
+        generation=1,
+        remote_source_id="remote_team_001",
+        member_source_ids=["s_team"],
+        member_content_hashes={"s_team": "h_team"},
+        word_count=100,
+        pending_delete=True,
+    )
+    bk_team = make_bundle_key("notebooklm", "team notes", "b_team_interrupted")
+    ledger = ledger_service.load_ledger()
+    ledger.bundles[bk_team] = team_manifest
+    ledger_service.save_ledger(ledger)
+    assert "team%20notes" in bk_team
+
+    log_len_before = len(provider.call_log)
     rec_remaining = coordinator.reconcile_pending_deletes(ws_dir, target_provider=provider)
     assert rec_remaining == 0
+
+    reconcile_calls = provider.call_log[log_len_before:]
+    ensure_calls = [c[1] for c in reconcile_calls if c[0] == "ensure_notebook_exists"]
+    assert "team notes" in ensure_calls
+    assert "team%20notes" not in ensure_calls
+    delete_calls = [c for c in reconcile_calls if c[0] == "delete_source"]
+    assert ("delete_source", "remote_nb_team notes", "remote_team_001") in delete_calls
+
+    ledger_after = ledger_service.load_ledger()
+    assert bk_team not in ledger_after.bundles
+    assert not any(b.pending_delete for b in ledger_after.bundles.values())
 
 
 @then("a replacement bundle is uploaded before the obsolete bundle is deleted")

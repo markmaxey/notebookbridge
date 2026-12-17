@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import urllib.parse
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -146,8 +147,8 @@ class NotebookSyncCoordinator:
         for bk, bundle in pending_bundles:
             parts = bk.split("::")
             if len(parts) >= SPLIT_KEY_PARTS_MIN:
-                target_type = parts[0]
-                notebook_slug = parts[1]
+                target_type = urllib.parse.unquote(parts[0])
+                notebook_slug = urllib.parse.unquote(parts[1])
             else:
                 target_type = "notebooklm"
                 notebook_slug = "default"
