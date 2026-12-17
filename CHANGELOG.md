@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Table of Contents
 
+- [[3.9.0] - 2026-12-17](#390---2026-12-17)
 - [[3.8.0] - 2026-12-16](#380---2026-12-16)
 - [[3.7.1] - 2026-12-15](#371---2026-12-15)
 - [[3.7.0] - 2026-12-15](#370---2026-12-15)
@@ -37,6 +38,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [[1.0.0] - 2026-12-09](#100---2026-12-09)
 
 ---
+
+## [3.9.0] - 2026-12-17
+
+### Added
+- **Shared Source Library, Metadata Selection & Multi-Notebook Sync Ledger (Capability 33)**:
+  - Added `SourceLibraryService` ([src/notebookbridge/services/source_library.py](src/notebookbridge/services/source_library.py)) storing uncompacted Markdown documents with YAML frontmatter, `.library/blobs/<sha256>` content-addressed storage, metadata filtering (original/processed timestamps, location, content type), multi-column sorting, and refcount vacuuming.
+  - Added `SyncLedgerService` ([src/notebookbridge/services/sync_ledger.py](src/notebookbridge/services/sync_ledger.py)) maintaining atomic `sync_ledger.json` + append-only `ledger_audit.jsonl` provenance mappings with non-destructive one-way migration from legacy `state.json`.
+  - Added `NotebookSyncCoordinator` ([src/notebookbridge/services/notebook_sync_coordinator.py](src/notebookbridge/services/notebook_sync_coordinator.py)) packing composite bundles per [Google NotebookLM](https://notebooklm.google.com) target at export time, supporting two-phase crash-resilient selective pruning, safe local deletion with linked-notebook warnings, and Just-In-Time (JIT) inline creation of missing NotebookLM notebooks, [Obsidian](https://obsidian.md)/local folders, or workspaces.
+  - Added `SourceLibraryView` ([src/notebookbridge/gui/views/source_library.py](src/notebookbridge/gui/views/source_library.py)) plus `notebookbridge library`, `notebookbridge health`, and `notebookbridge bug-report` CLI subcommands ([src/notebookbridge/cli/__init__.py](src/notebookbridge/cli/__init__.py)).
+- **Streamlined Workflows, Zero-Blocker Defaults & Consolidated Diagnostics (Capability 34)**:
+  - Auto-initialized OS-standard `platformdirs` directories (`AppConfig` v2 in [src/notebookbridge/gui/config.py](src/notebookbridge/gui/config.py)) with automatic detection of legacy `~/.notebookbridge/` profiles so users launch directly into `Update Notebook` without a setup blocker.
+  - Expanded `PreflightValidator.run_health_check()` ([src/notebookbridge/services/validation.py](src/notebookbridge/services/validation.py)) to 6 synchronous probes (disk space, writable paths, [Playwright](https://playwright.dev), session state, OCR, and network) and streamlined `BugReporter` ([src/notebookbridge/cli/bug_reporter.py](src/notebookbridge/cli/bug_reporter.py)) with a 2-step zero-`gh` flow, extended PII scrubber, and bounded `errors.log` capture.
+  - Added deterministic cross-OS synthetic binary corpus builders ([tests/fixtures/corpus/builders.py](tests/fixtures/corpus/builders.py)) for PDF, scanned OCR, DOCX, XLSX, and WAV test inputs.
+- **Material 3 Visual System, Form Ergonomics & Thread-Safe Views (Capability 35)**:
+  - Added centralized Material 3 Light/Dark theming with WCAG AA `SemanticPalette` tokens in [src/notebookbridge/gui/theme.py](src/notebookbridge/gui/theme.py) and consolidated the [Flet](https://flet.dev) `1.1.4` desktop shell ([src/notebookbridge/gui/universal_app.py](src/notebookbridge/gui/universal_app.py)) into 5 primary destinations (`Update Notebook`, `Source Library`, `Compact a Notebook`, `Merge Notebooks`, `Settings & Tools`).
+  - Added keyboard `on_submit` forms, `FilePicker` directory browsing, 5-second `SnackBar` Undo for *Clear Staged*, *Reset Preferences* confirmation modal, plain-language error cards, and thread-safe pure-I/O background workers (`PipelineCoordinator.run_background_task`) with `on_error` recovery.
+
+### Changed & Removed
+- Rebranded `Import, Process & Export` to `Update Notebook`, purged `UC-*` identifiers from GUI labels, and retired legacy `gui/workspaces/`, `encrypted_vault.py`, `virality.py`, `Quick Ingest`, and `Default Export Target`.
+- Fixed `HelpLinker` ([src/notebookbridge/gui/help_linker.py](src/notebookbridge/gui/help_linker.py)) local HTML anchor jumping, main-pane vertical scrolling, and idle progress bar state after switching notebooks.
+
+### Fixed
+- Resolved tech debt items `TD-023`, `TD-027`, `TD-028`, `TD-029`, and `TD-030` (including shared `atomic_replace_with_retry`, strict per-notebook group isolation in compaction/merge coordinators, and typed Flet `1.1.4` control attributes).
 
 ## [3.8.0] - 2026-12-16
 
