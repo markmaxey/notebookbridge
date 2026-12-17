@@ -7,7 +7,7 @@
 - [Status](#status)
 
 ## Context, Taxonomy & WSJF Formula
-Prioritized by **Prerequisite Dependency Capabilities** then **WSJF** ($\text{CoD} / \text{Job Size}$; Gemini token cost = **$0.00**), structured as **Capability** -> **Feature** -> **User Story**. Capabilities `0`–`35` (`v1.0.0`–`v3.8.0` + `feat/cap33-35-impl`) are archived in [docs/archive/wsjf/completed-capabilities.md](../archive/wsjf/completed-capabilities.md). See [ADR 16](0016-use-case-driven-desktop-gui-and-cli-parity.md) and [GLOSSARY.md](../../GLOSSARY.md).
+Prioritized by **Prerequisite Dependency Capabilities** then **WSJF** ($\text{CoD} / \text{Job Size}$; Gemini token cost = **$0.00**), structured as **Capability** -> **Feature** -> **User Story**. Capabilities `0`–`35` (`v1.0.0`–`v3.9.0`) are archived in [docs/archive/wsjf/completed-capabilities.md](../archive/wsjf/completed-capabilities.md). See [ADR 16](0016-use-case-driven-desktop-gui-and-cli-parity.md) and [GLOSSARY.md](../../GLOSSARY.md).
 
 ## Active Capabilities Queue
 

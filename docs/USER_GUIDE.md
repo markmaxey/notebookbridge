@@ -1,11 +1,11 @@
-# NotebookBridge: Universal Knowledge Ingestion Software Factory — User Guide & Setup Manual (v3.8.0)
+# NotebookBridge: Universal Knowledge Ingestion Software Factory — User Guide & Setup Manual (v3.9.0)
 
-Welcome to the **NotebookBridge: Universal Knowledge Ingestion Software Factory** (v3.8.0). This manual provides end-to-end instructions for installing, configuring, operating, and automating production ingestion pipelines for **[Google NotebookLM](https://notebooklm.google.com)**, **[AnythingLLM](https://anythingllm.com)**, **LocalRAG** vector stores, and **[Obsidian](https://obsidian.md) / [Logseq](https://logseq.com)** Markdown vaults.
+Welcome to the **NotebookBridge: Universal Knowledge Ingestion Software Factory** (v3.9.0). This manual provides end-to-end instructions for installing, configuring, operating, and automating production ingestion pipelines for **[Google NotebookLM](https://notebooklm.google.com)**, **[AnythingLLM](https://anythingllm.com)**, **LocalRAG** vector stores, and **[Obsidian](https://obsidian.md) / [Logseq](https://logseq.com)** Markdown vaults.
 
 ---
 
 ## Table of Contents
-1. [Overview & Core v3.8.0 Capabilities](#overview--core-v380-capabilities)
+1. [Overview & Core v3.9.0 Capabilities](#overview--core-v390-capabilities)
 2. [Installation Guide](#installation-guide)
 3. [Architecture Overview & Package Boundaries](#architecture-overview--package-boundaries)
 4. [Update Notebook](#update-notebook)
@@ -26,7 +26,7 @@ Welcome to the **NotebookBridge: Universal Knowledge Ingestion Software Factory*
 
 ---
 
-## Overview & Core v3.8.0 Capabilities
+## Overview & Core v3.9.0 Capabilities
 
 NotebookBridge is an automated, fault-tolerant, idempotent pipeline that aligns every CLI command and Universal [Flet](https://flet.dev) GUI workspace around **6 functional affinities** defined in [`WorkspaceName`](../src/notebookbridge/gui/state.py):
 
@@ -45,9 +45,9 @@ NotebookBridge is an automated, fault-tolerant, idempotent pipeline that aligns 
 
 ### Windows, macOS & Linux Packages / Standalone Executables
 Download the latest release assets from [GitHub Releases](https://github.com/markmaxey/notebookbridge/releases):
-- **Debian / Ubuntu (`.deb`)**: `sudo apt install ./notebookbridge_3.8.0-1_all.deb`
-- **RHEL / Fedora / Rocky (`.rpm`)**: `sudo dnf localinstall notebookbridge-3.8.0-1.x86_64.rpm`
-- **Python Wheel (`.whl`)**: `pip install notebookbridge-3.8.0-py3-none-any.whl`
+- **Debian / Ubuntu (`.deb`)**: `sudo apt install ./notebookbridge_3.9.0-1_all.deb`
+- **RHEL / Fedora / Rocky (`.rpm`)**: `sudo dnf localinstall notebookbridge-3.9.0-1.x86_64.rpm`
+- **Python Wheel (`.whl`)**: `pip install notebookbridge-3.9.0-py3-none-any.whl`
 - **[Docker](https://www.docker.com) / Podman**: `docker run --rm -it ghcr.io/markmaxey/notebookbridge:latest --help`
 - **Windows / macOS / Linux Executables**: `notebookbridge-windows-x64.exe`, `notebookbridge-macos.dmg`, `notebookbridge-linux-x64`
 
@@ -402,4 +402,4 @@ uv run notebookbridge auth --user-data-dir ~/.config/notebooklm/playwright --tim
 - **Robots.txt & Polite Crawl Delays**: Web crawlers obey site `robots.txt` directives and enforce a default polite crawl delay.
 - **Fair Use Compliance (17 U.S.C. § 107)**: Designed for personal research, study, and knowledge synthesis.
 
-*Thank you for using NotebookBridge: Universal Knowledge Ingestion Software Factory v3.8.0!*
+*Thank you for using NotebookBridge: Universal Knowledge Ingestion Software Factory v3.9.0!*
