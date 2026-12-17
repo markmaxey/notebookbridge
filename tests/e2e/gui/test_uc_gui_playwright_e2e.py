@@ -100,6 +100,7 @@ def when_user_launches_notebookbridge_gui(context: dict[str, Any]) -> None:
     page: Page = context["page"]
     url: str = context["desktop_url"]
     _enable_flet_accessibility(page, url, width=1280, height=800)
+    _click_nav_destination(page, "Settings & Tools")
 
 
 @then(
@@ -157,6 +158,7 @@ def given_user_starts_in_setup_and_preferences(
 
     page: Page = context["page"]
     _enable_flet_accessibility(page, context["desktop_url"], width=1280, height=800)
+    _click_nav_destination(page, "Settings & Tools")
     setup_title = _semantic_by_text(page, "Setup & Preferences").first
     setup_title.wait_for(state="visible", timeout=_FLET_BOOT_TIMEOUT_MS)
 

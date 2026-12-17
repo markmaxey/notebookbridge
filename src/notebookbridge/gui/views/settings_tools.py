@@ -193,6 +193,11 @@ class SettingsToolsView:
         dlg.open = False
         pg = self.page
         if pg is not None:
+            if hasattr(pg, "pop_dialog") and callable(pg.pop_dialog):
+                with contextlib.suppress(Exception):
+                    popped = pg.pop_dialog()
+                    if popped is not None:
+                        return
             with contextlib.suppress(Exception):
                 pg.update()
 
@@ -204,7 +209,16 @@ class SettingsToolsView:
                 pg.overlay.append(picker)
                 with contextlib.suppress(Exception):
                     pg.update()
-            if hasattr(pg, "run_task") and callable(pg.run_task):
+            loop = None
+            with contextlib.suppress(Exception):
+                loop = getattr(pg, "loop", None)
+            if (
+                loop is not None
+                and hasattr(loop, "is_running")
+                and loop.is_running()
+                and hasattr(pg, "run_task")
+                and callable(pg.run_task)
+            ):
                 with contextlib.suppress(Exception):
                     pg.run_task(picker.get_directory_path, dialog_title=title)
                 return
@@ -921,44 +935,89 @@ class SettingsToolsView:
             actions_alignment=ft.MainAxisAlignment.END,
         )
 
+        actions = self._build_bug_report_actions(dlg, zip_path, report_md, url)
+        dlg.actions = actions
+        self._open_dialog(dlg)
+
+    def _open_issue_url(self, url: str) -> None:
+        pg = self.page
+        launch_fn: Any = getattr(pg, "launch_url", None)
+        if callable(launch_fn):
+            with contextlib.suppress(Exception):
+                launch_fn(url)
+
+    def _build_gh_submit_button(
+        self,
+        dlg: ft.AlertDialog,
+        zip_path: Path,
+        report_md: str,
+    ) -> ft.OutlinedButton:
+        def _submit_via_gh(_e: ft.ControlEvent | None = None) -> None:
+            self._close_dialog(dlg)
+
+            def _worker() -> tuple[int, str]:
+                res = subprocess.run(  # nosec B603, B607 # noqa: S603
+                    [  # noqa: S607
+                        "gh",
+                        "issue",
+                        "create",
+                        "--title",
+                        f"Bug: {zip_path.name}",
+                        "--body",
+                        report_md,
+                    ],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                )
+                return res.returncode, res.stdout or res.stderr
+
+            def _on_done(result: tuple[int, str]) -> None:
+                code, out = result
+                msg = (
+                    "GitHub issue submitted successfully."
+                    if code == 0
+                    else f"gh error ({code}): {out.strip()}"
+                )
+                self.append_log(msg)
+                with contextlib.suppress(RuntimeError, AttributeError):
+                    if getattr(self.export_status_text, "page", None) is not None:
+                        self.export_status_text.value = msg
+                        self.export_status_text.update()
+
+            def _on_err(exc: Exception) -> None:
+                self.append_log(f"Failed to run gh CLI: {exc}")
+
+            if self.coordinator is not None and hasattr(self.coordinator, "run_background_task"):
+                self.coordinator.run_background_task(
+                    _worker,
+                    page=self.page,
+                    on_complete=_on_done,
+                    on_error=_on_err,
+                )
+            else:
+                try:
+                    _on_done(_worker())
+                except Exception as exc:  # noqa: BLE001
+                    _on_err(exc)
+
+        return ft.OutlinedButton(
+            "Submit directly via gh CLI",
+            icon=ft.Icons.TERMINAL,
+            tooltip="Submit issue directly using authenticated gh CLI",
+            on_click=_submit_via_gh,
+        )
+
+    def _build_bug_report_actions(
+        self,
+        dlg: ft.AlertDialog,
+        zip_path: Path,
+        report_md: str,
+        url: str,
+    ) -> list[ft.Control]:
         actions: list[ft.Control] = []
         if _is_gh_cli_available():
-
-            def _submit_via_gh(_e: ft.ControlEvent | None = None) -> None:
-                self._close_dialog(dlg)
-                with contextlib.suppress(Exception):
-                    subprocess.run(  # nosec B603, B607 # noqa: S603
-                        [  # noqa: S607
-                            "gh",
-                            "issue",
-                            "create",
-                            "--title",
-                            f"Bug: {zip_path.name}",
-                            "--body",
-                            report_md,
-                        ],
-                        check=False,
-                        capture_output=True,
-                    )
-
-            actions.append(
-                ft.OutlinedButton(
-                    "Submit directly via gh CLI",
-                    icon=ft.Icons.TERMINAL,
-                    tooltip="Submit issue directly using authenticated gh CLI",
-                    on_click=_submit_via_gh,
-                )
-            )
-
-        def _reveal_folder(_e: ft.ControlEvent | None = None) -> None:
-            _reveal_in_os_file_manager(zip_path.parent)
-
-        def _open_issue_url(_e: ft.ControlEvent | None = None) -> None:
-            pg = self.page
-            launch_fn: Any = getattr(pg, "launch_url", None)
-            if callable(launch_fn):
-                with contextlib.suppress(Exception):
-                    launch_fn(url)
+            actions.append(self._build_gh_submit_button(dlg, zip_path, report_md))
 
         actions.extend(
             [
@@ -966,13 +1025,13 @@ class SettingsToolsView:
                     "Open GitHub Issue",
                     icon=ft.Icons.OPEN_IN_BROWSER,
                     tooltip="Open pre-filled GitHub issue in web browser",
-                    on_click=_open_issue_url,
+                    on_click=lambda _: self._open_issue_url(url),
                 ),
                 ft.OutlinedButton(
                     "Reveal in File Manager",
                     icon=ft.Icons.FOLDER_OPEN,
                     tooltip="Open downloads folder containing diagnostic zip",
-                    on_click=_reveal_folder,
+                    on_click=lambda _: _reveal_in_os_file_manager(zip_path.parent),
                 ),
                 ft.TextButton(
                     "Close",
@@ -981,8 +1040,7 @@ class SettingsToolsView:
                 ),
             ]
         )
-        dlg.actions = actions
-        self._open_dialog(dlg)
+        return actions
 
     def create_bug_report_action(
         self,
@@ -1010,10 +1068,14 @@ class SettingsToolsView:
             if svcs is not None and hasattr(svcs, "register"):
                 with contextlib.suppress(Exception):
                     svcs.register(cb)
-            run_task_fn: Any = getattr(pg, "run_task", None)
-            if callable(run_task_fn):
-                with contextlib.suppress(Exception):
-                    run_task_fn(cb.set, md_body)
+            loop = None
+            with contextlib.suppress(Exception):
+                loop = getattr(pg, "loop", None)
+            if loop is not None and hasattr(loop, "is_running") and loop.is_running():
+                run_task_fn: Any = getattr(pg, "run_task", None)
+                if callable(run_task_fn):
+                    with contextlib.suppress(Exception):
+                        run_task_fn(cb.set, md_body)
             launch_url_fn: Any = getattr(pg, "launch_url", None)
             if callable(launch_url_fn):
                 with contextlib.suppress(Exception):

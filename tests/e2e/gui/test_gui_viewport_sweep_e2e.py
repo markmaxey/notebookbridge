@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from pytest_bdd import given, scenario, then, when
 
+from tests.e2e.gui.flet_helpers import _click_nav_destination
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -96,6 +98,7 @@ def when_chromium_opens_viewports(context: dict[str, Any]) -> None:
         try:
             page = ctx.new_page()
             _enable_flet_accessibility(page, server_url, width=width, height=height)
+            _click_nav_destination(page, "Settings & Tools")
 
             # Condition-based wait for Setup & Preferences headline or banner
             wizard_locator = _semantic_by_text(page, "Setup & Preferences").first
@@ -126,7 +129,10 @@ def when_chromium_opens_viewports(context: dict[str, Any]) -> None:
                 }
             )
         finally:
-            ctx.close()
+            with contextlib.suppress(Exception):
+                page.close()
+            with contextlib.suppress(Exception):
+                ctx.close()
 
     context["viewport_results"] = results
 

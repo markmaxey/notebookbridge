@@ -36,6 +36,7 @@ htmlcov/
 .ty_cache/
 test-results/
 pytest.log
+state/
 
 # IDE
 .idea/

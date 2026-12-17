@@ -159,13 +159,14 @@ class NotebookBridgeUniversalApp:
         self.config_store: AppConfigStore = config_store or AppConfigStore()
 
         self._views: list[str] = list(VIEW_NAMES)
-        if not self.config_store.config_path.exists():
+        if not self.config_store.are_configured_paths_writable():
             self._active_view = UseCaseDestination.SETTINGS_TOOLS.value
             self._active_section = "setup"
         else:
             self._active_view = UseCaseDestination.UPDATE_NOTEBOOK.value
             self._active_section = None
         self._cached_views: dict[str, Any] = {}
+        self._help_linker: HelpLinker = HelpLinker()
 
         self._page: ft.Page | None = None
         self._error_banner_container: ft.Container | None = None
@@ -1143,7 +1144,6 @@ class NotebookBridgeUniversalApp:
 
     def open_contextual_guide(self, _e: Any = None) -> None:  # noqa: ANN401
         """Open the contextual guide for the current view/section."""
-        linker = HelpLinker()
         topic: HelpTopic | str = self._active_view
 
         if self._active_view == UseCaseDestination.SETTINGS_TOOLS.value:
@@ -1167,8 +1167,8 @@ class NotebookBridgeUniversalApp:
 
         if hasattr(self, "_browser_opener") and callable(self._browser_opener):
             opener = self._browser_opener
-            linker._browser_opener = lambda url: bool(opener(url))  # noqa: SLF001
-        linker.open_topic(topic)
+            self._help_linker._browser_opener = lambda url: bool(opener(url))  # noqa: SLF001
+        self._help_linker.open_help_in_browser(topic)
 
     def _build_unified_status_bar(self) -> ft.Container:
         is_mobile = self.form_factor == "MOBILE"

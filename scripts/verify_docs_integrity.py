@@ -41,6 +41,8 @@ EXCLUDED_DIRS: frozenset[str] = frozenset(
         "node_modules",
         "test-results",
         ".scratch",
+        "state",
+        "downloads",
     }
 )
 

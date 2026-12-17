@@ -63,10 +63,10 @@ def test_warn_user_leaving_setup() -> None:
 
 @scenario(
     FEATURE_FILE,
-    "Display plain-English labels, tooltips, and collapsed Advanced Team Sharing controls",
+    "Display plain-English labels, tooltips, and clickable help guidance without legacy Team Vault controls",  # noqa: E501
 )
 def test_plain_english_labels_and_tooltips() -> None:
-    """Plain-English labels and tooltips."""
+    """Plain-English labels, tooltips, and absence of legacy team sharing controls."""
 
 
 @given("required storage paths in Setup & Preferences are missing or invalid")
@@ -134,8 +134,11 @@ def when_inspecting_form_labels(context: dict[str, Any]) -> None:
         if hasattr(c, "tooltip") and c.tooltip:
             found_tooltips.append(c.tooltip)
         if (
-            isinstance(c, ft.ExpansionTile)
-            and getattr(c.title, "value", "") == "Advanced: Team Vault, RBAC & Preset Sharing"
+            isinstance(c, ft.ExpansionTile) and "Team Vault" in getattr(c.title, "value", "")
+        ) or any(
+            phrase in str(getattr(c, attr, ""))
+            for phrase in ("Team Vault", "RBAC", "Preset Sharing")
+            for attr in ("value", "label", "tooltip", "text")
         ):
             found_advanced.append(c)
 
@@ -151,17 +154,16 @@ def when_inspecting_form_labels(context: dict[str, Any]) -> None:
 
 
 @then(
-    'controls display plain-English labels with "?" tooltip guidance and Team Vault, RBAC, and Preset Sharing stay collapsed under Advanced'  # noqa: E501
+    'controls display plain-English labels with "?" tooltip guidance and legacy Team Vault, RBAC, and Preset Sharing controls are absent'  # noqa: E501
 )
 def then_controls_display_plain_english_labels(context: dict[str, Any]) -> None:
     tooltips = context["tooltips"]
     advanced = context["advanced"]
 
     assert len(tooltips) > 0, "Expected tooltips to be found"
-
-    assert len(advanced) == 1
-    adv_tile = advanced[0]
-    assert adv_tile.initially_expanded is False
+    assert len(advanced) == 0, (
+        f"Expected legacy Team Vault, RBAC, and Preset Sharing controls to be absent, but found: {advanced}"  # noqa: E501
+    )
 
 
 @given("no completed config.json file exists on startup")

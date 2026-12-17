@@ -72,6 +72,7 @@ def when_desktop_browser_navigates_and_submits(context: dict[str, Any]) -> None:
     page: Page = context["page"]
     url: str = context["url"]
     _enable_flet_accessibility(page, url, width=1280, height=800)
+    _click_nav_destination(page, "Settings & Tools")
 
     _semantic_by_text(page, "Setup & Preferences").first.wait_for(
         state="visible", timeout=_FLET_BOOT_TIMEOUT_MS
@@ -143,6 +144,7 @@ def when_mobile_browser_taps_nav_and_toggles_checklist(context: dict[str, Any]) 
     page: Page = context["page"]
     url: str = context["url"]
     _enable_flet_accessibility(page, url, width=390, height=844)
+    _click_nav_destination(page, "Settings & Tools")
     _semantic_by_text(page, "Setup & Preferences").first.wait_for(
         state="visible", timeout=_FLET_BOOT_TIMEOUT_MS
     )

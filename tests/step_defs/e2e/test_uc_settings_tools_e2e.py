@@ -186,6 +186,7 @@ def when_user_launches_notebookbridge_gui(context: dict[str, Any]) -> None:
     app = NotebookBridgeUniversalApp(form_factor="DESKTOP", config_store=store)
     sess, page, _conn, _wrapper = _create_real_flet_session()
     app.main(page)
+    app.navigate_to_view(UseCaseDestination.SETTINGS_TOOLS.value, "setup")
     context["sess"] = sess
     context["app"] = app
 
