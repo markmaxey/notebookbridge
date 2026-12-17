@@ -198,8 +198,6 @@ def then_standalone_desktop_window_opens_setup(context: dict[str, Any]) -> None:
     captured = context["captured"]
     assert captured.get("view") == ft.AppView.FLET_APP
     app: NotebookBridgeUniversalApp = context["app"]
-    assert app.active_view == UseCaseDestination.UPDATE_NOTEBOOK.value
-    app.navigate_to_view(UseCaseDestination.SETTINGS_TOOLS.value, "setup")
     assert app.active_view == UseCaseDestination.SETTINGS_TOOLS.value
     assert getattr(app, "_active_section", None) == "setup"
 

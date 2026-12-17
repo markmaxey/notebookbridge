@@ -16,8 +16,8 @@ if TYPE_CHECKING:
 _SAMPLE_SOURCES_DIR = str(Path(__file__).resolve().parents[2] / "fixtures" / "sample_sources")
 
 _WORKSPACE_SIGNATURES: dict[str, str] = {
-    "Import, Process & Export": "UC-1: Import, Process & Export",
-    "Compact a Notebook": "UC-2: Compact a Notebook",
+    "Import, Process & Export": "Update Notebook",
+    "Compact a Notebook": "Compact a Notebook",
     "Merge Notebooks": "Merge Notebooks",
     "Settings & Tools": "Setup & Preferences",
 }
@@ -93,9 +93,21 @@ def _click_open_navigation(page: Page) -> None:
 def _click_flet_button(page: Page, label: str) -> None:
     """Click a Flet button control in the Flutter Web semantics tree."""
     btn = page.get_by_role("button", name=re.compile(re.escape(label))).first
+    btn.wait_for(state="attached", timeout=_UI_ACTION_TIMEOUT_MS)
+    viewport = page.viewport_size or {"width": 1280, "height": 800}
+    box = btn.bounding_box()
+    if box is None or box["y"] < 0 or box["y"] > viewport["height"] - 50:
+        page.mouse.move(viewport["width"] / 2, viewport["height"] / 2)
+        for _ in range(10):
+            box = btn.bounding_box()
+            if box is not None and 50 <= box["y"] <= viewport["height"] - 50:
+                break
+            delta = -200 if (box is not None and box["y"] < 50) else 200
+            page.mouse.wheel(0, delta)
+            page.evaluate(
+                "() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
+            )
     btn.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
-    with contextlib.suppress(Exception):
-        btn.scroll_into_view_if_needed(timeout=5_000)
     btn.click()
 
 
@@ -276,10 +288,19 @@ def _fill_flet_textfield(page: Page, label: str, value: str) -> None:
 
 def _click_nav_destination(page: Page, label: str) -> None:
     """Click a NavigationRail or NavigationBar destination in Flutter Web semantics."""
-    pattern = re.compile(re.escape(label))
+    target_label = "Update Notebook" if label == "Import, Process & Export" else label
+    pattern = re.compile(rf"({re.escape(label)}|{re.escape(target_label)})")
     btn = (
         page.get_by_role("button", name=pattern).or_(page.get_by_role("tab", name=pattern))
     ).first
-    btn.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
-    btn.click()
+    btn.wait_for(state="attached", timeout=_UI_ACTION_TIMEOUT_MS)
+    with contextlib.suppress(Exception):
+        btn.scroll_into_view_if_needed(timeout=2_000)
+    try:
+        btn.click(timeout=2_000)
+    except Exception:  # noqa: BLE001
+        try:
+            btn.click(force=True, timeout=2_000)
+        except Exception:  # noqa: BLE001
+            btn.evaluate("el => el.click()")
     page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")

@@ -159,8 +159,12 @@ class NotebookBridgeUniversalApp:
         self.config_store: AppConfigStore = config_store or AppConfigStore()
 
         self._views: list[str] = list(VIEW_NAMES)
-        self._active_view: str = UseCaseDestination.UPDATE_NOTEBOOK.value
-        self._active_section: str | None = None
+        if not self.config_store.config_path.exists():
+            self._active_view = UseCaseDestination.SETTINGS_TOOLS.value
+            self._active_section = "setup"
+        else:
+            self._active_view = UseCaseDestination.UPDATE_NOTEBOOK.value
+            self._active_section = None
         self._cached_views: dict[str, Any] = {}
 
         self._page: ft.Page | None = None
@@ -1161,7 +1165,10 @@ class NotebookBridgeUniversalApp:
         elif self._active_view == UseCaseDestination.MERGE_NOTEBOOKS.value:
             topic = HelpTopic.MERGE_NOTEBOOKS
 
-        linker.open_help_in_browser(topic)
+        if hasattr(self, "_browser_opener") and callable(self._browser_opener):
+            opener = self._browser_opener
+            linker._browser_opener = lambda url: bool(opener(url))  # noqa: SLF001
+        linker.open_topic(topic)
 
     def _build_unified_status_bar(self) -> ft.Container:
         is_mobile = self.form_factor == "MOBILE"
@@ -1176,10 +1183,10 @@ class NotebookBridgeUniversalApp:
 
         guide_btn = ft.TextButton(
             "[? Guide]",
-            tooltip="Open contextual user guide",
+            tooltip="Open contextual user guide (Help / User Guide)",
             on_click=self.open_contextual_guide,
         )
-        setattr(guide_btn, "semantics_label", "Open contextual user guide")  # noqa: B010
+        setattr(guide_btn, "semantics_label", "[? Guide] Help / User Guide")  # noqa: B010
         notebook_text = ft.Text(
             sanitize_notebook_slug(self.workspace_state.active_notebook),
             size=13,
@@ -1526,6 +1533,8 @@ class NotebookBridgeUniversalApp:
                 self._content_container.content = self._build_active_view_content()
             self._sync_reauth_banner()
             self._sync_error_banner()
+            with contextlib.suppress(Exception):
+                self._page.update()
 
     def run(self) -> None:
         """Launch the Flet application UI."""

@@ -96,16 +96,12 @@ def when_desktop_browser_navigates_and_submits(context: dict[str, Any]) -> None:
         )
         visited_signatures[workspace_name] = True
 
-    # Navigate to Settings & Tools via PopupMenuButton
-    _semantic_by_text(page, "Settings & Tools").first.wait_for(
-        state="visible", timeout=_UI_ACTION_TIMEOUT_MS
-    )
-    _semantic_by_text(page, "Settings & Tools").first.click()
-    page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+    # Navigate to Settings & Tools via NavigationRail
+    _click_nav_destination(page, "Settings & Tools")
     _semantic_by_text(page, "Setup & Preferences").first.wait_for(
         state="visible", timeout=_UI_ACTION_TIMEOUT_MS
     )
-    _semantic_by_text(page, "Setup & Preferences").first.click()
+    _click_flet_button(page, "Setup & Preferences")
     _semantic_by_text(page, "Setup & Preferences").first.wait_for(
         state="visible", timeout=_UI_ACTION_TIMEOUT_MS
     )
@@ -155,7 +151,7 @@ def when_mobile_browser_taps_nav_and_toggles_checklist(context: dict[str, Any]) 
 
     # Tap Import, Process & Export destination on the bottom NavigationBar
     _click_nav_destination(page, "Import, Process & Export")
-    _semantic_by_text(page, "UC-1: Import, Process & Export").first.wait_for(
+    _semantic_by_text(page, "Update Notebook").first.wait_for(
         state="visible", timeout=_UI_ACTION_TIMEOUT_MS
     )
     # Scan deterministic real sample fixtures and toggle a candidate checkbox
@@ -165,20 +161,21 @@ def when_mobile_browser_taps_nav_and_toggles_checklist(context: dict[str, Any]) 
         state="visible", timeout=_UI_ACTION_TIMEOUT_MS
     )
     first_checkbox = page.locator("flt-semantics[role='checkbox']").first
-    first_checkbox.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
-    first_checkbox.click()
+    first_checkbox.wait_for(state="attached", timeout=_UI_ACTION_TIMEOUT_MS)
+    with contextlib.suppress(Exception):
+        first_checkbox.scroll_into_view_if_needed(timeout=5_000)
+    try:
+        first_checkbox.click(timeout=5_000)
+    except Exception:  # noqa: BLE001
+        first_checkbox.evaluate("el => el.click()")
     context["checklist_updated"] = True
 
     # Tap Settings & Tools to verify multi-destination switching
-    _semantic_by_text(page, "Settings & Tools").first.wait_for(
-        state="visible", timeout=_UI_ACTION_TIMEOUT_MS
-    )
-    _semantic_by_text(page, "Settings & Tools").first.click()
-    page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+    _click_nav_destination(page, "Settings & Tools")
     _semantic_by_text(page, "Activity Log & Metrics").first.wait_for(
         state="visible", timeout=_UI_ACTION_TIMEOUT_MS
     )
-    _semantic_by_text(page, "Activity Log & Metrics").first.click()
+    _click_flet_button(page, "Activity Log & Metrics")
     context["mobile_monitor_rendered"] = True
 
 

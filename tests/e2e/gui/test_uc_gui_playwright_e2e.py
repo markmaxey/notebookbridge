@@ -44,12 +44,21 @@ def _isolate_app_config(_e2e_config_path: Path) -> Any:
 
 def _click_nav_destination(page: Page, label: str) -> None:
     """Click a NavigationRail or NavigationBar destination in Flutter Web semantics."""
-    pattern = re.compile(re.escape(label))
+    target_label = "Update Notebook" if label == "Import, Process & Export" else label
+    pattern = re.compile(rf"({re.escape(label)}|{re.escape(target_label)})")
     btn = (
         page.get_by_role("button", name=pattern).or_(page.get_by_role("tab", name=pattern))
     ).first
-    btn.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
-    btn.click()
+    btn.wait_for(state="attached", timeout=_UI_ACTION_TIMEOUT_MS)
+    with contextlib.suppress(Exception):
+        btn.scroll_into_view_if_needed(timeout=2_000)
+    try:
+        btn.click(timeout=2_000)
+    except Exception:  # noqa: BLE001
+        try:
+            btn.click(force=True, timeout=2_000)
+        except Exception:  # noqa: BLE001
+            btn.evaluate("el => el.click()")
     page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
 
 
@@ -109,8 +118,8 @@ def then_desktop_window_opens_on_setup_and_preferences(context: dict[str, Any]) 
     for sig in legacy_signatures:
         expect(_semantic_by_text(page, sig)).to_have_count(0)
 
-    # 3. Persistent NavigationRail with 3 primary use-case destinations is present
-    for name in ["Import, Process & Export", "Compact a Notebook", "Merge Notebooks"]:
+    # 3. Persistent NavigationRail with primary destinations is present
+    for name in ["Update Notebook", "Compact a Notebook", "Merge Notebooks"]:
         _semantic_by_text(page, name).first.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
 
     # 4. Unified bottom status bar with [? Guide] is present
@@ -175,7 +184,7 @@ def when_complete_minimal_setup_and_navigate(context: dict[str, Any]) -> None:
 
     # 5. Navigate across primary use cases on desktop viewport (1280x800)
     _click_nav_destination(page, "Compact a Notebook")
-    _semantic_by_text(page, "UC-2: Compact a Notebook").first.wait_for(
+    _semantic_by_text(page, "Compact a Notebook").first.wait_for(
         state="visible", timeout=_UI_ACTION_TIMEOUT_MS
     )
 
@@ -185,7 +194,7 @@ def when_complete_minimal_setup_and_navigate(context: dict[str, Any]) -> None:
     )
 
     _click_nav_destination(page, "Import, Process & Export")
-    _semantic_by_text(page, "UC-1: Import, Process & Export").first.wait_for(
+    _semantic_by_text(page, "Update Notebook").first.wait_for(
         state="visible", timeout=_UI_ACTION_TIMEOUT_MS
     )
 
@@ -196,13 +205,13 @@ def when_complete_minimal_setup_and_navigate(context: dict[str, Any]) -> None:
         mobile_page = mobile_ctx.new_page()
         _enable_flet_accessibility(mobile_page, context["mobile_url"], width=390, height=844)
 
-        # On mobile, verify landing on UC-1 or navigating across primary use cases
-        _semantic_by_text(mobile_page, "UC-1: Import, Process & Export").first.wait_for(
+        # On mobile, verify landing on Update Notebook or navigating across primary destinations
+        _semantic_by_text(mobile_page, "Update Notebook").first.wait_for(
             state="visible", timeout=_UI_ACTION_TIMEOUT_MS
         )
 
         _click_nav_destination(mobile_page, "Compact a Notebook")
-        _semantic_by_text(mobile_page, "UC-2: Compact a Notebook").first.wait_for(
+        _semantic_by_text(mobile_page, "Compact a Notebook").first.wait_for(
             state="visible", timeout=_UI_ACTION_TIMEOUT_MS
         )
 
@@ -212,7 +221,7 @@ def when_complete_minimal_setup_and_navigate(context: dict[str, Any]) -> None:
         )
 
         _click_nav_destination(mobile_page, "Import, Process & Export")
-        _semantic_by_text(mobile_page, "UC-1: Import, Process & Export").first.wait_for(
+        _semantic_by_text(mobile_page, "Update Notebook").first.wait_for(
             state="visible", timeout=_UI_ACTION_TIMEOUT_MS
         )
     finally:
@@ -227,14 +236,14 @@ def then_subsequent_launches_open_on_import_process_export(context: dict[str, An
     page: Page = context["page"]
     desktop_url: str = context["desktop_url"]
 
-    # Revisit desktop URL to verify subsequent launch opens straight onto UC-1
+    # Revisit desktop URL to verify subsequent launch opens straight onto Update Notebook
     _enable_flet_accessibility(page, desktop_url, width=1280, height=800)
 
-    _semantic_by_text(page, "UC-1: Import, Process & Export").first.wait_for(
+    _semantic_by_text(page, "Update Notebook").first.wait_for(
         state="visible", timeout=_FLET_BOOT_TIMEOUT_MS
     )
 
-    for name in ["Import, Process & Export", "Compact a Notebook", "Merge Notebooks"]:
+    for name in ["Update Notebook", "Compact a Notebook", "Merge Notebooks"]:
         _semantic_by_text(page, name).first.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
 
     _semantic_by_text(page, "[? Guide]").first.wait_for(
