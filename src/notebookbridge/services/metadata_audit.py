@@ -432,6 +432,10 @@ def _repair_single_document(
         scraped_at=repaired_pt,
         creation_date=repaired_ot,
         modification_date=repaired_pt,
+        file_format=doc.metadata.file_format if doc.metadata else repaired_ct,
+        origin_provider=doc.metadata.origin_provider if doc.metadata else "",
+        origin_uri=doc.metadata.origin_uri if doc.metadata else "",
+        tags=doc.metadata.tags if doc.metadata else (),
     )
 
     return SourceDocument(

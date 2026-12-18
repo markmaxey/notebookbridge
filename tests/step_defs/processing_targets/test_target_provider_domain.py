@@ -38,6 +38,10 @@ def given_mock_target_provider(context: dict[str, Any]) -> None:
             _ = (notebook_id, remote_source_id)
             return True
 
+        def pull_sources(self, destination_id: str) -> list[SourceDocument]:
+            _ = destination_id
+            return []
+
     context["provider_instance"] = MockTargetProvider()
 
 

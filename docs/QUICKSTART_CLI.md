@@ -56,7 +56,7 @@ After logging in through the interactive browser window, your authenticated sess
 
 ## 3. CLI Subcommand Reference
 
-NotebookBridge provides 15 CLI subcommands implemented in [../src/notebookbridge/cli/\_\_init\_\_.py](../src/notebookbridge/cli/__init__.py):
+NotebookBridge provides 16 CLI subcommands implemented in [../src/notebookbridge/cli/\_\_init\_\_.py](../src/notebookbridge/cli/__init__.py):
 
 ### A. Preflight Health Verification (`test-health`)
 Verify disk capacity, environment readiness, and necessary binaries before initiating batch jobs:
@@ -181,6 +181,16 @@ uv run notebookbridge library delete --source-id doc-001 --remove-remote
 
 # Reconcile interrupted deletions and vacuum orphaned CAS blobs
 uv run notebookbridge library reconcile --notebook "Research Vault"
+```
+
+### N. Bidirectional Target Pull (`pull`)
+Pull sources from [Google NotebookLM](https://notebooklm.google.com), [Obsidian](https://obsidian.md), [AnythingLLM](https://anythingllm.com), or Local RAG into a chosen Library Folder with 3-way conflict detection:
+```bash
+# Preview remote pull and 3-way conflict status
+uv run notebookbridge pull --target notebooklm --source nb_123 --folder pulled/nlm --dry-run
+
+# Pull from Obsidian vault with conflict resolution and metadata repair
+uv run notebookbridge pull --target obsidian --source research_vault --folder pulled/obsidian --conflict-policy keep_both --auto-fix-metadata
 ```
 
 ---

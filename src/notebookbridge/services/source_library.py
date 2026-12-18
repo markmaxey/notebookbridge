@@ -319,6 +319,11 @@ class SourceLibraryService:
         )
         origin_prov = meta.origin_provider or str(existing_fm.get("origin_provider", ""))
         origin_uri = meta.origin_uri or str(existing_fm.get("origin_uri", ""))
+        resolved_tags = (
+            list(tags)
+            if tags
+            else (list(meta.tags) if meta.tags else _extract_tags(existing_fm.get("tags")))
+        )
 
         frontmatter: dict[str, object] = {
             "source_id": source_id,
@@ -336,7 +341,7 @@ class SourceLibraryService:
             "scraped_at": meta.scraped_at or processed_ts,
             "duration_seconds": meta.duration_seconds,
             "file_format": meta.file_format,
-            "tags": list(tags) if tags else _extract_tags(existing_fm.get("tags")),
+            "tags": resolved_tags,
             "origin_provider": origin_prov,
             "origin_uri": origin_uri,
         }
@@ -369,7 +374,7 @@ class SourceLibraryService:
             "scraped_at": meta.scraped_at or processed_ts,
             "duration_seconds": meta.duration_seconds,
             "file_format": meta.file_format,
-            "tags": list(tags) if tags else _extract_tags(existing_fm.get("tags")),
+            "tags": resolved_tags,
             "origin_provider": origin_prov,
             "origin_uri": origin_uri,
         }
