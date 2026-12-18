@@ -195,6 +195,10 @@ class _RecordingNotebookLMGateway:
     def authenticate(self) -> None:
         """Mock authentication."""
 
+    def create_notebook(self, name: str) -> str:
+        self.selected.append(name)
+        return f"nlm-nb-{len(self.selected)}"
+
     def select_notebook(self, name: str) -> str:
         self.selected.append(name)
         return f"nlm-nb-{len(self.selected)}"
@@ -211,6 +215,16 @@ class _RecordingNotebookLMGateway:
 
     def list_sources(self, _notebook_id: str) -> list[dict[str, str]]:
         return []
+
+    def fetch_source_content(self, notebook_id: str, remote_source_id: str) -> dict[str, str]:
+        _ = (notebook_id, remote_source_id)
+        return {
+            "id": remote_source_id,
+            "title": "Mock Source",
+            "kind": "text",
+            "extractable": "true",
+            "content": "",
+        }
 
 
 def _mount_universal_app(

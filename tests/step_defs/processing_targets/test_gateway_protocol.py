@@ -16,6 +16,10 @@ class DummyGateway:
     def authenticate() -> None:
         pass
 
+    def create_notebook(self, name: str) -> str:
+        _ = name
+        return "notebook_123"
+
     def select_notebook(self, name: str) -> str:
         _ = name
         return "notebook_123"
@@ -34,6 +38,16 @@ class DummyGateway:
     def list_sources(self, notebook_id: str) -> list[dict[str, str]]:
         _ = notebook_id
         return []
+
+    def fetch_source_content(self, notebook_id: str, remote_source_id: str) -> dict[str, str]:
+        _ = (notebook_id, remote_source_id)
+        return {
+            "id": remote_source_id,
+            "title": "Mock Source",
+            "kind": "text",
+            "extractable": "true",
+            "content": "Mock Content",
+        }
 
 
 @given("a mock gateway class implementing NotebookLMGateway", target_fixture="context")
