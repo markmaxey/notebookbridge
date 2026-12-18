@@ -352,6 +352,10 @@ class AddSyncWizardView:
             on_submit=self._on_candidate_filter_submitted,
         )
         self._candidate_container = ft.Container()
+        self._review_dialog_container: ft.Container | None = None
+        self._review_dialog_filter_field: ft.TextField | None = None
+        self._review_dialog_filter_query: str = ""
+        self._active_review_dialog: ft.AlertDialog | None = None
         self._source_chips_row = ft.Row(
             wrap=True,
             spacing=SPACING_S,
@@ -569,6 +573,12 @@ class AddSyncWizardView:
             visible=False,
             on_click=lambda _e: self.apply_metadata_auto_fixes(),
         )
+        self._review_audit_modal_btn = ft.OutlinedButton(
+            "Review Audit Details",
+            icon=ft.Icons.ASSIGNMENT_LATE,
+            tooltip="Open Pre-Update Metadata Audit modal summary",
+            on_click=lambda _e: self._open_metadata_audit_modal(),
+        )
         self._step3_progress = ft.ProgressBar(value=0.0, visible=False, width=280)
         self._back_to_step2_btn = ft.OutlinedButton(
             "Back: Clean & Inspect",
@@ -596,8 +606,8 @@ class AddSyncWizardView:
 
     def _init_wizard_containers(self) -> None:
         self._screen1_container = ft.Container(expand=True, visible=True)
-        self._screen2_container = ft.Container(expand=True, visible=False)
-        self._screen3_container = ft.Container(expand=True, visible=False)
+        self._screen2_container = ft.Container(expand=True, visible=True)
+        self._screen3_container = ft.Container(expand=True, visible=True)
         self._active_screen_host = ft.Container(expand=True)
 
     # --- Responsive Resize Support ---
@@ -658,6 +668,7 @@ class AddSyncWizardView:
             self._helper_text.value = (
                 "Pick one or more source types below, then stage items for compaction."
             )
+            self._screen1_container.visible = True
             self._active_screen_host.content = self._build_screen1()
         elif clamped == _STEP_MAX - 1:
             self._step_indicator_text.value = "Step 2 of 3: Clean, Compact & Inspect"
@@ -665,6 +676,7 @@ class AddSyncWizardView:
                 "Clean text, build lossless bundles, and inspect content before syncing."
             )
             self._next_to_step3_btn.disabled = not self.can_proceed_from_step2()
+            self._screen2_container.visible = True
             self._active_screen_host.content = self._build_screen2()
         else:
             self._step_indicator_text.value = "Step 3 of 3: Choose Destinations & Sync"
@@ -672,6 +684,7 @@ class AddSyncWizardView:
             self._refresh_library_folders()
             self._refresh_jit_panels()
             self.run_metadata_audit()
+            self._screen3_container.visible = True
             self._active_screen_host.content = self._build_screen3()
 
         self._apply_mounted_update(self._step_indicator_text)
@@ -992,11 +1005,16 @@ class AddSyncWizardView:
         self._update_candidate_list()
         self.update_page()
 
-    def _update_candidate_list(self) -> None:
-        self._update_footer_counts()
+    def _build_candidate_list_content(
+        self,
+        filter_field: ft.TextField,
+        filter_query: str,
+        *,
+        include_remove: bool = False,
+    ) -> ft.Control:
         candidates = self.state.candidate_sources
         if not candidates:
-            self._candidate_container.content = ft.Container(
+            return ft.Container(
                 content=ft.Text(
                     "No candidate sources staged yet.",
                     italic=True,
@@ -1005,7 +1023,6 @@ class AddSyncWizardView:
                 ),
                 padding=SPACING_S,
             )
-            return
 
         selected_count = len([c for c in candidates if c.get("selected", True)])
         header_row = ft.Row(
@@ -1033,7 +1050,7 @@ class AddSyncWizardView:
             wrap=True,
         )
 
-        query = (self._candidate_filter_field.value or "").strip().lower()
+        query = filter_query.strip().lower()
         items: list[ft.Control] = []
         for idx, cand in enumerate(candidates):
             cid = str(cand.get("id") or idx)
@@ -1051,12 +1068,29 @@ class AddSyncWizardView:
                 on_change=lambda e, index=idx: self._on_toggle_candidate(index, e),
                 tooltip=title,
             )
-            items.append(chk)
+            if include_remove:
+                items.append(
+                    ft.Row(
+                        controls=[
+                            chk,
+                            ft.IconButton(
+                                icon=ft.Icons.CLOSE,
+                                icon_size=16,
+                                tooltip=f"Remove {title}",
+                                on_click=lambda _e, index=idx: self._on_remove_candidate(index),
+                            ),
+                        ],
+                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    )
+                )
+            else:
+                items.append(chk)
 
-        self._candidate_container.content = ft.Column(
+        return ft.Column(
             controls=[
                 header_row,
-                self._candidate_filter_field,
+                filter_field,
                 ft.Container(
                     content=ft.Column(controls=items, spacing=2, scroll=ft.ScrollMode.AUTO),
                     padding=SPACING_S,
@@ -1068,27 +1102,94 @@ class AddSyncWizardView:
             spacing=SPACING_S,
         )
 
+    def _update_candidate_list(self) -> None:
+        self._update_footer_counts()
+        self._candidate_container.content = self._build_candidate_list_content(
+            self._candidate_filter_field,
+            self._candidate_filter_field.value or "",
+            include_remove=False,
+        )
+
+    def _refresh_review_dialog_content(self) -> None:
+        if self._review_dialog_container is None or self._review_dialog_filter_field is None:
+            return
+        self._review_dialog_container.content = self._build_candidate_list_content(
+            self._review_dialog_filter_field,
+            self._review_dialog_filter_query,
+            include_remove=True,
+        )
+        self._apply_mounted_update(self._review_dialog_container)
+
+    def _sync_candidate_controls(self) -> None:
+        self._update_candidate_list()
+        self._apply_mounted_update(self._candidate_container)
+        self._refresh_review_dialog_content()
+
+    def _build_candidate_dialog_content(self) -> ft.Control:
+        """Build fresh isolated controls for the Review Staged dialog."""
+        filter_field = ft.TextField(
+            label="Filter staged sources",
+            hint_text="Search staged by title or path...",
+            value=self._review_dialog_filter_query,
+            width=self._input_width(320, 240),
+            on_change=self._on_review_dialog_filter_changed,
+            on_submit=self._on_review_dialog_filter_changed,
+        )
+        self._review_dialog_filter_field = filter_field
+        dialog_container = ft.Container(
+            content=self._build_candidate_list_content(
+                filter_field,
+                self._review_dialog_filter_query,
+                include_remove=True,
+            ),
+            width=520,
+        )
+        self._review_dialog_container = dialog_container
+        return dialog_container
+
+    def _on_review_dialog_filter_changed(self, e: Any = None) -> None:  # noqa: ANN401
+        ctrl = getattr(e, "control", None) or self._review_dialog_filter_field
+        self._review_dialog_filter_query = str(getattr(ctrl, "value", "") or "")
+        self._refresh_review_dialog_content()
+        self.update_page()
+
+    def _on_remove_candidate(self, index: int) -> None:
+        if 0 <= index < len(self.state.candidate_sources):
+            self.state.candidate_sources.pop(index)
+            self.invalidate_compaction()
+            self._sync_candidate_controls()
+            self.update_page()
+
+    def _close_review_staged_dialog(self) -> None:
+        dlg = self._active_review_dialog
+        self._active_review_dialog = None
+        self._review_dialog_container = None
+        self._review_dialog_filter_field = None
+        if dlg is not None:
+            self._close_dialog(dlg)
+
     def _on_review_staged_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
         self._update_candidate_list()
         dlg = ft.AlertDialog(
             title=ft.Text("Review Staged Sources", weight=ft.FontWeight.BOLD),
-            content=ft.Container(
-                content=self._candidate_container,
-                width=520,
-            ),
+            content=self._build_candidate_dialog_content(),
             actions=[
-                ft.TextButton("Done", on_click=lambda _ev: self._close_dialog(dlg)),
+                ft.TextButton(
+                    "Done",
+                    on_click=lambda _ev: self._close_review_staged_dialog(),
+                ),
             ],
             actions_alignment=ft.MainAxisAlignment.END,
         )
+        self._active_review_dialog = dlg
         self._open_dialog(dlg)
 
     def _on_candidate_filter_changed(self, _e: Any = None) -> None:  # noqa: ANN401
-        self._update_candidate_list()
+        self._sync_candidate_controls()
         self.update_page()
 
     def _on_candidate_filter_submitted(self, _e: Any = None) -> None:  # noqa: ANN401
-        self._update_candidate_list()
+        self._sync_candidate_controls()
         self.update_page()
 
     def _on_toggle_candidate(self, index: int, e: Any) -> None:  # noqa: ANN401
@@ -1098,7 +1199,7 @@ class AddSyncWizardView:
                 val = not self.state.candidate_sources[index].get("selected", True)
             self.state.candidate_sources[index]["selected"] = bool(val)
             self.invalidate_compaction()
-            self._update_candidate_list()
+            self._sync_candidate_controls()
             self.update_page()
 
     def select_all_candidates(self) -> None:
@@ -1106,7 +1207,7 @@ class AddSyncWizardView:
         for c in self.state.candidate_sources:
             c["selected"] = True
         self.invalidate_compaction()
-        self._update_candidate_list()
+        self._sync_candidate_controls()
         self.update_page()
 
     def deselect_all_candidates(self) -> None:
@@ -1114,7 +1215,7 @@ class AddSyncWizardView:
         for c in self.state.candidate_sources:
             c["selected"] = False
         self.invalidate_compaction()
-        self._update_candidate_list()
+        self._sync_candidate_controls()
         self.update_page()
 
     def _on_select_all_candidates_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
@@ -1148,7 +1249,7 @@ class AddSyncWizardView:
         self.state.candidate_sources.clear()
         self.state.extracted_documents.clear()
         self.invalidate_compaction()
-        self._update_candidate_list()
+        self._sync_candidate_controls()
         self._set_status("[OK] Cleared staged candidate sources.")
         self._show_clear_undo_snack_bar()
         self.update_page()
@@ -1165,7 +1266,7 @@ class AddSyncWizardView:
             self.state.clear_staged_snapshot = None
             self.app._clear_staged_snapshot = None  # noqa: SLF001
             self.invalidate_compaction()
-            self._update_candidate_list()
+            self._sync_candidate_controls()
             self._set_status("[OK] Restored staged sources.")
             self.update_page()
 
@@ -2365,6 +2466,95 @@ class AddSyncWizardView:
         self.run_metadata_audit()
         self._set_status("[OK] Applied metadata auto-fixes.")
 
+    def _open_metadata_audit_modal(self) -> ft.AlertDialog:
+        """Open a modal AlertDialog summarizing Pre-Update Metadata Audit findings."""
+        report = self.wizard_state.audit_report or self.run_metadata_audit()
+        if report.blocking_count > 0:
+            summary_msg = (
+                f"[WARN] Metadata Audit found {report.blocking_count} blocking error(s) "
+                f"and {len(report.issues)} total issue(s)."
+            )
+            summary_color = ft.Colors.ERROR
+        elif report.issues:
+            summary_msg = (
+                f"[WARN] Metadata Audit found {len(report.issues)} warning(s) "
+                f"({report.auto_fixable_count} auto-fixable)."
+            )
+            summary_color = ft.Colors.AMBER_800
+        else:
+            summary_msg = "[OK] Metadata Audit passed with zero issues."
+            summary_color = ft.Colors.GREEN_700
+
+        issue_controls: list[ft.Control] = [
+            ft.Text(
+                f"[{issue.severity.upper()}] {issue.source_id}: {issue.field_name} "
+                f"(expected {issue.expected_value}, got {issue.actual_value})",
+                size=12,
+                color=ft.Colors.ERROR if issue.severity == "error" else ft.Colors.AMBER_900,
+            )
+            for issue in report.issues
+        ]
+        if not issue_controls:
+            issue_controls = [
+                ft.Text(
+                    "All staged sources passed pre-update metadata checks.",
+                    size=12,
+                    color=ft.Colors.GREEN_700,
+                )
+            ]
+
+        actions: list[ft.Control] = []
+        dlg_holder: list[ft.AlertDialog] = []
+
+        def _on_modal_autofix(_ev: Any) -> None:  # noqa: ANN401
+            self.apply_metadata_auto_fixes()
+            if dlg_holder:
+                self._close_dialog(dlg_holder[0])
+
+        if report.auto_fixable_count > 0:
+            actions.append(
+                ft.FilledButton(
+                    "Auto-Fix Metadata",
+                    icon=ft.Icons.BUILD,
+                    on_click=_on_modal_autofix,
+                )
+            )
+        actions.append(
+            ft.TextButton(
+                "Close",
+                on_click=lambda _ev: self._close_dialog(dlg_holder[0]) if dlg_holder else None,
+            )
+        )
+
+        dlg = ft.AlertDialog(
+            title=ft.Text("Pre-Update Metadata Audit", weight=ft.FontWeight.BOLD),
+            content=ft.Container(
+                content=ft.Column(
+                    controls=[
+                        ft.Text(summary_msg, weight=ft.FontWeight.W_600, color=summary_color),
+                        ft.Container(
+                            content=ft.Column(
+                                controls=issue_controls,
+                                spacing=SPACING_XS,
+                                scroll=ft.ScrollMode.AUTO,
+                            ),
+                            height=220,
+                            padding=SPACING_S,
+                            border=ft.Border.all(1, ft.Colors.OUTLINE_VARIANT),
+                            border_radius=4,
+                        ),
+                    ],
+                    spacing=SPACING_S,
+                ),
+                width=520,
+            ),
+            actions=actions,
+            actions_alignment=ft.MainAxisAlignment.END,
+        )
+        dlg_holder.append(dlg)
+        self._open_dialog(dlg)
+        return dlg
+
     def _reset_step3_progress(self) -> None:
         self._step3_progress.value = 0.0
         self._step3_progress.visible = False
@@ -2391,6 +2581,7 @@ class AddSyncWizardView:
         self._step3_progress.visible = True
         self._apply_mounted_update(self._step3_progress)
 
+        results: list[str] = []
         try:
             cfg = self.config_store.load()
             ws_dir = Path(cfg.workspace_dir)
@@ -2417,9 +2608,12 @@ class AddSyncWizardView:
                 "cloud_backup": self.dest_cloud_backup,
                 "notebooks": sorted(self.selected_export_notebooks),
             }
-            return results
+        except Exception as exc:  # noqa: BLE001
+            self.record_error(exc, self._export_feedback_text)
+            return []
         finally:
             self._reset_step3_progress()
+        return results
 
     # --- Export Helpers ---
 
@@ -3216,6 +3410,7 @@ class AddSyncWizardView:
             border=ft.Border(top=ft.BorderSide(1, ft.Colors.OUTLINE_VARIANT)),
         )
 
+        self._screen1_container.visible = True
         self._screen1_container.content = ft.Column(
             controls=[scroll_body, sticky_footer],
             spacing=SPACING_S,
@@ -3293,6 +3488,7 @@ class AddSyncWizardView:
             border=ft.Border(top=ft.BorderSide(1, ft.Colors.OUTLINE_VARIANT)),
         )
 
+        self._screen2_container.visible = True
         self._screen2_container.content = ft.Column(
             controls=[scroll_body, sticky_footer],
             spacing=SPACING_S,
@@ -3375,6 +3571,7 @@ class AddSyncWizardView:
                                             icon=ft.Icons.FACT_CHECK,
                                             on_click=lambda _e: self.run_metadata_audit(),
                                         ),
+                                        self._review_audit_modal_btn,
                                         self._auto_fix_audit_btn,
                                     ],
                                     spacing=SPACING_S,
@@ -3438,6 +3635,7 @@ class AddSyncWizardView:
             border=ft.Border(top=ft.BorderSide(1, ft.Colors.OUTLINE_VARIANT)),
         )
 
+        self._screen3_container.visible = True
         self._screen3_container.content = ft.Column(
             controls=[scroll_body, sticky_footer],
             spacing=SPACING_S,

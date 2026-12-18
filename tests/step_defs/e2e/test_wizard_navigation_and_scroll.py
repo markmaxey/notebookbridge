@@ -144,6 +144,7 @@ def inspect_and_step_through_wizard(context: dict[str, Any]) -> None:
     assert isinstance(view.wizard_state, WizardState)
     assert view.wizard_state.current_step == 1
     s1_tree = view.build()
+    context["s1_visible"] = view._screen1_container.visible  # noqa: SLF001
     context["s1_controls"] = _walk_controls(s1_tree)
     context["s1_texts"] = _collect_all_text(s1_tree)
     context["s1_scroll_columns"] = [
@@ -164,9 +165,22 @@ def inspect_and_step_through_wizard(context: dict[str, Any]) -> None:
     view._on_scan_files_clicked()  # noqa: SLF001
     context["staged_footer_after_add"] = view._footer_staged_text.value  # noqa: SLF001
 
+    # Open Review Staged dialog and verify isolated control instance
+    view._review_staged_btn.on_click(None)  # noqa: SLF001
+    review_dlg = page.overlay[-1]
+    assert isinstance(review_dlg, ft.AlertDialog)
+    context["review_dialog_content_is_distinct"] = (
+        review_dlg.content is not view._candidate_container  # noqa: SLF001
+    )
+    inline_ids = {id(c) for c in _walk_controls(view._candidate_container)}  # noqa: SLF001
+    dialog_ids = {id(c) for c in _walk_controls(review_dlg.content)}
+    context["review_dialog_disjoint_controls"] = inline_ids.isdisjoint(dialog_ids)
+    view._close_review_staged_dialog()  # noqa: SLF001
+
     # Step to Screen 2 via Next CTA
     view._next_to_step2_btn.on_click(None)  # noqa: SLF001
     context["step_after_next1"] = view.wizard_state.current_step
+    context["s2_visible"] = view._screen2_container.visible  # noqa: SLF001
     context["s2_next_disabled_before_verify"] = bool(view._next_to_step3_btn.disabled)  # noqa: SLF001
 
     # Build & Verify Bundles on Screen 2
@@ -182,8 +196,39 @@ def inspect_and_step_through_wizard(context: dict[str, Any]) -> None:
     # Step to Screen 3 via Next CTA
     view._next_to_step3_btn.on_click(None)  # noqa: SLF001
     context["step_after_next2"] = view.wizard_state.current_step
+    context["s3_visible"] = view._screen3_container.visible  # noqa: SLF001
     context["s3_audit_report"] = view.wizard_state.audit_report
     context["s3_texts"] = _collect_all_text(view._screen3_container)  # noqa: SLF001
+
+    # Verify Metadata Audit modal can be opened from Screen 3
+    audit_dlg = view._open_metadata_audit_modal()  # noqa: SLF001
+    context["audit_modal_opened"] = (
+        isinstance(audit_dlg, ft.AlertDialog) and audit_dlg in page.overlay
+    )
+    view._close_dialog(audit_dlg)  # noqa: SLF001
+
+    # Verify sync_to_targets guards exceptions and resets progress bar
+    class _SimulatedWriteError(OSError):
+        """Simulated filesystem write failure."""
+
+    class _FailingSourceLib:
+        def write_source(self, *_args: Any, **_kwargs: Any) -> Path:
+            raise _SimulatedWriteError
+
+    prev_svc = getattr(app, "source_library_service", None)
+    app.source_library_service = _FailingSourceLib()  # type: ignore[assignment]
+    try:
+        failed_sync_res = view.sync_to_targets()
+        context["failed_sync_result"] = failed_sync_res
+        context["failed_sync_error_recorded"] = view.state.last_error is not None
+        context["failed_sync_feedback"] = str(view._export_feedback_text.value or "")  # noqa: SLF001
+        context["failed_sync_progress_visible"] = bool(view._step3_progress.visible)  # noqa: SLF001
+    finally:
+        app.source_library_service = prev_svc  # type: ignore[assignment]
+        view.state.last_error = None
+        view._error_card_container.visible = False  # noqa: SLF001
+        view._error_card_container.content = None  # noqa: SLF001
+        view._export_feedback_text.value = ""  # noqa: SLF001
 
     # Step Back to Screen 2, then Back to Screen 1
     view._back_to_step2_btn.on_click(None)  # noqa: SLF001
@@ -217,6 +262,9 @@ def assert_no_active_notebook_or_default(context: dict[str, Any]) -> None:
 )
 def assert_screen1_wrapped_chips_and_sticky_footer(context: dict[str, Any]) -> None:
     view: AddSyncWizardView = context["view"]
+    assert context["s1_visible"] is True
+    assert context["review_dialog_content_is_distinct"] is True
+    assert context["review_dialog_disjoint_controls"] is True
     assert view._source_chips_row.wrap is True  # noqa: SLF001
     assert len(view._source_chips_row.controls) >= 8  # noqa: SLF001
     assert context["s1_scroll_columns"], "Screen 1 must include a scrollable Column"
@@ -234,6 +282,7 @@ def assert_screen1_wrapped_chips_and_sticky_footer(context: dict[str, Any]) -> N
 )
 def assert_screen2_verify_gate_and_inspector(context: dict[str, Any]) -> None:
     assert context["step_after_next1"] == 2
+    assert context["s2_visible"] is True
     assert context["s2_next_disabled_before_verify"] is True
     assert context["s2_next_disabled_after_verify"] is False
     assert context["s2_verification_report"] is not None
@@ -241,7 +290,15 @@ def assert_screen2_verify_gate_and_inspector(context: dict[str, Any]) -> None:
     assert len(context["s2_bundles"]) >= 1
     assert "Lossless verification test content." in context["s2_inspected_text"]
     assert context["step_after_next2"] == 3
+    assert context["s3_visible"] is True
     assert context["s3_audit_report"] is not None
+    assert context["audit_modal_opened"] is True
+    assert "Pre-Update Metadata Audit" in "\n".join(context["s3_texts"])
+    assert "Review Audit Details" in "\n".join(context["s3_texts"])
+    assert context["failed_sync_result"] == []
+    assert context["failed_sync_error_recorded"] is True
+    assert "[WARN]" in context["failed_sync_feedback"]
+    assert context["failed_sync_progress_visible"] is False
 
 
 @then(
