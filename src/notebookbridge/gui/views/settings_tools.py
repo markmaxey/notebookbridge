@@ -15,7 +15,10 @@ import subprocess  # nosec B404
 import sys
 import time
 from pathlib import Path
-from typing import Any, Self
+from typing import TYPE_CHECKING, Any, Self
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 import flet as ft
 
@@ -26,6 +29,14 @@ from notebookbridge.gui.theme import (
     SPACING_S,
     SPACING_XS,
     get_semantic_palette,
+)
+from notebookbridge.services.auth_sessions import (
+    PROVIDER_DISPLAY_NAMES,
+    AuthSessionManager,
+    ProviderConnectionStatus,
+    ProviderKind,
+    build_inline_signin_card,
+    normalize_provider,
 )
 from notebookbridge.services.metrics_service import SystemMetrics, SystemMetricsCollector
 from notebookbridge.services.validation import (
@@ -60,11 +71,12 @@ def _is_directory_writable(path_str: str) -> bool:
 
 def _is_gh_cli_available() -> bool:
     """Check if GitHub CLI is installed and authenticated."""
-    if not shutil.which("gh"):
+    gh_path = shutil.which("gh")
+    if not gh_path:
         return False
     try:
-        proc = subprocess.run(  # nosec B603, B607
-            ["gh", "auth", "status"],  # noqa: S607
+        proc = subprocess.run(  # nosec B603 # noqa: S603
+            [gh_path, "auth", "status"],
             capture_output=True,
             timeout=2.0,
             check=False,
@@ -124,9 +136,14 @@ class SettingsToolsView:
         """Initialize SettingsToolsView with application reference and active section."""
         self.app: Any = app
         raw_section = (active_section or "setup").strip().lower()
-        self.active_section: str = (
-            "setup" if raw_section in ("setup", "preferences") else raw_section
-        )
+        if raw_section in ("setup", "preferences"):
+            self.active_section: str = "setup"
+        elif raw_section in ("connections", "auth"):
+            self.active_section = "connections"
+        elif raw_section in ("activity", "diagnostics"):
+            self.active_section = raw_section
+        else:
+            self.active_section = "setup"
 
         # Resolve config store and config
         if app is not None and hasattr(app, "config_store") and app.config_store is not None:
@@ -135,6 +152,14 @@ class SettingsToolsView:
             self.config_store = AppConfigStore()
 
         self.config: AppConfig = self.config_store.load()
+
+        # Resolve auth manager
+        if app is not None and hasattr(app, "auth_manager") and app.auth_manager is not None:
+            self.auth_manager: AuthSessionManager = app.auth_manager
+        else:
+            self.auth_manager = AuthSessionManager(
+                config=self.config, config_store=self.config_store
+            )
 
         # Resolve coordinator and metrics collector
         self.coordinator: Any = getattr(app, "coordinator", None) if app is not None else None
@@ -507,6 +532,7 @@ class SettingsToolsView:
     def _build_nav_buttons(self) -> list[ft.Control]:
         """Build section navigation buttons with FilledTonalButton for active section."""
         is_setup = self.active_section in ("setup", "preferences")
+        is_conn = self.active_section in ("connections", "auth")
         is_act = self.active_section == "activity"
         is_diag = self.active_section == "diagnostics"
 
@@ -523,6 +549,22 @@ class SettingsToolsView:
                 icon=ft.Icons.SETTINGS,
                 tooltip="Configure storage paths and defaults.",
                 on_click=lambda _: self.set_section("setup"),
+            )
+        )
+
+        b_conn = (
+            ft.FilledTonalButton(
+                "Connections & Auth",
+                icon=ft.Icons.KEY,
+                tooltip="Manage cloud storage and external provider connections.",
+                on_click=lambda _: self.set_section("connections"),
+            )
+            if is_conn
+            else ft.OutlinedButton(
+                "Connections & Auth",
+                icon=ft.Icons.KEY,
+                tooltip="Manage cloud storage and external provider connections.",
+                on_click=lambda _: self.set_section("connections"),
             )
         )
 
@@ -558,13 +600,15 @@ class SettingsToolsView:
             )
         )
 
-        return [b_setup, b_act, b_diag]
+        return [b_setup, b_conn, b_act, b_diag]
 
     def select_section(self, section: str) -> None:
-        """Select active section ('preferences'/'setup', 'activity', 'diagnostics')."""
+        """Select active section ('preferences'/'setup', 'connections', 'activity', etc.)."""
         normalized = section.strip().lower()
         if normalized in ("preferences", "setup"):
             target = "setup"
+        elif normalized in ("connections", "auth"):
+            target = "connections"
         elif normalized in ("activity", "diagnostics"):
             target = normalized
         else:
@@ -574,7 +618,11 @@ class SettingsToolsView:
     def set_section(self, section: str) -> None:
         """Switch active section, update tab highlights, and refresh content area."""
         normalized = section.strip().lower()
-        if normalized not in ("setup", "activity", "diagnostics"):
+        if normalized in ("preferences", "setup"):
+            normalized = "setup"
+        elif normalized in ("connections", "auth"):
+            normalized = "connections"
+        elif normalized not in ("activity", "diagnostics"):
             normalized = "setup"
         self.active_section = normalized
         self.section_nav_row.controls = self._build_nav_buttons()
@@ -728,7 +776,11 @@ class SettingsToolsView:
         """Start the in-process WebDashboard server via coordinator."""
         if self.coordinator is not None and hasattr(self.coordinator, "start_dashboard_server"):
             try:
-                url = self.coordinator.start_dashboard_server(host="127.0.0.1", port=0)
+                target_gw = getattr(self.app, "_target_gateway", None)
+                kwargs: dict[str, Any] = {}
+                if target_gw is not None:
+                    kwargs["target_gateway"] = target_gw
+                url = self.coordinator.start_dashboard_server(host="127.0.0.1", port=0, **kwargs)
             except Exception as exc:  # noqa: BLE001
                 err_msg = f"Failed to start Web Dashboard: {exc}"
                 self.show_warning(err_msg)
@@ -1106,11 +1158,278 @@ class SettingsToolsView:
 
     def _render_section(self, section: str) -> ft.Control:
         """Render the specific content panel for the active section."""
+        if section in ("connections", "auth"):
+            return self._build_connections_section()
         if section == "activity":
             return self._build_activity_section()
         if section == "diagnostics":
             return self._build_diagnostics_section()
         return self._build_setup_section()
+
+    def build_inline_signin_card(
+        self,
+        provider: ProviderKind | str,
+        on_success: Callable[[], None] | None = None,
+        on_cancel: Callable[[], None] | None = None,
+    ) -> ft.Card:
+        """Build an inline JIT sign-in prompt card for an unauthenticated provider."""
+        return build_inline_signin_card(
+            provider,
+            on_success=on_success,
+            on_cancel=on_cancel,
+            auth_manager=self.auth_manager,
+        )
+
+    def _build_provider_actions(
+        self,
+        p_kind: ProviderKind,
+        status: ProviderConnectionStatus,
+        display_name: str,
+    ) -> list[ft.Control]:
+        actions: list[ft.Control] = []
+        if p_kind in (
+            ProviderKind.NOTEBOOKLM,
+            ProviderKind.GDRIVE,
+            ProviderKind.ONEDRIVE,
+            ProviderKind.DROPBOX,
+        ):
+            if status.status != "connected":
+                actions.append(
+                    ft.FilledButton(
+                        "Sign In",
+                        icon=ft.Icons.LOGIN,
+                        tooltip=f"Sign in to {display_name}",
+                        on_click=lambda _e, pk=p_kind: self._on_provider_signin_clicked(pk),
+                    )
+                )
+            if status.status in ("connected", "local_detected"):
+                actions.append(
+                    ft.OutlinedButton(
+                        "Disconnect",
+                        icon=ft.Icons.LOGOUT,
+                        tooltip=f"Disconnect {display_name}",
+                        on_click=lambda _e, pk=p_kind: self._on_provider_disconnect_clicked(pk),
+                    )
+                )
+        elif p_kind == ProviderKind.IMAP:
+            actions.append(
+                ft.FilledButton(
+                    "Test Connection",
+                    icon=ft.Icons.CHECK,
+                    tooltip="Test IMAP email connection",
+                    on_click=lambda _e: self._open_imap_test_dialog(),
+                )
+            )
+            if status.status == "connected":
+                actions.append(
+                    ft.OutlinedButton(
+                        "Disconnect",
+                        icon=ft.Icons.LOGOUT,
+                        tooltip="Disconnect IMAP",
+                        on_click=lambda _e: self._on_provider_disconnect_clicked(ProviderKind.IMAP),
+                    )
+                )
+        elif (
+            p_kind in (ProviderKind.OBSIDIAN, ProviderKind.ANYTHINGLLM)
+            and status.status == "connected"
+        ):
+            actions.append(
+                ft.OutlinedButton(
+                    "Disconnect",
+                    icon=ft.Icons.LOGOUT,
+                    tooltip=f"Disconnect {display_name}",
+                    on_click=lambda _e, pk=p_kind: self._on_provider_disconnect_clicked(pk),
+                )
+            )
+        return actions
+
+    def _build_provider_card(self, status: ProviderConnectionStatus) -> ft.Card:
+        p_kind = normalize_provider(status.provider)
+        display_name = PROVIDER_DISPLAY_NAMES.get(p_kind, p_kind.value.capitalize())
+
+        if status.status == "connected":
+            badge_text = "Connected"
+            badge_fg = ft.Colors.GREEN_800
+            badge_bg = ft.Colors.GREEN_100
+        elif status.status == "local_detected":
+            badge_text = "Local Folder Detected"
+            badge_fg = ft.Colors.BLUE_800
+            badge_bg = ft.Colors.BLUE_100
+        else:
+            badge_text = "Sign In Required"
+            badge_fg = ft.Colors.AMBER_800
+            badge_bg = ft.Colors.AMBER_100
+
+        status_badge = ft.Container(
+            content=ft.Text(badge_text, size=11, weight=ft.FontWeight.BOLD, color=badge_fg),
+            bgcolor=badge_bg,
+            border_radius=4,
+            padding=ft.Padding.symmetric(horizontal=8, vertical=4),
+        )
+
+        details_text = ft.Text(
+            status.message,
+            size=12,
+            color=ft.Colors.ON_SURFACE_VARIANT,
+        )
+        action_buttons = self._build_provider_actions(p_kind, status, display_name)
+
+        return ft.Card(
+            content=ft.Container(
+                content=ft.Column(
+                    controls=[
+                        ft.Row(
+                            controls=[
+                                ft.Text(display_name, size=15, weight=ft.FontWeight.W_600),
+                                status_badge,
+                            ],
+                            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        ),
+                        details_text,
+                        ft.Row(
+                            controls=action_buttons,
+                            wrap=True,
+                            spacing=8,
+                        ),
+                    ],
+                    spacing=8,
+                ),
+                padding=12,
+            )
+        )
+
+    def _build_connections_section(self) -> ft.Control:
+        """Build Connections & Auth status and 1-click authentication panel."""
+        cards: list[ft.Control] = [
+            ft.Text("Connections & Authentication", size=18, weight=ft.FontWeight.BOLD),
+            ft.Text(
+                "Manage 1-click cloud sync folders, browser sessions, and provider connections.",
+                italic=True,
+            ),
+        ]
+        statuses = self.auth_manager.list_all_statuses()
+        cards.extend(self._build_provider_card(status) for status in statuses)
+
+        return ft.Column(
+            controls=cards,
+            spacing=12,
+            expand=True,
+            scroll=ft.ScrollMode.AUTO,
+        )
+
+    def _on_provider_signin_clicked(self, provider: ProviderKind) -> None:
+        """Handle 1-click sign-in button."""
+
+        def _worker() -> ProviderConnectionStatus:
+            return self.auth_manager.authenticate_browser_provider(provider)
+
+        def _on_done(status: ProviderConnectionStatus) -> None:
+            if status.is_connected:
+                self.show_status(status.message)
+            else:
+                self.show_warning(status.message)
+            self.content_area.content = self._render_section(self.active_section)
+            self.update_page()
+
+        def _on_err(exc: Exception) -> None:
+            self.show_warning(f"Sign-in failed: {exc}")
+            self.content_area.content = self._render_section(self.active_section)
+            self.update_page()
+
+        if self.coordinator is not None and hasattr(self.coordinator, "run_background_task"):
+            self.coordinator.run_background_task(
+                _worker,
+                page=self.page,
+                on_complete=_on_done,
+                on_error=_on_err,
+            )
+        else:
+            try:
+                _on_done(_worker())
+            except Exception as exc:  # noqa: BLE001
+                _on_err(exc)
+
+    def _on_provider_disconnect_clicked(self, provider: ProviderKind) -> None:
+        """Handle provider disconnection."""
+        status = self.auth_manager.disconnect_provider(provider)
+        self.show_status(status.message)
+        self.content_area.content = self._render_section(self.active_section)
+        self.update_page()
+
+    def _open_imap_test_dialog(self) -> None:
+        """Show accessible modal dialog for testing IMAP host credentials."""
+        host_field = ft.TextField(
+            label="IMAP Host or Preset",
+            hint_text="e.g. gmail, outlook, or imap.example.com",
+            value="gmail",
+        )
+        user_field = ft.TextField(
+            label="Email / Username",
+            hint_text="user@example.com",
+        )
+        pass_field = ft.TextField(
+            label="Password or App Password",
+            password=True,
+            can_reveal_password=True,
+        )
+        result_label = ft.Text("", size=12)
+
+        dlg = ft.AlertDialog(
+            title=ft.Text("Test IMAP Email Connection", weight=ft.FontWeight.BOLD),
+            content=ft.Column(
+                controls=[
+                    ft.Text(
+                        "Supported presets: gmail, outlook, yahoo, aol, or custom IMAP host. "
+                        "Credentials are tested in-memory and never saved to disk in plaintext.",
+                        size=12,
+                        color=ft.Colors.ON_SURFACE_VARIANT,
+                    ),
+                    host_field,
+                    user_field,
+                    pass_field,
+                    result_label,
+                ],
+                spacing=8,
+                tight=True,
+            ),
+            actions_alignment=ft.MainAxisAlignment.END,
+        )
+
+        def _do_test(_e: ft.ControlEvent | None = None) -> None:
+            h = (host_field.value or "").strip()
+            u = (user_field.value or "").strip()
+            p = (pass_field.value or "").strip()
+            if not h or not u:
+                result_label.value = "Host and Username are required."
+                result_label.color = ft.Colors.RED_700
+                self.update_page()
+                return
+
+            res = self.auth_manager.test_imap_connection(h, u, p)
+            if res.is_connected:
+                result_label.value = res.message
+                result_label.color = ft.Colors.GREEN_700
+                self.show_status(res.message)
+            else:
+                result_label.value = res.message
+                result_label.color = ft.Colors.RED_700
+                self.show_warning(res.message)
+            self.content_area.content = self._render_section(self.active_section)
+            self.update_page()
+
+        dlg.actions = [
+            ft.TextButton(
+                "Close",
+                on_click=lambda _: self._close_dialog(dlg),
+            ),
+            ft.FilledButton(
+                "Test",
+                icon=ft.Icons.CHECK,
+                on_click=_do_test,
+            ),
+        ]
+        self._open_dialog(dlg)
 
     def _build_setup_section(self) -> ft.Control:
         """Build Preferences & Storage Folders panel."""
