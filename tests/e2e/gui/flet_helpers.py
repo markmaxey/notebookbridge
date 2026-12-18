@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import contextlib
+import getpass
 import os
 import re
+import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -26,13 +28,36 @@ _FLET_BOOT_TIMEOUT_MS = 60_000
 _UI_ACTION_TIMEOUT_MS = 30_000
 
 
+def _get_e2e_screenshot_dir() -> Path:
+    """Return and create the screenshot capture directory under /tmp/opencode-$USER."""
+    raw = os.environ.get("E2E_SCREENSHOT_DIR")
+    out = (
+        Path(raw)
+        if raw
+        else Path(tempfile.gettempdir()) / f"opencode-{getpass.getuser()}" / "e2e-screenshots"
+    )
+    out.mkdir(parents=True, exist_ok=True)
+    return out
+
+
+def _capture_viewport_screenshot(page: Page, filename: str) -> Path:
+    """Wait for rendering frames to settle and capture a full-page Playwright screenshot."""
+    page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+    out_path = _get_e2e_screenshot_dir() / filename
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    page.screenshot(path=str(out_path), full_page=True)
+    assert out_path.is_file(), f"Screenshot capture failed: {out_path}"
+    assert out_path.stat().st_size > 0, f"Screenshot capture empty: {out_path}"
+    return out_path
+
+
 def _enable_flet_accessibility(page: Page, url: str, *, width: int, height: int) -> None:
     """Open a Flet web URL at the requested viewport and activate Flutter semantics DOM."""
     page.set_viewport_size({"width": width, "height": height})
     page.goto(url, wait_until="domcontentloaded")
     placeholder = page.locator("flt-semantics-placeholder")
     placeholder.wait_for(state="attached", timeout=_FLET_BOOT_TIMEOUT_MS)
-    placeholder.evaluate("el => el.click()")
+    placeholder.dispatch_event("click")
     page.locator("flt-semantics").first.wait_for(state="attached", timeout=_FLET_BOOT_TIMEOUT_MS)
 
 
@@ -46,8 +71,55 @@ def _semantic_by_text(page: Page, text: str) -> Locator:
 
 def _wait_for_drawer_closed(page: Page) -> None:
     """Wait until the NavigationDrawer Dismiss scrim finishes closing."""
-    dismiss = page.locator('flt-semantics[role="button"]', has_text=re.compile(r"^Dismiss$"))
-    expect(dismiss).to_have_count(0, timeout=_UI_ACTION_TIMEOUT_MS)
+    drawer_scrim = page.locator('flt-semantics[role="button"]', has_text=re.compile(r"^Dismiss$"))
+    create_issue_btn = page.get_by_role("button", name=re.compile(r"^Create GitHub Issue$"))
+    if create_issue_btn.count() == 0:
+        expect(drawer_scrim).to_have_count(0, timeout=_UI_ACTION_TIMEOUT_MS)
+
+
+def _scroll_into_flutter_view(page: Page, locator: Locator) -> None:
+    """Scroll Flutter Web container away from sticky headers and footers."""
+    viewport = page.viewport_size or {"width": 1280, "height": 800}
+    min_y = 160 if viewport["height"] >= 700 else 130
+    max_bottom = int(viewport["height"]) - 150
+    box = locator.bounding_box()
+    if box is not None and min_y <= box["y"] and box["y"] + box["height"] <= max_bottom:
+        return
+    page.mouse.move(viewport["width"] / 2, viewport["height"] / 2)
+    for _ in range(18):
+        box = locator.bounding_box()
+        if box is not None and min_y <= box["y"] and box["y"] + box["height"] <= max_bottom:
+            break
+        delta = -200 if (box is not None and box["y"] < min_y) else 200
+        page.mouse.wheel(0, delta)
+        page.evaluate(
+            "() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
+        )
+
+
+def _assert_bounding_box_in_viewport(
+    page: Page,
+    locator: Locator,
+    *,
+    label: str = "",
+) -> dict[str, float]:
+    """Assert locator has a non-zero bounding box contained horizontally within the viewport."""
+    locator.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
+    viewport = page.viewport_size or {"width": 1280, "height": 800}
+    box = locator.bounding_box()
+    if box is None or box["y"] < 0 or box["y"] + box["height"] > viewport["height"]:
+        with contextlib.suppress(Exception):
+            locator.scroll_into_view_if_needed(timeout=3_000)
+        box = locator.bounding_box()
+    target_desc = label or "locator"
+    assert box is not None, f"Missing bounding_box for {target_desc}"
+    assert box["width"] > 0, f"Collapsed zero-width bounding_box for {target_desc}: {box}"
+    assert box["height"] > 0, f"Collapsed zero-height bounding_box for {target_desc}: {box}"
+    assert box["x"] >= -1.0, f"Element {target_desc} clipped on left edge: {box}"
+    assert box["x"] + box["width"] <= viewport["width"] + 1.0, (
+        f"Element {target_desc} overflows viewport width {viewport['width']}: {box}"
+    )
+    return dict(box)
 
 
 def _click_open_navigation(page: Page) -> None:
@@ -56,7 +128,7 @@ def _click_open_navigation(page: Page) -> None:
     dismiss = page.locator('flt-semantics[role="button"]', has_text=re.compile(r"^Dismiss$"))
     named_btn = page.get_by_role("button", name=re.compile(r"Open Navigation"))
     if named_btn.count() > 0:
-        named_btn.first.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
+        _assert_bounding_box_in_viewport(page, named_btn.first, label="Open Navigation")
         named_btn.first.click()
         dismiss.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
         return
@@ -71,7 +143,7 @@ def _click_open_navigation(page: Page) -> None:
             if tooltip_el.count() > 0 and "Open Navigation" in (
                 tooltip_el.first.inner_text() or ""
             ):
-                btn.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
+                _assert_bounding_box_in_viewport(page, btn, label="Open Navigation tooltip")
                 btn.click()
                 dismiss.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
                 return
@@ -80,56 +152,38 @@ def _click_open_navigation(page: Page) -> None:
         btn = buttons.nth(idx)
         box = btn.bounding_box()
         if box is not None and box["y"] < 64 and box["x"] < 64 and box["width"] <= 64:
-            btn.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
+            _assert_bounding_box_in_viewport(page, btn, label="Open Navigation top-left")
             btn.click()
             dismiss.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
             return
 
-    buttons.first.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
+    _assert_bounding_box_in_viewport(page, buttons.first, label="Open Navigation fallback")
     buttons.first.click()
     dismiss.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
 
 
 def _click_flet_button(page: Page, label: str) -> None:
-    """Click a Flet button control in the Flutter Web semantics tree."""
-    btn = page.get_by_role("button", name=re.compile(re.escape(label))).first
+    """Click a Flet button control in the Flutter Web semantics tree via real Playwright click."""
+    candidates = page.get_by_role("button", name=re.compile(re.escape(label)))
+    candidates.first.wait_for(state="attached", timeout=_UI_ACTION_TIMEOUT_MS)
+    exact = page.get_by_role("button", name=re.compile(rf"^\s*{re.escape(label)}\s*$"))
+    btn = exact.first if exact.count() > 0 else candidates.last
     btn.wait_for(state="attached", timeout=_UI_ACTION_TIMEOUT_MS)
-    viewport = page.viewport_size or {"width": 1280, "height": 800}
-    box = btn.bounding_box()
-    if box is None or box["y"] < 0 or box["y"] > viewport["height"] - 50:
-        page.mouse.move(viewport["width"] / 2, viewport["height"] / 2)
-        for _ in range(10):
-            box = btn.bounding_box()
-            if box is not None and 50 <= box["y"] <= viewport["height"] - 50:
-                break
-            delta = -200 if (box is not None and box["y"] < 50) else 200
-            page.mouse.wheel(0, delta)
-            page.evaluate(
-                "() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
-            )
-    btn.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
-    btn.click()
+    _scroll_into_flutter_view(page, btn)
+    _assert_bounding_box_in_viewport(page, btn, label=label)
+    _wait_for_locator_settled(btn)
+    btn.click(timeout=_UI_ACTION_TIMEOUT_MS)
+    page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
 
 
 def _click_flet_tab(page: Page, label: str) -> None:
-    """Select a Flet TabBar tab in the Flutter Web semantics tree."""
+    """Select a Flet TabBar tab in the Flutter Web semantics tree via real Playwright click."""
     tab = page.get_by_role("tab", name=re.compile(re.escape(label))).first
     tab.wait_for(state="attached", timeout=_UI_ACTION_TIMEOUT_MS)
-    viewport = page.viewport_size or {"width": 1280, "height": 800}
-    box = tab.bounding_box()
-    in_viewport = (
-        box is not None
-        and box["width"] > 0
-        and box["height"] > 0
-        and 0 <= box["x"] + box["width"] / 2 <= viewport["width"]
-        and 0 <= box["y"] + box["height"] / 2 <= viewport["height"]
-    )
-    if in_viewport:
-        tab.click()
-    else:
-        # Scrollable Flutter TabBar tabs outside the viewport cannot be scrolled via DOM
-        # scrollIntoView; invoking click() on the flt-tappable semantics node activates the tab.
-        tab.evaluate("el => el.click()")
+    _scroll_into_flutter_view(page, tab)
+    _assert_bounding_box_in_viewport(page, tab, label=label)
+    _wait_for_locator_settled(tab)
+    tab.click(timeout=_UI_ACTION_TIMEOUT_MS)
     expect(tab).to_have_attribute("aria-selected", "true", timeout=_UI_ACTION_TIMEOUT_MS)
     page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
 
@@ -145,6 +199,8 @@ def _path_to_regex(val: str) -> re.Pattern[str]:
 
 
 def _value_matches_expected(actual: str, expected: str) -> bool:
+    if expected.startswith(("http://", "https://")):
+        return actual == expected
     if "/" in expected or "\\" in expected:
         return bool(_path_to_regex(expected).match(actual))
     return actual == expected
@@ -166,8 +222,6 @@ def _wait_for_locator_settled(
 ) -> None:
     """Wait until a Flutter Web element's bounding box stops animating and is in-viewport."""
     locator.wait_for(state="visible", timeout=timeout_ms)
-    with contextlib.suppress(Exception):
-        locator.scroll_into_view_if_needed(timeout=timeout_ms)
     locator.evaluate(
         """(el, timeoutMs) => new Promise((resolve) => {
             const deadline = performance.now() + timeoutMs;
@@ -215,7 +269,9 @@ def _focus_and_clear_flet_textfield(
     is_last_attempt: bool,
 ) -> bool:
     """Focus a settled Flet TextField and clear its existing text."""
+    _scroll_into_flutter_view(page, field)
     _wait_for_locator_settled(field)
+    _assert_bounding_box_in_viewport(page, field, label="textfield")
     field.click()
     try:
         expect(field).to_be_focused(timeout=5_000)
@@ -237,10 +293,18 @@ def _focus_and_clear_flet_textfield(
     return True
 
 
-def _fill_flet_textfield(page: Page, label: str, value: str) -> None:
-    """Fill a Flet TextField via real Chromium input and wait for Flet WebSocket sync."""
+def _type_flet_textfield(
+    page: Page,
+    label: str,
+    value: str,
+    *,
+    use_keyboard_type: bool = True,
+) -> str:
+    """Type into a Flet TextField with real keyboard input and verify persisted value."""
     field = page.get_by_label(re.compile(re.escape(label))).first
     field.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
+    _scroll_into_flutter_view(page, field)
+    _assert_bounding_box_in_viewport(page, field, label=label)
     ws_sent: list[bytes] | None = getattr(page, "_flet_ws_sent_frames", None)
 
     last_dom_value = ""
@@ -251,7 +315,10 @@ def _fill_flet_textfield(page: Page, label: str, value: str) -> None:
 
         start_idx = len(ws_sent) if ws_sent is not None else 0
         if value:
-            page.keyboard.insert_text(value)
+            if use_keyboard_type:
+                page.keyboard.type(value)
+            else:
+                page.keyboard.insert_text(value)
 
         synced = False
         for _ in range(50):
@@ -277,13 +344,20 @@ def _fill_flet_textfield(page: Page, label: str, value: str) -> None:
             )
             last_dom_value = field.input_value()
             if _value_matches_expected(last_dom_value, value):
-                return
+                return last_dom_value
 
+    last_tail = repr(ws_sent[-1][:160]) if ws_sent else "[]"
     msg = (
         f"Failed to sync Flet TextField {label!r} to {value!r} after 3 attempts; "
-        f"last_dom_value={last_dom_value!r}, recent_ws_frames={last_ws_count}"
+        f"last_dom_value={last_dom_value!r}, recent_ws_frames={last_ws_count}, "
+        f"last_ws_tail={last_tail}"
     )
     raise AssertionError(msg)
+
+
+def _fill_flet_textfield(page: Page, label: str, value: str) -> None:
+    """Fill a Flet TextField via real Chromium keyboard typing and wait for Flet WebSocket sync."""
+    _type_flet_textfield(page, label, value, use_keyboard_type=True)
 
 
 def _click_nav_destination(page: Page, label: str) -> None:
@@ -291,18 +365,30 @@ def _click_nav_destination(page: Page, label: str) -> None:
     target_label = (
         "Add & Sync Sources" if label in ("Import, Process & Export", "Update Notebook") else label
     )
+    tab_pattern = re.compile(
+        rf"({re.escape(label)}|{re.escape(target_label)})\s+Tab\s+\d+\s+of\s+\d+"
+    )
+    tab_loc = page.get_by_role("button", name=tab_pattern).or_(
+        page.get_by_role("tab", name=tab_pattern)
+    )
+    exact_pattern = re.compile(rf"^\s*({re.escape(label)}|{re.escape(target_label)})\s*$")
+    exact_loc = page.get_by_role("button", name=exact_pattern).or_(
+        page.get_by_role("tab", name=exact_pattern)
+    )
     pattern = re.compile(rf"({re.escape(label)}|{re.escape(target_label)})")
-    btn = (
-        page.get_by_role("button", name=pattern).or_(page.get_by_role("tab", name=pattern))
-    ).first
+    fallback_loc = page.get_by_role("button", name=pattern).or_(
+        page.get_by_role("tab", name=pattern)
+    )
+    fallback_loc.first.wait_for(state="attached", timeout=_UI_ACTION_TIMEOUT_MS)
+    if tab_loc.count() > 0:
+        btn = tab_loc.first
+    elif exact_loc.count() > 0:
+        btn = exact_loc.last
+    else:
+        btn = fallback_loc.last
     btn.wait_for(state="attached", timeout=_UI_ACTION_TIMEOUT_MS)
-    with contextlib.suppress(Exception):
-        btn.scroll_into_view_if_needed(timeout=2_000)
-    try:
-        btn.click(timeout=2_000)
-    except Exception:  # noqa: BLE001
-        try:
-            btn.click(force=True, timeout=2_000)
-        except Exception:  # noqa: BLE001
-            btn.evaluate("el => el.click()")
+    _scroll_into_flutter_view(page, btn)
+    _assert_bounding_box_in_viewport(page, btn, label=target_label)
+    _wait_for_locator_settled(btn)
+    btn.click(timeout=_UI_ACTION_TIMEOUT_MS)
     page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")

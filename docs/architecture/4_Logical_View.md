@@ -8,7 +8,7 @@ The Logical View describes the object-oriented and functional structure of the [
 - [2. Service, Adapter, Packaging & GUI Model](#2-service-adapter-packaging--gui-model)
   - [2.1 Capability 32 Desktop & Isolation Contracts](#21-capability-32-desktop--isolation-contracts)
   - [2.2 Capability 33-35 Shared Source Library, Bipartite Sync Ledger & Material 3 Contracts](#22-capability-33-35-shared-source-library-bipartite-sync-ledger--material-3-contracts)
-  - [2.3 Capability 36–38 Target-Agnostic Library, Audit, Pull & Wizard Contracts `[Planned]`](#23-capability-3638-target-agnostic-library-audit-pull--wizard-contracts-planned)
+  - [2.3 Capability 36–38 Target-Agnostic Library, Audit, Pull & Wizard Contracts](#23-capability-3638-target-agnostic-library-audit-pull--wizard-contracts)
 - [3. State Entity Relationship (ER) Model](#3-state-entity-relationship-er-model)
 - [4. Exception Hierarchy](#4-exception-hierarchy)
 - [5. Architectural Component Summary](#5-architectural-component-summary)
@@ -415,7 +415,7 @@ classDiagram
     SyncMappingLedger *-- BundleManifest
 ```
 
-### 2.3 Capability 36–38 Target-Agnostic Library, Audit, Pull & Wizard Contracts `[Planned]`
+### 2.3 Capability 36–38 Target-Agnostic Library, Audit, Pull & Wizard Contracts
 
 Per [ADR 0017](../adr/0017-target-agnostic-source-library-bidirectional-sync-and-wizard-gui.md), Capabilities `36`–`38` extend `SyncMappingLedger` to `schema_version = 2` (with `origin_provider`, `origin_uri`, `target_destination_id`, `target_destination_name`, and `sync_direction`), add lossless framing/verification (`LosslessBundleCodec`), introduce `MetadataAuditService`, `AuthSessionManager`, `CloudDriveBrowserService`, and `TargetPullService`, and split ingestion into `WizardState` / `AddSyncWizardView`:
 
@@ -492,14 +492,14 @@ erDiagram
         string title "Original title"
         string content_hash "SHA-256 of raw body bytes"
         string logical_hash "SHA-256 of normalized text"
-        string origin_provider "Planned v2: local, web, gdrive, notebooklm, etc."
-        string origin_uri "Planned v2: canonical origin URL or path"
+        string origin_provider "v2: local, web, gdrive, notebooklm, etc."
+        string origin_uri "v2: canonical origin URL or path"
         string target_type "notebooklm, obsidian, anythingllm, local_rag"
-        string target_destination_id "Planned v2: canonical remote ID or folder"
-        string target_destination_name "Planned v2: human-readable target name"
+        string target_destination_id "v2: canonical remote ID or folder"
+        string target_destination_name "v2: human-readable target name"
         string notebook_slug "Legacy v1 compatibility slug"
-        string sync_direction "Planned v2: push or pull"
-        string remote_updated_at "Planned v2: remote ISO-8601 timestamp"
+        string sync_direction "v2: push or pull"
+        string remote_updated_at "v2: remote ISO-8601 timestamp"
         string bundle_id "Bundle ID or null"
         string remote_source_id "Remote source ID or null"
         string last_synced_at "ISO-8601 UTC timestamp"
@@ -609,7 +609,7 @@ classDiagram
 | `Modular Workspace Builders (x6)` | GUI (Cap 25) | `notebookbridge.gui.workspaces` | Retired (Cap 35) | Removed in Capability 35 in favor of 5 destination views |
 | `NotebookBridgeUniversalApp`, `WebDashboard` | GUI (Cap 5/24/25/35) | `notebookbridge.gui.universal_app`, `web_dashboard` | Implemented | 5-Destination Material 3 shell & [FastAPI](https://fastapi.tiangolo.com) ASGI server |
 | `OSSchedulerAdapter` | Adapters (Cap 31.4) | `notebookbridge.adapters.os_scheduler` | Implemented | Cross-platform OS background schedule installer (`crontab`, `launchd`, `schtasks`) |
-| `LosslessBundleCodec`, `MetadataAuditService` | Services (Cap 36) | `notebookbridge.services.consolidation`, `metadata_audit` | `[Planned]` | Lossless `nb-source` bundle framing, round-trip verification & pre-update metadata audit |
-| `AuthSessionManager`, `CloudDriveBrowserService`, `TargetPullService` | Services & Adapters (Cap 37) | `notebookbridge.services.auth_sessions`, `target_pull`, `adapters.cloud_storage` | `[Planned]` | 1-click multi-provider auth, recursive cloud browsing & 3-way target pull |
-| `AddSyncWizardView`, `WizardState` | GUI (Cap 38) | `notebookbridge.gui.views.add_sync_wizard`, `gui.state` | `[Planned]` | 3-screen wizard (`Choose Sources` -> `Clean, Compact & Inspect` -> `Choose Destinations & Sync`) |
+| `LosslessBundleCodec`, `MetadataAuditService` | Services (Cap 36) | `notebookbridge.services.consolidation`, `metadata_audit` | Implemented | Lossless `nb-source` bundle framing, round-trip verification & pre-update metadata audit |
+| `AuthSessionManager`, `CloudDriveBrowserService`, `TargetPullService` | Services & Adapters (Cap 37) | `notebookbridge.services.auth_sessions`, `target_pull`, `adapters.cloud_storage` | Implemented | 1-click multi-provider auth, recursive cloud browsing & 3-way target pull |
+| `AddSyncWizardView`, `WizardState` | GUI (Cap 38) | `notebookbridge.gui.views.add_sync_wizard`, `gui.state` | Implemented | 3-screen wizard (`Choose Sources` -> `Clean, Compact & Inspect` -> `Choose Destinations & Sync`) |
 | `Synthetic Corpus Builders` | Testing (Cap 34) | `tests.fixtures.corpus.builders` | Implemented | Deterministic cross-OS PDF, OCR image, DOCX, XLSX, and WAV binary corpus generators |

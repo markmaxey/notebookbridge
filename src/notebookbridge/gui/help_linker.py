@@ -57,6 +57,11 @@ class HelpTopic(Enum):
     MERGE_NOTEBOOKS = auto()
     HEALTH_CHECK = auto()
     BUG_REPORT = auto()
+    TARGET_IMPORT_EXPORT = auto()
+    TARGET_NOTEBOOKLM = auto()
+    TARGET_OBSIDIAN = auto()
+    TARGET_ANYTHINGLLM = auto()
+    TARGET_LOCAL_RAG = auto()
 
 
 class HelpLinker:
@@ -79,6 +84,11 @@ class HelpLinker:
         HelpTopic.MERGE_NOTEBOOKS: ("USE_CASES_GUI.md", "merge-notebooks"),
         HelpTopic.HEALTH_CHECK: ("USER_GUIDE.md", "health-check"),
         HelpTopic.BUG_REPORT: ("USER_GUIDE.md", "bug-report"),
+        HelpTopic.TARGET_IMPORT_EXPORT: ("TARGET_IMPORT_EXPORT_GUIDE.md", "target-import-export"),
+        HelpTopic.TARGET_NOTEBOOKLM: ("TARGET_IMPORT_EXPORT_GUIDE.md", "google-notebooklm"),
+        HelpTopic.TARGET_OBSIDIAN: ("TARGET_IMPORT_EXPORT_GUIDE.md", "obsidian"),
+        HelpTopic.TARGET_ANYTHINGLLM: ("TARGET_IMPORT_EXPORT_GUIDE.md", "anythingllm"),
+        HelpTopic.TARGET_LOCAL_RAG: ("TARGET_IMPORT_EXPORT_GUIDE.md", "local-rag"),
         "SETUP_GATED_AUTH": ("USER_GUIDE.md", "gated-auth"),
         "STATE_STORAGE": ("USER_GUIDE.md", "state-storage"),
         "SYNC_ERRORS": ("USER_GUIDE.md", "troubleshooting-sync"),
@@ -95,6 +105,11 @@ class HelpLinker:
         "MERGE_NOTEBOOKS": ("USE_CASES_GUI.md", "merge-notebooks"),
         "HEALTH_CHECK": ("USER_GUIDE.md", "health-check"),
         "BUG_REPORT": ("USER_GUIDE.md", "bug-report"),
+        "TARGET_IMPORT_EXPORT": ("TARGET_IMPORT_EXPORT_GUIDE.md", "target-import-export"),
+        "TARGET_NOTEBOOKLM": ("TARGET_IMPORT_EXPORT_GUIDE.md", "google-notebooklm"),
+        "TARGET_OBSIDIAN": ("TARGET_IMPORT_EXPORT_GUIDE.md", "obsidian"),
+        "TARGET_ANYTHINGLLM": ("TARGET_IMPORT_EXPORT_GUIDE.md", "anythingllm"),
+        "TARGET_LOCAL_RAG": ("TARGET_IMPORT_EXPORT_GUIDE.md", "local-rag"),
         "import-process-export": ("USE_CASES_GUI.md", "uc1-import-export"),
         "compact-a-notebook": ("USE_CASES_GUI.md", "uc2-compact"),
         "merge-notebooks": ("USE_CASES_GUI.md", "merge-notebooks"),
@@ -105,6 +120,11 @@ class HelpLinker:
         "compact-notebook": ("USE_CASES_GUI.md", "compact-notebook"),
         "health-check": ("USER_GUIDE.md", "health-check"),
         "bug-report": ("USER_GUIDE.md", "bug-report"),
+        "target-import-export": ("TARGET_IMPORT_EXPORT_GUIDE.md", "target-import-export"),
+        "target-notebooklm": ("TARGET_IMPORT_EXPORT_GUIDE.md", "google-notebooklm"),
+        "target-obsidian": ("TARGET_IMPORT_EXPORT_GUIDE.md", "obsidian"),
+        "target-anythingllm": ("TARGET_IMPORT_EXPORT_GUIDE.md", "anythingllm"),
+        "target-local-rag": ("TARGET_IMPORT_EXPORT_GUIDE.md", "local-rag"),
         "Import, Process & Export": ("USE_CASES_GUI.md", "uc1-import-export"),
         "Compact a Notebook": ("USE_CASES_GUI.md", "uc2-compact"),
         "Merge Notebooks": ("USE_CASES_GUI.md", "merge-notebooks"),
@@ -114,6 +134,12 @@ class HelpLinker:
         "Source Library": ("USE_CASES_GUI.md", "source-library"),
         "Health Check": ("USER_GUIDE.md", "health-check"),
         "Bug Report": ("USER_GUIDE.md", "bug-report"),
+        "Target Import & Export Guide": ("TARGET_IMPORT_EXPORT_GUIDE.md", "target-import-export"),
+        "Google NotebookLM": ("TARGET_IMPORT_EXPORT_GUIDE.md", "google-notebooklm"),
+        "Obsidian": ("TARGET_IMPORT_EXPORT_GUIDE.md", "obsidian"),
+        "AnythingLLM": ("TARGET_IMPORT_EXPORT_GUIDE.md", "anythingllm"),
+        "Local RAG": ("TARGET_IMPORT_EXPORT_GUIDE.md", "local-rag"),
+        "LocalRAG": ("TARGET_IMPORT_EXPORT_GUIDE.md", "local-rag"),
     }
 
     TOPIC_ANCHORS: ClassVar[dict[HelpTopic | str, str]] = {
@@ -133,6 +159,11 @@ class HelpLinker:
         HelpTopic.MERGE_NOTEBOOKS: "merge-notebooks",
         HelpTopic.HEALTH_CHECK: "health-check",
         HelpTopic.BUG_REPORT: "bug-report",
+        HelpTopic.TARGET_IMPORT_EXPORT: "target-import-export",
+        HelpTopic.TARGET_NOTEBOOKLM: "google-notebooklm",
+        HelpTopic.TARGET_OBSIDIAN: "obsidian",
+        HelpTopic.TARGET_ANYTHINGLLM: "anythingllm",
+        HelpTopic.TARGET_LOCAL_RAG: "local-rag",
         "SETUP_GATED_AUTH": "gated-auth",
         "STATE_STORAGE": "state-storage",
         "SYNC_ERRORS": "troubleshooting-sync",
@@ -149,6 +180,11 @@ class HelpLinker:
         "MERGE_NOTEBOOKS": "merge-notebooks",
         "HEALTH_CHECK": "health-check",
         "BUG_REPORT": "bug-report",
+        "TARGET_IMPORT_EXPORT": "target-import-export",
+        "TARGET_NOTEBOOKLM": "google-notebooklm",
+        "TARGET_OBSIDIAN": "obsidian",
+        "TARGET_ANYTHINGLLM": "anythingllm",
+        "TARGET_LOCAL_RAG": "local-rag",
         "import-process-export": "uc1-import-export",
         "compact-a-notebook": "uc2-compact",
         "merge-notebooks": "merge-notebooks",
@@ -159,6 +195,11 @@ class HelpLinker:
         "compact-notebook": "compact-notebook",
         "health-check": "health-check",
         "bug-report": "bug-report",
+        "target-import-export": "target-import-export",
+        "target-notebooklm": "google-notebooklm",
+        "target-obsidian": "obsidian",
+        "target-anythingllm": "anythingllm",
+        "target-local-rag": "local-rag",
         "Import, Process & Export": "uc1-import-export",
         "Compact a Notebook": "uc2-compact",
         "Merge Notebooks": "uc3-merge",
@@ -168,6 +209,12 @@ class HelpLinker:
         "Source Library": "source-library",
         "Health Check": "health-check",
         "Bug Report": "bug-report",
+        "Target Import & Export Guide": "target-import-export",
+        "Google NotebookLM": "google-notebooklm",
+        "Obsidian": "obsidian",
+        "AnythingLLM": "anythingllm",
+        "Local RAG": "local-rag",
+        "LocalRAG": "local-rag",
     }
 
     def __init__(

@@ -52,44 +52,44 @@ flowchart TB
 <a id="add-sync-sources"></a>
 ## 2. Add & Sync Sources (3-Screen Wizard)
 
-**Canonical E2E Spec:** [uc_import_process_export_e2e.feature](../tests/features/e2e/uc_import_process_export_e2e.feature)
+**Canonical E2E Spec:** [uc_import_process_export_e2e.feature](../tests/features/e2e/uc_import_process_export_e2e.feature) · [wizard_navigation_and_scroll.feature](../tests/features/e2e/wizard_navigation_and_scroll.feature)
 
-Every source gathering, cleaning, local disk staging, and multi-target export journey flows sequentially through three progressive cards inside one screen:
+Every source gathering, lossless compaction, local Source Library archival, and multi-target sync journey flows through **3 standalone screens** with persistent `Back` / `Next` sticky footers (and no default `"Active Notebook"` or `"NotebookBridge Sync"` lock-in):
 
-1. **Step 1 — Import:** Gather local files/folders (`PDF`, `DOCX`, `PPTX`, `XLSX`, `HTML`, `MD`, images via [Tesseract](https://github.com/tesseract-ocr/tesseract) + [Pillow](https://python-pillow.org)), web URLs/crawls/RSS, browser bookmarks (folder/item checklist with `Select All` / `Deselect All`), [Google Drive](https://drive.google.com) / [Microsoft OneDrive](https://www.microsoft.com/microsoft-365/onedrive/online-cloud-storage) / [Dropbox](https://www.dropbox.com), YouTube videos/playlists & podcasts (local [faster-whisper](https://github.com/SYSTRAN/faster-whisper) STT or passthrough), IMAP email (prompted Just-In-Time), *Discover Similar Resources*, and 1+ existing [Google NotebookLM](https://notebooklm.google.com) notebooks.
+1. **Screen 1 — Choose Sources:** Toggle one or more source types simultaneously via wrapped multi-select chips: **Local Files & Folders** (`PDF`, `DOCX`, `PPTX`, `XLSX`, `HTML`, `MD`, images via [Tesseract](https://github.com/tesseract-ocr/tesseract) + [Pillow](https://python-pillow.org)), **Web URLs & Crawls**, **Browser Bookmarks** (checklist with `Select All` / `Deselect All`), **Cloud Drives** (interactive folder browser & recursive scan for [Google Drive](https://drive.google.com), [Microsoft OneDrive](https://www.microsoft.com/microsoft-365/onedrive/online-cloud-storage), and [Dropbox](https://www.dropbox.com)), **YouTube & Podcasts** (local [faster-whisper](https://github.com/SYSTRAN/faster-whisper) STT or passthrough), **IMAP Email**, **Discover Similar**, and **From Connected Apps** (live [Google NotebookLM](https://notebooklm.google.com) / target picker). Inspect staged items via `Review Staged` before clicking **Next: Clean & Inspect**.
+2. **Screen 2 — Clean, Compact & Inspect:** Strip web boilerplate, deduplicate paragraphs, set `Max words per bundle` and `Consolidation Mode`, click **Build & Verify Bundles** to run deterministic lossless round-trip verification (`uncompact(compact(docs)) == docs`), inspect diffs and full compacted Markdown via **Inspect Compacted Content**, then advance via **Next: Choose Destinations & Sync**.
+3. **Screen 3 — Choose Destinations & Sync:** Choose a target-agnostic **Source Library Destination Folder** (`Library Folder` dropdown or custom subfolder — replacing legacy per-notebook `notebooks/<slug>/` folders), select **0**, **1**, or **multiple** targets simultaneously (**Source Library Only**, **Google NotebookLM** with live notebook picker & inline creation, [Obsidian](https://obsidian.md) / [Logseq](https://logseq.com), [AnythingLLM](https://anythingllm.com), **Local RAG**, or **Cloud Storage Backup** + OS schedule), run **Pre-Update Metadata Audit**, and execute **Sync to Targets**. See [Target Import & Export Guide](TARGET_IMPORT_EXPORT_GUIDE.md) for target-by-target push and pull workflows.
+
+```mermaid
+flowchart LR
+    subgraph Screen1["Screen 1: Choose Sources"]
+        S1A["Wrapped Multi-Select Chips"]
+        S1B["Cloud Drive Browser & Bookmarks"]
+        S1C["Local, Web, Media, IMAP, Apps"]
+    end
+
+    subgraph Screen2["Screen 2: Clean, Compact & Inspect"]
+        P1["Boilerplate Scrub + Dedup"]
+        P2["Build & Verify Bundles<br/>(Lossless Round-Trip)"]
+        P3["Inspect Compacted Content"]
+    end
+
+    subgraph Screen3["Screen 3: Choose Destinations & Sync"]
+        E0["Source Library Destination Folder<br/>(Target-Agnostic + sync_ledger.json)"]
+        E1["Google NotebookLM (Live Picker + Auth)"]
+        E2["Obsidian Vault / Local RAG / AnythingLLM"]
+        E3["Cloud Backup + Metadata Audit"]
+    end
+
+    Screen1 --> Screen2 --> Screen3
+```
 
 ---
 
 <a id="source-library"></a>
 ## 3. Source Library
 
-The Source Library provides a consolidated view of all discovered and ingested knowledge sources across notebooks with real-time filtering, content previews, and direct staging into the Add & Sync Sources workflow.
-2. **Step 2 — Process:** Strip web boilerplate, deduplicate paragraphs, pack word-capped bundles, and persist strictly under `notebooks/<notebook_slug>/` with isolated `state.json`.
-3. **Step 3 — Export:** Choose **0** (*Keep on Disk Only*), **1**, or **multiple** destinations simultaneously: **Google NotebookLM**, [Obsidian](https://obsidian.md) / [Logseq](https://logseq.com) (`<vault>/<notebook_slug>/`), [AnythingLLM](https://anythingllm.com) / LocalRAG, or Cloud Storage Backup, plus optional OS-scheduled auto-updates (`Auto-Update Schedule`). Unconfigured credentials/folders prompt Just-In-Time only when selected.
-
-```mermaid
-flowchart LR
-    subgraph Step1["Step 1: Import"]
-        S1A["Files, URLs & Crawls"]
-        S1B["Bookmarks Checklist<br/>(Select All / Per-Item)"]
-        S1C["Cloud, Media, IMAP (JIT)<br/>Discover & Notebooks"]
-    end
-
-    subgraph Step2["Step 2: Process (Isolated Disk)"]
-        P1["Boilerplate Scrub + Dedup"]
-        P2["notebooks/<notebook_slug>/<br/>+ Scoped state.json"]
-    end
-
-    subgraph Step3["Step 3: Export (0, 1, or N Targets)"]
-        E0["0 Targets: Keep on Disk Only"]
-        E1["Google NotebookLM (JIT Auth)"]
-        E2["Obsidian Vault<br/>(<vault>/<notebook_slug>/)"]
-        E3["AnythingLLM / LocalRAG (JIT API)"]
-        E4["Cloud Backup + OS Schedule"]
-    end
-
-    Step1 --> Step2 --> Step3
-```
+The **Source Library** provides a target-agnostic catalog of all uncompacted local Markdown sources across Library Folders (tracked in `sync_ledger.json`), featuring real-time search, date/type/notebook filtering, **Pull from Target** (non-destructive bidirectional `notebookbridge pull` from Google NotebookLM, Obsidian, AnythingLLM, or Local RAG), **Add to Wizard**, and safe delete with CAS blob vacuuming.
 
 ---
 
@@ -97,14 +97,14 @@ flowchart LR
 <a id="compact-notebook"></a>
 ## 4. Compact a Notebook
 
-**Canonical E2E Spec:** [uc_compact_notebook_e2e.feature](../tests/features/e2e/uc_compact_notebook_e2e.feature)
+**Canonical E2E Spec:** [uc_compact_notebook_e2e.feature](../tests/features/e2e/uc_compact_notebook_e2e.feature) · [gui_notebooklm_preview_and_issues.feature](../tests/features/e2e/gui_notebooklm_preview_and_issues.feature)
 
 Shrinks an oversized notebook safely without silent source deletion or lost unextractable items:
 
-1. Select an existing notebook and click **Dry-Run Preview** to inspect projected word and bundle reductions plus any unextractable items (e.g., locked PDFs or audio overviews) and content-loss guardrail checks.
+1. Select an existing notebook and click **Dry-Run Preview** (or **Preview & Confirm**) to inspect projected word and bundle reductions, unextractable items (e.g., locked PDFs or audio overviews), and content-loss guardrail checks before committing.
 2. Choose either:
-   - **Replace Original Notebook Resources In-Place:** Requires explicit confirmation and saves a timestamped local backup before replacing extractable remote bundles (preserving unextractable items untouched).
-   - **Create New Compacted Notebook:** Leaves the original notebook untouched and displays a clear warning listing every unextractable item that remains only in the original notebook.
+   - **Replace Original Notebook Resources In-Place:** Requires explicit confirmation inside **Preview & Confirm** and saves a timestamped local backup before replacing extractable remote bundles (preserving unextractable items untouched).
+   - **Create New Compacted Notebook:** Leaves the original notebook untouched, prompts for explicit overwrite confirmation if the target name exists, and displays a clear warning listing every unextractable item that remains only in the original notebook.
 
 ```mermaid
 sequenceDiagram
@@ -138,14 +138,15 @@ sequenceDiagram
 
 **Canonical E2E Spec:** [uc_merge_notebooks_e2e.feature](../tests/features/e2e/uc_merge_notebooks_e2e.feature)
 
-Unifies 2+ existing notebooks onto isolated local disk storage, deduplicates shared paragraphs, warns on unextractable items, guards against accidental overwrites when targeting an existing destination name, and exports to a unified notebook plus optional Obsidian Vault or Cloud Storage Backup.
+Unifies 2+ existing notebooks onto target-agnostic local Source Library folders, deduplicates shared paragraphs, cleans up removable/deleted source items, warns on unextractable items, opens **Preview & Confirm** to guard against accidental overwrites when targeting an existing destination name, and exports to a unified notebook plus optional Obsidian Vault or Cloud Storage Backup.
 
 ```mermaid
 flowchart LR
-    N1["Source Notebook 1"] --> Ext["Extract onto Isolated Disk<br/>+ Warn Unextractable Items"]
+    N1["Source Notebook 1"] --> Ext["Extract to Source Library<br/>+ Warn Unextractable Items"]
     N2["Source Notebook 2+"] --> Ext
     Ext --> Dedup["Deduplicate & Re-Pack Bundles"]
-    Dedup --> Guard{"Destination Exists?"}
+    Dedup --> Preview["Preview & Confirm Modal"]
+    Preview --> Guard{"Destination Exists?"}
     Guard -->|No| Create["Create New Destination Notebook"]
     Guard -->|Yes| Confirm["Prompt Explicit Overwrite Confirmation"]
     Confirm --> Write["Upload Merged Bundles + Optional Obsidian/Cloud Export"]
@@ -157,10 +158,11 @@ flowchart LR
 <a id="settings-tools"></a>
 ## 6. Settings & Tools (Preferences, Activity, Diagnostics)
 
-**Canonical E2E Spec:** [uc_settings_tools_e2e.feature](../tests/features/e2e/uc_settings_tools_e2e.feature)
+**Canonical E2E Spec:** [uc_settings_tools_e2e.feature](../tests/features/e2e/uc_settings_tools_e2e.feature) · [unified_connections_auth.feature](../tests/features/setup_presets/unified_connections_auth.feature)
 
-Operational and troubleshooting controls remain cleanly separated from primary workflows inside **`Settings & Tools`**:
+Operational, authentication, and troubleshooting controls remain cleanly separated inside **`Settings & Tools`**:
 
-- **ST-1 — Setup & Preferences:** Minimal `config.json` setup (writable OS folder defaults, optional/blank `Profile Name` or 1-click anonymous profile, default export target, zero mandatory upfront email), plain-English labels with `?` tooltips, incomplete-setup/exit impact warnings, non-destructive **Delete & Recreate Setup** (preserving `state.json` and `notebooks/`), and **Team Vault / RBAC / Preset Sharing** collapsed under *Advanced*.
-- **ST-2 — Activity Log & Metrics:** Live progress stream, job history, and optional [FastAPI](https://fastapi.tiangolo.com) `WebDashboard` launcher.
-- **ST-3 — Diagnostics & Bug Report:** Preflight disk/browser health check, sync state inspector/retry, PII-scrubbed `diagnostics.zip` exporter, and 1-click GitHub bug report generator.
+- **Setup & Preferences:** Minimal `config.json` setup (writable OS folder defaults, optional/blank `Profile Name` or 1-click anonymous profile, default export target, zero mandatory upfront email), plain-English labels with `?` tooltips, incomplete-setup/exit impact warnings, non-destructive **Delete & Recreate Setup** (preserving `state.json` and `source_library/`), and **Team Vault / RBAC / Preset Sharing** collapsed under *Advanced*.
+- **Connections & Auth:** Unified status registry with 1-click sign-in and auto-detected OS cloud folders for [Google Drive](https://drive.google.com), [Dropbox](https://www.dropbox.com), [Microsoft OneDrive](https://www.microsoft.com/microsoft-365/onedrive/online-cloud-storage), Google NotebookLM, AnythingLLM, and Obsidian.
+- **Activity Log & Metrics:** Live progress stream, job history, and optional [FastAPI](https://fastapi.tiangolo.com) `WebDashboard` launcher.
+- **Diagnostics & Bug Report:** Preflight disk/browser health check, sync state inspector/retry, PII-scrubbed `diagnostics.zip` exporter, and persistent global error banner with **Dismiss**, **Technical Details**, and 1-click **`Create GitHub Issue`** modal.

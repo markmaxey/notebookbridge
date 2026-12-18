@@ -1,22 +1,28 @@
-"""Tier 2 Playwright multi-viewport sweep E2E test for Feature 28.3."""
+"""Tier 2 Playwright multi-viewport sweep E2E test for Feature 28.3 & 38.4."""
 
 from __future__ import annotations
 
 import contextlib
+import re
 from typing import TYPE_CHECKING, Any
 
 import pytest
 from pytest_bdd import given, scenario, then, when
 
-from tests.e2e.gui.flet_helpers import _click_nav_destination
+from tests.e2e.gui.flet_helpers import (
+    _FLET_BOOT_TIMEOUT_MS,
+    _UI_ACTION_TIMEOUT_MS,
+    _assert_bounding_box_in_viewport,
+    _capture_viewport_screenshot,
+    _click_nav_destination,
+    _enable_flet_accessibility,
+    _semantic_by_text,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from playwright.sync_api import Browser, Locator, Page
-
-_FLET_BOOT_TIMEOUT_MS = 60_000
-_UI_ACTION_TIMEOUT_MS = 30_000
+    from playwright.sync_api import Browser
 
 VIEWPORTS: list[tuple[str, int, int]] = [
     ("desktop", 1280, 800),
@@ -25,24 +31,6 @@ VIEWPORTS: list[tuple[str, int, int]] = [
     ("mobile", 390, 844),
     ("mobile", 412, 915),
 ]
-
-
-def _enable_flet_accessibility(page: Page, url: str, *, width: int, height: int) -> None:
-    """Open a Flet web URL at the requested viewport and activate Flutter semantics DOM."""
-    page.set_viewport_size({"width": width, "height": height})
-    page.goto(url, wait_until="domcontentloaded")
-    placeholder = page.locator("flt-semantics-placeholder")
-    placeholder.wait_for(state="attached", timeout=_FLET_BOOT_TIMEOUT_MS)
-    placeholder.evaluate("el => el.click()")
-    page.locator("flt-semantics").first.wait_for(state="attached", timeout=_FLET_BOOT_TIMEOUT_MS)
-
-
-def _semantic_by_text(page: Page, text: str) -> Locator:
-    """Locate a Flutter Web semantic node matching aria-label or child text."""
-    css_escaped = text.replace("\\", "\\\\").replace('"', '\\"')
-    return page.locator(f'flt-semantics[aria-label*="{css_escaped}"]').or_(
-        page.locator("flt-semantics", has_text=text)
-    )
 
 
 @pytest.mark.gui_e2e
@@ -104,10 +92,14 @@ def when_chromium_opens_viewports(context: dict[str, Any]) -> None:
             wizard_locator = _semantic_by_text(page, "Setup & Preferences").first
             wizard_locator.wait_for(state="visible", timeout=_FLET_BOOT_TIMEOUT_MS)
 
-            # Verify navigation controls exist (buttons, tabs, or drawer triggers)
+            # Verify navigation controls exist and have non-zero in-viewport bounding boxes
             buttons = page.locator('flt-semantics[role="button"]')
             buttons.first.wait_for(state="attached", timeout=_UI_ACTION_TIMEOUT_MS)
             has_nav_controls = buttons.count() > 0
+            profile_field = page.get_by_label(re.compile(re.escape("Profile Name"))).first
+            profile_box = _assert_bounding_box_in_viewport(
+                page, profile_field, label=f"Profile Name ({width}x{height})"
+            )
 
             # Condition-based check for zero horizontal overflow
             page.wait_for_function(
@@ -118,6 +110,12 @@ def when_chromium_opens_viewports(context: dict[str, Any]) -> None:
                 page.evaluate("() => document.documentElement.scrollWidth <= window.innerWidth")
             )
 
+            screenshot_path: Path | None = None
+            if (width, height) in ((1280, 800), (375, 667)):
+                screenshot_path = _capture_viewport_screenshot(
+                    page, f"viewport_sweep_{kind}_{width}x{height}.png"
+                )
+
             results.append(
                 {
                     "kind": kind,
@@ -125,7 +123,9 @@ def when_chromium_opens_viewports(context: dict[str, Any]) -> None:
                     "height": height,
                     "wizard_visible": wizard_locator.is_visible(),
                     "has_nav_controls": has_nav_controls,
+                    "profile_box": profile_box,
                     "no_overflow": no_overflow,
+                    "screenshot_path": screenshot_path,
                 }
             )
         finally:
@@ -149,4 +149,10 @@ def then_each_viewport_renders_cleanly(context: dict[str, Any]) -> None:
         w, h = item["width"], item["height"]
         assert item["wizard_visible"] is True, f"Setup & Preferences not visible at {w}x{h}"
         assert item["has_nav_controls"] is True, f"Navigation controls missing at {w}x{h}"
+        assert item["profile_box"]["width"] > 0, f"Profile field collapsed at {w}x{h}"
         assert item["no_overflow"] is True, f"Horizontal overflow detected at {w}x{h}"
+        if (w, h) in ((1280, 800), (375, 667)):
+            shot: Path | None = item["screenshot_path"]
+            assert shot is not None
+            assert shot.is_file()
+            assert shot.stat().st_size > 0

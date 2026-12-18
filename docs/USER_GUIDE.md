@@ -98,6 +98,11 @@ Detailed C4 diagrams and 4+1 View Models are maintained in [C4 & 4+1 Architectur
 
 **GUI Destination:** `Add & Sync Sources` ([add_sync_wizard.py](../src/notebookbridge/gui/views/add_sync_wizard.py))
 
+NotebookBridge organizes ingestion into a **3-screen standalone wizard** with persistent `Back` / `Next` sticky footers:
+1. **Screen 1 — Choose Sources:** Select local files/folders, web URLs/crawls, browser bookmarks, interactive **Cloud Drives** (`Google Drive`, `Dropbox`, `OneDrive` recursive folder browser), YouTube/podcasts, IMAP email, or existing connected target notebooks.
+2. **Screen 2 — Clean, Compact & Inspect:** Deduplicate paragraphs, remove web boilerplate, click **Build & Verify Bundles** (deterministic lossless round-trip verification), and inspect compacted Markdown before advancing.
+3. **Screen 3 — Choose Destinations & Sync:** Pick a target-agnostic **Source Library Destination Folder** (no `notebooks/<slug>/` lock-in and no default `"Active Notebook"`), choose 0, 1, or N targets (`Google NotebookLM`, `Obsidian`, `AnythingLLM`, `Local RAG`, `Cloud Storage Backup`), run the **Pre-Update Metadata Audit**, and sync. See [Target Import & Export Guide](TARGET_IMPORT_EXPORT_GUIDE.md) for target-specific push & pull workflows.
+
 ### Launching the Universal GUI & Setup Wizard
 Launch the cross-platform Flet GUI on Desktop, Web, or Mobile viewports, or initialize zero-PII `config.json` setup directly from the CLI:
 
@@ -137,7 +142,7 @@ Authenticate once into a persistent Chromium user data directory (`~/.config/not
 uv run notebookbridge auth --user-data-dir ~/.config/notebooklm/playwright --timeout 120
 ```
 
-You can also trigger interactive sign-in directly inside the GUI by opening **State, Settings & Diagnostics** → **Preflight & Diagnostics** and clicking **Authenticate NotebookLM**.
+You can also trigger interactive sign-in directly inside the GUI by opening **Settings & Tools** → **Connections & Auth** (for Google NotebookLM, Google Drive, Dropbox, OneDrive, AnythingLLM, and Obsidian) or **Diagnostics & Bug Report**.
 
 #### 2. Gated Whitepaper & IMAP Confirmation Links
 When web discovery encounters a registration wall, `GatedAuthConfig` submits your non-sensitive registration profile and polls your configured IMAP mailbox (`imap.gmail.com:993`, `imap.aol.com:993`, `outlook.office365.com:993`, `imap.mail.yahoo.com:993`) using an App Password to confirm the verification link automatically.
@@ -148,7 +153,7 @@ When web discovery encounters a registration wall, `GatedAuthConfig` submits you
 
 **GUI Destination:** `Source Library` ([source_library.py](../src/notebookbridge/gui/views/source_library.py))
 
-The Source Library provides a consolidated view of all discovered and ingested knowledge sources across notebooks with real-time filtering, content previews, and direct staging into the Add & Sync Sources workflow.
+The **Source Library** provides a target-agnostic catalog of all uncompacted local Markdown sources organized by Library Folder (tracked in `sync_ledger.json`), featuring real-time filtering, content previews, **Pull from Target** (bidirectional `notebookbridge pull` from Google NotebookLM, Obsidian, AnythingLLM, or Local RAG), and **Add to Wizard** staging.
 
 ---
 
@@ -178,10 +183,10 @@ uv run notebookbridge recommend --topic "algorithmic bias" --max-results 5 --jso
 ### GUI Processing & Multi-Target Sync
 - **Clean, Prune & Cluster tab**: Run `BoilerplateFilter` (`trafilatura` + `beautifulsoup4`), `SourcePruningEngine` guarded by `ContentLossGuardrail`, and `SemanticClusteringEngine`.
 - **Compact & Merge tab**: Preview dry-run compaction and enforce `max_words` limits (default `500,000` words per NotebookLM source bundle).
-- **Targets & Webhooks tab**: Select your consuming target (`Google NotebookLM`, `AnythingLLM`, `LocalRAG`, or `Obsidian`) and configure optional HMAC-signed webhook notifications.
+- **Targets & Webhooks tab**: Select your consuming target (`Google NotebookLM`, `AnythingLLM`, `Local RAG`, or `Obsidian`), inspect changes in **Preview & Confirm**, and configure optional HMAC-signed webhook notifications.
 
 ### CLI Consolidation Example (`notebookbridge consolidate`)
-Run headless document consolidation from any JSON array of source payloads (`[{"id": "...", "title": "...", "content": "..."}]`), optionally chaining browser bookmarks and isolated multi-target outputs, or merge 2+ existing notebooks with `notebookbridge merge`:
+Run headless document consolidation from any JSON array of source payloads (`[{"id": "...", "title": "...", "content": "..."}]`), optionally chaining browser bookmarks and isolated multi-target outputs, or merge 2+ existing Library Folders with `notebookbridge merge`:
 
 ```bash
 uv run notebookbridge consolidate \
@@ -193,10 +198,10 @@ uv run notebookbridge consolidate \
   --to-obsidian \
   --backup-dir ./backups
 
-# Merge 2+ existing notebook directories into a new destination notebook
+# Merge 2+ existing Library Folders into a new destination notebook
 uv run notebookbridge merge \
-  --source ./notebooks/alpha \
-  --source ./notebooks/beta \
+  --source ./source_library/alpha \
+  --source ./source_library/beta \
   --dest "Merged Study" \
   --to-disk
 ```
@@ -253,10 +258,10 @@ uv run notebookbridge extract-notebook \
   --compact \
   --max-words 500000
 
-# Back up a notebook into isolated notebooks/<notebook_slug>/ storage (and optional Obsidian vault)
+# Back up a Library Folder into target-agnostic source_library/<folder>/ storage (and optional Obsidian vault)
 uv run notebookbridge backup \
   --notebook research_vault \
-  --source-dir ./notebooks/research_vault \
+  --source-dir ./source_library/research_vault \
   --backup-dir ./backups \
   --to-obsidian
 ```
@@ -329,7 +334,7 @@ uv run notebookbridge pull --target obsidian --source "Research Vault" --folder 
 
 ### Troubleshooting Sync Errors & Support Bundles
 
-Every GUI workspace renders a persistent global error banner powered by [`FriendlyErrorTranslator`](../src/notebookbridge/gui/state.py) (with **Clear Error** dismissal) that scrubs PII before displaying guidance.
+Every GUI workspace renders a persistent global error banner powered by [`FriendlyErrorTranslator`](../src/notebookbridge/gui/state.py) (with **Dismiss**, **Technical Details**, and 1-click **`Create GitHub Issue`** pre-filled issue submission) that scrubs PII before displaying guidance.
 
 #### Common Recovery Steps
 1. **Unauthenticated Session**: Run `uv run notebookbridge auth` or click **Authenticate NotebookLM** in **Preflight & Diagnostics**.

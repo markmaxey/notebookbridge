@@ -99,11 +99,13 @@ def _click_tier1_button(root: Any, label: str) -> None:
 
 
 def _clear_error_banner_if_present(page: Page) -> None:
-    """Click Clear Error if a global error banner is currently visible."""
-    clear_btn = page.get_by_role("button", name=re.compile(r"^Clear Error$"))
-    if clear_btn.count() > 0 and clear_btn.first.is_visible():
-        clear_btn.first.click()
-        expect(clear_btn).to_have_count(0, timeout=_UI_ACTION_TIMEOUT_MS)
+    """Click Dismiss if the global error banner (Create GitHub Issue) is currently visible."""
+    issue_btn = page.get_by_role("button", name=re.compile(r"^Create GitHub Issue$"))
+    if issue_btn.count() > 0 and issue_btn.first.is_visible():
+        dismiss_btn = page.get_by_role("button", name=re.compile(r"^Dismiss$")).first
+        dismiss_btn.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
+        dismiss_btn.click()
+        expect(issue_btn).to_have_count(0, timeout=_UI_ACTION_TIMEOUT_MS)
 
 
 def _navigate_workspace(page: Page, workspace_name: str, expected_signature: str) -> None:
@@ -460,7 +462,8 @@ def _exercise_tier1_edge_cases(tmp_path: Path) -> dict[str, Any]:
         app._report_error(ValidationError("Unconfigured target error"))  # noqa: SLF001
         assert app._error_banner_container is not None  # noqa: SLF001
         assert app._error_banner_container.visible is True  # noqa: SLF001
-        _click_tier1_button(app._error_banner_container, "Clear Error")  # noqa: SLF001
+        _click_tier1_button(app._error_banner_container, "Technical Details")  # noqa: SLF001
+        _click_tier1_button(app._error_banner_container, "Dismiss")  # noqa: SLF001
         assert app.workspace_state.last_error is None
         assert app._error_banner_container.visible is False  # noqa: SLF001
 
@@ -580,23 +583,30 @@ def when_trigger_errors_and_help_dialog(context: dict[str, Any]) -> None:
     expect(_semantic_by_text(page, "Input or Configuration Validation Failed").first).to_be_visible(
         timeout=_UI_ACTION_TIMEOUT_MS
     )
-    expect(_semantic_by_text(page, "Source path does not exist").first).to_be_visible(
-        timeout=_UI_ACTION_TIMEOUT_MS
-    )
 
     # 2. Verify global error banner remains visible after switching to Settings & Tools
     _click_nav_destination(page, "Settings & Tools")
     _click_flet_button(page, "Diagnostics & Bug Report")
 
-    clear_btn = page.get_by_role("button", name=re.compile(r"^Clear Error$"))
-    expect(clear_btn.first).to_be_visible(timeout=_UI_ACTION_TIMEOUT_MS)
+    issue_btn = page.get_by_role("button", name=re.compile(r"^Create GitHub Issue$"))
+    tech_btn = page.get_by_role("button", name=re.compile(r"^Technical Details$"))
+    dismiss_btn = page.get_by_role("button", name=re.compile(r"^Dismiss$"))
+    expect(issue_btn.first).to_be_visible(timeout=_UI_ACTION_TIMEOUT_MS)
+    expect(tech_btn.first).to_be_visible(timeout=_UI_ACTION_TIMEOUT_MS)
+    expect(dismiss_btn.first).to_be_visible(timeout=_UI_ACTION_TIMEOUT_MS)
     expect(_semantic_by_text(page, "Input or Configuration Validation Failed").first).to_be_visible(
         timeout=_UI_ACTION_TIMEOUT_MS
     )
+    tech_btn.first.click()
+    tech_box = page.locator(
+        "flt-semantics textarea[disabled], flt-semantics input[disabled], "
+        "textarea[disabled], input[disabled]"
+    ).first
+    expect(tech_box).to_be_visible(timeout=_UI_ACTION_TIMEOUT_MS)
     context["banner_visible_cross_workspace"] = True
 
-    clear_btn.first.click()
-    expect(clear_btn).to_have_count(0, timeout=_UI_ACTION_TIMEOUT_MS)
+    dismiss_btn.first.click()
+    expect(issue_btn).to_have_count(0, timeout=_UI_ACTION_TIMEOUT_MS)
     context["banner_cleared"] = True
     # 3. Open Help modal via "[? Guide]" and dismiss via "Close" button
     _click_flet_button(page, "[? Guide]")

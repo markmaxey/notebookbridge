@@ -481,7 +481,7 @@ def when_running_semver_and_changelog_checks(
         "docs/USE_CASES_GUI.md",
         "docs/USE_CASES_CLI.md",
         "docs/USE_CASE_TRACEABILITY.md",
-        "docs/USE_CASE_TRACEABILITY.md",
+        "docs/TARGET_IMPORT_EXPORT_GUIDE.md",
         "docs/ACCEPTANCE_TESTING.md",
         "docs/QUICKSTART_GUI.md",
         "docs/QUICKSTART_CLI.md",

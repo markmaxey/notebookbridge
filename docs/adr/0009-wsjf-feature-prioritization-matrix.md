@@ -16,10 +16,10 @@ Prioritized by **Prerequisite Dependency Capabilities** then **WSJF** ($\text{Co
 
 | Rank | Feature | Feature AC | Gherkin Feature File(s) | CoD | Job Size | WSJF | Status |
 |---|---|---|---|---|---|---|---|
-| 1 | 36.1 Target-Agnostic Library & Ledger | Retire per-notebook disk dirs; track origin + destination metadata in `sync_ledger.json` | [tests/features/core_domain/target_agnostic_ledger.feature](../../tests/features/core_domain/target_agnostic_ledger.feature) | 10 | 2 | 5.0 | Planned |
-| 2 | 36.2 Lossless Compaction & Round-Trip Tests | Assert full content + metadata pre-upload and `uncompact(compact(docs)) == docs` | [tests/features/processing_targets/lossless_roundtrip_compaction.feature](../../tests/features/processing_targets/lossless_roundtrip_compaction.feature) | 10 | 2 | 5.0 | Planned |
-| 3 | 36.3 Pre-Update Metadata Audit Gate | Audit metadata before syncing targets; show mismatches & prompt to fix | [tests/features/processing_targets/pre_update_metadata_audit.feature](../../tests/features/processing_targets/pre_update_metadata_audit.feature) | 9 | 2 | 4.5 | Planned |
-| 4 | 36.4 Real [Playwright](https://playwright.dev) NotebookLM Gateway | Real browse, create, upload, delete & post-upload remote source verification | [tests/features/processing_targets/notebooklm_real_gateway.feature](../../tests/features/processing_targets/notebooklm_real_gateway.feature) | 10 | 3 | 3.3 | Planned |
+| 1 | 36.1 Target-Agnostic Library & Ledger | Retire per-notebook disk dirs; track origin + destination metadata in `sync_ledger.json` | [tests/features/core_domain/target_agnostic_ledger.feature](../../tests/features/core_domain/target_agnostic_ledger.feature) | 10 | 2 | 5.0 | Implemented |
+| 2 | 36.2 Lossless Compaction & Round-Trip Tests | Assert full content + metadata pre-upload and `uncompact(compact(docs)) == docs` | [tests/features/processing_targets/lossless_roundtrip_compaction.feature](../../tests/features/processing_targets/lossless_roundtrip_compaction.feature) | 10 | 2 | 5.0 | Implemented |
+| 3 | 36.3 Pre-Update Metadata Audit Gate | Audit metadata before syncing targets; show mismatches & prompt to fix | [tests/features/processing_targets/pre_update_metadata_audit.feature](../../tests/features/processing_targets/pre_update_metadata_audit.feature) | 9 | 2 | 4.5 | Implemented |
+| 4 | 36.4 Real [Playwright](https://playwright.dev) NotebookLM Gateway | Real browse, create, upload, delete & post-upload remote source verification | [tests/features/processing_targets/notebooklm_real_gateway.feature](../../tests/features/processing_targets/notebooklm_real_gateway.feature) | 10 | 3 | 3.3 | Implemented |
 
 #### Gherkin Traceability Matrix
 - **Feature 36.1 — Target-Agnostic Library & Ledger** ([tests/features/core_domain/target_agnostic_ledger.feature](../../tests/features/core_domain/target_agnostic_ledger.feature)):
@@ -39,9 +39,9 @@ Prioritized by **Prerequisite Dependency Capabilities** then **WSJF** ($\text{Co
 
 | Rank | Feature | Feature AC | Gherkin Feature File(s) | CoD | Job Size | WSJF | Status |
 |---|---|---|---|---|---|---|---|
-| 5 | 37.1 Easy Unified Connections & Auth | 1-click sign-in, OS cloud folder detection & Connections status panel | [tests/features/setup_presets/unified_connections_auth.feature](../../tests/features/setup_presets/unified_connections_auth.feature) | 9 | 2 | 4.5 | Planned |
-| 6 | 37.2 Interactive Cloud Drive Browser | Browse Drive, Dropbox & OneDrive files/folders with recursive folder scan | [tests/features/sources_discovery/cloud_drive_browser.feature](../../tests/features/sources_discovery/cloud_drive_browser.feature) | 9 | 3 | 3.0 | Planned |
-| 7 | 37.3 Bidirectional Target Pull | Populate Source Library from NotebookLM, Obsidian, AnythingLLM & Local RAG | [tests/features/sources_discovery/bidirectional_target_pull.feature](../../tests/features/sources_discovery/bidirectional_target_pull.feature) | 10 | 3 | 3.3 | Planned |
+| 5 | 37.1 Easy Unified Connections & Auth | 1-click sign-in, OS cloud folder detection & Connections status panel | [tests/features/setup_presets/unified_connections_auth.feature](../../tests/features/setup_presets/unified_connections_auth.feature) | 9 | 2 | 4.5 | Implemented |
+| 6 | 37.2 Interactive Cloud Drive Browser | Browse Drive, Dropbox & OneDrive files/folders with recursive folder scan | [tests/features/sources_discovery/cloud_drive_browser.feature](../../tests/features/sources_discovery/cloud_drive_browser.feature) | 9 | 3 | 3.0 | Implemented |
+| 7 | 37.3 Bidirectional Target Pull | Populate Source Library from NotebookLM, Obsidian, AnythingLLM & Local RAG | [tests/features/sources_discovery/bidirectional_target_pull.feature](../../tests/features/sources_discovery/bidirectional_target_pull.feature) | 10 | 3 | 3.3 | Implemented |
 
 #### Gherkin Traceability Matrix
 - **Feature 37.1 — Easy Unified Connections & Auth** ([tests/features/setup_presets/unified_connections_auth.feature](../../tests/features/setup_presets/unified_connections_auth.feature)):
@@ -58,10 +58,10 @@ Prioritized by **Prerequisite Dependency Capabilities** then **WSJF** ($\text{Co
 
 | Rank | Feature | Feature AC | Gherkin Feature File(s) | CoD | Job Size | WSJF | Status |
 |---|---|---|---|---|---|---|---|
-| 8 | 38.1 3-Screen Wizard & No Active Notebook | Remove Active Notebook default; 3 standalone Back/Next screens + scrollbars | [tests/features/e2e/wizard_navigation_and_scroll.feature](../../tests/features/e2e/wizard_navigation_and_scroll.feature) | 10 | 2 | 5.0 | Planned |
-| 9 | 38.2 Wrapped Multi-Select & Input Fixes | Fix all grey collapsed inputs, wrap multi-select sources, unify FilePicker & reader | [tests/features/e2e/gui_inputs_and_layout_parity.feature](../../tests/features/e2e/gui_inputs_and_layout_parity.feature) | 10 | 2 | 5.0 | Planned |
-| 10 | 38.3 Live Browser, Preview & Error Issue | Live NotebookLM picker, Preview & Confirm, Merge cleanup & 1-click Bug Issue | [tests/features/e2e/gui_notebooklm_preview_and_issues.feature](../../tests/features/e2e/gui_notebooklm_preview_and_issues.feature) | 9 | 2 | 4.5 | Planned |
-| 11 | 38.4 Real Playwright E2E & User Guides | Real typing/screenshot Playwright gates + refreshed README, User & Target Guides | [tests/features/packaging_ci/docs_guides_and_real_e2e.feature](../../tests/features/packaging_ci/docs_guides_and_real_e2e.feature) | 8 | 2 | 4.0 | Planned |
+| 8 | 38.1 3-Screen Wizard & No Active Notebook | Remove Active Notebook default; 3 standalone Back/Next screens + scrollbars | [tests/features/e2e/wizard_navigation_and_scroll.feature](../../tests/features/e2e/wizard_navigation_and_scroll.feature) | 10 | 2 | 5.0 | Implemented |
+| 9 | 38.2 Wrapped Multi-Select & Input Fixes | Fix all grey collapsed inputs, wrap multi-select sources, unify FilePicker & reader | [tests/features/e2e/gui_inputs_and_layout_parity.feature](../../tests/features/e2e/gui_inputs_and_layout_parity.feature) | 10 | 2 | 5.0 | Implemented |
+| 10 | 38.3 Live Browser, Preview & Error Issue | Live NotebookLM picker, Preview & Confirm, Merge cleanup & 1-click Bug Issue | [tests/features/e2e/gui_notebooklm_preview_and_issues.feature](../../tests/features/e2e/gui_notebooklm_preview_and_issues.feature) | 9 | 2 | 4.5 | Implemented |
+| 11 | 38.4 Real Playwright E2E & User Guides | Real typing/screenshot Playwright gates + refreshed README, User & Target Guides | [tests/features/packaging_ci/docs_guides_and_real_e2e.feature](../../tests/features/packaging_ci/docs_guides_and_real_e2e.feature) | 8 | 2 | 4.0 | Implemented |
 
 #### Gherkin Traceability Matrix
 - **Feature 38.1** ([tests/features/e2e/wizard_navigation_and_scroll.feature](../../tests/features/e2e/wizard_navigation_and_scroll.feature)): `Scenario: Navigate 3-screen Add & Sync Sources wizard with Back/Next and visible scrollbars`
@@ -70,4 +70,4 @@ Prioritized by **Prerequisite Dependency Capabilities** then **WSJF** ($\text{Co
 - **Feature 38.4** ([tests/features/packaging_ci/docs_guides_and_real_e2e.feature](../../tests/features/packaging_ci/docs_guides_and_real_e2e.feature)): `Scenario: Verify real-input Playwright screenshots and user/target import-export documentation`
 
 ## Status
-Capabilities `0`–`35` **Completed**; Capabilities `36`–`38` **Planned** (Stage A Complete).
+Capabilities `0`–`35` **Completed**; Capabilities `36`–`38` **Implemented**.
