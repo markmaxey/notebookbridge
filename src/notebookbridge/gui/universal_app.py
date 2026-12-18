@@ -157,6 +157,7 @@ class NotebookBridgeUniversalApp:
         self._target_gateway: Any = default_gateway if target_gateway is _UNSET else target_gateway
         self._imap_factory: Any = imap_factory
         self.config_store: AppConfigStore = config_store or AppConfigStore()
+        self.auth_manager: Any = None
 
         self._views: list[str] = list(VIEW_NAMES)
         if not self.config_store.are_configured_paths_writable():
