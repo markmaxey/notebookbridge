@@ -28,6 +28,7 @@ flowchart LR
     Dom --> F13["zero_blocker_jit_defaults.feature"]
     Dom --> F14["gui_theme_and_navigation.feature"]
     Dom --> F15["gui_ergonomics_and_copy.feature"]
+    Dom --> F16["unified_connections_auth.feature"]
 ```
 
 ## Feature & Step Binding Matrix
@@ -50,3 +51,4 @@ flowchart LR
 | [zero_blocker_jit_defaults.feature](zero_blocker_jit_defaults.feature) | Zero-Blocker Default Directories and True JIT Prompts | 2 | Capability 34 (34.2) — Completed | [test_zero_blocker_jit_defaults.py](../../step_defs/setup_presets/test_zero_blocker_jit_defaults.py) |
 | [gui_theme_and_navigation.feature](gui_theme_and_navigation.feature) | Material 3 Theme Parity, Visual Hierarchy, and 5-Destination Navigation | 2 | Capability 35 (35.1) — Completed | [test_gui_theme_and_navigation.py](../../step_defs/setup_presets/test_gui_theme_and_navigation.py) |
 | [gui_ergonomics_and_copy.feature](gui_ergonomics_and_copy.feature) | Form Ergonomics, Keyboard Submit, Plain-Language Copy, and Safeguards | 2 | Capability 35 (35.2) — Completed | [test_gui_ergonomics_and_copy.py](../../step_defs/setup_presets/test_gui_ergonomics_and_copy.py) |
+| [unified_connections_auth.feature](unified_connections_auth.feature) | 37.1 Easy Unified Connections and Auth | 1 | Capability 37 (37.1) — Planned | `Planned` |

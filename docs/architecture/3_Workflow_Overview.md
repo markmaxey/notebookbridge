@@ -11,6 +11,8 @@
 - [Capability 33 Multi-Notebook Export-Time Compaction & Sync Ledger Workflow](#capability-33-multi-notebook-export-time-compaction--sync-ledger-workflow)
 - [Capability 33 Two-Phase Selective Remote Pruning & Safe Local Deletion Workflow](#capability-33-two-phase-selective-remote-pruning--safe-local-deletion-workflow)
 - [Capability 34 6-Probe Health Check & Zero-gh 2-Step Bug Reporting Workflow](#capability-34-6-probe-health-check--zero-gh-2-step-bug-reporting-workflow)
+- [Capability 36–38 3-Screen Wizard, Lossless Verification & Metadata Audit Workflow `[Planned]`](#capability-3638-3-screen-wizard-lossless-verification--metadata-audit-workflow-planned)
+- [Capability 37 Unified Connections & Bidirectional Target Pull Workflow `[Planned]`](#capability-37-unified-connections--bidirectional-target-pull-workflow-planned)
 - [Workflow Step Summary](#workflow-step-summary)
 
 ## Core Ingestion & Sync Workflow (Baseline)
@@ -317,6 +319,74 @@ sequenceDiagram
         Note over User,OS: Step 1: Paste clipboard into GitHub issue body
         Note over User,OS: Step 2: Drag and drop diagnostics zip into issue
     end
+```
+
+---
+
+## Capability 36–38 3-Screen Wizard, Lossless Verification & Metadata Audit Workflow `[Planned]`
+
+Defined in [ADR 0017](../adr/0017-target-agnostic-source-library-bidirectional-sync-and-wizard-gui.md), `AddSyncWizardView` separates source intake (`Screen 1`), cleaning/lossless verification/inspection (`Screen 2`), and destination selection/Metadata Audit/sync (`Screen 3`).
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User as Desktop / Web User
+    participant Wiz as AddSyncWizardView
+    participant Codec as LosslessBundleCodec
+    participant Audit as MetadataAuditService
+    participant Coord as NotebookSyncCoordinator
+    participant Lib as SourceLibraryService
+    participant GW as PlaywrightNotebookLMGateway
+
+    User->>Wiz: Stage sources across wrapped chips in Screen 1
+    User->>Wiz: Click Next Clean and Inspect
+    Wiz->>Codec: consolidate and verify_lossless_roundtrip
+    Codec-->>Wiz: LosslessVerificationReport and CompactionDiffSummary
+    User->>Wiz: Inspect full bundle content and click Next
+    User->>Wiz: Pick Library Folder and Destinations and click Sync
+    Wiz->>Audit: audit candidate docs and sync_ledger.json v2
+    alt Metadata discrepancies detected
+        Audit-->>Wiz: MetadataAuditReport with blocking_count
+        User->>Wiz: Choose Fix and Continue or Cancel
+        opt Fix approved
+            Wiz->>Audit: apply_audit_fixes
+        end
+    end
+    Wiz->>Coord: execute_export with relative_subdir
+    Coord->>Lib: write_source into user Library Folder
+    Coord->>GW: select_notebook or create_notebook and upload_source
+    GW-->>Coord: Verified remote_source_id
+    Coord-->>User: Update sync_ledger.json v2 and finish
+```
+
+---
+
+## Capability 37 Unified Connections & Bidirectional Target Pull Workflow `[Planned]`
+
+Users authenticate once via `AuthSessionManager` (or use detected OS cloud mounts), browse folders recursively with `CloudDriveBrowserService`, and pull remote collections back into the local Source Library via `TargetPullService` with automatic bundle uncompaction and 3-way conflict resolution (`remote_hash` vs `ledger_hash` vs `local_hash`).
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User as Desktop / CLI User
+    participant Auth as AuthSessionManager
+    participant Pull as TargetPullService
+    participant Target as TargetProvider
+    participant Codec as LosslessBundleCodec
+    participant Lib as SourceLibraryService
+
+    User->>Auth: Check status or click 1-click Sign In
+    Auth-->>User: Connected or OS local mount detected
+    User->>Pull: preview_pull target_type and target_id
+    Pull->>Target: pull_sources destination_id
+    Target-->>Pull: Remote payloads
+    opt Wrapped in nb-source markers
+        Pull->>Codec: uncompact bundles to SourceDocuments
+    end
+    Pull-->>User: PullPreviewResult with 3-way PullConflictItems
+    User->>Pull: execute_pull with conflict_policy
+    Pull->>Lib: write_source into chosen Library Folder
+    Pull-->>User: PullExecutionResult and sync_direction pull recorded
 ```
 
 ---

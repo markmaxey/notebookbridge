@@ -39,17 +39,17 @@ An individual uncompacted item extracted from an external provider (e.g., local 
 
 #### Source Library (Aggregate / Catalog)
 
-The shared, uncompacted local repository of **Source Document**s organized by folder/file with queryable metadata, allowing users to filter/sort subsets and populate, update, or prune multiple **Notebook**s independently.
-_Avoid_: `Per-Notebook Blob Store`
+The single shared, uncompacted local repository of **Source Document**s organized by user-chosen **Library Folder**s with queryable origin and target-usage metadata, enabling independent bidirectional sync across [Google NotebookLM](https://notebooklm.google.com) notebooks, [Obsidian](https://obsidian.md) vaults, [AnythingLLM](https://anythingllm.com) workspaces, and **Local RAG** collections.
+_Avoid_: `Per-Notebook Blob Store`, `Local Disk Notebooks`, `Active Notebook`
 
 #### Compacted Bundle (Entity / Target-Side Package)
 
-A target-side bundled Markdown package combining one or more **Source Document**s specifically at export/sync time to respect a destination **Notebook**'s source-count (50) and size (~500,000 words / 200MB) limits, cached per notebook and tracked via a composite **Content Hash**. Replaces direct pre-compaction of local disk archives (also represented by `ConsolidatedSource`).
+A target-side bundled Markdown package combining one or more **Source Document**s specifically at export/sync time to respect a destination **Notebook**'s source-count (50) and size (~500,000 words / 200MB) limits, embedding lossless per-document boundary and YAML metadata markers for round-trip verification and uncompaction, cached per target destination and tracked via a composite **Content Hash**. Replaces direct pre-compaction of local disk archives (also represented by `ConsolidatedSource`).
 _Avoid_: `Local Compacted Blob`
 
 #### Sync Mapping Ledger (Aggregate / State Store)
 
-The bipartite many-to-many provenance record (`local_source_path + ContentHash <-> target_notebook + remote_source_id / Compacted Bundle`) linking uncompacted local **Source Document**s to remote **Notebook** sources so shared sources can be added across multiple notebooks, removed selectively (re-packing affected bundles), or safely unlinked on local deletion.
+The target-agnostic bipartite many-to-many provenance record (`local_source_path + ContentHash <-> target_type + destination_id / destination_name + remote_source_id / Compacted Bundle + sync_direction`) linking uncompacted local **Source Document**s and their **origin provenance** to remote destinations so shared sources can sync bidirectionally across NotebookLM, Obsidian, AnythingLLM, and Local RAG, pass pre-update metadata audits, or be selectively pruned.
 
 #### Content Hash (Value Object)
 
@@ -322,13 +322,13 @@ _Avoid_: `CustomTkinter Desktop App`, `desktop_app.py`, `Legacy Desktop GUI`
 
 #### Universal Cross-Device GUI Application (GUI Component / UX)
 
-The single canonical [Flet](https://flet.dev)-powered desktop GUI ([universal_app.py](src/notebookbridge/gui/universal_app.py)) launching by default as a standalone native desktop window via `flet-desktop` (`--web` fallback for headless/CI environments) with vertical scrolling on the main content pane and Material 3 **Theme Mode** parity (`System`, `Light`, `Dark`). Organizes user workflows around five primary navigation destinations — **Update Notebook** (3-step pipeline), **Source Library**, **Compact a Notebook**, **Merge Notebooks**, and **Settings & Tools** — and excludes `Quick Ingest`, `Team Vault`, `UC-*` / `ST-*` labels, and `Audio Studio`.
-_Avoid_: `CustomTkinter Desktop App`, `desktop_app.py`, `6-workspace technical tabs`, `Audio Studio`, `Quick Ingest`, `UC-1`, `UC-2`, `UC-3`, `ST-1`, `ST-2`, `ST-3`
+The single canonical [Flet](https://flet.dev)-powered desktop GUI ([universal_app.py](src/notebookbridge/gui/universal_app.py)) launching by default as a standalone native desktop window via `flet-desktop` (`--web` fallback for headless/CI environments) with visible vertical scrolling, Material 3 **Theme Mode** parity (`System`, `Light`, `Dark`), and 1-click error bug reporting. Organizes user workflows around five primary navigation destinations — **Add & Sync Sources** (3-screen standalone wizard), **Source Library**, **Compact a Notebook**, **Merge Notebooks**, and **Settings & Tools** — without a persistent top-bar `Active Notebook` field.
+_Avoid_: `CustomTkinter Desktop App`, `desktop_app.py`, `6-workspace technical tabs`, `Audio Studio`, `Quick Ingest`, `UC-1`, `UC-2`, `UC-3`, `ST-1`, `ST-2`, `ST-3`, `Active Notebook`
 
 #### Primary Workflow (GUI / CLI Navigation Unit)
 
-A top-level, user-goal destination exposed directly in the main GUI navigation rail and mobile bar (**Update Notebook**, **Source Library**, **Compact a Notebook**, **Merge Notebooks**, **Settings & Tools**) without internal `"Use Case"` or `"UC-*"` labels.
-_Avoid_: `Primary Use Case`, `UC-1`, `UC-2`, `UC-3`, `Import, Process & Export`
+A top-level, user-goal destination exposed directly in the main GUI navigation rail and mobile bar (**Add & Sync Sources**, **Source Library**, **Compact a Notebook**, **Merge Notebooks**, **Settings & Tools**) without internal `"Use Case"` or `"UC-*"` labels.
+_Avoid_: `Primary Use Case`, `UC-1`, `UC-2`, `UC-3`, `Import, Process & Export`, `Update Notebook`
 
 #### Settings & Tools (GUI Navigation Unit)
 
@@ -448,6 +448,22 @@ The live catalog of existing target **Notebook**s and their contained remote sou
 #### Logical Lines of Code (LLOC) (Metric / Governance)
 
 A style-independent count of executable Python logical statements measured separately across production source, test, and tooling directories while excluding blank lines, comments, whitespace, and docstrings.
+
+#### Pre-Update Metadata Audit (Domain Service / Safety Gate)
+
+An automated validation check executed before updating any external destination (**Google NotebookLM**, **Obsidian**, **AnythingLLM**, or **Local RAG**) that verifies each selected source's origin provenance, `Content Hash`, and target usage links, surfacing exact discrepancies and asking user confirmation to repair metadata prior to syncing.
+
+#### Lossless Bundle Uncompaction (Domain Service / Invariant)
+
+A deterministic reconstruction capability that parses embedded source boundary and YAML provenance markers inside a **Compacted Bundle** back into exact individual **Source Document** payloads and metadata, enabling round-trip equivalence verification (`uncompact(compact(docs)) == docs`) and clean bundle expansion when pulling from **Google NotebookLM**.
+
+#### Connected Accounts (UX / Auth Registry)
+
+A unified authentication and destination status registry supporting 1-click browser/OAuth sign-in, auto-detected local OS cloud folders ([Google Drive](https://drive.google.com), [Dropbox](https://www.dropbox.com), [Microsoft OneDrive](https://www.microsoft.com/microsoft-365/onedrive/online-cloud-storage)), NotebookLM sessions, and endpoint connection checks (**AnythingLLM**, **Local RAG**), surfaced both Just-In-Time and in **Settings & Tools**.
+
+#### Target Pull / Reverse Sync (Workflow / Domain Service)
+
+A non-destructive ingestion workflow that populates the local **Source Library** from existing external destinations (**Google NotebookLM** notebooks with automatic bundle uncompaction, **Obsidian** vault folders, **AnythingLLM** workspaces, and **Local RAG** collections), deduplicating by `Content Hash` and prompting on modified-content collisions.
 
 ---
 

@@ -1,0 +1,11 @@
+Feature: 38.3 Live NotebookLM Browser, Preview & Confirm, Merge Cleanup, and 1-Click GitHub Issue
+  As a NotebookBridge user
+  I want Compact and Merge to browse live NotebookLM notebooks with Preview & Confirm and error banners to offer 1-click GitHub issue filing
+  So that I never overwrite remote notebooks blindly or hit a dead end when an unexpected error occurs
+
+  Scenario: Browse NotebookLM, inspect Preview & Confirm with overwrite prompt, and report errors to GitHub
+    Given Compact a Notebook, Merge Notebooks, and the global error banner in NotebookBridgeUniversalApp
+    When the user browses live NotebookLM notebooks, opens Preview & Confirm, and triggers an unexpected error banner
+    Then Compact a Notebook and Merge Notebooks show live notebook pickers, explicit empty states, and Preview & Confirm before mutating remote data
+    And Replace in Place or destination name collisions show explicit destructive confirmation warnings
+    And the unexpected error banner provides a 1-click "Create GitHub Issue" button copying scrubbed markdown to clipboard and opening a concise issue URL

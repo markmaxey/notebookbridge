@@ -8,6 +8,7 @@ flowchart LR
     Gov --> Multi["0012-0014: WebDashboard, Rebrand, Flet GUI"]
     Multi --> DocsGate["0015: Docs Navigation, 9-Domain Gherkin & PR Gate"]
     DocsGate --> UCGui["0016: Use-Case Desktop GUI, JIT Setup & CLI Parity"]
+    UCGui --> Bidir["0017: Target-Agnostic Library, Bidirectional Sync & Wizard GUI"]
 ```
 
 ## Files
@@ -30,3 +31,4 @@ flowchart LR
 | [0014-unified-flet-gui-and-e2e-verification-architecture.md](0014-unified-flet-gui-and-e2e-verification-architecture.md) | Unified [Flet](https://flet.dev) GUI and two-tier automated E2E verification |
 | [0015-docs-navigation-gherkin-taxonomy-and-pr-review-gate.md](0015-docs-navigation-gherkin-taxonomy-and-pr-review-gate.md) | Folder navigation, 9-domain Gherkin taxonomy, and Docs-Only PR review gate |
 | [0016-use-case-driven-desktop-gui-and-cli-parity.md](0016-use-case-driven-desktop-gui-and-cli-parity.md) | Standalone `flet-desktop` GUI, 6-use-case sidebar + `Settings & Tools` menu, JIT setup, and CLI parity |
+| [0017-target-agnostic-source-library-bidirectional-sync-and-wizard-gui.md](0017-target-agnostic-source-library-bidirectional-sync-and-wizard-gui.md) | Target-agnostic Source Library, bidirectional sync, lossless round-trip verification, metadata audit, and 3-screen wizard GUI |

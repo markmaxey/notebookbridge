@@ -1,43 +1,43 @@
 # Gherkin Features & Capability Traceability Atlas (`tests/features/`)
 
-Master traceability hub linking every Capability (`0`–`35`) and Feature in [ADR 0009](../../docs/adr/0009-wsjf-feature-prioritization-matrix.md) and [Completed Capabilities](../../docs/archive/wsjf/completed-capabilities.md) to its domain-organized `.feature` files and [pytest-bdd](https://pytest-bdd.readthedocs.io) step definitions ([ADR 0015](../../docs/adr/0015-docs-navigation-gherkin-taxonomy-and-pr-review-gate.md)).
+Master traceability hub linking every Capability (`0`–`38`) and Feature in [ADR 0009](../../docs/adr/0009-wsjf-feature-prioritization-matrix.md) and [Completed Capabilities](../../docs/archive/wsjf/completed-capabilities.md) to its domain-organized `.feature` files and [pytest-bdd](https://pytest-bdd.readthedocs.io) step definitions ([ADR 0015](../../docs/adr/0015-docs-navigation-gherkin-taxonomy-and-pr-review-gate.md)).
 
 ## Table of Contents
 
 - [Domain Architecture & Traceability Flow](#domain-architecture--traceability-flow)
 - [9 Canonical Test Domains](#9-canonical-test-domains)
-- [Capability-to-Feature-to-Gherkin Matrix (Cap 0–35)](#capability-to-feature-to-gherkin-matrix-cap-035)
+- [Capability-to-Feature-to-Gherkin Matrix (Cap 0–38)](#capability-to-feature-to-gherkin-matrix-cap-038)
 
 ## Domain Architecture & Traceability Flow
 
 ```mermaid
 flowchart LR
-    WSJF["ADR 0009 & Archive WSJF"] --> Core["core_domain/ (12)"]
-    WSJF --> Setup["setup_presets/ (18)"]
-    WSJF --> Sources["sources_discovery/ (21)"]
-    WSJF --> Proc["processing_targets/ (30)"]
+    WSJF["ADR 0009 & Archive WSJF"] --> Core["core_domain/ (13)"]
+    WSJF --> Setup["setup_presets/ (17)"]
+    WSJF --> Sources["sources_discovery/ (23)"]
+    WSJF --> Proc["processing_targets/ (33)"]
     WSJF --> Audio["audio_studio/ (6)"]
     WSJF --> Mon["monitoring_diagnostics/ (19)"]
     WSJF --> Sec["security_resilience/ (8)"]
-    WSJF --> E2E["e2e/ (17)"]
-    WSJF --> Pkg["packaging_ci/ (17)"]
+    WSJF --> E2E["e2e/ (20)"]
+    WSJF --> Pkg["packaging_ci/ (18)"]
 ```
 
 ## 9 Canonical Test Domains
 
 | Domain Folder | Features | Step Defs Folder | Focus Area |
 | :--- | :---: | :--- | :--- |
-| [core_domain/README.md](core_domain/README.md) | 12 | [step_defs/core_domain/](../step_defs/core_domain/README.md) | Core domain models, state aggregates, consolidation, validation, crawl policy, CLI dispatcher, and atomic state store. |
-| [setup_presets/README.md](setup_presets/README.md) | 16 | [step_defs/setup_presets/](../step_defs/setup_presets/README.md) | First-run setup wizard, HelpLinker, storage configuration, bookmarks, presets, and universal GUI shell. |
-| [sources_discovery/README.md](sources_discovery/README.md) | 21 | [step_defs/sources_discovery/](../step_defs/sources_discovery/README.md) | Multi-format parsers, HTML cleaning, dynamic web scraping, OCR, IMAP/Gmail, cloud scrapers, media playlists, and web discovery. |
-| [processing_targets/README.md](processing_targets/README.md) | 30 | [step_defs/processing_targets/](../step_defs/processing_targets/README.md) | Boilerplate scrubbing, deduplication, bundling, pruning, compaction, clustering, [Playwright](https://playwright.dev) gateway, and TargetProvider contracts. |
+| [core_domain/README.md](core_domain/README.md) | 13 | [step_defs/core_domain/](../step_defs/core_domain/README.md) | Core domain models, state aggregates, consolidation, validation, crawl policy, CLI dispatcher, and atomic state store. |
+| [setup_presets/README.md](setup_presets/README.md) | 17 | [step_defs/setup_presets/](../step_defs/setup_presets/README.md) | First-run setup wizard, HelpLinker, storage configuration, bookmarks, presets, unified auth connections, and universal GUI shell. |
+| [sources_discovery/README.md](sources_discovery/README.md) | 23 | [step_defs/sources_discovery/](../step_defs/sources_discovery/README.md) | Multi-format parsers, HTML cleaning, dynamic web scraping, OCR, IMAP/Gmail, cloud drive browser, target pull, media playlists, and web discovery. |
+| [processing_targets/README.md](processing_targets/README.md) | 33 | [step_defs/processing_targets/](../step_defs/processing_targets/README.md) | Boilerplate scrubbing, deduplication, bundling, lossless compaction, metadata audit, pruning, compaction, clustering, [Playwright](https://playwright.dev) gateway, and TargetProvider contracts. |
 | [audio_studio/README.md](audio_studio/README.md) | 6 | [step_defs/audio_studio/](../step_defs/audio_studio/README.md) | Audio overview generation, local [faster-whisper](https://github.com/SYSTRAN/faster-whisper) STT fallback, Google passthrough, audio downloading, and citation lineage. |
 | [monitoring_diagnostics/README.md](monitoring_diagnostics/README.md) | 19 | [step_defs/monitoring_diagnostics/](../step_defs/monitoring_diagnostics/README.md) | WebDashboard, WebSockets, system metrics, tray scheduler, OS background scheduling, source inspector, diagnostics, bug reporter, and webhooks. |
 | [security_resilience/README.md](security_resilience/README.md) | 8 | [step_defs/security_resilience/](../step_defs/security_resilience/README.md) | Retries, batch checkpoints, session recovery, subprocess guard, CVE audit, and AST security gates. |
-| [e2e/README.md](e2e/README.md) | 17 | [step_defs/e2e/](../step_defs/e2e/README.md) | End-to-end system integration, batch scale, benchmarks, Playwright browser E2E, control-tree matrix, hybrid smoke, live acceptance, and per-use-case E2E specs. |
-| [packaging_ci/README.md](packaging_ci/README.md) | 17 | [step_defs/packaging_ci/](../step_defs/packaging_ci/README.md) | [PyInstaller](https://pyinstaller.org) packaging, desktop installers, SBOM generation, SemVer sync, 100% BDD compliance, doc governance, and PR review gates. |
+| [e2e/README.md](e2e/README.md) | 20 | [step_defs/e2e/](../step_defs/e2e/README.md) | End-to-end system integration, batch scale, benchmarks, Playwright browser E2E, 3-screen wizard, control-tree matrix, hybrid smoke, live acceptance, and per-use-case E2E specs. |
+| [packaging_ci/README.md](packaging_ci/README.md) | 18 | [step_defs/packaging_ci/](../step_defs/packaging_ci/README.md) | [PyInstaller](https://pyinstaller.org) packaging, desktop installers, SBOM generation, SemVer sync, 100% BDD compliance, doc governance, and PR review gates. |
 
-## Capability-to-Feature-to-Gherkin Matrix (Cap 0–35)
+## Capability-to-Feature-to-Gherkin Matrix (Cap 0–38)
 
 | Capability | Feature | Status | Gherkin `.feature` File(s) | Bound Step / E2E Module(s) |
 | :--- | :--- | :--- | :--- | :--- |
@@ -183,3 +183,14 @@ flowchart LR
 | Capability 35 | **35.1** M3 Theme Parity, Hierarchy & 5-Dest Nav | Completed (`feat/cap33-35-impl`) | [gui_theme_and_navigation.feature](setup_presets/gui_theme_and_navigation.feature) | [test_gui_theme_and_navigation.py](../step_defs/setup_presets/test_gui_theme_and_navigation.py) |
 | Capability 35 | **35.2** Form Ergonomics, Plain Copy & Safeguards | Completed (`feat/cap33-35-impl`) | [gui_ergonomics_and_copy.feature](setup_presets/gui_ergonomics_and_copy.feature) | [test_gui_ergonomics_and_copy.py](../step_defs/setup_presets/test_gui_ergonomics_and_copy.py) |
 | Capability 35 | **35.3** Thread-Safe Updates & Thin View Services | Completed (`feat/cap33-35-impl`) | [gui_async_and_service_boundaries.feature](monitoring_diagnostics/gui_async_and_service_boundaries.feature) | [test_gui_async_and_service_boundaries.py](../step_defs/monitoring_diagnostics/test_gui_async_and_service_boundaries.py) |
+| Capability 36 | **36.1** Target-Agnostic Library & Generalized Sync Ledger | Planned ([ADR 0017](../../docs/adr/0017-target-agnostic-source-library-bidirectional-sync-and-wizard-gui.md)) | [target_agnostic_ledger.feature](core_domain/target_agnostic_ledger.feature) | `Planned` (`test_target_agnostic_ledger.py`) |
+| Capability 36 | **36.2** Lossless Compaction Framing & Round-Trip Verification | Planned ([ADR 0017](../../docs/adr/0017-target-agnostic-source-library-bidirectional-sync-and-wizard-gui.md)) | [lossless_roundtrip_compaction.feature](processing_targets/lossless_roundtrip_compaction.feature) | `Planned` (`test_lossless_roundtrip_compaction.py`) |
+| Capability 36 | **36.3** Pre-Update Metadata Audit Gate | Planned ([ADR 0017](../../docs/adr/0017-target-agnostic-source-library-bidirectional-sync-and-wizard-gui.md)) | [pre_update_metadata_audit.feature](processing_targets/pre_update_metadata_audit.feature) | `Planned` (`test_pre_update_metadata_audit.py`) |
+| Capability 36 | **36.4** Real Playwright NotebookLM Gateway | Planned ([ADR 0017](../../docs/adr/0017-target-agnostic-source-library-bidirectional-sync-and-wizard-gui.md)) | [notebooklm_real_gateway.feature](processing_targets/notebooklm_real_gateway.feature) | `Planned` (`test_notebooklm_real_gateway.py`) |
+| Capability 37 | **37.1** Easy Unified Connections & Auth | Planned ([ADR 0017](../../docs/adr/0017-target-agnostic-source-library-bidirectional-sync-and-wizard-gui.md)) | [unified_connections_auth.feature](setup_presets/unified_connections_auth.feature) | `Planned` (`test_unified_connections_auth.py`) |
+| Capability 37 | **37.2** Interactive Cloud Drive Browser | Planned ([ADR 0017](../../docs/adr/0017-target-agnostic-source-library-bidirectional-sync-and-wizard-gui.md)) | [cloud_drive_browser.feature](sources_discovery/cloud_drive_browser.feature) | `Planned` (`test_cloud_drive_browser.py`) |
+| Capability 37 | **37.3** Bidirectional Target Pull | Planned ([ADR 0017](../../docs/adr/0017-target-agnostic-source-library-bidirectional-sync-and-wizard-gui.md)) | [bidirectional_target_pull.feature](sources_discovery/bidirectional_target_pull.feature) | `Planned` (`test_bidirectional_target_pull.py`) |
+| Capability 38 | **38.1** 3-Screen Wizard & Removal of Active Notebook Default | Planned ([ADR 0017](../../docs/adr/0017-target-agnostic-source-library-bidirectional-sync-and-wizard-gui.md)) | [wizard_navigation_and_scroll.feature](e2e/wizard_navigation_and_scroll.feature) | `Planned` (`test_wizard_navigation_and_scroll.py`) |
+| Capability 38 | **38.2** Wrapped Multi-Select, Non-Collapsed Inputs, Scrollbars & Centralized FilePicker | Planned ([ADR 0017](../../docs/adr/0017-target-agnostic-source-library-bidirectional-sync-and-wizard-gui.md)) | [gui_inputs_and_layout_parity.feature](e2e/gui_inputs_and_layout_parity.feature) | `Planned` (`test_gui_inputs_and_layout_parity.py`) |
+| Capability 38 | **38.3** Live NotebookLM Browser, Preview & Confirm, Merge Cleanup & 1-Click GitHub Issue | Planned ([ADR 0017](../../docs/adr/0017-target-agnostic-source-library-bidirectional-sync-and-wizard-gui.md)) | [gui_notebooklm_preview_and_issues.feature](e2e/gui_notebooklm_preview_and_issues.feature) | `Planned` (`test_gui_notebooklm_preview_and_issues.py`) |
+| Capability 38 | **38.4** Real-Input Playwright E2E Gates & Documentation Refresh | Planned ([ADR 0017](../../docs/adr/0017-target-agnostic-source-library-bidirectional-sync-and-wizard-gui.md)) | [docs_guides_and_real_e2e.feature](packaging_ci/docs_guides_and_real_e2e.feature) | `Planned` (`test_docs_guides_and_real_e2e.py`) |
