@@ -1,3 +1,4 @@
+# ruff: noqa: SLF001
 """Step definitions for Feature 37.1: Easy Unified Connections and Auth."""
 
 from __future__ import annotations
@@ -6,6 +7,7 @@ import unittest.mock
 from pathlib import Path
 from typing import Any
 
+import flet as ft
 import pytest
 from pytest_bdd import given, scenario, then, when
 
@@ -16,6 +18,8 @@ from notebookbridge.services.auth_sessions import (
     AuthSessionManager,
     ProviderConnectionStatus,
     ProviderKind,
+    _execute_signin_flow,
+    is_authenticated_provider_url,
 )
 
 FEATURE_FILE = "../../features/setup_presets/unified_connections_auth.feature"
@@ -164,6 +168,23 @@ def then_unauthenticated_browser_providers_show_inline_prompt(
     assert nlm_status.status == "sign_in_required"
     assert "Sign in to Google NotebookLM to continue" in nlm_status.message
 
+    # Test authenticated post-login URL predicates across providers
+    assert not is_authenticated_provider_url(
+        "https://accounts.google.com/signin", ProviderKind.NOTEBOOKLM
+    )
+    assert is_authenticated_provider_url("https://notebooklm.google.com/", ProviderKind.NOTEBOOKLM)
+    assert not is_authenticated_provider_url(
+        "https://accounts.google.com/signin", ProviderKind.GDRIVE
+    )
+    assert is_authenticated_provider_url("https://drive.google.com/drive", ProviderKind.GDRIVE)
+    assert not is_authenticated_provider_url("https://login.live.com/login", ProviderKind.ONEDRIVE)
+    assert not is_authenticated_provider_url(
+        "https://login.microsoftonline.com/oauth", ProviderKind.ONEDRIVE
+    )
+    assert is_authenticated_provider_url("https://onedrive.live.com/", ProviderKind.ONEDRIVE)
+    assert not is_authenticated_provider_url("https://www.dropbox.com/login", ProviderKind.DROPBOX)
+    assert is_authenticated_provider_url("https://www.dropbox.com/home", ProviderKind.DROPBOX)
+
     # Verify inline card structure
     inline_card = settings_view.build_inline_signin_card(ProviderKind.NOTEBOOKLM)
     card_text_found = False
@@ -184,7 +205,7 @@ def then_unauthenticated_browser_providers_show_inline_prompt(
     walk(inline_card)
     assert card_text_found is True
 
-    # Verify headed launch (headless=False)
+    # Verify headed launch (headless=False) with mock context factory
     launch_kwargs: dict[str, Any] = {}
 
     def mock_context_factory(**kwargs: Any) -> Any:
@@ -199,6 +220,61 @@ def then_unauthenticated_browser_providers_show_inline_prompt(
     )
     assert launch_kwargs.get("headless") is False
     assert res.status == "connected"
+
+    # Verify real-path (context_factory=None) uses wait_for_url and zero wait_for_timeout
+    with unittest.mock.patch("notebookbridge.services.auth_sessions.sync_playwright") as mock_sp:
+        mock_pw = unittest.mock.MagicMock()
+        mock_sp.return_value.start.return_value = mock_pw
+        mock_ctx = unittest.mock.MagicMock()
+        mock_pw.chromium.launch_persistent_context.return_value = mock_ctx
+        mock_page = unittest.mock.MagicMock()
+        mock_ctx.pages = [mock_page]
+
+        real_res = auth_mgr.authenticate_browser_provider(ProviderKind.NOTEBOOKLM)
+        assert real_res.status == "connected"
+        assert not mock_page.wait_for_timeout.called
+        assert mock_page.wait_for_url.called
+        pred_arg = mock_page.wait_for_url.call_args[0][0]
+        assert callable(pred_arg)
+        assert not pred_arg("https://accounts.google.com/signin")
+        assert pred_arg("https://notebooklm.google.com")
+
+    # Verify _execute_signin_flow exception handler updates controls and invokes on_cancel
+    mock_failing_mgr = unittest.mock.MagicMock()
+    mock_failing_mgr.authenticate_browser_provider.side_effect = RuntimeError("Browser crashed")
+
+    sign_in_btn = unittest.mock.MagicMock(spec=ft.FilledButton)
+    progress_bar = unittest.mock.MagicMock(spec=ft.ProgressBar)
+    status_label = unittest.mock.MagicMock(spec=ft.Text)
+
+    sign_in_btn.page = unittest.mock.MagicMock()
+    progress_bar.page = unittest.mock.MagicMock()
+    status_label.page = unittest.mock.MagicMock()
+
+    cancelled_called = False
+
+    def on_cancel_cb() -> None:
+        nonlocal cancelled_called
+        cancelled_called = True
+
+    _execute_signin_flow(
+        mock_failing_mgr,
+        ProviderKind.NOTEBOOKLM,
+        sign_in_btn,
+        progress_bar,
+        status_label,
+        on_success=None,
+        on_cancel=on_cancel_cb,
+    )
+
+    assert sign_in_btn.update.called
+    assert progress_bar.update.called
+    assert status_label.update.called
+    assert cancelled_called is True
+    assert sign_in_btn.disabled is False
+    assert progress_bar.value == 0.0
+    assert progress_bar.visible is False
+    assert "Browser crashed" in status_label.value
 
 
 @then(
@@ -243,6 +319,36 @@ def then_closing_browser_login_releases_lock(
     )
     assert res_timeout.status == "expired"
     assert not lock_file.exists()
+
+    # Verify real-path (context_factory=None) TimeoutError marks expired
+    with unittest.mock.patch("notebookbridge.services.auth_sessions.sync_playwright") as mock_sp:
+        mock_pw = unittest.mock.MagicMock()
+        mock_sp.return_value.start.return_value = mock_pw
+        mock_ctx = unittest.mock.MagicMock()
+        mock_pw.chromium.launch_persistent_context.return_value = mock_ctx
+        mock_page = unittest.mock.MagicMock()
+        mock_page.wait_for_url.side_effect = TimeoutError("Timed out waiting for auth URL")
+        mock_ctx.pages = [mock_page]
+
+        res_real_to = auth_mgr.authenticate_browser_provider(ProviderKind.NOTEBOOKLM)
+        assert res_real_to.status == "expired"
+        assert not mock_page.wait_for_timeout.called
+
+    # Verify real-path (context_factory=None) TargetClosedError marks cancelled
+    with unittest.mock.patch("notebookbridge.services.auth_sessions.sync_playwright") as mock_sp:
+        mock_pw = unittest.mock.MagicMock()
+        mock_sp.return_value.start.return_value = mock_pw
+        mock_ctx = unittest.mock.MagicMock()
+        mock_pw.chromium.launch_persistent_context.return_value = mock_ctx
+        mock_page = unittest.mock.MagicMock()
+        mock_page.wait_for_url.side_effect = MockTargetClosedError(
+            "Target page, context or browser has been closed"
+        )
+        mock_ctx.pages = [mock_page]
+
+        res_real_closed = auth_mgr.authenticate_browser_provider(ProviderKind.NOTEBOOKLM)
+        assert res_real_closed.status == "cancelled"
+        assert not mock_page.wait_for_timeout.called
 
 
 # ---------------------------------------------------------------------------
@@ -313,10 +419,103 @@ def then_imap_verifies_without_saving_passwords(
     assert "secret_password" not in cfg_str
     assert "custom_password" not in cfg_str
 
+    # Verify _open_imap_test_dialog dispatches off UI thread via coordinator
+    settings_view: SettingsToolsView | None = auth_context.get("settings_view")
+    if settings_view is None:
+        app = NotebookBridgeUniversalApp(
+            form_factor="DESKTOP",
+            config_store=auth_mgr.config_store,
+        )
+        app.auth_manager = auth_mgr
+        settings_view = SettingsToolsView(app, active_section="connections")
+        auth_context["settings_view"] = settings_view
+
+    coordinator_tasks: list[Any] = []
+
+    mock_coord = unittest.mock.MagicMock()
+
+    def mock_run_background_task(worker: Any, **kwargs: Any) -> None:
+        coordinator_tasks.append((worker, kwargs))
+        result = worker()
+        if kwargs.get("on_complete"):
+            kwargs["on_complete"](result)
+
+    mock_coord.run_background_task = mock_run_background_task
+    settings_view.coordinator = mock_coord
+
+    opened_dialog: Any = None
+    orig_open_dlg = settings_view._open_dialog
+
+    def capture_dlg(dlg: Any) -> None:
+        nonlocal opened_dialog
+        opened_dialog = dlg
+        orig_open_dlg(dlg)
+
+    settings_view._open_dialog = capture_dlg  # type: ignore[method-assign]
+    settings_view._open_imap_test_dialog()
+
+    assert opened_dialog is not None
+    # Provide username and password in dialog fields
+    user_field = next(
+        (
+            c
+            for c in opened_dialog.content.controls
+            if getattr(c, "label", "") == "Email / Username"
+        ),
+        None,
+    )
+    assert user_field is not None
+    user_field.value = "user@example.com"
+
+    test_btn = next(
+        (
+            act
+            for act in getattr(opened_dialog, "actions", [])
+            if getattr(act, "content", "") == "Test"
+        ),
+        None,
+    )
+    assert test_btn is not None
+    assert callable(test_btn.on_click)
+
+    test_btn.on_click(None)
+    assert len(coordinator_tasks) == 1
+    worker, _kwargs = coordinator_tasks[0]
+    assert callable(worker)
+
 
 @then("provider disconnection clears active session artifacts and resets status")
 def then_disconnect_clears_artifacts(auth_context: dict[str, Any]) -> None:
     auth_mgr: AuthSessionManager = auth_context["auth_mgr_s2"]
+    settings_view: SettingsToolsView = auth_context["settings_view"]
+
+    # Verify Disconnect button is ONLY shown when status.status == "connected", NOT "local_detected"
+    status_local = ProviderConnectionStatus(
+        provider=ProviderKind.GDRIVE,
+        status="local_detected",
+        message="Local folder detected",
+        local_folder=Path("/dummy/gdrive"),
+    )
+    actions_local = settings_view._build_provider_actions(
+        ProviderKind.GDRIVE, status_local, "Google Drive"
+    )
+    disconnect_btns_local = [
+        act for act in actions_local if getattr(act, "content", "") == "Disconnect"
+    ]
+    assert len(disconnect_btns_local) == 0
+
+    status_conn = ProviderConnectionStatus(
+        provider=ProviderKind.GDRIVE,
+        status="connected",
+        message="Connected",
+    )
+    actions_conn = settings_view._build_provider_actions(
+        ProviderKind.GDRIVE, status_conn, "Google Drive"
+    )
+    disconnect_btns_conn = [
+        act for act in actions_conn if getattr(act, "content", "") == "Disconnect"
+    ]
+    assert len(disconnect_btns_conn) == 1
 
     # Create dummy session artifact for Google Drive
     prof_dir = auth_mgr.get_profile_dir(ProviderKind.GDRIVE)

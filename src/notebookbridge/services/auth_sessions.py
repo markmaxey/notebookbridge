@@ -10,6 +10,7 @@ Provides:
 from __future__ import annotations
 
 import contextlib
+import functools
 import imaplib
 import logging
 import os
@@ -42,6 +43,7 @@ __all__ = [
     "ProviderConnectionStatus",
     "ProviderKind",
     "build_inline_signin_card",
+    "is_authenticated_provider_url",
     "normalize_provider",
 ]
 
@@ -98,6 +100,27 @@ def normalize_provider(provider: ProviderKind | str) -> ProviderKind:
     if val in ("anything_llm", "anything-llm"):
         return ProviderKind.ANYTHINGLLM
     return ProviderKind(val)
+
+
+def is_authenticated_provider_url(url: str, provider: ProviderKind | str) -> bool:
+    """Return True if url indicates an authenticated session for provider."""
+    if not url:
+        return False
+    u = url.lower()
+    p_kind = normalize_provider(provider)
+    if p_kind == ProviderKind.NOTEBOOKLM:
+        return "notebooklm.google.com" in u and "accounts.google.com" not in u
+    if p_kind == ProviderKind.GDRIVE:
+        return "drive.google.com" in u and "accounts.google.com" not in u
+    if p_kind == ProviderKind.ONEDRIVE:
+        return (
+            ("onedrive.live.com" in u or "sharepoint.com" in u)
+            and "login.live.com" not in u
+            and "login.microsoftonline.com" not in u
+        )
+    if p_kind == ProviderKind.DROPBOX:
+        return "dropbox.com" in u and "dropbox.com/login" not in u and "/oauth2" not in u
+    return False
 
 
 @dataclass
@@ -193,6 +216,11 @@ class AuthSessionManager:
         if self._config_store is not None:
             return self._config_store.load()
         return AppConfig()
+
+    @property
+    def config_store(self) -> AppConfigStore | None:
+        """Return configured AppConfigStore if available."""
+        return self._config_store
 
     def _display_name(self, provider: ProviderKind) -> str:
         return PROVIDER_DISPLAY_NAMES.get(provider, provider.value.capitalize())
@@ -361,6 +389,42 @@ class AuthSessionManager:
         """Return connection status across all 7 providers."""
         return [self.get_status(p) for p in ProviderKind]
 
+    def _handle_auth_exception(
+        self, exc: Exception, p_kind: ProviderKind, profile_dir: Path
+    ) -> ProviderConnectionStatus:
+        err_type = type(exc).__name__
+        err_msg = str(exc)
+        if (
+            isinstance(exc, TimeoutError)
+            or "TimeoutError" in err_type
+            or "Timeout" in err_type
+            or "timed out" in err_msg.lower()
+        ):
+            return ProviderConnectionStatus(
+                provider=p_kind,
+                status="expired",
+                message=f"Authentication for {self._display_name(p_kind)} timed out.",
+                profile_dir=profile_dir,
+            )
+        if (
+            "TargetClosedError" in err_type
+            or "Target page, context or browser has been closed" in err_msg
+            or "target closed" in err_msg.lower()
+            or "closed" in err_msg.lower()
+        ):
+            return ProviderConnectionStatus(
+                provider=p_kind,
+                status="cancelled",
+                message=f"Authentication for {self._display_name(p_kind)} cancelled by user.",
+                profile_dir=profile_dir,
+            )
+        return ProviderConnectionStatus(
+            provider=p_kind,
+            status="cancelled",
+            message=f"Authentication error: {exc}",
+            profile_dir=profile_dir,
+        )
+
     def authenticate_browser_provider(
         self,
         provider: ProviderKind | str,
@@ -389,9 +453,6 @@ class AuthSessionManager:
                     headless=False,
                     timeout_ms=timeout_ms,
                 )
-                pages = getattr(context, "pages", None)
-                page = pages[0] if (isinstance(pages, list) and pages) else context.new_page()
-                page.goto(url, timeout=timeout_ms)
             else:
                 playwright_obj = sync_playwright().start()
                 context = playwright_obj.chromium.launch_persistent_context(
@@ -400,37 +461,29 @@ class AuthSessionManager:
                     args=["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"],
                     timeout=timeout_ms,
                 )
-                pages = getattr(context, "pages", None)
-                page = pages[0] if (isinstance(pages, list) and pages) else context.new_page()
+
+            pages = getattr(context, "pages", None)
+            page = pages[0] if (isinstance(pages, list) and pages) else context.new_page()
+            if hasattr(page, "goto") and callable(page.goto):
                 page.goto(url, timeout=timeout_ms)
-                page.wait_for_timeout(2000)
+
+            # Wait for authenticated post-login URL condition without fixed sleeps
+            predicate = functools.partial(is_authenticated_provider_url, provider=p_kind)
+            if hasattr(page, "wait_for_url") and callable(page.wait_for_url):
+                page.wait_for_url(predicate, timeout=timeout_ms)
+            elif hasattr(page, "wait_for_function") and callable(page.wait_for_function):
+                page.wait_for_function(
+                    "() => !window.location.href.includes('accounts.google.com') && "
+                    "!window.location.href.includes('login.live.com') && "
+                    "!window.location.href.includes('dropbox.com/login')",
+                    timeout=timeout_ms,
+                )
+
+            if hasattr(context, "storage_state") and callable(context.storage_state):
+                with contextlib.suppress(Exception):
+                    context.storage_state(path=str(profile_dir / "storage_state.json"))
         except Exception as exc:  # noqa: BLE001
-            err_type = type(exc).__name__
-            err_msg = str(exc)
-            if (
-                "TargetClosedError" in err_type
-                or "Target page, context or browser has been closed" in err_msg
-                or "closed" in err_msg.lower()
-            ):
-                return ProviderConnectionStatus(
-                    provider=p_kind,
-                    status="cancelled",
-                    message=f"Authentication for {self._display_name(p_kind)} cancelled by user.",
-                    profile_dir=profile_dir,
-                )
-            if "TimeoutError" in err_type or "Timeout" in err_msg or "timed out" in err_msg.lower():
-                return ProviderConnectionStatus(
-                    provider=p_kind,
-                    status="expired",
-                    message=f"Authentication for {self._display_name(p_kind)} timed out.",
-                    profile_dir=profile_dir,
-                )
-            return ProviderConnectionStatus(
-                provider=p_kind,
-                status="cancelled",
-                message=f"Authentication error: {exc}",
-                profile_dir=profile_dir,
-            )
+            return self._handle_auth_exception(exc, p_kind, profile_dir)
         else:
             status = ProviderConnectionStatus(
                 provider=p_kind,
@@ -513,6 +566,13 @@ class AuthSessionManager:
         )
 
 
+def _safe_update_controls(*controls: Any) -> None:  # noqa: ANN401
+    for ctrl in controls:
+        with contextlib.suppress(RuntimeError, AttributeError):
+            if getattr(ctrl, "page", None) is not None:
+                ctrl.update()
+
+
 def _execute_signin_flow(  # noqa: PLR0913
     mgr: AuthSessionManager,
     p_kind: ProviderKind,
@@ -526,10 +586,7 @@ def _execute_signin_flow(  # noqa: PLR0913
     progress_bar.value = None
     progress_bar.visible = True
     status_label.value = "Launching browser login..."
-    for ctrl in (sign_in_btn, progress_bar, status_label):
-        with contextlib.suppress(RuntimeError, AttributeError):
-            if getattr(ctrl, "page", None) is not None:
-                ctrl.update()
+    _safe_update_controls(sign_in_btn, progress_bar, status_label)
 
     try:
         status = mgr.authenticate_browser_provider(p_kind)
@@ -538,16 +595,16 @@ def _execute_signin_flow(  # noqa: PLR0913
         progress_bar.value = 0.0
         progress_bar.visible = False
         status_label.value = f"Sign-in error: {exc}"
+        _safe_update_controls(sign_in_btn, progress_bar, status_label)
+        if on_cancel is not None:
+            on_cancel()
         return
 
     sign_in_btn.disabled = False
     progress_bar.value = 0.0
     progress_bar.visible = False
     status_label.value = status.message
-    for ctrl in (sign_in_btn, progress_bar, status_label):
-        with contextlib.suppress(RuntimeError, AttributeError):
-            if getattr(ctrl, "page", None) is not None:
-                ctrl.update()
+    _safe_update_controls(sign_in_btn, progress_bar, status_label)
 
     if status.is_connected and on_success is not None:
         on_success()

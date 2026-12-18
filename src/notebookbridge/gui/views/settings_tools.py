@@ -1202,7 +1202,7 @@ class SettingsToolsView:
                         on_click=lambda _e, pk=p_kind: self._on_provider_signin_clicked(pk),
                     )
                 )
-            if status.status in ("connected", "local_detected"):
+            if status.status == "connected":
                 actions.append(
                     ft.OutlinedButton(
                         "Disconnect",
@@ -1357,7 +1357,7 @@ class SettingsToolsView:
         self.content_area.content = self._render_section(self.active_section)
         self.update_page()
 
-    def _open_imap_test_dialog(self) -> None:
+    def _open_imap_test_dialog(self) -> None:  # noqa: PLR0915
         """Show accessible modal dialog for testing IMAP host credentials."""
         host_field = ft.TextField(
             label="IMAP Host or Preset",
@@ -1373,7 +1373,71 @@ class SettingsToolsView:
             password=True,
             can_reveal_password=True,
         )
+        progress_bar = ft.ProgressBar(value=0.0, visible=False)
         result_label = ft.Text("", size=12)
+
+        test_btn = ft.FilledButton("Test", icon=ft.Icons.CHECK)
+
+        def _do_test(_e: ft.ControlEvent | None = None) -> None:
+            h = (host_field.value or "").strip()
+            u = (user_field.value or "").strip()
+            p = (pass_field.value or "").strip()
+            if not h or not u:
+                result_label.value = "Host and Username are required."
+                result_label.color = ft.Colors.RED_700
+                self.update_page()
+                return
+
+            test_btn.disabled = True
+            progress_bar.visible = True
+            progress_bar.value = None
+            result_label.value = "Testing IMAP connection..."
+            result_label.color = ft.Colors.ON_SURFACE_VARIANT
+            self.update_page()
+
+            def _worker() -> ProviderConnectionStatus:
+                return self.auth_manager.test_imap_connection(h, u, p)
+
+            def _on_done(res: ProviderConnectionStatus) -> None:
+                test_btn.disabled = False
+                progress_bar.visible = False
+                progress_bar.value = 0.0
+                if res.is_connected:
+                    result_label.value = res.message
+                    result_label.color = ft.Colors.GREEN_700
+                    self.show_status(res.message)
+                else:
+                    result_label.value = res.message
+                    result_label.color = ft.Colors.RED_700
+                    self.show_warning(res.message)
+                self.content_area.content = self._render_section(self.active_section)
+                self.update_page()
+
+            def _on_err(exc: Exception) -> None:
+                test_btn.disabled = False
+                progress_bar.visible = False
+                progress_bar.value = 0.0
+                msg = f"Connection test failed: {exc}"
+                result_label.value = msg
+                result_label.color = ft.Colors.RED_700
+                self.show_warning(msg)
+                self.content_area.content = self._render_section(self.active_section)
+                self.update_page()
+
+            if self.coordinator is not None and hasattr(self.coordinator, "run_background_task"):
+                self.coordinator.run_background_task(
+                    _worker,
+                    page=self.page,
+                    on_complete=_on_done,
+                    on_error=_on_err,
+                )
+            else:
+                try:
+                    _on_done(_worker())
+                except Exception as exc:  # noqa: BLE001
+                    _on_err(exc)
+
+        test_btn.on_click = _do_test
 
         dlg = ft.AlertDialog(
             title=ft.Text("Test IMAP Email Connection", weight=ft.FontWeight.BOLD),
@@ -1388,6 +1452,7 @@ class SettingsToolsView:
                     host_field,
                     user_field,
                     pass_field,
+                    progress_bar,
                     result_label,
                 ],
                 spacing=8,
@@ -1396,38 +1461,12 @@ class SettingsToolsView:
             actions_alignment=ft.MainAxisAlignment.END,
         )
 
-        def _do_test(_e: ft.ControlEvent | None = None) -> None:
-            h = (host_field.value or "").strip()
-            u = (user_field.value or "").strip()
-            p = (pass_field.value or "").strip()
-            if not h or not u:
-                result_label.value = "Host and Username are required."
-                result_label.color = ft.Colors.RED_700
-                self.update_page()
-                return
-
-            res = self.auth_manager.test_imap_connection(h, u, p)
-            if res.is_connected:
-                result_label.value = res.message
-                result_label.color = ft.Colors.GREEN_700
-                self.show_status(res.message)
-            else:
-                result_label.value = res.message
-                result_label.color = ft.Colors.RED_700
-                self.show_warning(res.message)
-            self.content_area.content = self._render_section(self.active_section)
-            self.update_page()
-
         dlg.actions = [
             ft.TextButton(
                 "Close",
                 on_click=lambda _: self._close_dialog(dlg),
             ),
-            ft.FilledButton(
-                "Test",
-                icon=ft.Icons.CHECK,
-                on_click=_do_test,
-            ),
+            test_btn,
         ]
         self._open_dialog(dlg)
 
