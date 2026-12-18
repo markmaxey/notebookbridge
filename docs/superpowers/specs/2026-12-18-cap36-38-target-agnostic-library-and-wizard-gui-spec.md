@@ -197,7 +197,7 @@ File: [tests/features/processing_targets/pre_update_metadata_audit.feature](../.
    - `select_notebook(name_or_id: str) -> str` searches `list_notebooks()` for a matching `id` or case-insensitive `title`, clicks the real notebook card, waits for the notebook workspace view to load, and returns the real remote notebook ID (never `f"nb_{sha256}"`).
    - `upload_source(notebook_id: str, document: SourceDocument) -> str` ensures the page is at `/notebook/{notebook_id}`, resolves `SELECTOR_FALLBACKS["upload_source"]`, uploads content via `set_input_files` with a temporary UTF-8 `.md` file (or clicks `"Copied text"` / `"Paste text"` modal fallback and fills title + body), waits for the newly added source item to appear in `list_sources(notebook_id)`, and returns the real remote `data-source-id` verified in the remote source list.
    - `delete_source(notebook_id: str, remote_source_id: str) -> bool` locates the source row matching `remote_source_id`, opens its row menu (`more_vert`), clicks delete + confirmation button (`SELECTOR_FALLBACKS["confirm_delete"]`), and verifies removal from the DOM.
-   - `fetch_source_content(notebook_id: str, remote_source_id: str) -> dict[str, str]` opens the remote source detail drawer, reads its extracted text/title/kind, and flags non-extractable items (`extractable: "false"`).
+   - `fetch_source_content(notebook_id: str, remote_source_id: str) -> dict[str, str]` opens the remote source detail drawer, reads its extracted `content`, `title`, `kind`, and any optional remote metadata displayed by NotebookLM (`source_url` for Web/YouTube/Google Drive sources, `author`, and `remote_updated_at`), and flags non-extractable items (`extractable: "false"`).
 2. **Protocol & Testability:**
    - Add `create_notebook` and `fetch_source_content` methods to `NotebookLMGateway` ([protocols.py](../../../src/notebookbridge/domain/protocols.py)) and update `DummyGateway` in [test_gateway_protocol.py](../../../tests/step_defs/processing_targets/test_gateway_protocol.py).
    - Keep `page_factory` injection on `PlaywrightNotebookLMGateway` so all offline BDD unit tests inspect real Playwright call sequences (`goto`, `locator`, `click`, `fill`, `set_input_files`, `wait_for`) against stateful fake Playwright pages without network calls, raising `InterfaceDriftError` on missing selectors.
@@ -258,7 +258,18 @@ File: [tests/features/sources_discovery/cloud_drive_browser.feature](../../../te
 1. **`TargetPullService` (new module `src/notebookbridge/services/target_pull.py`):**
    - Uniform adapter interface: add `pull_sources(destination_id: str) -> list[SourceDocument]` to `TargetProvider` ([target.py](../../../src/notebookbridge/domain/target.py)) and implement it across `NotebookLMTargetProvider`, `AnythingLLMProvider`, `LocalRAGProvider`, and `ObsidianTargetProvider`.
    - Target extraction behavior:
-     - `notebooklm`: Fetches extractable remote source payloads via `fetch_source_content()`. Blocks wrapped in `<!-- nb-source:start ... -->` are automatically passed to `ConsolidationService.uncompact()` to restore individual `SourceDocument`s with original provenance; standard user-uploaded extractable sources without boundary markers (`EC-37-02`) are imported directly as single `SourceDocument`s (`origin_provider="notebooklm"`, `origin_uri=remote_source_id`); unextractable remote sources (`audio` / locked PDF) emit clear warnings without aborting the batch.
+     - `notebooklm`: Fetches extractable remote source payloads via `fetch_source_content()`.
+       - **Created WITH NotebookBridge (`<!-- nb-source:start ... -->` framing present):** Automatically passed to `ConsolidationService.uncompact()` to restore individual `SourceDocument`s with 100% original `source_id`, `ContextMetadata`, `origin_provider`, `origin_uri`, YAML frontmatter, and verbatim body.
+       - **Created WITHOUT NotebookBridge (unframed user-uploaded source, `EC-37-02`):** Uses NotebookLM's own DOM metadata (`id`, `title`, `kind`, and optional `source_url`, `author`, `remote_updated_at` from the source detail drawer) to synthesize full internal `ContextMetadata`, YAML frontmatter, and `sync_ledger.json` (`v2`) entries so `MetadataAuditService` passes and subsequent re-compaction/push round-trips cleanly:
+         - `source_id`: `nlm_<notebook_id>_<remote_source_id>` (deterministic per-remote-source identifier)
+         - `title`: `remote["title"]` (or fallback `remote_source_id`)
+         - `origin_provider`: `"notebooklm"`
+         - `origin_uri` / `source_url` / `original_source_location`: `remote["source_url"]` if NotebookLM exposes an external URL (Website, YouTube, Google Doc/Slides), otherwise `https://notebooklm.google.com/notebook/<notebook_id>#source=<remote_source_id>`
+         - `original_content_type` & `file_format`: mapped from NotebookLM's `kind` (`pdf` -> `application/pdf`, `web`/`url` -> `text/html`, `youtube` -> `video/youtube`, `gdoc` -> `application/vnd.google-apps.document`, `audio` -> `audio/mpeg`, fallback `text/plain`)
+         - `original_timestamp`: `remote["remote_updated_at"]` if visible in NotebookLM UI, otherwise the UTC pull timestamp
+         - `processed_timestamp`: UTC pull timestamp; `author`: `remote.get("author", "")`
+         - `tags`: `["notebooklm:<notebook_name_or_id>", "kind:<kind>"]`
+       - Unextractable remote sources (`audio` / locked PDF with `extractable == "false"`) emit clear warnings without aborting the batch.
      - `obsidian`, `anythingllm`, `local_rag`: Reads source files/records via `provider.pull_sources(...)`, preserving `origin_provider` and `origin_uri`.
    - **True 3-Way Conflict Resolution Matrix (`remote_hash` vs `ledger_hash` vs `local_hash`, `EC-37-03`):**
      1. `local_hash == remote_hash`: Identical content -> auto-link target in `sync_ledger.json` without duplicating files.
@@ -271,6 +282,7 @@ File: [tests/features/sources_discovery/cloud_drive_browser.feature](../../../te
 File: [tests/features/sources_discovery/bidirectional_target_pull.feature](../../../tests/features/sources_discovery/bidirectional_target_pull.feature)
 - `Scenario: Pull NotebookLM notebook into Source Library with automatic bundle uncompaction`
 - `Scenario: Pull Obsidian vault, AnythingLLM workspace, or Local RAG collection non-destructively`
+- `Scenario: Round-trip pull and re-push NotebookLM sources created both with and without NotebookBridge`
 
 ---
 

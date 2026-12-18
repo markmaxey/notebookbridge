@@ -63,4 +63,4 @@ flowchart LR
 | [web_clipper.feature](web_clipper.feature) | Lightweight Web Clipper Endpoint | 5 | Capability 3 (3.6) | [test_web_clipper.py](../../step_defs/sources_discovery/test_web_clipper.py) |
 | [web_discovery_pruning.feature](web_discovery_pruning.feature) | Layer 13 Web Resource Discovery & Logical Redundancy Pruning | 3 | Capability 13 (13.1), Capability 13 (13.1), Capability 13 (13.2), Capability 13 (13.2) | [test_web_discovery_pruning.py](../../step_defs/sources_discovery/test_web_discovery_pruning.py) |
 | [cloud_drive_browser.feature](cloud_drive_browser.feature) | 37.2 Interactive Cloud Drive Browser | 1 | Capability 37 (37.2) — Planned | `Planned` |
-| [bidirectional_target_pull.feature](bidirectional_target_pull.feature) | 37.3 Bidirectional Target Pull | 2 | Capability 37 (37.3) — Planned | `Planned` |
+| [bidirectional_target_pull.feature](bidirectional_target_pull.feature) | 37.3 Bidirectional Target Pull | 3 | Capability 37 (37.3) — Planned | `Planned` |

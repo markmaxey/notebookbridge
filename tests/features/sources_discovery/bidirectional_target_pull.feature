@@ -15,3 +15,9 @@ Feature: 37.3 Bidirectional Target Pull
     When TargetPullService runs 3-way conflict detection across remote_hash, ledger_hash, and local_hash
     Then clean remote updates fast-forward locally, unpushed local edits are flagged as "local_ahead", and concurrent edits prompt Keep Both, Overwrite Local, or Skip
     And accepted pulled documents pass MetadataAuditService and save into the chosen Library Folder
+
+  Scenario: Round-trip pull and re-push NotebookLM sources created both with and without NotebookBridge
+    Given a remote NotebookLM notebook containing one framed NotebookBridge bundle and one unframed user-uploaded source with remote title, kind, and source_url
+    When TargetPullService pulls both sources into the local Source Library, passes MetadataAuditService, re-compacts and pushes back to NotebookLM, and pulls again
+    Then the NotebookBridge-created source retains its exact original source_id, provenance, and content across the full round-trip
+    And the unframed NotebookLM source synthesizes valid internal ContextMetadata and YAML frontmatter from NotebookLM metadata and survives re-compaction and re-pull without duplication or audit failures

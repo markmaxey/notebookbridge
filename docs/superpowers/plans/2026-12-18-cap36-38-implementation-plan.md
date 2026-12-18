@@ -173,7 +173,7 @@
 
 **Interfaces:**
 - Consumes: `NotebookLMGateway`, `InterfaceDriftError`, `SELECTOR_FALLBACKS`
-- Produces: Real DOM `create_notebook`, `select_notebook`, `upload_source` (temp UTF-8 `.md` `set_input_files` + pasted-text modal fallback + post-upload `list_sources` verification), `delete_source` (`confirm_delete`), and `fetch_source_content`.
+- Produces: Real DOM `create_notebook`, `select_notebook`, `upload_source` (temp UTF-8 `.md` `set_input_files` + pasted-text modal fallback + post-upload `list_sources` verification), `delete_source` (`confirm_delete`), and `fetch_source_content` (returning `id`, `title`, `kind`, `extractable`, `content`, plus optional `source_url`, `author`, `remote_updated_at`).
 
 - [ ] **Step 1: Write failing BDD step definitions in `tests/step_defs/processing_targets/test_notebooklm_real_gateway.py` and update `DummyGateway`**
   Assert stateful fake Playwright pages verify real `goto`/`locator`/`click`/`fill`/`set_input_files`/`wait_for` call sequences, zero `nb_<sha256>` stub IDs, `InterfaceDriftError` on missing selectors, and `DummyGateway` satisfies runtime `@runtime_checkable` `NotebookLMGateway`.
@@ -274,7 +274,7 @@
   - CLI `notebookbridge pull --target <provider> --source <name> --folder <subdir> --conflict-policy <keep_both|overwrite|skip>`
 
 - [ ] **Step 1: Write failing BDD step definitions in `tests/step_defs/sources_discovery/test_bidirectional_target_pull.py`**
-  Test framed NotebookLM bundle uncompaction, non-framed extractable remote source import, unextractable media warning, 3-way hash matrix (`identical`, `clean_fast_forward`, `local_ahead`, `concurrent_conflict` across `KEEP_BOTH` / `OVERWRITE_LOCAL` / `SKIP`), `sync_direction="pull"` persistence, and CLI `notebookbridge pull`.
+  Test framed NotebookLM bundle uncompaction, non-framed extractable remote source metadata synthesis (mapping remote `id`, `title`, `kind`, `source_url`, `author`, `remote_updated_at` into `ContextMetadata`, YAML frontmatter, and `sync_ledger.json` v2), unextractable media warning, 3-way hash matrix (`identical`, `clean_fast_forward`, `local_ahead`, `concurrent_conflict` across `KEEP_BOTH` / `OVERWRITE_LOCAL` / `SKIP`), `sync_direction="pull"` persistence, full round-trip (`pull -> audit -> re-compact/push -> re-pull`) starting from both NotebookBridge-created and non-NotebookBridge-created NotebookLM sources, and CLI `notebookbridge pull`.
 
 - [ ] **Step 2: Run failing tests (Red)**
   Run: `uv run pytest tests/step_defs/sources_discovery/test_bidirectional_target_pull.py -v`

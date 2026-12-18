@@ -51,6 +51,7 @@ Prioritized by **Prerequisite Dependency Capabilities** then **WSJF** ($\text{Co
 - **Feature 37.3 — Bidirectional Target Pull** ([tests/features/sources_discovery/bidirectional_target_pull.feature](../../tests/features/sources_discovery/bidirectional_target_pull.feature)):
   - `Scenario: Pull NotebookLM notebook into Source Library with automatic bundle uncompaction`
   - `Scenario: Pull Obsidian vault, AnythingLLM workspace, or Local RAG collection non-destructively`
+  - `Scenario: Round-trip pull and re-push NotebookLM sources created both with and without NotebookBridge`
 
 ### Capability 38: 3-Screen Wizard GUI, Layout/Scroll Fixes, Error-to-Issue & Documentation Refresh
 **Capability AC:** Make every GUI workflow effortless and reliable with a 3-screen wizard, editable inputs, live NotebookLM browsing, preview-before-commit, 1-click GitHub issue reporting, real Playwright + screenshot checks, and complete user/target guides.
