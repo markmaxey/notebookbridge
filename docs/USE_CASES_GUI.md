@@ -89,7 +89,7 @@ flowchart LR
 <a id="source-library"></a>
 ## 3. Source Library
 
-The **Source Library** provides a target-agnostic catalog of all uncompacted local Markdown sources across Library Folders (tracked in `sync_ledger.json`), featuring real-time search, date/type/notebook filtering, **Pull from Target** (non-destructive bidirectional `notebookbridge pull` from Google NotebookLM, Obsidian, AnythingLLM, or Local RAG), **Add to Wizard**, and safe delete with CAS blob vacuuming.
+The **Source Library** provides a target-agnostic catalog of all uncompacted local Markdown sources across Library Folders (tracked in `sync_ledger.json`), featuring real-time search, date/type/notebook filtering, **Add to Wizard**, and safe delete with CAS blob vacuuming (paired with **Pull from Connected Apps** / **Pull & Stage Sources** in **Add & Sync Sources** Screen 1 and bidirectional `notebookbridge pull` from Google NotebookLM, Obsidian, AnythingLLM, or Local RAG).
 
 ---
 

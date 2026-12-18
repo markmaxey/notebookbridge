@@ -2,15 +2,24 @@
 
 from __future__ import annotations
 
+import argparse
 import ast
 import re
+import shlex
 from pathlib import Path
 from typing import Any
 
 import pytest
 from pytest_bdd import given, scenario, then, when
 
+from notebookbridge.adapters.target_provider import (
+    AnythingLLMProvider,
+    LocalRAGProvider,
+    NotebookLMTargetProvider,
+)
+from notebookbridge.cli import build_parser
 from notebookbridge.gui.help_linker import HelpLinker, HelpTopic
+from notebookbridge.gui.targets import ObsidianTargetProvider, build_target_provider
 
 FEATURE_FILE = "../../features/packaging_ci/docs_guides_and_real_e2e.feature"
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -37,6 +46,169 @@ def _find_js_click_bypasses(e2e_dir: Path) -> list[str]:
             )
         )
     return violations
+
+
+def _dotted_attr_name(node: ast.AST) -> str:
+    """Return dotted attribute path for nested ast.Attribute/ast.Name expressions."""
+    parts: list[str] = []
+    cur = node
+    while isinstance(cur, ast.Attribute):
+        parts.append(cur.attr)
+        cur = cur.value
+    if isinstance(cur, ast.Name):
+        parts.append(cur.id)
+    return ".".join(reversed(parts))
+
+
+def _collect_ast_details(source: str, filename: str) -> dict[str, set[Any]]:
+    """Collect AST call attributes, dotted calls, names, constants, and subscript keys."""
+    tree = ast.parse(source, filename=filename)
+    call_attrs: set[str] = set()
+    dotted_calls: set[str] = set()
+    call_names: set[str] = set()
+    str_constants: set[str] = set()
+    int_constants: set[int] = set()
+    subscript_keys: set[str] = set()
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Attribute):
+                call_attrs.add(node.func.attr)
+                dotted = _dotted_attr_name(node.func)
+                if dotted:
+                    dotted_calls.add(dotted)
+            elif isinstance(node.func, ast.Name):
+                call_names.add(node.func.id)
+        elif isinstance(node, ast.Constant):
+            if isinstance(node.value, str):
+                str_constants.add(node.value)
+            elif isinstance(node.value, int) and not isinstance(node.value, bool):
+                int_constants.add(node.value)
+        elif (
+            isinstance(node, ast.Subscript)
+            and isinstance(node.slice, ast.Constant)
+            and isinstance(node.slice.value, str)
+        ):
+            subscript_keys.add(node.slice.value)
+
+    return {
+        "tree": {tree},
+        "call_attrs": call_attrs,
+        "dotted_calls": dotted_calls,
+        "call_names": call_names,
+        "str_constants": str_constants,
+        "int_constants": int_constants,
+        "subscript_keys": subscript_keys,
+    }
+
+
+def _extract_subparser_options(
+    parser: argparse.ArgumentParser,
+) -> dict[str, set[str]]:
+    """Return mapping of CLI subcommand name -> set of valid option strings."""
+    subparser_map: dict[str, set[str]] = {}
+    for action in parser._actions:  # noqa: SLF001
+        if isinstance(action, argparse._SubParsersAction):  # noqa: SLF001
+            for cmd_name, subparser in action.choices.items():
+                opts: set[str] = set()
+                for sub_action in subparser._actions:  # noqa: SLF001
+                    opts.update(sub_action.option_strings)
+                subparser_map[cmd_name] = opts
+    return subparser_map
+
+
+def _validate_fenced_bash_cli(
+    target_guide: str,
+    parser: argparse.ArgumentParser,
+    subparser_options: dict[str, set[str]],
+) -> None:
+    """Parse every fenced bash notebookbridge CLI invocation with build_parser()."""
+    fenced_bash_blocks = re.findall(r"```bash\n(.*?)```", target_guide, flags=re.DOTALL)
+    assert fenced_bash_blocks, "Expected bash CLI blocks in TARGET_IMPORT_EXPORT_GUIDE.md"
+    parsed_commands = 0
+    for block in fenced_bash_blocks:
+        joined = block.replace("\\\n", " ")
+        for raw_line in joined.splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#"):
+                continue
+            match = re.search(r"(?:uv\s+run\s+)?notebookbridge\s+(.+)$", line)
+            if not match:
+                continue
+            tokens = shlex.split(match.group(1))
+            assert tokens, f"Empty CLI command in TARGET_IMPORT_EXPORT_GUIDE.md: {line!r}"
+            subcmd = tokens[0]
+            assert subcmd in subparser_options, f"Unknown subcommand {subcmd!r} in {line!r}"
+            try:
+                ns = parser.parse_args(tokens)
+            except SystemExit as exc:
+                msg = f"Documented CLI command failed build_parser(): {line!r} (exit={exc.code})"
+                raise AssertionError(msg) from exc
+            assert ns.command == subcmd
+            parsed_commands += 1
+    assert parsed_commands >= 6, f"Expected >= 6 bash CLI commands, parsed {parsed_commands}"
+
+
+def _validate_inline_cli_flags(
+    target_guide: str,
+    subparser_options: dict[str, set[str]],
+) -> None:
+    """Verify every inline backtick `notebookbridge <subcommand> --<flag>` is valid."""
+    inline_snippets = re.findall(r"`([^`\n]*notebookbridge\s+[^`\n]+)`", target_guide)
+    for snippet in inline_snippets:
+        match = re.search(r"notebookbridge\s+([a-z0-9-]+)(.*)$", snippet)
+        if not match:
+            continue
+        subcmd, rest = match.group(1), match.group(2)
+        assert subcmd in subparser_options, (
+            f"Unknown subcommand {subcmd!r} in inline snippet {snippet!r}"
+        )
+        valid_opts = subparser_options[subcmd]
+        for flag in re.findall(r"--[a-z0-9-]+", rest):
+            assert flag in valid_opts, (
+                f"Fabricated CLI flag {flag!r} for 'notebookbridge {subcmd}' in {snippet!r}"
+            )
+
+
+def _validate_target_guide_cli_and_symbols(target_guide: str) -> None:
+    """Verify every documented CLI command/flag parses cleanly and provider symbols exist."""
+    for cls in (
+        NotebookLMTargetProvider,
+        ObsidianTargetProvider,
+        AnythingLLMProvider,
+        LocalRAGProvider,
+    ):
+        assert isinstance(cls, type), f"Missing target provider class: {cls}"
+    assert callable(build_target_provider)
+
+    for required_symbol in (
+        "ObsidianTargetProvider",
+        "AnythingLLMProvider",
+        "LocalRAGProvider",
+        "build_target_provider",
+    ):
+        assert required_symbol in target_guide, (
+            f"TARGET_IMPORT_EXPORT_GUIDE.md missing symbol {required_symbol!r}"
+        )
+
+    for forbidden in (
+        "AnythingLLMTargetProvider",
+        "LocalRAGTargetProvider",
+        "--obsidian-vault",
+        "--to-anythingllm",
+        "--target-endpoint",
+        "--target-api-key",
+        "--to-local-rag",
+        "Pull into Library",
+    ):
+        assert forbidden not in target_guide, (
+            f"TARGET_IMPORT_EXPORT_GUIDE.md contains stale/fabricated text {forbidden!r}"
+        )
+
+    parser = build_parser()
+    subparser_options = _extract_subparser_options(parser)
+    _validate_fenced_bash_cli(target_guide, parser, subparser_options)
+    _validate_inline_cli_flags(target_guide, subparser_options)
 
 
 @scenario(
@@ -132,34 +304,70 @@ def when_verify_e2e_helpers_and_help_anchors(ctx: dict[str, Any]) -> None:
     "and viewport containment"
 )
 def then_flet_helpers_bans_js_clicks_and_verifies_real_inputs(ctx: dict[str, Any]) -> None:
-    """Assert zero JS click bypasses and real Playwright input/bounding-box/screenshot checks."""
+    """Assert zero JS click bypasses and AST-verified Playwright input/viewport checks."""
     violations: list[str] = ctx["js_click_bypasses"]
     assert not violations, "Forced JS click bypasses found in tests/e2e/gui/:\n" + "\n".join(
         violations
     )
 
     helpers_src: str = ctx["flet_helpers_src"]
-    assert "scroll_into_view_if_needed" in helpers_src
-    assert "bounding_box" in helpers_src
-    assert "keyboard.type" in helpers_src
-    assert "e2e-screenshots" in helpers_src
-    assert "wait_for_timeout" not in helpers_src
-    assert "time.sleep" not in helpers_src
+    helpers_ast = _collect_ast_details(helpers_src, "flet_helpers.py")
+    assert "scroll_into_view_if_needed" in helpers_ast["call_attrs"]
+    assert "bounding_box" in helpers_ast["call_attrs"]
+    assert any(c.endswith("keyboard.type") for c in helpers_ast["dotted_calls"])
+    assert "screenshot" in helpers_ast["call_attrs"]
+    assert "e2e-screenshots" in helpers_ast["str_constants"]
+    assert "wait_for_timeout" not in helpers_ast["call_attrs"]
+    assert "sleep" not in helpers_ast["call_attrs"]
 
-    viewport_src: str = ctx["viewport_sweep_src"]
-    uc_src: str = ctx["uc_playwright_src"]
-    full_matrix_src: str = ctx["full_matrix_src"]
-    combined_e2e = f"{helpers_src}\n{viewport_src}\n{uc_src}\n{full_matrix_src}"
-    assert "1280" in viewport_src
-    assert "800" in viewport_src
-    assert "375" in viewport_src
-    assert "667" in viewport_src
-    assert "screenshot" in combined_e2e
-    assert "Clear Error" not in full_matrix_src, (
+    # Verify _assert_bounding_box_in_viewport checks horizontal (x/width) and vertical (y/height)
+    helpers_tree: ast.Module = next(iter(helpers_ast["tree"]))
+    bbox_fn = next(
+        (
+            node
+            for node in helpers_tree.body
+            if isinstance(node, ast.FunctionDef) and node.name == "_assert_bounding_box_in_viewport"
+        ),
+        None,
+    )
+    assert bbox_fn is not None, "Missing _assert_bounding_box_in_viewport in flet_helpers.py"
+    bbox_assert_keys = {
+        sub.slice.value
+        for node in ast.walk(bbox_fn)
+        if isinstance(node, ast.Assert)
+        for sub in ast.walk(node.test)
+        if isinstance(sub, ast.Subscript)
+        and isinstance(sub.slice, ast.Constant)
+        and isinstance(sub.slice.value, str)
+    }
+    assert {"x", "width", "y", "height"} <= bbox_assert_keys, (
+        f"_assert_bounding_box_in_viewport must assert x/width/y/height; got {bbox_assert_keys}"
+    )
+
+    viewport_ast = _collect_ast_details(ctx["viewport_sweep_src"], "test_gui_viewport_sweep_e2e.py")
+    uc_ast = _collect_ast_details(ctx["uc_playwright_src"], "test_uc_gui_playwright_e2e.py")
+    full_matrix_ast = _collect_ast_details(ctx["full_matrix_src"], "test_gui_full_matrix_e2e.py")
+
+    assert {1280, 800, 375, 667} <= viewport_ast["int_constants"]
+    combined_call_names = (
+        helpers_ast["call_names"]
+        | viewport_ast["call_names"]
+        | uc_ast["call_names"]
+        | full_matrix_ast["call_names"]
+    )
+    combined_call_attrs = (
+        helpers_ast["call_attrs"]
+        | viewport_ast["call_attrs"]
+        | uc_ast["call_attrs"]
+        | full_matrix_ast["call_attrs"]
+    )
+    assert "screenshot" in combined_call_attrs
+    assert "_capture_viewport_screenshot" in combined_call_names
+    assert all("Clear Error" not in s for s in full_matrix_ast["str_constants"]), (
         "test_gui_full_matrix_e2e.py still references legacy 'Clear Error' banner button"
     )
-    assert "Dismiss" in full_matrix_src
-    assert "Create GitHub Issue" in full_matrix_src
+    assert any("Dismiss" in s for s in full_matrix_ast["str_constants"])
+    assert any("Create GitHub Issue" in s for s in full_matrix_ast["str_constants"])
 
 
 @then(
@@ -187,6 +395,7 @@ def then_docs_cover_wizard_and_four_targets(ctx: dict[str, Any]) -> None:
         assert flow_term.lower() in target_guide.lower(), (
             f"TARGET_IMPORT_EXPORT_GUIDE.md missing {flow_term!r}"
         )
+    _validate_target_guide_cli_and_symbols(target_guide)
 
     use_cases_gui: str = ctx["use_cases_gui"]
     assert "Step 1: Import" not in use_cases_gui or "Screen 1" in use_cases_gui

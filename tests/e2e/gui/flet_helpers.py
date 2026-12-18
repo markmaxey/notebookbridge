@@ -103,7 +103,7 @@ def _assert_bounding_box_in_viewport(
     *,
     label: str = "",
 ) -> dict[str, float]:
-    """Assert locator has a non-zero bounding box contained horizontally within the viewport."""
+    """Assert locator has a non-zero bounding box contained within the viewport."""
     locator.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
     viewport = page.viewport_size or {"width": 1280, "height": 800}
     box = locator.bounding_box()
@@ -118,6 +118,10 @@ def _assert_bounding_box_in_viewport(
     assert box["x"] >= -1.0, f"Element {target_desc} clipped on left edge: {box}"
     assert box["x"] + box["width"] <= viewport["width"] + 1.0, (
         f"Element {target_desc} overflows viewport width {viewport['width']}: {box}"
+    )
+    assert box["y"] >= -1.0, f"Element {target_desc} clipped above top edge: {box}"
+    assert box["y"] + box["height"] <= viewport["height"] + 1.0, (
+        f"Element {target_desc} overflows viewport height {viewport['height']}: {box}"
     )
     return dict(box)
 

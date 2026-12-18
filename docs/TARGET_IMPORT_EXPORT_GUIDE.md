@@ -20,10 +20,10 @@ NotebookBridge stores every ingested document once as uncompacted Markdown with 
 
 | Target | Auth / Connection Setup | Push Mechanism | Pull Mechanism |
 | :--- | :--- | :--- | :--- |
-| **Google NotebookLM** | **Settings & Tools -> Connections** (`Sign in with Browser`) or `notebookbridge auth` | 3-Screen Wizard (`Choose Sources` -> `Clean, Compact & Inspect` -> `Choose Destinations & Sync`) | Wizard **From Connected Apps** or `notebookbridge pull --target notebooklm` |
-| **Obsidian** | Vault folder path (Screen 3 JIT or **Settings & Tools**) | Wizard Screen 3 (`Obsidian Vault`) or `notebookbridge consolidate --to-obsidian` | Wizard **From Connected Apps** or `notebookbridge pull --target obsidian` |
-| **AnythingLLM** | Workspace endpoint URL & API key (Screen 3 JIT or **Connections**) | Wizard Screen 3 (`AnythingLLM`) or `notebookbridge consolidate --to-anythingllm` | Wizard **From Connected Apps** or `notebookbridge pull --target anythingllm` |
-| **Local RAG** | Collection folder / endpoint (Screen 3 JIT or **Connections**) | Wizard Screen 3 (`Local RAG`) or `notebookbridge consolidate --to-local-rag` | Wizard **From Connected Apps** or `notebookbridge pull --target local_rag` |
+| **Google NotebookLM** | **Settings & Tools -> Connections & Auth** (`Sign In`) or `notebookbridge auth` | 3-Screen Wizard (`Choose Sources` -> `Clean, Compact & Inspect` -> `Choose Destinations & Sync`) | Wizard **From Connected Apps** (**Pull from Connected Apps** -> **Pull & Stage Sources**) or `notebookbridge pull --target notebooklm` |
+| **Obsidian** | Vault folder path (Screen 3 JIT or **Settings & Tools**) | Wizard Screen 3 (`Obsidian Vault`) or `notebookbridge consolidate --to-obsidian --vault-dir` | Wizard **From Connected Apps** (**Pull from Connected Apps** -> **Pull & Stage Sources**) or `notebookbridge pull --target obsidian` |
+| **AnythingLLM** | Workspace endpoint URL & API key (Screen 3 JIT or **Connections & Auth**) | Wizard Screen 3 (`AnythingLLM`) or Python [`AnythingLLMProvider`](../src/notebookbridge/adapters/target_provider.py) / [`build_target_provider`](../src/notebookbridge/gui/targets.py) API | Wizard **From Connected Apps** (**Pull from Connected Apps** -> **Pull & Stage Sources**) or `notebookbridge pull --target anythingllm` |
+| **Local RAG** | Collection folder / endpoint (Screen 3 JIT or **Connections & Auth**) | Wizard Screen 3 (`Local RAG`) or Python [`LocalRAGProvider`](../src/notebookbridge/adapters/target_provider.py) / [`build_target_provider`](../src/notebookbridge/gui/targets.py) API | Wizard **From Connected Apps** (**Pull from Connected Apps** -> **Pull & Stage Sources**) or `notebookbridge pull --target local_rag` |
 
 ---
 
@@ -34,7 +34,7 @@ Powered by **[Playwright](https://playwright.dev)** browser automation in [`Play
 
 ### Push Sources to Google NotebookLM
 
-1. **Authenticate once:** Open **Settings & Tools -> Connections**, click **Sign in with Browser** next to **Google NotebookLM** (or run `uv run notebookbridge auth --timeout 120` in your terminal), and complete your Google sign-in.
+1. **Authenticate once:** Open **Settings & Tools -> Connections & Auth**, click **Sign In** next to **Google NotebookLM** (or run `uv run notebookbridge auth --timeout 120` in your terminal), and complete your Google sign-in.
 2. **Screen 1 (`Choose Sources`):** Open **Add & Sync Sources**, select one or more source chips (`Local Files & Folders`, `Web URLs & Crawls`, `Browser Bookmarks`, `Cloud Drives`, `YouTube & Podcasts`, `IMAP Email`, `Discover Similar`, or `From Connected Apps`), stage your items, and click **Next: Clean & Inspect**.
 3. **Screen 2 (`Clean, Compact & Inspect`):** Configure deduplication, boilerplate removal, and `Max words per bundle` (`500000`), click **Build & Verify Bundles** to run the lossless round-trip verification check (`uncompact(compact(docs)) == docs`), inspect full bundle content via **Inspect Compacted Content**, and click **Next: Choose Destinations & Sync**.
 4. **Screen 3 (`Choose Destinations & Sync`):**
@@ -53,7 +53,7 @@ uv run notebookbridge consolidate \
 
 NotebookBridge automatically uncompacts NotebookLM-packed bundles back into individual Markdown documents (and imports plain user-created sources verbatim) via [`TargetPullService`](../src/notebookbridge/services/target_pull.py):
 
-1. **Via GUI:** In **Add & Sync Sources** (Screen 1), enable **From Connected Apps**, choose **Google NotebookLM**, pick your source notebook and target **Library Folder**, and click **Pull into Library**.
+1. **Via GUI:** In **Add & Sync Sources** (Screen 1), enable **From Connected Apps**, click **Pull from Connected Apps**, choose **Google NotebookLM** and your source notebook, optionally click **Preview Pull**, and click **Pull & Stage Sources** (then save to your chosen **Library Folder** on Screen 3).
 2. **Via CLI:**
 
 ```bash
@@ -82,14 +82,14 @@ uv run notebookbridge consolidate \
   --notebook-name "Research Vault" \
   --source-file sources_batch.json \
   --to-obsidian \
-  --obsidian-vault ~/Documents/Obsidian/ResearchVault
+  --vault-dir ~/Documents/Obsidian/ResearchVault
 ```
 
 ### Pull Sources from Obsidian
 
 Import Markdown notes non-destructively from any Obsidian vault folder into your Source Library:
 
-1. **Via GUI:** On Wizard Screen 1, enable **From Connected Apps**, select **Obsidian**, specify your vault folder, and pull notes into your chosen **Library Folder**.
+1. **Via GUI:** On Wizard Screen 1, enable **From Connected Apps**, click **Pull from Connected Apps**, select **Obsidian Vault**, specify your vault folder, optionally click **Preview Pull**, and click **Pull & Stage Sources**.
 2. **Via CLI:**
 
 ```bash
@@ -106,25 +106,29 @@ uv run notebookbridge pull \
 <a id="anythingllm"></a>
 ## 4. AnythingLLM Workspaces (Push & Pull)
 
-NotebookBridge integrates with AnythingLLM workspaces via [`AnythingLLMTargetProvider`](../src/notebookbridge/adapters/target_provider.py).
+NotebookBridge integrates with AnythingLLM workspaces via [`AnythingLLMProvider`](../src/notebookbridge/adapters/target_provider.py).
 
 ### Push Sources to AnythingLLM
 
 1. **Via GUI:** On Wizard Screen 3 (**Choose Destinations & Sync**), check **AnythingLLM**, provide your **AnythingLLM Endpoint URL** (default `http://localhost:3001/api/v1`) and **AnythingLLM API Key**, select your destination workspace name, and click **Sync to Targets**.
-2. **Via CLI:**
+2. **Via Python `TargetProvider` API (Headless):**
 
-```bash
-uv run notebookbridge consolidate \
-  --notebook-name "engineering-docs" \
-  --source-file sources_batch.json \
-  --to-anythingllm \
-  --target-endpoint http://localhost:3001/api/v1 \
-  --target-api-key "$ANYTHINGLLM_API_KEY"
+```python
+import os
+
+from notebookbridge.gui.targets import execute_target_ingestion
+
+execute_target_ingestion(
+    target_backend="anythingllm",
+    target_endpoint="http://localhost:3001",
+    target_api_key=os.environ["ANYTHINGLLM_API_KEY"],
+    documents=[{"id": "doc-1", "title": "Architecture", "content": "..."}],
+)
 ```
 
 ### Pull Sources from AnythingLLM
 
-1. **Via GUI:** On Wizard Screen 1, enable **From Connected Apps**, select **AnythingLLM**, verify the endpoint/key, and click **Pull into Library**.
+1. **Via GUI:** On Wizard Screen 1, enable **From Connected Apps**, click **Pull from Connected Apps**, select **AnythingLLM**, verify the endpoint/key, optionally click **Preview Pull**, and click **Pull & Stage Sources**.
 2. **Via CLI:**
 
 ```bash
@@ -142,23 +146,26 @@ uv run notebookbridge pull \
 <a id="local-rag"></a>
 ## 5. Local RAG Collections (Push & Pull)
 
-NotebookBridge supports local folder/vector RAG collections via [`LocalRAGTargetProvider`](../src/notebookbridge/adapters/target_provider.py).
+NotebookBridge supports local folder/vector RAG collections via [`LocalRAGProvider`](../src/notebookbridge/adapters/target_provider.py).
 
 ### Push Sources to Local RAG
 
 1. **Via GUI:** On Wizard Screen 3 (**Choose Destinations & Sync**), check **Local RAG**, enter your **Local RAG Collection Folder** (for example `research_docs`), and click **Sync to Targets**.
-2. **Via CLI:**
+2. **Via Python `TargetProvider` API (Headless):**
 
-```bash
-uv run notebookbridge consolidate \
-  --notebook-name "research_docs" \
-  --source-file sources_batch.json \
-  --to-local-rag
+```python
+from notebookbridge.gui.targets import execute_target_ingestion
+
+execute_target_ingestion(
+    target_backend="localrag",
+    target_endpoint="http://localhost:8000",
+    documents=[{"id": "doc-1", "title": "Research Notes", "content": "..."}],
+)
 ```
 
 ### Pull Sources from Local RAG
 
-1. **Via GUI:** On Wizard Screen 1, enable **From Connected Apps**, select **Local RAG**, choose the collection folder, and click **Pull into Library**.
+1. **Via GUI:** On Wizard Screen 1, enable **From Connected Apps**, click **Pull from Connected Apps**, select **Local RAG**, enter the collection folder/ID, optionally click **Preview Pull**, and click **Pull & Stage Sources**.
 2. **Via CLI:**
 
 ```bash
