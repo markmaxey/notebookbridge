@@ -381,6 +381,7 @@ class SingleNotebookCompactionEngine:
         new_notebook_name: str | None = None,
         skipped_unextractable: Sequence[str] | None = None,
         lossless: bool = False,  # noqa: FBT001, FBT002
+        *,
         enable_transforms: bool | None = None,
     ) -> CompactionResult:
         """Execute single-notebook compaction engine.
