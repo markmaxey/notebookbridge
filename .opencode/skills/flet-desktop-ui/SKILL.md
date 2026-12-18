@@ -120,6 +120,13 @@ Why: Giving both the `TextField` and the submit `Button` the same `"Create New"`
 - **View reconstruction on state updates:** Re-instantiating view classes inside `_update_ui()` erases filter inputs, scroll offset, and inline `+ Create New...` text. Cache mounted view controllers and update targeted controls.
 - **View-layer business logic:** Importing filesystem walkers or sync engines into `views/` prevents CLI parity and forces UI-coupled tests. Expose pure service methods and call them from thin event handlers.
 
+## E2E & Cross-OS Testing Guardrails (`tests/e2e/gui/`)
+
+- **Required co-loaded skills:** For any GUI design, implementation, E2E testing, or review under `src/notebookbridge/gui/` or `tests/e2e/gui/`, also load `ux-heuristics`, `refactoring-ui`, `ui-ux-pro-max`, `ux-writing`, `imperative-to-declarative-flet`, `playwright-best-practices`, and `webapp-testing`.
+- **Real user interactions:** Use viewport-safe Playwright interactions (`scroll_into_view_if_needed()`, real clicks, real keyboard typing with value persistence checks) and assert non-zero `bounding_box()` dimensions. Never use `el.evaluate("el => el.click()")` bypasses or canvas-only `scrollWidth` overflow checks.
+- **Visual & cross-OS parity:** Inspect visual screenshots at desktop (`1280x800`) and mobile viewports. Use `Path.resolve()` with OS-agnostic path regex assertions and cross-platform temp-file replacement patterns.
+- **Local CI E2E recreation & parity disclosure:** Recreate GUI E2E failures locally with `uv run pytest -v --tb=short -m gui_e2e` (5x repeat via `-p randomly --count=5`). Before pushing changes to `tests/e2e/gui/`, disclose what passed locally vs. what relies on `windows-latest` / `macos-latest`.
+
 ## Complementary UX/UI Skills
 
 - Usability & cognitive walkthroughs: `ux-heuristics`
