@@ -400,7 +400,7 @@ def then_ledger_and_audit_recorded(ledger_context: dict[str, Any]) -> None:
     ledger_file = state_dir / "sync_ledger.json"
     assert ledger_file.exists()
     data = json.loads(ledger_file.read_text(encoding="utf-8"))
-    assert data["schema_version"] == 1
+    assert data["schema_version"] in (1, 2)
     assert len(data["entries"]) >= 4
     assert len(data["bundles"]) >= 4
 

@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from notebookbridge.domain.exceptions import (
+    ConsolidationError,
     NotebookCapacityExceededError,
     ValidationError,
 )
@@ -179,6 +180,7 @@ class NotebookSyncCoordinator:
         targets: Sequence[ExportTargetRequest],
         workspace_dir: Path | str,
         max_words: int | None = None,
+        lossless: bool = True,  # noqa: FBT001, FBT002
     ) -> ExportBatchResult:
         """Persist uncompacted sources into library and export packed bundles across targets."""
         self.reconcile_pending_deletes(workspace_dir)
@@ -200,9 +202,16 @@ class NotebookSyncCoordinator:
                     sources=sources,
                     total_words=total_words,
                     max_words=max_words,
+                    lossless=lossless,
                 )
                 succeeded_targets.append(target.notebook_slug)
-            except (OSError, ConnectionError, RuntimeError, ValidationError) as exc:
+            except (
+                OSError,
+                ConnectionError,
+                RuntimeError,
+                ValidationError,
+                ConsolidationError,
+            ) as exc:
                 logger.warning("Export failed for target '%s': %s", target.notebook_slug, exc)
                 failed_targets[target.notebook_slug] = str(exc)
 
@@ -218,6 +227,7 @@ class NotebookSyncCoordinator:
         sources: Sequence[SourceDocument],
         total_words: int,
         max_words: int | None,
+        lossless: bool = True,  # noqa: FBT001, FBT002
     ) -> None:
         """Execute single target export and commit ledger entries per target."""
         ledger = self.ledger_service.load_ledger()
@@ -247,10 +257,15 @@ class NotebookSyncCoordinator:
             split_docs,
             notebook_name=target.notebook_name,
             max_words=effective_max,
+            lossless=lossless,
         )
 
         remote_nb_id = ""
         if target.provider is not None:
+            if lossless:
+                self.compaction_engine.verify_lossless_roundtrip(
+                    split_docs, bundles, raise_on_error=True
+                )
             remote_nb_id = target.provider.ensure_notebook_exists(target.notebook_name)
 
         entries_to_commit: list[SyncLedgerEntry] = []
