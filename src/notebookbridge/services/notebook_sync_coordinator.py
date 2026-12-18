@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from notebookbridge.domain.exceptions import (
     ConsolidationError,
+    MetadataAuditError,
     NotebookCapacityExceededError,
     ValidationError,
 )
@@ -22,7 +23,12 @@ from notebookbridge.domain.models import (
     sanitize_notebook_slug,
 )
 from notebookbridge.domain.state import normalize_source_id_key
+from notebookbridge.extractors.obsidian import ObsidianExporter
 from notebookbridge.services.consolidation import ConsolidationService
+from notebookbridge.services.metadata_audit import (
+    MetadataAuditReport,
+    MetadataAuditService,
+)
 from notebookbridge.services.notebook_compaction import SingleNotebookCompactionEngine
 from notebookbridge.services.notebook_consolidation import MultiNotebookConsolidationEngine
 from notebookbridge.services.sync_ledger import (
@@ -32,7 +38,7 @@ from notebookbridge.services.sync_ledger import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
     from typing import Any
 
     from notebookbridge.domain.target import TargetProvider
@@ -117,13 +123,14 @@ class LocalDeletionResult:
 class NotebookSyncCoordinator:
     """Coordinator orchestrating multi-target exports and safe local deletion."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913
         self,
         library_service: SourceLibraryService,
         ledger_service: SyncLedgerService,
         compaction_engine: SingleNotebookCompactionEngine | None = None,
         consolidation_engine: ConsolidationService | None = None,
         multi_consolidation_engine: MultiNotebookConsolidationEngine | None = None,
+        metadata_audit_service: MetadataAuditService | None = None,
     ) -> None:
         self.library_service = library_service
         self.ledger_service = ledger_service
@@ -135,6 +142,7 @@ class NotebookSyncCoordinator:
                 consolidation_service=self.consolidation_engine,
             )
         )
+        self.audit_service = metadata_audit_service or MetadataAuditService()
 
     def reconcile_pending_deletes(
         self,
@@ -174,32 +182,110 @@ class NotebookSyncCoordinator:
         )
         return sum(1 for b in active_ledger.bundles.values() if b.pending_delete)
 
-    def execute_export(
+    def _run_audit_gate(  # noqa: PLR0913
+        self,
+        docs: Sequence[SourceDocument],
+        target_type: str,
+        destination_id: str,
+        *,
+        auto_fix_metadata: bool,
+        sync_anyway: bool,
+        audit_consent_cb: Callable[[MetadataAuditReport], bool] | None,
+    ) -> Sequence[SourceDocument]:
+        """Execute pre-update metadata audit gate, repairing issues or enforcing EC-36-04."""
+        active_ledger = self.ledger_service.load_ledger()
+        report = self.audit_service.audit(
+            docs=docs,
+            ledger=active_ledger,
+            target_type=target_type,
+            target_destination_id=destination_id,
+        )
+        if report.passed:
+            return docs
+
+        working_docs = docs
+        if auto_fix_metadata:
+            working_docs = self.audit_service.apply_audit_fixes(
+                docs=docs,
+                report=report,
+                ledger_service=self.ledger_service,
+                fix_approved=True,
+            )
+            active_ledger = self.ledger_service.load_ledger()
+            report = self.audit_service.audit(
+                docs=working_docs,
+                ledger=active_ledger,
+                target_type=target_type,
+                target_destination_id=destination_id,
+            )
+
+        if report.blocking_count > 0:
+            msg = (
+                f"Pre-update metadata audit failed for destination '{destination_id}' with "
+                f"{report.blocking_count} blocking error(s). 'Sync Anyway' is disallowed."
+            )
+            raise MetadataAuditError(msg)
+
+        if (
+            not report.passed
+            and not sync_anyway
+            and audit_consent_cb is not None
+            and not audit_consent_cb(report)
+        ):
+            msg = f"Audit warning review rejected for destination '{destination_id}'."
+            raise MetadataAuditError(msg)
+
+        return working_docs
+
+    def execute_export(  # noqa: PLR0913
         self,
         sources: Sequence[SourceDocument],
         targets: Sequence[ExportTargetRequest],
         workspace_dir: Path | str,
         max_words: int | None = None,
         lossless: bool = True,  # noqa: FBT001, FBT002
+        *,
+        auto_fix_metadata: bool = False,
+        sync_anyway: bool = False,
+        audit_consent_cb: Callable[[MetadataAuditReport], bool] | None = None,
+        relative_subdir: str = "",
     ) -> ExportBatchResult:
         """Persist uncompacted sources into library and export packed bundles across targets."""
         self.reconcile_pending_deletes(workspace_dir)
 
+        working_sources = list(sources)
+        for target in targets:
+            dest_id = target.notebook_slug or target.notebook_name
+            working_sources = list(
+                self._run_audit_gate(
+                    docs=working_sources,
+                    target_type=target.target_type,
+                    destination_id=dest_id,
+                    auto_fix_metadata=auto_fix_metadata,
+                    sync_anyway=sync_anyway,
+                    audit_consent_cb=audit_consent_cb,
+                )
+            )
+
         library_paths: list[Path] = []
-        for doc in sources:
-            path = self.library_service.write_source(doc, workspace_dir)
+        for doc in working_sources:
+            path = self.library_service.write_source(
+                doc,
+                workspace_dir,
+                relative_subdir=relative_subdir,
+            )
             library_paths.append(path)
 
         succeeded_targets: list[str] = []
         failed_targets: dict[str, str] = {}
 
-        total_words = sum(len(d.content.split()) for d in sources)
+        total_words = sum(len(d.content.split()) for d in working_sources)
 
         for target in targets:
             try:
                 self._export_to_target(
                     target=target,
-                    sources=sources,
+                    sources=working_sources,
                     total_words=total_words,
                     max_words=max_words,
                     lossless=lossless,
@@ -812,6 +898,9 @@ class NotebookSyncCoordinator:
         confirm_replace: bool = False,
         new_notebook_name: str = "",
         skipped_unextractable: Sequence[str] | None = None,
+        auto_fix_metadata: bool = False,
+        sync_anyway: bool = False,
+        audit_consent_cb: Callable[[MetadataAuditReport], bool] | None = None,
     ) -> CompactionResult:
         """Execute single notebook compaction with remote mutations and state tracking."""
         resolved_sources = self._resolve_isolated_sources(
@@ -820,6 +909,19 @@ class NotebookSyncCoordinator:
             active_notebook=active_notebook,
             workspace_state=workspace_state,
         )
+
+        # Feature 36.3 Pre-update metadata audit gate
+        if resolved_sources:
+            target_slug = sanitize_notebook_slug(notebook_name)
+            resolved_sources = self._run_audit_gate(
+                docs=resolved_sources,
+                target_type="notebooklm",
+                destination_id=target_slug,
+                auto_fix_metadata=auto_fix_metadata,
+                sync_anyway=sync_anyway,
+                audit_consent_cb=audit_consent_cb,
+            )
+
         kwargs: dict[str, Any] = {}
         if archive_dir is not None:
             kwargs["archive_dir"] = archive_dir
@@ -851,8 +953,30 @@ class NotebookSyncCoordinator:
         allow_overwrite: bool | None = None,
         existing_destination_titles: Sequence[str] | None = None,
         skipped_unextractable: Sequence[str] | None = None,
+        auto_fix_metadata: bool = False,
+        sync_anyway: bool = False,
+        audit_consent_cb: Callable[[MetadataAuditReport], bool] | None = None,
     ) -> MultiNotebookConsolidationResult:
         """Consolidate and compact source documents across multiple notebooks."""
+        if not dry_run:
+            candidate_docs: list[SourceDocument] = []
+            for nb in source_notebooks:
+                docs = (
+                    getattr(nb, "extracted_documents", None) or getattr(nb, "sources", None) or []
+                )
+                candidate_docs.extend(d for d in docs if isinstance(d, SourceDocument))
+
+            if candidate_docs:
+                target_slug = sanitize_notebook_slug(target_notebook_name)
+                self._run_audit_gate(
+                    docs=candidate_docs,
+                    target_type="notebooklm",
+                    destination_id=target_slug,
+                    auto_fix_metadata=auto_fix_metadata,
+                    sync_anyway=sync_anyway,
+                    audit_consent_cb=audit_consent_cb,
+                )
+
         return self.multi_consolidation_engine.consolidate_multi_notebooks(
             source_notebooks=source_notebooks,
             target_notebook_name=target_notebook_name,
@@ -862,3 +986,47 @@ class NotebookSyncCoordinator:
             existing_destination_titles=existing_destination_titles,
             skipped_unextractable=skipped_unextractable,
         )
+
+    def export_to_obsidian(
+        self,
+        documents: Sequence[SourceDocument | ConsolidatedSource],
+        vault_dir: Path | str,
+        notebook_name: str | None = None,
+        generate_index: bool = True,  # noqa: FBT001, FBT002
+    ) -> list[Path]:
+        """Export documents or compacted bundles to Obsidian vault directory (TD-036)."""
+        exporter = ObsidianExporter()
+        dest_dir = Path(vault_dir).expanduser()
+        if notebook_name:
+            dest_dir = dest_dir / sanitize_notebook_slug(notebook_name)
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        return exporter.export_vault(
+            documents=list(documents),
+            vault_dir=dest_dir,
+            generate_index=generate_index,
+            notebook_name=notebook_name,
+        )
+
+    def export_to_cloud_backup(
+        self,
+        documents: Sequence[SourceDocument | ConsolidatedSource],
+        backup_dir: Path | str,
+        notebook_name: str | None = None,
+        timestamped: bool = False,  # noqa: FBT001, FBT002
+    ) -> Path:
+        """Create cloud backup archive directory containing documents or bundles (TD-036)."""
+        root = Path(backup_dir).expanduser()
+        clean_slug = sanitize_notebook_slug(notebook_name or "default")
+        if timestamped:
+            ts = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
+            target_dir = root / f"{clean_slug}_{ts}"
+        else:
+            target_dir = root / clean_slug
+        target_dir.mkdir(parents=True, exist_ok=True)
+        for idx, doc in enumerate(documents, 1):
+            doc_id = doc.id or f"doc_{idx}"
+            clean_file = sanitize_notebook_slug(doc.title or doc_id)
+            target_file = target_dir / f"{clean_file}.md"
+            header = f"# {doc.title}\n\n" if doc.title and not doc.content.startswith("#") else ""
+            target_file.write_text(header + doc.content, encoding="utf-8")
+        return target_dir
