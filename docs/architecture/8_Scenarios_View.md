@@ -140,8 +140,8 @@ flowchart TB
 
 ```mermaid
 flowchart TB
-    subgraph UseCases ["5 Primary Destinations (Cap 33-35)"]
-        DEST1["Update Notebook (replaces Import, Process & Export)"]
+    subgraph UseCases ["5 Primary Destinations (Cap 33-38)"]
+        DEST1["Add & Sync Sources (replaces Update Notebook)"]
         DEST2["Source Library"]
         DEST3["Compact a Notebook"]
         DEST4["Merge Notebooks"]
@@ -153,7 +153,7 @@ flowchart TB
     DEST5 -.-> DEST1
 ```
 
-Per Capabilities 33–35 and [ADR 0009](../adr/0009-wsjf-feature-prioritization-matrix.md), GUI navigation consolidates from the legacy layout into **5 Primary Destinations** (`Update Notebook`, `Source Library`, `Compact a Notebook`, `Merge Notebooks`, and `Settings & Tools`), retiring legacy `gui/workspaces/`, `encrypted_vault.py`, `virality.py`, `Quick Ingest`, and `Default Export Target`. See [tests/features/README.md](../../tests/features/README.md) for the complete Cap `0`–`35` mapping and Tier 1 E2E `.feature` contracts.
+Per Capabilities 33–38 and [ADR 0009](../adr/0009-wsjf-feature-prioritization-matrix.md), GUI navigation consolidates from the legacy layout into **5 Primary Destinations** (`Add & Sync Sources`, `Source Library`, `Compact a Notebook`, `Merge Notebooks`, and `Settings & Tools`), retiring legacy `gui/workspaces/`, `encrypted_vault.py`, `virality.py`, `Quick Ingest`, and `Default Export Target`. See [tests/features/README.md](../../tests/features/README.md) for the complete Cap `0`–`35` mapping and Tier 1 E2E `.feature` contracts.
 
 ---
 

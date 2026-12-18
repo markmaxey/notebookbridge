@@ -11,7 +11,6 @@ from notebookbridge.gui.help_linker import HelpTopic
 from notebookbridge.gui.state import UseCaseDestination
 from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
 from notebookbridge.gui.views.compact_notebook import CompactNotebookView
-from notebookbridge.gui.views.import_export import build_import_export_view
 from notebookbridge.services.notebook_compaction import CompactionTargetMode
 
 FEATURE_FILE = "../../features/setup_presets/use_case_gui_shell_layout.feature"
@@ -118,7 +117,7 @@ def verify_sidebar_items(context: dict[str, Any]) -> None:
         for dest in rail.destinations
     ]
     assert rail_labels == [
-        UseCaseDestination.UPDATE_NOTEBOOK.value,
+        UseCaseDestination.ADD_SYNC_SOURCES.value,
         UseCaseDestination.SOURCE_LIBRARY.value,
         UseCaseDestination.COMPACT_NOTEBOOK.value,
         UseCaseDestination.MERGE_NOTEBOOKS.value,
@@ -139,7 +138,7 @@ def verify_sidebar_items(context: dict[str, Any]) -> None:
     assert app._desktop_rail.selected_index == 4  # noqa: SLF001
 
     assert app.get_view_names() == [
-        UseCaseDestination.UPDATE_NOTEBOOK.value,
+        UseCaseDestination.ADD_SYNC_SOURCES.value,
         UseCaseDestination.SOURCE_LIBRARY.value,
         UseCaseDestination.COMPACT_NOTEBOOK.value,
         UseCaseDestination.MERGE_NOTEBOOKS.value,
@@ -169,8 +168,8 @@ def in_import_process_export(context: dict[str, Any], tmp_path) -> None:
 def step_through_uc1(context: dict[str, Any]) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
 
-    # Verify no Tabs are present in the UC-1 view tree
-    view = build_import_export_view(app)
+    # Verify no Tabs are present across any of the 3 wizard screens
+    ctrl = app._get_or_create_view_controller(UseCaseDestination.ADD_SYNC_SOURCES.value)  # noqa: SLF001
 
     tabs_found = []
     cards_found = []
@@ -186,7 +185,13 @@ def step_through_uc1(context: dict[str, Any]) -> None:
         if hasattr(c, "content") and getattr(c, "content", None) is not None:
             walk_view(c.content)
 
-    walk_view(view)
+    for step in (1, 2, 3):
+        if hasattr(ctrl, "go_to_step"):
+            ctrl.go_to_step(step)
+        walk_view(ctrl.build())
+    if hasattr(ctrl, "go_to_step"):
+        ctrl.go_to_step(1)
+
     context["tabs_found"] = tabs_found
     context["cards_found"] = cards_found
 
@@ -207,7 +212,7 @@ def verify_uc1_layout(context: dict[str, Any]) -> None:
 
     with patch("notebookbridge.gui.help_linker.HelpLinker.open_help_in_browser") as mock_open:
         app.open_contextual_guide()
-        mock_open.assert_called_once_with(HelpTopic.UPDATE_NOTEBOOK)
+        mock_open.assert_called_once_with(HelpTopic.ADD_SYNC_SOURCES)
 
 
 @given("an existing NotebookLM notebook containing extractable sources and unextractable items")

@@ -273,7 +273,7 @@ def then_config_persists_setup_completion(context: dict[str, Any]) -> None:
     sess, page, _conn, _wrapper = _create_real_flet_session()
     subsequent_app.main(page)
     context["subsequent_sess"] = sess
-    assert subsequent_app.active_view == UseCaseDestination.UPDATE_NOTEBOOK.value
+    assert subsequent_app.active_view == UseCaseDestination.ADD_SYNC_SOURCES.value
 
 
 # ---------------------------------------------------------------------------
@@ -328,7 +328,7 @@ def then_confirmation_dialog_explains_impact(context: dict[str, Any]) -> None:
     assert "Incomplete setup will prevent saving session state" in view.warning_text.value
 
     app: NotebookBridgeUniversalApp = context["app"]
-    assert app.active_view == UseCaseDestination.UPDATE_NOTEBOOK.value
+    assert app.active_view == UseCaseDestination.ADD_SYNC_SOURCES.value
 
 
 # ---------------------------------------------------------------------------

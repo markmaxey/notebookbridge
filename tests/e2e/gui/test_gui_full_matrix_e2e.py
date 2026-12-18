@@ -244,12 +244,11 @@ def when_browser_drives_primary_destinations(context: dict[str, Any]) -> None:
     _enable_flet_accessibility(page, url, width=1280, height=800)
     _clear_error_banner_if_present(page)
 
-    # 1. Update Notebook — scan deterministic sample fixtures
-    _click_nav_destination(page, "Update Notebook")
-    expect(_semantic_by_text(page, "Update Notebook").first).to_be_visible(
+    # 1. Add & Sync Sources — scan deterministic sample fixtures
+    _click_nav_destination(page, "Add & Sync Sources")
+    expect(_semantic_by_text(page, "Add & Sync Sources").first).to_be_visible(
         timeout=_FLET_BOOT_TIMEOUT_MS
     )
-    _click_flet_button(page, "Files & Folders")
     _fill_flet_textfield(page, "Directory or File Path to Ingest", _SAMPLE_SOURCES_DIR)
     _click_flet_button(page, "Scan Path")
     expect(_semantic_by_text(page, "Scanned sources").first).to_be_visible(

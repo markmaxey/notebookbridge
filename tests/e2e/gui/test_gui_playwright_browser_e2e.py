@@ -153,7 +153,7 @@ def when_mobile_browser_taps_nav_and_toggles_checklist(context: dict[str, Any]) 
 
     # Tap Import, Process & Export destination on the bottom NavigationBar
     _click_nav_destination(page, "Import, Process & Export")
-    _semantic_by_text(page, "Update Notebook").first.wait_for(
+    _semantic_by_text(page, "Add & Sync Sources").first.wait_for(
         state="visible", timeout=_UI_ACTION_TIMEOUT_MS
     )
     # Scan deterministic real sample fixtures and toggle a candidate checkbox

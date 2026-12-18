@@ -32,16 +32,38 @@ if TYPE_CHECKING:
         GatedRegistrationProfile,
         SourceDocument,
     )
+    from notebookbridge.services.metadata_audit import MetadataAuditReport
+    from notebookbridge.services.notebook_compaction import LosslessVerificationReport
 
 
 class UseCaseDestination(StrEnum):
     """Destination workspaces for use-case driven navigation."""
 
+    ADD_SYNC_SOURCES = "Add & Sync Sources"
     UPDATE_NOTEBOOK = "Update Notebook"
     SOURCE_LIBRARY = "Source Library"
     COMPACT_NOTEBOOK = "Compact a Notebook"
     MERGE_NOTEBOOKS = "Merge Notebooks"
     SETTINGS_TOOLS = "Settings & Tools"
+
+
+@dataclass
+class WizardState:
+    """State for the 3-screen Add & Sync Sources wizard."""
+
+    current_step: int = 1
+    enabled_source_types: list[str] = field(default_factory=lambda: ["Local Files & Folders"])
+    library_folder: str = ""
+    selected_destinations: dict[str, Any] = field(default_factory=dict)
+    compacted_bundles: list[ConsolidatedSource] = field(default_factory=list)
+    verification_report: LosslessVerificationReport | None = None
+    audit_report: MetadataAuditReport | None = None
+
+    def invalidate_compaction(self) -> None:
+        """Reset Screen 2 bundles and verification/audit reports on Screen 1 mutation."""
+        self.compacted_bundles = []
+        self.verification_report = None
+        self.audit_report = None
 
 
 @dataclass
@@ -218,12 +240,14 @@ class GuiWorkspaceState:
     auth_timeout_seconds: int = 300
     auth_headless: bool = False
     auth_profile_dir: str = ""
-    active_notebook: str = "NotebookBridge Sync"
+    active_notebook: str = ""
     live_notebooks: list[dict[str, str]] = field(default_factory=list)
     auth_required: bool = False
     last_error: FriendlyErrorReport | None = None
     active_subtabs: dict[str, int] = field(default_factory=_default_subtabs)
     sessions: dict[str, NotebookWorkspaceSession] = field(default_factory=dict)
+    wizard_state: WizardState = field(default_factory=WizardState)
+    clear_staged_snapshot: ClearStagedSnapshot | None = None
 
     def __init__(  # noqa: PLR0913
         self,
@@ -248,12 +272,14 @@ class GuiWorkspaceState:
         auth_timeout_seconds: int = 300,
         auth_headless: bool = False,
         auth_profile_dir: str = "",
-        active_notebook: str = "NotebookBridge Sync",
+        active_notebook: str = "",
         live_notebooks: list[dict[str, str]] | None = None,
         auth_required: bool = False,
         last_error: FriendlyErrorReport | None = None,
         active_subtabs: dict[str, int] | None = None,
         sessions: dict[str, NotebookWorkspaceSession] | None = None,
+        wizard_state: WizardState | None = None,
+        clear_staged_snapshot: ClearStagedSnapshot | None = None,
     ) -> None:
         self.state_dir = (
             Path(state_dir).expanduser() if state_dir is not None else _default_state_dir()
@@ -285,6 +311,8 @@ class GuiWorkspaceState:
             dict(active_subtabs) if active_subtabs is not None else _default_subtabs()
         )
         self.sessions = dict(sessions) if sessions is not None else {}
+        self.wizard_state = wizard_state if wizard_state is not None else WizardState()
+        self.clear_staged_snapshot = clear_staged_snapshot
 
         slug = sanitize_notebook_slug(self.active_notebook)
         if slug not in self.sessions:
@@ -377,22 +405,20 @@ class GuiWorkspaceState:
         return nb_dir / "state.json"
 
     def save_active_session_state(self) -> Path:
-        """Atomically persist the active session's ingestion_state to per-notebook state.json."""
-        target_file = self.notebook_state_file()
+        """Atomically persist the active session's ingestion_state to global state.json."""
+        target_file = self.state_dir / "state.json"
         repo = AtomicJsonStateRepository(target_file)
         repo.save(self.active_session.ingestion_state)
         return target_file
 
     def _load_or_seed_state(self, notebook_name: str) -> IngestionState:
-        """Load state from per-notebook state.json or non-destructively seed from legacy state."""
+        """Load state from global state.json or legacy per-notebook state.json read-only."""
         nb_file = self.notebook_state_file(notebook_name)
         legacy_file = self.state_dir / "state.json"
+        if legacy_file.is_file():
+            return AtomicJsonStateRepository(legacy_file).load()
         if nb_file.is_file():
             return AtomicJsonStateRepository(nb_file).load()
-        if legacy_file.is_file():
-            loaded_state = AtomicJsonStateRepository(legacy_file).load()
-            AtomicJsonStateRepository(nb_file).save(loaded_state)
-            return loaded_state
         return IngestionState()
 
     def switch_notebook(self, notebook_name: str) -> NotebookWorkspaceSession:

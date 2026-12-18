@@ -8,7 +8,7 @@ Welcome to the **NotebookBridge: Universal Knowledge Ingestion Software Factory*
 1. [Overview & Core v3.9.0 Capabilities](#overview--core-v390-capabilities)
 2. [Installation Guide](#installation-guide)
 3. [Architecture Overview & Package Boundaries](#architecture-overview--package-boundaries)
-4. [Update Notebook](#update-notebook)
+4. [Add & Sync Sources](#add--sync-sources)
    - [Gated Authentication & Browser Session Setup (`gated-auth`)](#gated-authentication--browser-session-setup)
 5. [Source Library](#source-library)
 6. [Compact a Notebook](#compact-a-notebook)
@@ -93,9 +93,10 @@ Detailed C4 diagrams and 4+1 View Models are maintained in [C4 & 4+1 Architectur
 
 ---
 
-## Update Notebook
+<a id="update-notebook"></a>
+## Add & Sync Sources
 
-**GUI Destination:** `Update Notebook` ([import_export.py](../src/notebookbridge/gui/views/import_export.py))
+**GUI Destination:** `Add & Sync Sources` ([add_sync_wizard.py](../src/notebookbridge/gui/views/add_sync_wizard.py))
 
 ### Launching the Universal GUI & Setup Wizard
 Launch the cross-platform Flet GUI on Desktop, Web, or Mobile viewports, or initialize zero-PII `config.json` setup directly from the CLI:
@@ -147,7 +148,7 @@ When web discovery encounters a registration wall, `GatedAuthConfig` submits you
 
 **GUI Destination:** `Source Library` ([source_library.py](../src/notebookbridge/gui/views/source_library.py))
 
-The Source Library provides a consolidated view of all discovered and ingested knowledge sources across notebooks with real-time filtering, content previews, and direct staging into the Update Notebook workflow.
+The Source Library provides a consolidated view of all discovered and ingested knowledge sources across notebooks with real-time filtering, content previews, and direct staging into the Add & Sync Sources workflow.
 
 ---
 

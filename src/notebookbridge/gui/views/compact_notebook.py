@@ -37,7 +37,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_NOTEBOOK_NAME: Final[str] = "NotebookBridge Sync"
+DEFAULT_NOTEBOOK_NAME: Final[str] = ""
 SUMMARY_ENTITIES_LIMIT: Final[int] = 3
 
 

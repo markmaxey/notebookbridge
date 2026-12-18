@@ -39,7 +39,7 @@ NotebookBridge streamlines ingestion into 3 core capabilities, backed by OS-nati
 
 NotebookBridge workflows are structured around **5 Primary Destinations** and consolidated settings.
 
-- **Update Notebook**: Gather from local/cloud/web, deduplicate, and export.
+- **Add & Sync Sources**: Gather from local/cloud/web, deduplicate, and sync.
 - **Source Library**: Search, filter, and organize local Markdown sources across notebooks.
 - **Compact a Notebook**: Shrink oversized notebooks in-place or via a new target.
 - **Merge Notebooks**: Deduplicate and unify multiple notebooks.

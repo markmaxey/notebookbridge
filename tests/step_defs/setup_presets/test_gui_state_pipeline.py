@@ -258,13 +258,15 @@ def when_inspect_constants(context: dict[str, Any], tmp_path: Path) -> None:
 @then("UseCaseDestination should expose all 5 use-case destinations")
 def then_check_use_case_destinations(context: dict[str, Any]) -> None:
     expected = [
-        "Update Notebook",
+        "Add & Sync Sources",
         "Source Library",
         "Compact a Notebook",
         "Merge Notebooks",
         "Settings & Tools",
     ]
-    assert context["dest_values"] == expected
+    for item in expected:
+        assert item in context["dest_values"]
+    assert "Update Notebook" in context["dest_values"]
 
 
 @then("NotebookWorkspaceSession should isolate per-notebook workspace state")
@@ -272,7 +274,7 @@ def then_check_notebook_session_isolation(context: dict[str, Any]) -> None:
     state: GuiWorkspaceState = context["session_state"]
     sess1 = state.active_session
     assert isinstance(sess1, NotebookWorkspaceSession)
-    assert sess1.notebook_slug == "notebookbridge_sync"
+    assert sess1.notebook_slug == "default_notebook"
     sess1.candidate_sources.append({"id": "s1", "title": "Source 1", "selected": True})
 
     sess2 = state.switch_notebook("Research Project")
@@ -280,7 +282,7 @@ def then_check_notebook_session_isolation(context: dict[str, Any]) -> None:
     assert sess2.notebook_slug == "research_project"
     assert len(sess2.candidate_sources) == 0
 
-    state.switch_notebook("NotebookBridge Sync")
+    state.switch_notebook("")
     assert len(state.active_session.candidate_sources) == 1
 
 

@@ -50,6 +50,7 @@ class HelpTopic(Enum):
     UC2_COMPACT = auto()
     UC3_MERGE = auto()
     SETTINGS_TOOLS = auto()
+    ADD_SYNC_SOURCES = auto()
     UPDATE_NOTEBOOK = auto()
     SOURCE_LIBRARY = auto()
     COMPACT_NOTEBOOK = auto()
@@ -71,6 +72,7 @@ class HelpLinker:
         HelpTopic.UC2_COMPACT: ("USE_CASES_GUI.md", "uc2-compact"),
         HelpTopic.UC3_MERGE: ("USE_CASES_GUI.md", "uc3-merge"),
         HelpTopic.SETTINGS_TOOLS: ("USE_CASES_GUI.md", "settings-tools"),
+        HelpTopic.ADD_SYNC_SOURCES: ("USE_CASES_GUI.md", "add-sync-sources"),
         HelpTopic.UPDATE_NOTEBOOK: ("USE_CASES_GUI.md", "update-notebook"),
         HelpTopic.SOURCE_LIBRARY: ("USE_CASES_GUI.md", "source-library"),
         HelpTopic.COMPACT_NOTEBOOK: ("USE_CASES_GUI.md", "compact-notebook"),
@@ -86,6 +88,7 @@ class HelpLinker:
         "UC2_COMPACT": ("USE_CASES_GUI.md", "uc2-compact"),
         "UC3_MERGE": ("USE_CASES_GUI.md", "uc3-merge"),
         "SETTINGS_TOOLS": ("USE_CASES_GUI.md", "settings-tools"),
+        "ADD_SYNC_SOURCES": ("USE_CASES_GUI.md", "add-sync-sources"),
         "UPDATE_NOTEBOOK": ("USE_CASES_GUI.md", "update-notebook"),
         "SOURCE_LIBRARY": ("USE_CASES_GUI.md", "source-library"),
         "COMPACT_NOTEBOOK": ("USE_CASES_GUI.md", "compact-notebook"),
@@ -96,6 +99,7 @@ class HelpLinker:
         "compact-a-notebook": ("USE_CASES_GUI.md", "uc2-compact"),
         "merge-notebooks": ("USE_CASES_GUI.md", "merge-notebooks"),
         "settings-tools": ("USE_CASES_GUI.md", "settings-tools"),
+        "add-sync-sources": ("USE_CASES_GUI.md", "add-sync-sources"),
         "update-notebook": ("USE_CASES_GUI.md", "update-notebook"),
         "source-library": ("USE_CASES_GUI.md", "source-library"),
         "compact-notebook": ("USE_CASES_GUI.md", "compact-notebook"),
@@ -105,6 +109,7 @@ class HelpLinker:
         "Compact a Notebook": ("USE_CASES_GUI.md", "uc2-compact"),
         "Merge Notebooks": ("USE_CASES_GUI.md", "merge-notebooks"),
         "Settings & Tools": ("USE_CASES_GUI.md", "settings-tools"),
+        "Add & Sync Sources": ("USE_CASES_GUI.md", "add-sync-sources"),
         "Update Notebook": ("USE_CASES_GUI.md", "update-notebook"),
         "Source Library": ("USE_CASES_GUI.md", "source-library"),
         "Health Check": ("USER_GUIDE.md", "health-check"),
@@ -121,6 +126,7 @@ class HelpLinker:
         HelpTopic.UC2_COMPACT: "uc2-compact",
         HelpTopic.UC3_MERGE: "uc3-merge",
         HelpTopic.SETTINGS_TOOLS: "settings-tools",
+        HelpTopic.ADD_SYNC_SOURCES: "add-sync-sources",
         HelpTopic.UPDATE_NOTEBOOK: "update-notebook",
         HelpTopic.SOURCE_LIBRARY: "source-library",
         HelpTopic.COMPACT_NOTEBOOK: "compact-notebook",
@@ -136,6 +142,7 @@ class HelpLinker:
         "UC2_COMPACT": "uc2-compact",
         "UC3_MERGE": "uc3-merge",
         "SETTINGS_TOOLS": "settings-tools",
+        "ADD_SYNC_SOURCES": "add-sync-sources",
         "UPDATE_NOTEBOOK": "update-notebook",
         "SOURCE_LIBRARY": "source-library",
         "COMPACT_NOTEBOOK": "compact-notebook",
@@ -146,6 +153,7 @@ class HelpLinker:
         "compact-a-notebook": "uc2-compact",
         "merge-notebooks": "merge-notebooks",
         "settings-tools": "settings-tools",
+        "add-sync-sources": "add-sync-sources",
         "update-notebook": "update-notebook",
         "source-library": "source-library",
         "compact-notebook": "compact-notebook",
@@ -155,6 +163,7 @@ class HelpLinker:
         "Compact a Notebook": "uc2-compact",
         "Merge Notebooks": "uc3-merge",
         "Settings & Tools": "settings-tools",
+        "Add & Sync Sources": "add-sync-sources",
         "Update Notebook": "update-notebook",
         "Source Library": "source-library",
         "Health Check": "health-check",

@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 _SAMPLE_SOURCES_DIR = str(Path(__file__).resolve().parents[2] / "fixtures" / "sample_sources")
 
 _WORKSPACE_SIGNATURES: dict[str, str] = {
-    "Import, Process & Export": "Update Notebook",
+    "Import, Process & Export": "Add & Sync Sources",
     "Compact a Notebook": "Compact a Notebook",
     "Merge Notebooks": "Merge Notebooks",
     "Settings & Tools": "Setup & Preferences",
@@ -288,7 +288,9 @@ def _fill_flet_textfield(page: Page, label: str, value: str) -> None:
 
 def _click_nav_destination(page: Page, label: str) -> None:
     """Click a NavigationRail or NavigationBar destination in Flutter Web semantics."""
-    target_label = "Update Notebook" if label == "Import, Process & Export" else label
+    target_label = (
+        "Add & Sync Sources" if label in ("Import, Process & Export", "Update Notebook") else label
+    )
     pattern = re.compile(rf"({re.escape(label)}|{re.escape(target_label)})")
     btn = (
         page.get_by_role("button", name=pattern).or_(page.get_by_role("tab", name=pattern))

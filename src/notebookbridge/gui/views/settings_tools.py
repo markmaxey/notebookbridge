@@ -480,6 +480,7 @@ class SettingsToolsView:
         self.section_nav_row = ft.Row(
             controls=self._build_nav_buttons(),
             spacing=10,
+            wrap=True,
         )
 
         self.content_area = ft.Container(

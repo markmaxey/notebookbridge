@@ -218,11 +218,19 @@ def navigate_via_rail_or_nav(  # noqa: C901, PLR0912
             section or "setup",
         ),
         WorkspaceName.SOURCES_DISCOVERY.value: (
-            UseCaseDestination.IMPORT_PROCESS_EXPORT.value,
+            UseCaseDestination.ADD_SYNC_SOURCES.value,
             None,
         ),
         WorkspaceName.PROCESS_TARGETS.value: (
-            UseCaseDestination.IMPORT_PROCESS_EXPORT.value,
+            UseCaseDestination.ADD_SYNC_SOURCES.value,
+            None,
+        ),
+        UseCaseDestination.IMPORT_PROCESS_EXPORT.value: (
+            UseCaseDestination.ADD_SYNC_SOURCES.value,
+            None,
+        ),
+        UseCaseDestination.UPDATE_NOTEBOOK.value: (
+            UseCaseDestination.ADD_SYNC_SOURCES.value,
             None,
         ),
         WorkspaceName.MONITOR_EXTRACT.value: (
@@ -473,9 +481,9 @@ def when_traverse_setup_sources_process_and_targets(context: dict[str, Any]) -> 
     app.workspace_state.sync_state_dir(custom_state)
     app.workspace_state.downloads_dir = custom_dl
 
-    # 2. UC-1: Import, Process & Export
+    # 2. UC-1: Add & Sync Sources
     navigate_via_rail_or_nav(page, UseCaseDestination.IMPORT_PROCESS_EXPORT.value)
-    assert app.get_active_view_title() == UseCaseDestination.IMPORT_PROCESS_EXPORT.value
+    assert app.get_active_view_title() == UseCaseDestination.ADD_SYNC_SOURCES.value
 
     # Prepare real local documents
     docs_dir = tmp_path / "local_docs"
@@ -510,9 +518,10 @@ def when_traverse_setup_sources_process_and_targets(context: dict[str, Any]) -> 
     ]
     assert len(checklist_checkboxes) >= 3
 
-    # Step 2: Process & Local Staging
-    _set_textfield(page, "Max Words per Bundle", "5000")
-    _click_button(page, "Process to Local Disk")
+    # Step 2: Process & Local Staging (Wizard Screen 2)
+    _click_button(page, "Next: Clean & Inspect")
+    _set_textfield(page, "Max words per bundle", "5000")
+    _click_button(page, "Build & Verify Bundles")
 
     process_ws = app._workspaces[WorkspaceName.PROCESS_TARGETS.value]  # noqa: SLF001
     process_root = process_ws.build()

@@ -24,7 +24,6 @@ from notebookbridge.domain.models import (
     ContextMetadata,
     SourceDocument,
     SourceLibraryEntry,
-    sanitize_notebook_slug,
 )
 from notebookbridge.extractors.parsers import CompositeDocumentParser, ParserError
 from notebookbridge.gui.config import AppConfigStore
@@ -40,10 +39,10 @@ from notebookbridge.gui.theme import (
     build_light_theme,
     resolve_flet_theme_mode,
 )
+from notebookbridge.gui.views.add_sync_wizard import AddSyncWizardView
 from notebookbridge.gui.views.compact_notebook import (
     CompactNotebookView,
 )
-from notebookbridge.gui.views.import_export import ImportExportView
 from notebookbridge.gui.views.merge_notebooks import MergeNotebooksView
 from notebookbridge.gui.views.settings_tools import SettingsToolsView
 from notebookbridge.gui.views.source_library import SourceLibraryView
@@ -53,7 +52,7 @@ logger = logging.getLogger(__name__)
 
 
 PRIMARY_USE_CASE_DESTINATIONS: Final[list[str]] = [
-    UseCaseDestination.UPDATE_NOTEBOOK.value,
+    UseCaseDestination.ADD_SYNC_SOURCES.value,
     UseCaseDestination.SOURCE_LIBRARY.value,
     UseCaseDestination.COMPACT_NOTEBOOK.value,
     UseCaseDestination.MERGE_NOTEBOOKS.value,
@@ -63,7 +62,7 @@ PRIMARY_USE_CASE_DESTINATIONS: Final[list[str]] = [
 VIEW_NAMES: Final[list[str]] = PRIMARY_USE_CASE_DESTINATIONS
 
 VIEW_ICONS: Final[dict[str, ft.IconData]] = {
-    UseCaseDestination.UPDATE_NOTEBOOK.value: ft.Icons.UPLOAD_FILE,
+    UseCaseDestination.ADD_SYNC_SOURCES.value: ft.Icons.UPLOAD_FILE,
     UseCaseDestination.SOURCE_LIBRARY.value: ft.Icons.LIBRARY_BOOKS,
     UseCaseDestination.COMPACT_NOTEBOOK.value: ft.Icons.COMPRESS,
     UseCaseDestination.MERGE_NOTEBOOKS.value: ft.Icons.MERGE_TYPE,
@@ -164,7 +163,7 @@ class NotebookBridgeUniversalApp:
             self._active_view = UseCaseDestination.SETTINGS_TOOLS.value
             self._active_section = "setup"
         else:
-            self._active_view = UseCaseDestination.UPDATE_NOTEBOOK.value
+            self._active_view = UseCaseDestination.ADD_SYNC_SOURCES.value
             self._active_section = None
         self._cached_views: dict[str, Any] = {}
         self._help_linker: HelpLinker = HelpLinker()
@@ -175,11 +174,8 @@ class NotebookBridgeUniversalApp:
         self._workspace_area_container: ft.Container | None = None
         self._status_bar_container: ft.Container | None = None
 
-        # Persistent top context bar and 1-Click Re-Auth banner
+        # Persistent 1-Click Re-Auth banner
         self._reauth_banner_container: ft.Container = ft.Container(visible=False)
-        self._context_bar_container: ft.Container = ft.Container()
-        self._active_notebook_field: ft.TextField | None = None
-        self._build_context_bar()
 
         # Source discovery & checklist filter state (Feature 24.2)
         self._active_category_filter: str = "All"
@@ -204,15 +200,8 @@ class NotebookBridgeUniversalApp:
         _sync_field: bool = True,
     ) -> None:
         """Update active notebook across workspace state."""
-        resolved = (
-            notebook_name
-            if not _sync_field
-            else ((notebook_name or "").strip() or "NotebookBridge Sync")
-        )
+        resolved = notebook_name if not _sync_field else (notebook_name or "").strip()
         self.workspace_state.active_notebook = resolved
-
-        if _sync_field and self._active_notebook_field is not None:
-            self._active_notebook_field.value = resolved
 
         if _sync_field and self._page is not None:
             self._page.update()
@@ -303,33 +292,6 @@ class NotebookBridgeUniversalApp:
             workspace_state=self.workspace_state,
         )
 
-    def _build_context_bar(self) -> ft.Container:
-        self._active_notebook_field = ft.TextField(
-            value=self.workspace_state.active_notebook,
-            label="Active Notebook",
-            dense=True,
-            width=280,
-            on_change=lambda e: self.set_active_notebook(e.control.value, _sync_field=False),
-            on_blur=lambda e: self.set_active_notebook(e.control.value, _sync_field=True),
-            on_submit=lambda e: self.set_active_notebook(e.control.value, _sync_field=True),
-        )
-        bar_row = ft.Row(
-            controls=[
-                ft.Icon(ft.Icons.BOOKMARK_BORDER, color=ft.Colors.PRIMARY),
-                self._active_notebook_field,
-            ],
-            alignment=ft.MainAxisAlignment.START,
-            vertical_alignment=ft.CrossAxisAlignment.CENTER,
-            spacing=12,
-        )
-        self._context_bar_container = ft.Container(
-            content=bar_row,
-            padding=ft.Padding.symmetric(horizontal=12, vertical=6),
-            bgcolor=ft.Colors.SURFACE_CONTAINER_LOW,
-            border_radius=6,
-        )
-        return self._context_bar_container
-
     @property
     def _candidate_sources(self) -> list[dict[str, Any]]:
         return self.workspace_state.candidate_sources
@@ -375,15 +337,16 @@ class NotebookBridgeUniversalApp:
     ) -> tuple[str, str | None]:
         legacy_map = {
             "Setup & Presets": (UseCaseDestination.SETTINGS_TOOLS.value, section or "setup"),
-            "Sources & Discovery": (UseCaseDestination.UPDATE_NOTEBOOK.value, None),
-            "Process & Targets": (UseCaseDestination.UPDATE_NOTEBOOK.value, None),
+            "Sources & Discovery": (UseCaseDestination.ADD_SYNC_SOURCES.value, None),
+            "Process & Targets": (UseCaseDestination.ADD_SYNC_SOURCES.value, None),
             "Monitor & Extract": (UseCaseDestination.SETTINGS_TOOLS.value, section or "activity"),
             "State, Settings & Diagnostics": (
                 UseCaseDestination.SETTINGS_TOOLS.value,
                 section or "diagnostics",
             ),
-            "Import, Process & Export": (UseCaseDestination.UPDATE_NOTEBOOK.value, None),
-            "Source Checklist": (UseCaseDestination.UPDATE_NOTEBOOK.value, None),
+            "Update Notebook": (UseCaseDestination.ADD_SYNC_SOURCES.value, None),
+            "Import, Process & Export": (UseCaseDestination.ADD_SYNC_SOURCES.value, None),
+            "Source Checklist": (UseCaseDestination.ADD_SYNC_SOURCES.value, None),
             "Progress Monitor": (UseCaseDestination.SETTINGS_TOOLS.value, "activity"),
             "Notebook Extractor": (UseCaseDestination.SETTINGS_TOOLS.value, "activity"),
             "State Inspector": (UseCaseDestination.SETTINGS_TOOLS.value, "diagnostics"),
@@ -1145,26 +1108,22 @@ class NotebookBridgeUniversalApp:
 
     def open_contextual_guide(self, _e: Any = None) -> None:  # noqa: ANN401
         """Open the contextual guide for the current view/section."""
-        topic: HelpTopic | str = self._active_view
-
+        view_topics: dict[str, HelpTopic] = {
+            UseCaseDestination.ADD_SYNC_SOURCES.value: HelpTopic.ADD_SYNC_SOURCES,
+            UseCaseDestination.UPDATE_NOTEBOOK.value: HelpTopic.UPDATE_NOTEBOOK,
+            UseCaseDestination.SOURCE_LIBRARY.value: HelpTopic.SOURCE_LIBRARY,
+            UseCaseDestination.COMPACT_NOTEBOOK.value: HelpTopic.COMPACT_NOTEBOOK,
+            UseCaseDestination.MERGE_NOTEBOOKS.value: HelpTopic.MERGE_NOTEBOOKS,
+        }
+        settings_topics: dict[str, HelpTopic] = {
+            "activity": HelpTopic.SYNC_ERRORS,
+            "diagnostics": HelpTopic.PREFLIGHT_HEALTH,
+        }
         if self._active_view == UseCaseDestination.SETTINGS_TOOLS.value:
             section = getattr(self, "_active_section", "preferences")
-            if section in ("setup", "preferences"):
-                topic = HelpTopic.SETTINGS_TOOLS
-            elif section == "activity":
-                topic = HelpTopic.SYNC_ERRORS
-            elif section == "diagnostics":
-                topic = HelpTopic.PREFLIGHT_HEALTH
-            else:
-                topic = HelpTopic.SETTINGS_TOOLS
-        elif self._active_view == UseCaseDestination.UPDATE_NOTEBOOK.value:
-            topic = HelpTopic.UPDATE_NOTEBOOK
-        elif self._active_view == UseCaseDestination.SOURCE_LIBRARY.value:
-            topic = HelpTopic.SOURCE_LIBRARY
-        elif self._active_view == UseCaseDestination.COMPACT_NOTEBOOK.value:
-            topic = HelpTopic.COMPACT_NOTEBOOK
-        elif self._active_view == UseCaseDestination.MERGE_NOTEBOOKS.value:
-            topic = HelpTopic.MERGE_NOTEBOOKS
+            topic: HelpTopic | str = settings_topics.get(section, HelpTopic.SETTINGS_TOOLS)
+        else:
+            topic = view_topics.get(self._active_view, self._active_view)
 
         if hasattr(self, "_browser_opener") and callable(self._browser_opener):
             opener = self._browser_opener
@@ -1188,20 +1147,9 @@ class NotebookBridgeUniversalApp:
             on_click=self.open_contextual_guide,
         )
         setattr(guide_btn, "semantics_label", "[? Guide] Help / User Guide")  # noqa: B010
-        notebook_text = ft.Text(
-            sanitize_notebook_slug(self.workspace_state.active_notebook),
-            size=13,
-            weight=ft.FontWeight.BOLD,
-            color=ft.Colors.PRIMARY,
-            max_lines=1,
-            overflow=ft.TextOverflow.ELLIPSIS,
-        )
 
         content = ft.Row(
             controls=[
-                ft.Icon(ft.Icons.BOOK, size=16, color=ft.Colors.PRIMARY),
-                notebook_text,
-                ft.VerticalDivider(),
                 self._bottom_status_text,
                 self._bottom_progress_bar,
                 guide_btn,
@@ -1244,7 +1192,7 @@ class NotebookBridgeUniversalApp:
     def open_source_library_selection_in_update(
         self, entries: Sequence[SourceLibraryEntry]
     ) -> None:
-        """Stage selected Source Library entries into Update Notebook export readiness."""
+        """Stage selected Source Library entries into Add & Sync Sources wizard."""
         for entry in entries:
             content = ""
             if entry.path and entry.path.is_file():
@@ -1266,7 +1214,28 @@ class NotebookBridgeUniversalApp:
                 ),
             )
             self._upsert_extracted_document(doc)
-        self.navigate_to_view(UseCaseDestination.UPDATE_NOTEBOOK.value)
+        self.workspace_state.wizard_state.invalidate_compaction()
+        cached_ctrl = self._cached_views.get(UseCaseDestination.ADD_SYNC_SOURCES.value)
+        if cached_ctrl is not None and hasattr(cached_ctrl, "invalidate_compaction"):
+            cached_ctrl.invalidate_compaction()
+        self.navigate_to_view(UseCaseDestination.ADD_SYNC_SOURCES.value)
+
+    def _on_page_resized(self, _e: Any = None) -> None:  # noqa: ANN401
+        """Track page.width via page.on_resize and evaluate responsive form_factor."""
+        page = self._page
+        if page is None:
+            return
+        width = getattr(page, "width", None)
+        mobile_breakpoint = 600
+        if isinstance(width, int | float) and width > 0:
+            new_ff = "MOBILE" if width < mobile_breakpoint else "DESKTOP"
+            if new_ff != self.form_factor:
+                self.form_factor = new_ff
+                for ctrl in self._cached_views.values():
+                    if hasattr(ctrl, "on_form_factor_changed"):
+                        ctrl.on_form_factor_changed(new_ff)
+                with contextlib.suppress(Exception):
+                    page.update()
 
     def main(self, page: ft.Page) -> None:
         """Flet entrypoint method for building the application layout.
@@ -1277,6 +1246,11 @@ class NotebookBridgeUniversalApp:
         self._page = page
         page.title = "NotebookBridge Universal"
         page.on_disconnect = self._shutdown_session
+        page.on_resize = self._on_page_resized
+        page_width = getattr(page, "width", None)
+        mobile_breakpoint = 600
+        if isinstance(page_width, int | float) and page_width > 0:
+            self.form_factor = "MOBILE" if page_width < mobile_breakpoint else "DESKTOP"
 
         page.theme = build_light_theme()
         page.dark_theme = build_dark_theme()
@@ -1367,7 +1341,6 @@ class NotebookBridgeUniversalApp:
             main_content = ft.Column(
                 [
                     self._reauth_banner_container,
-                    self._context_bar_container,
                     self._workspace_area_container,
                 ],
                 expand=True,
@@ -1407,7 +1380,6 @@ class NotebookBridgeUniversalApp:
             main_content = ft.Column(
                 [
                     self._reauth_banner_container,
-                    self._context_bar_container,
                     self._workspace_area_container,
                 ],
                 expand=True,
@@ -1452,8 +1424,8 @@ class NotebookBridgeUniversalApp:
 
     def _get_or_create_view_controller(self, view_name: str) -> Any:  # noqa: ANN401
         if view_name not in self._cached_views:
-            if view_name == UseCaseDestination.UPDATE_NOTEBOOK.value:
-                ctrl = ImportExportView(self)
+            if view_name == UseCaseDestination.ADD_SYNC_SOURCES.value:
+                ctrl = AddSyncWizardView(self)
             elif view_name == UseCaseDestination.SOURCE_LIBRARY.value:
                 ctrl = SourceLibraryView(self)
             elif view_name == UseCaseDestination.COMPACT_NOTEBOOK.value:

@@ -100,7 +100,9 @@ def given_active_docs(docs_context: dict[str, Any]) -> None:
 )
 def when_auditing_cli_and_workspaces(docs_context: dict[str, Any]) -> None:
     docs_context["expected_subcommands"] = list(COMMAND_HANDLERS.keys())
-    docs_context["expected_workspaces"] = [ws.value for ws in UseCaseDestination]
+    docs_context["expected_workspaces"] = [
+        ws.value for ws in UseCaseDestination if ws != UseCaseDestination.UPDATE_NOTEBOOK
+    ]
 
 
 def _github_heading_slug(heading_text: str) -> str:
@@ -676,7 +678,9 @@ def then_verify_mermaid_and_architecture_sync(docs_context: dict[str, Any]) -> N
             f"validate-mermaid failed:\n{docs_context.get('validate_mermaid_output', '')}"
         )
 
-    expected_workspaces = [ws.value for ws in UseCaseDestination]
+    expected_workspaces = [
+        ws.value for ws in UseCaseDestination if ws != UseCaseDestination.UPDATE_NOTEBOOK
+    ]
     atlas_found = False
     for filename, content in arch_contents.items():
         _assert_clean_architecture_content(filename, content)
