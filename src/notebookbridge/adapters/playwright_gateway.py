@@ -82,12 +82,12 @@ SELECTOR_FALLBACKS: dict[str, tuple[str, ...]] = {
         "div[role='menuitem']:has-text('Delete')",
     ),
     "confirm_delete": (
-        "button:has-text('Delete')",
-        "button:has-text('Confirm')",
-        "button[aria-label*='Confirm delete']",
-        "button[aria-label*='Delete']",
         "div[role='dialog'] button:has-text('Delete')",
+        "button[aria-label*='Confirm delete']",
+        "button:has-text('Confirm')",
         "[data-testid='confirm-delete']",
+        "button:has-text('Delete')",
+        "button[aria-label*='Delete']",
     ),
     "customize_audio": (
         "textarea[placeholder*='Customize']",
@@ -777,9 +777,10 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway, SummarizationGatewayProtoco
         # Condition-based wait for uploaded source to appear
         if hasattr(page, "locator"):
             source_loc = page.locator(f"[data-source-id], {SELECTOR_FALLBACKS['list_sources'][0]}")
-            if hasattr(source_loc, "wait_for") and callable(source_loc.wait_for):
+            target_loc = getattr(source_loc, "first", source_loc)
+            if hasattr(target_loc, "wait_for") and callable(target_loc.wait_for):
                 with contextlib.suppress(Exception):
-                    source_loc.wait_for(state="attached", timeout=15_000)
+                    target_loc.wait_for(state="attached", timeout=15_000)
 
         # Verify in remote source list and return verified remote source ID
         sources = self.list_sources(notebook_id)
@@ -835,9 +836,10 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway, SummarizationGatewayProtoco
         if hasattr(page, "locator"):
             selector, _ = self._resolve_selector(page, "list_notebooks")
             loc = page.locator(selector)
-            if hasattr(loc, "wait_for") and callable(loc.wait_for):
+            target_loc = getattr(loc, "first", loc)
+            if hasattr(target_loc, "wait_for") and callable(target_loc.wait_for):
                 with contextlib.suppress(Exception):
-                    loc.first.wait_for(state="attached", timeout=15_000)
+                    target_loc.wait_for(state="attached", timeout=15_000)
 
         items: list[dict[str, str]] = []
         if loc is not None:
@@ -858,9 +860,10 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway, SummarizationGatewayProtoco
         if hasattr(page, "locator"):
             selector, _ = self._resolve_selector(page, "list_sources")
             loc = page.locator(selector)
-            if hasattr(loc, "wait_for") and callable(loc.wait_for):
+            target_loc = getattr(loc, "first", loc)
+            if hasattr(target_loc, "wait_for") and callable(target_loc.wait_for):
                 with contextlib.suppress(Exception):
-                    loc.first.wait_for(state="attached", timeout=15_000)
+                    target_loc.wait_for(state="attached", timeout=15_000)
 
         items: list[dict[str, str]] = []
         if loc is not None:

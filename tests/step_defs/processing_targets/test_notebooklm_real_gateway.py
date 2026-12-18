@@ -158,6 +158,12 @@ class FakeLocator:
 
     def wait_for(self, state: str | None = None, timeout: int | None = None) -> None:
         _ = (state, timeout)
+        if self._element_list is not None and len(self._element_list) > 1:
+            msg = (
+                f"strict mode violation: locator('{self.selector}') resolved to "
+                f"{len(self._element_list)} elements"
+            )
+            raise RuntimeError(msg)
         self.page.call_log.append("wait_for")
 
     def locator(self, sub_selector: str) -> FakeLocator:
@@ -437,3 +443,69 @@ def then_fetch_and_delete_source(context: dict[str, Any]) -> None:
     )
     with pytest.raises(InterfaceDriftError):
         drift_gateway.create_notebook("Drifted Notebook")
+
+
+@given(
+    "a PlaywrightNotebookLMGateway connected to a notebook containing existing sources",
+    target_fixture="multi_source_context",
+)
+def given_playwright_gateway_with_existing_sources(tmp_path: Path) -> dict[str, Any]:
+    fake_page = FakePlaywrightPage()
+    # Confirm existing research notebook has at least one source
+    assert len(fake_page.sources["real_nb_001"]) >= 1
+    fake_page.current_url = "https://notebooklm.google.com/notebook/real_nb_001"
+    gateway = PlaywrightNotebookLMGateway(
+        user_data_dir=tmp_path / "playwright_state_multi",
+        headless=True,
+        page_factory=lambda: fake_page,
+    )
+    return {
+        "gateway": gateway,
+        "fake_page": fake_page,
+        "notebook_id": "real_nb_001",
+        "uploaded_source_id": None,
+    }
+
+
+@when("uploading a new source document into the notebook")
+def when_uploading_new_source_into_existing_sources(
+    multi_source_context: dict[str, Any],
+) -> None:
+    gateway: PlaywrightNotebookLMGateway = multi_source_context["gateway"]
+    nb_id: str = multi_source_context["notebook_id"]
+    fake_page: FakePlaywrightPage = multi_source_context["fake_page"]
+
+    # Clear call log before upload to specifically isolate upload_source calls
+    fake_page.call_log.clear()
+
+    doc = SourceDocument(
+        id="doc_second_source",
+        title="Second Research Paper",
+        content="# Second Research Paper\n\nAdditional findings on quantum gravity.",
+    )
+    multi_source_context["uploaded_source_id"] = gateway.upload_source(nb_id, doc)
+
+
+@then("the wait condition targets the first element without strict mode error")
+def then_wait_condition_targets_first_element_without_strict_mode(
+    multi_source_context: dict[str, Any],
+) -> None:
+    fake_page: FakePlaywrightPage = multi_source_context["fake_page"]
+    # If strict mode violation occurred in upload_source condition wait, wait_for
+    # would raise and get suppressed, meaning upload_source would abort its condition
+    # wait and only list_sources would call wait_for. When correctly using target_loc.first,
+    # wait_for is called both in upload_source condition wait and in list_sources verification.
+    assert fake_page.call_log.count("wait_for") >= 2
+
+
+@then("the new source is verified in the remote source list")
+def then_new_source_verified_in_remote_source_list(
+    multi_source_context: dict[str, Any],
+) -> None:
+    gateway: PlaywrightNotebookLMGateway = multi_source_context["gateway"]
+    nb_id: str = multi_source_context["notebook_id"]
+    uploaded_id: str = multi_source_context["uploaded_source_id"]
+    sources = gateway.list_sources(nb_id)
+    # The notebook now contains both the original source and the new source
+    assert len(sources) >= 2
+    assert any(s["id"] == uploaded_id for s in sources)
