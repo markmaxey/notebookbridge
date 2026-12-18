@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar, Literal, Protocol, cast, runtime_checkable
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 from urllib.request import url2pathname
 
 import httpx
@@ -744,6 +744,75 @@ class CloudDriveBrowserService:
                 with contextlib.suppress(Exception):
                     stop_pw()
 
+    @staticmethod
+    def _resolve_provider_folder_url(
+        p_kind: ProviderKind | None,
+        folder_id: str,
+    ) -> str:
+        """Resolve provider home or nested folder URL for Playwright navigation."""
+        if folder_id.startswith(("http://", "https://")):
+            return folder_id
+        if p_kind is None:
+            return ""
+
+        auth_mod = _load_auth_sessions()
+        is_root = folder_id in ("root", "", "/")
+        prov_val = p_kind.value
+        resolved = ""
+        if prov_val == "gdrive":
+            resolved = (
+                "https://drive.google.com/drive/my-drive"
+                if is_root
+                else f"https://drive.google.com/drive/folders/{quote(folder_id, safe='')}"
+            )
+        elif prov_val == "onedrive":
+            resolved = (
+                "https://onedrive.live.com"
+                if is_root
+                else f"https://onedrive.live.com/?id={quote(folder_id, safe='')}"
+            )
+        elif prov_val == "dropbox":
+            rel_path = folder_id.strip("/")
+            resolved = (
+                "https://www.dropbox.com/home"
+                if is_root
+                else f"https://www.dropbox.com/home/{quote(rel_path, safe='/')}"
+            )
+        else:
+            resolved = auth_mod.PROVIDER_LOGIN_URLS.get(p_kind, "")
+        return resolved
+
+    @staticmethod
+    def _wait_for_page_ready(page: object) -> None:
+        """Wait for dynamic DOM readiness using condition-based Playwright waits."""
+        wait_load = getattr(page, "wait_for_load_state", None)
+        if callable(wait_load):
+            wait_load("domcontentloaded")
+
+        wait_selector = getattr(page, "wait_for_selector", None)
+        if callable(wait_selector):
+            selector = "[data-item-id], [data-id], [data-resource-id]"
+            try:
+                sig = inspect.signature(wait_selector)
+                accepts_timeout = "timeout" in sig.parameters or any(
+                    p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+                )
+            except (TypeError, ValueError):
+                accepts_timeout = False
+
+            try:
+                if accepts_timeout:
+                    wait_selector(selector, timeout=5000)
+                else:
+                    wait_selector(selector)
+            except Exception as err:
+                if (
+                    not isinstance(err, TimeoutError)
+                    and "timeout" not in type(err).__name__.lower()
+                    and "timeout" not in str(err).lower()
+                ):
+                    raise
+
     def _browse_with_page(
         self,
         page: object,
@@ -761,14 +830,13 @@ class CloudDriveBrowserService:
                 raw = list_fn(folder_id)
             return self._parse_remote_page(folder_id, raw)
 
-        auth_mod = _load_auth_sessions()
-        target_url = folder_id if folder_id.startswith(("http://", "https://")) else ""
-        if not target_url and p_kind is not None:
-            target_url = auth_mod.PROVIDER_LOGIN_URLS.get(p_kind, "")
+        target_url = self._resolve_provider_folder_url(p_kind, folder_id)
 
         goto_fn = getattr(page, "goto", None)
         if target_url and callable(goto_fn):
             goto_fn(target_url)
+
+        self._wait_for_page_ready(page)
 
         eval_fn = getattr(page, "evaluate", None)
         if callable(eval_fn):
@@ -1025,6 +1093,8 @@ class CloudDriveBrowserService:
     ) -> Path:
         """Return a collision-free destination path inside dest_path."""
         base_name = Path(item.name or item.item_id or "untitled").name
+        if base_name in ("", ".", ".."):
+            base_name = "untitled"
         candidate = dest_path / base_name
         if candidate not in used_targets and not candidate.exists():
             return candidate
@@ -1045,7 +1115,7 @@ class CloudDriveBrowserService:
         prov_id: str,
         prov_name: str,
     ) -> SourceDocument:
-        content = self._fetch_item_content(item, target_file, local_root)
+        content = self._fetch_item_content(item, target_file, local_root, prov_id)
 
         file_size = (
             item.size_bytes
@@ -1082,10 +1152,11 @@ class CloudDriveBrowserService:
         item: CloudDriveItem,
         target_file: Path,
         local_root: Path | None,
+        prov_id: str = "",
     ) -> str:
         if local_root is not None:
             return self._fetch_local_item_content(item, target_file, local_root)
-        return self._fetch_remote_item_content(item, target_file)
+        return self._fetch_remote_item_content(item, target_file, prov_id)
 
     @staticmethod
     def _fetch_local_item_content(
@@ -1113,22 +1184,98 @@ class CloudDriveBrowserService:
         except UnicodeDecodeError:
             return target_file.read_text(encoding="latin-1")
 
+    @staticmethod
+    def _write_and_decode_bytes(target_file: Path, raw_bytes: bytes) -> str:
+        """Persist raw bytes to target_file and decode as UTF-8 with Latin-1 fallback."""
+        target_file.write_bytes(raw_bytes)
+        try:
+            return raw_bytes.decode("utf-8")
+        except UnicodeDecodeError:
+            return raw_bytes.decode("latin-1")
+
+    def _invoke_download_fetcher(self, prov_id: str, target: str) -> object:
+        """Invoke injectable remote fetcher for item download supporting 1- or 2-arg callables."""
+        assert self._fetcher is not None  # noqa: S101
+        try:
+            sig = inspect.signature(self._fetcher)
+            params = sig.parameters
+            has_varargs = any(p.kind == inspect.Parameter.VAR_POSITIONAL for p in params.values())
+            positional = [
+                p
+                for p in params.values()
+                if p.kind
+                in (
+                    inspect.Parameter.POSITIONAL_ONLY,
+                    inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                )
+            ]
+        except (TypeError, ValueError):
+            return self._fetcher(target)
+
+        if len(positional) >= 2 or has_varargs:  # noqa: PLR2004
+            return self._fetcher(prov_id, target)
+        return self._fetcher(target)
+
+    def _fetch_remote_via_fetcher(
+        self,
+        item: CloudDriveItem,
+        target_file: Path,
+        prov_id: str,
+    ) -> str:
+        target = item.download_url or item.item_id
+        if not target:
+            msg = f"Missing download target for remote item {item.name!r}"
+            raise ValidationError(msg)
+        try:
+            res = self._invoke_download_fetcher(prov_id, target)
+        except ValidationError:
+            raise
+        except Exception as err:
+            msg = f"Failed to download cloud item {item.name!r} via fetcher: {err}"
+            raise ValidationError(msg) from err
+
+        if res is None:
+            msg = f"Remote fetcher returned no content for {item.name!r} ({target!r})"
+            raise ValidationError(msg)
+        if isinstance(res, bytes):
+            return self._write_and_decode_bytes(target_file, res)
+        content = str(res)
+        target_file.write_text(content, encoding="utf-8")
+        return content
+
+    def _fetch_remote_via_http(self, item: CloudDriveItem, target_file: Path) -> str:
+        try:
+            response = httpx.get(item.download_url, timeout=15.0, follow_redirects=True)
+            response.raise_for_status()
+        except (httpx.HTTPError, OSError, ValueError) as err:
+            msg = f"Failed to download cloud item {item.name!r}: {err}"
+            raise ValidationError(msg) from err
+
+        raw_content = getattr(response, "content", None)
+        if isinstance(raw_content, bytes | bytearray):
+            return self._write_and_decode_bytes(target_file, bytes(raw_content))
+        content = str(getattr(response, "text", ""))
+        target_file.write_text(content, encoding="utf-8")
+        return content
+
     def _fetch_remote_item_content(
         self,
         item: CloudDriveItem,
         target_file: Path,
+        prov_id: str = "",
     ) -> str:
-        content = ""
-        if self._fetcher is not None and item.download_url:
-            try:
-                res = self._fetcher(item.download_url)
-                content = str(res) if res is not None else ""
-            except (ValueError, KeyError, TypeError, OSError):
-                content = ""
-        elif item.download_url.startswith("file://"):
-            src_file = _file_uri_to_path(item.download_url)
-            if src_file.exists():
-                content = src_file.read_text(encoding="utf-8", errors="replace")
+        if self._fetcher is not None:
+            return self._fetch_remote_via_fetcher(item, target_file, prov_id)
 
-        target_file.write_text(content, encoding="utf-8")
-        return content
+        if item.download_url.startswith("file://"):
+            src_file = _file_uri_to_path(item.download_url)
+            if not src_file.exists() or not src_file.is_file():
+                msg = f"Local URI target missing for {item.name!r}: {item.download_url!r}"
+                raise ValidationError(msg)
+            return self._write_and_decode_bytes(target_file, src_file.read_bytes())
+
+        if item.download_url.startswith(("http://", "https://")):
+            return self._fetch_remote_via_http(item, target_file)
+
+        msg = f"No downloadable URL or fetcher available for remote item {item.name!r}"
+        raise ValidationError(msg)
