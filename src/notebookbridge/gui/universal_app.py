@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 
 from notebookbridge.adapters.ocr_engine import OCREngineAdapter, OCRError
 from notebookbridge.adapters.playwright_gateway import PlaywrightNotebookLMGateway
+from notebookbridge.cli.bug_reporter import GitHubBugReporter
 from notebookbridge.domain.exceptions import ValidationError
 from notebookbridge.domain.models import (
     ContextMetadata,
@@ -28,6 +29,7 @@ from notebookbridge.domain.models import (
 )
 from notebookbridge.extractors.parsers import CompositeDocumentParser, ParserError
 from notebookbridge.gui.config import AppConfigStore
+from notebookbridge.gui.diagnostics import export_diagnostics_gui_action
 from notebookbridge.gui.help_linker import HelpLinker, HelpTopic
 from notebookbridge.gui.pipeline import PipelineCoordinator
 from notebookbridge.gui.state import (
@@ -47,6 +49,7 @@ from notebookbridge.gui.views.compact_notebook import (
 from notebookbridge.gui.views.merge_notebooks import MergeNotebooksView
 from notebookbridge.gui.views.settings_tools import SettingsToolsView
 from notebookbridge.gui.views.source_library import SourceLibraryView
+from notebookbridge.utils.diagnostics import sanitize_pii
 from notebookbridge.utils.metadata import extract_file_metadata
 
 logger = logging.getLogger(__name__)
@@ -174,6 +177,8 @@ class NotebookBridgeUniversalApp:
         self._content_container: ft.Container | None = None
         self._workspace_area_container: ft.Container | None = None
         self._status_bar_container: ft.Container | None = None
+        self._last_error_exc: BaseException | None = None
+        self._error_details_expanded: bool = False
 
         # Persistent 1-Click Re-Auth banner
         self._reauth_banner_container: ft.Container = ft.Container(visible=False)
@@ -214,6 +219,8 @@ class NotebookBridgeUniversalApp:
         msg = str(exc).lower()
         if "not authenticated" in msg or "notebookbridge auth" in msg:
             self.workspace_state.auth_required = True
+        self._last_error_exc = exc
+        self._error_details_expanded = False
         report = FriendlyErrorTranslator.translate(exc)
         self.workspace_state.last_error = report
         self._sync_error_banner()
@@ -278,6 +285,8 @@ class NotebookBridgeUniversalApp:
             if success:
                 self.workspace_state.auth_required = False
                 self.workspace_state.last_error = None
+                self._last_error_exc = None
+                self._error_details_expanded = False
             else:
                 self.workspace_state.auth_required = True
             self._sync_reauth_banner()
@@ -1477,7 +1486,181 @@ class NotebookBridgeUniversalApp:
 
     def _clear_error_banner(self, _e: Any = None) -> None:  # noqa: ANN401
         self.workspace_state.last_error = None
+        self._last_error_exc = None
+        self._error_details_expanded = False
         self._sync_error_banner()
+
+    def _toggle_error_details(self, _e: Any = None) -> None:  # noqa: ANN401
+        self._error_details_expanded = not bool(getattr(self, "_error_details_expanded", False))
+        self._sync_error_banner()
+
+    def _copy_text_to_clipboard(self, text: str) -> bool:
+        """Attempt clipboard copy; return False when clipboard access is unavailable."""
+        writer = getattr(self, "_clipboard_writer", None)
+        if callable(writer):
+            try:
+                writer(text)
+            except Exception:  # noqa: BLE001
+                return False
+            else:
+                return True
+
+        pg = self._page
+        if pg is None:
+            return False
+        try:
+            cb = ft.Clipboard()
+            svcs: Any = getattr(pg, "services", None)
+            if svcs is not None and hasattr(svcs, "register"):
+                svcs.register(cb)
+            loop = getattr(pg, "loop", None)
+            run_task_fn = getattr(pg, "run_task", None)
+            if (
+                loop is not None
+                and hasattr(loop, "is_running")
+                and loop.is_running()
+                and callable(run_task_fn)
+            ):
+                run_task_fn(cb.set, text)
+                return True
+        except Exception:  # noqa: BLE001
+            return False
+        return False
+
+    def _resolve_banner_error_exc(self) -> BaseException | None:
+        """Return cached exception only if it matches the active workspace_state.last_error."""
+        err = self.workspace_state.last_error
+        if err is None:
+            self._last_error_exc = None
+            return None
+        exc = getattr(self, "_last_error_exc", None)
+        if exc is not None:
+            translated = FriendlyErrorTranslator.translate(exc)
+            if translated.technical_summary != err.technical_summary:
+                self._last_error_exc = None
+                return None
+        return exc
+
+    def open_bug_report_modal_for_error(
+        self,
+        exc: BaseException | None = None,
+        view_name: str = "",
+    ) -> None:
+        """Generate PII-scrubbed diagnostics + Markdown, copy to clipboard, and open issue URL."""
+        active_view = view_name.strip() or str(getattr(self, "_active_view", ""))
+        if exc is not None:
+            report = FriendlyErrorTranslator.translate(exc)
+            err_msg = report.technical_summary
+            tb_str = report.traceback_text
+            title_msg = report.title
+        elif self.workspace_state.last_error is not None:
+            report = self.workspace_state.last_error
+            details = [
+                part
+                for part in (report.technical_summary, report.user_guidance)
+                if part and part.strip()
+            ]
+            err_msg = " - ".join(dict.fromkeys(details)) if details else report.title
+            tb_str = report.traceback_text or report.technical_summary or ""
+            title_msg = report.title or "Unexpected Operation Error"
+        else:
+            err_msg = "Unexpected Operation Error"
+            tb_str = ""
+            title_msg = "Unexpected Operation Error"
+
+        dl_dir = Path(self.workspace_state.downloads_dir)
+        dl_dir.mkdir(parents=True, exist_ok=True)
+        zip_path = export_diagnostics_gui_action(destination_dir=dl_dir)
+
+        reporter = GitHubBugReporter()
+        report_md = reporter.generate_report_markdown(
+            err_msg,
+            tb_str,
+            active_view=active_view,
+            attachment_path=zip_path,
+        )
+        issue_title = f"Bug: {sanitize_pii(title_msg)[:60]}"
+        concise_url = reporter.build_concise_issue_url(
+            title=issue_title,
+            active_view=active_view,
+            attachment_name=zip_path.name,
+        )
+
+        clipboard_ok = self._copy_text_to_clipboard(report_md)
+        self._last_bug_report_markdown = report_md
+        self._last_bug_report_url = concise_url
+        self._last_diagnostic_zip_path = zip_path
+        self._last_clipboard_copied = clipboard_ok
+
+        pg = self._page
+        if pg is not None:
+            launch_fn = getattr(pg, "launch_url", None)
+            if callable(launch_fn):
+                with contextlib.suppress(Exception):
+                    launch_fn(concise_url)
+
+        notice_text = (
+            "The scrubbed diagnostic report has been copied to your clipboard. "
+            "Paste it into the opened GitHub issue."
+            if clipboard_ok
+            else (
+                "Clipboard access was unavailable. Copy the scrubbed Markdown report below "
+                "manually and paste it into the GitHub issue."
+            )
+        )
+        dlg_controls: list[ft.Control] = [
+            ft.Text(
+                notice_text,
+                size=13,
+                weight=ft.FontWeight.W_600 if not clipboard_ok else ft.FontWeight.NORMAL,
+                color=ft.Colors.ERROR if not clipboard_ok else ft.Colors.ON_SURFACE,
+            ),
+            ft.TextField(
+                label="Scrubbed Bug Report Markdown (Copy Fallback)",
+                value=report_md,
+                multiline=True,
+                min_lines=4,
+                max_lines=8,
+                read_only=True,
+                width=360 if self.form_factor == "DESKTOP" else 280,
+            ),
+            ft.Text(
+                f"Sanitized diagnostic bundle saved: {zip_path.name} ({zip_path.parent})",
+                size=12,
+                color=ft.Colors.ON_SURFACE_VARIANT,
+                selectable=True,
+            ),
+        ]
+
+        def _launch_issue(_e: Any = None) -> None:  # noqa: ANN401
+            if pg is not None:
+                fn = getattr(pg, "launch_url", None)
+                if callable(fn):
+                    with contextlib.suppress(Exception):
+                        fn(concise_url)
+
+        dlg = ft.AlertDialog(
+            title=ft.Text("Create GitHub Issue", weight=ft.FontWeight.BOLD),
+            content=ft.Column(
+                controls=dlg_controls,
+                spacing=8,
+                tight=True,
+                scroll=ft.ScrollMode.AUTO,
+            ),
+            actions=[
+                ft.FilledButton(
+                    "Open GitHub Issue",
+                    icon=ft.Icons.OPEN_IN_BROWSER,
+                    on_click=_launch_issue,
+                ),
+                ft.TextButton("Close", on_click=lambda _e: self._close_dialog(dlg)),
+            ],
+            actions_alignment=ft.MainAxisAlignment.END,
+        )
+        self._last_bug_report_dialog = dlg
+        if pg is not None:
+            with contextlib.suppress(Exception):
+                pg.show_dialog(dlg)
 
     def _sync_error_banner(self) -> None:
         """Update the persistent global error banner without rebuilding _content_container."""
@@ -1485,39 +1668,97 @@ class NotebookBridgeUniversalApp:
         if self._error_banner_container is not None:
             err = self.workspace_state.last_error
             if err is None:
+                self._last_error_exc = None
                 self._error_banner_container.visible = False
                 self._error_banner_container.content = None
+                self._error_details_expanded = False
             else:
+                self._resolve_banner_error_exc()
+                details_expanded = bool(getattr(self, "_error_details_expanded", False))
+                heading = err.title or "Unexpected Operation Error"
+                summary_text = err.user_guidance or "An unexpected operation error occurred."
+                tech_payload = "\n\n".join(
+                    part for part in (err.technical_summary, err.traceback_text) if part
+                ).strip()
+
+                banner_col_controls: list[ft.Control] = [
+                    ft.Row(
+                        controls=[
+                            ft.Icon(ft.Icons.ERROR_OUTLINE, color=ft.Colors.ERROR),
+                            ft.Column(
+                                controls=[
+                                    ft.Text(
+                                        heading,
+                                        weight=ft.FontWeight.BOLD,
+                                        color=ft.Colors.ON_ERROR_CONTAINER,
+                                    ),
+                                    ft.Text(
+                                        summary_text,
+                                        color=ft.Colors.ON_ERROR_CONTAINER,
+                                    ),
+                                ],
+                                spacing=2,
+                                expand=True,
+                            ),
+                            ft.Row(
+                                controls=[
+                                    ft.FilledButton(
+                                        "Create GitHub Issue",
+                                        icon=ft.Icons.BUG_REPORT,
+                                        on_click=lambda _e: self.open_bug_report_modal_for_error(
+                                            exc=self._resolve_banner_error_exc(),
+                                            view_name=self._active_view,
+                                        ),
+                                    ),
+                                    ft.OutlinedButton(
+                                        "Technical Details",
+                                        icon=(
+                                            ft.Icons.EXPAND_LESS
+                                            if details_expanded
+                                            else ft.Icons.EXPAND_MORE
+                                        ),
+                                        on_click=self._toggle_error_details,
+                                    ),
+                                    ft.TextButton(
+                                        "Dismiss",
+                                        icon=ft.Icons.CLOSE,
+                                        on_click=self._clear_error_banner,
+                                    ),
+                                ],
+                                wrap=True,
+                                spacing=8,
+                                run_spacing=8,
+                            ),
+                        ],
+                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    )
+                ]
+
+                if details_expanded and tech_payload:
+                    banner_col_controls.append(
+                        ft.Container(
+                            content=ft.Text(
+                                tech_payload,
+                                size=12,
+                                selectable=True,
+                                color=ft.Colors.ON_ERROR_CONTAINER,
+                            ),
+                            bgcolor=ft.Colors.SURFACE,
+                            border_radius=6,
+                            padding=8,
+                            border=ft.Border.all(1, ft.Colors.ERROR),
+                        )
+                    )
+
                 self._error_banner_container.visible = True
                 self._error_banner_container.bgcolor = ft.Colors.ERROR_CONTAINER
                 self._error_banner_container.padding = ft.Padding.symmetric(
                     horizontal=16, vertical=10
                 )
-                self._error_banner_container.content = ft.Row(
-                    controls=[
-                        ft.Icon(ft.Icons.ERROR_OUTLINE, color=ft.Colors.ERROR),
-                        ft.Column(
-                            controls=[
-                                ft.Text(
-                                    err.title,
-                                    weight=ft.FontWeight.BOLD,
-                                    color=ft.Colors.ON_ERROR_CONTAINER,
-                                ),
-                                ft.Text(
-                                    f"{err.user_guidance} ({err.technical_summary})",
-                                    color=ft.Colors.ON_ERROR_CONTAINER,
-                                ),
-                            ],
-                            spacing=2,
-                            expand=True,
-                        ),
-                        ft.TextButton(
-                            "Clear Error",
-                            icon=ft.Icons.CLEAR,
-                            on_click=self._clear_error_banner,
-                        ),
-                    ],
-                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                self._error_banner_container.content = ft.Column(
+                    controls=banner_col_controls,
+                    spacing=8,
                 )
         if self._page is not None:
             self._page.update()

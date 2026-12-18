@@ -757,6 +757,9 @@ class AddSyncWizardView:
             self.state.auth_required = True
         report = FriendlyErrorTranslator.translate(exc)
         self.state.last_error = report
+        if hasattr(self.app, "_last_error_exc") or hasattr(self.app, "_sync_error_banner"):
+            with contextlib.suppress(Exception):
+                self.app._last_error_exc = exc  # noqa: SLF001
         warning_str = f"[WARN] {report.title}: {report.user_guidance}"
         if feedback is not None:
             feedback.value = warning_str
