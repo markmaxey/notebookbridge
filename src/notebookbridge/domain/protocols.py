@@ -13,6 +13,17 @@ class NotebookLMGateway(Protocol):
         """Authenticate or verify existing active session credentials with Google NotebookLM."""
         ...
 
+    def create_notebook(self, name: str) -> str:
+        """Create a new notebook with the given name on NotebookLM.
+
+        Args:
+            name: Target notebook title/name.
+
+        Returns:
+            The remote notebook ID assigned by NotebookLM.
+        """
+        ...
+
     def select_notebook(self, name: str) -> str:
         """Select an existing notebook topic or create a new notebook by name.
 
@@ -65,6 +76,19 @@ class NotebookLMGateway(Protocol):
         Returns:
             List of dictionaries representing sources (e.g.
             {"id", "title", "kind", "extractable", "content"}).
+        """
+        ...
+
+    def fetch_source_content(self, notebook_id: str, remote_source_id: str) -> dict[str, str]:
+        """Fetch remote source content and metadata for a source in a notebook.
+
+        Args:
+            notebook_id: Target remote notebook ID.
+            remote_source_id: Remote source document ID.
+
+        Returns:
+            Dictionary containing {"id", "title", "kind", "extractable", "content"}
+            plus optional "source_url", "author", "remote_updated_at".
         """
         ...
 

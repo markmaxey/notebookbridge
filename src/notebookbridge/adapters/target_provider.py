@@ -48,6 +48,15 @@ class NotebookLMTargetProvider(TargetProvider):
         valid_title = validate_destination_name(title)
         return self.gateway.select_notebook(valid_title)
 
+    def create_notebook(self, title: str) -> str:
+        """Create a new notebook with the given title via gateway."""
+        valid_title = validate_destination_name(title)
+        create_fn = getattr(self.gateway, "create_notebook", None)
+        if callable(create_fn):
+            res: str = create_fn(valid_title)
+            return res
+        return self.ensure_notebook_exists(valid_title)
+
     def upload_document(self, notebook_id: str, document: SourceDocument) -> str:
         """Upload source document to designated Google NotebookLM notebook."""
         return self.gateway.upload_source(notebook_id, document)
@@ -67,6 +76,14 @@ class NotebookLMTargetProvider(TargetProvider):
             res: list[dict[str, str]] = list_fn(notebook_id)
             return res
         return []
+
+    def fetch_source_content(self, notebook_id: str, remote_source_id: str) -> dict[str, str]:
+        """Fetch remote source content and metadata via gateway."""
+        fetch_fn = getattr(self.gateway, "fetch_source_content", None)
+        if callable(fetch_fn):
+            res: dict[str, str] = fetch_fn(notebook_id, remote_source_id)
+            return res
+        return {}
 
     def delete_source(self, notebook_id: str, remote_source_id: str) -> bool:
         """Delete a remote source from Google NotebookLM via gateway."""
