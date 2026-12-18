@@ -42,6 +42,9 @@ flowchart LR
     Dom --> F27["live_notebooklm_sync_and_merge.feature"]
     Dom --> F28["multi_notebook_sync_ledger.feature"]
     Dom --> F29["selective_source_pruning.feature"]
+    Dom --> F30["lossless_roundtrip_compaction.feature"]
+    Dom --> F31["pre_update_metadata_audit.feature"]
+    Dom --> F32["notebooklm_real_gateway.feature"]
 ```
 
 ## Feature & Step Binding Matrix
@@ -78,3 +81,6 @@ flowchart LR
 | [live_notebooklm_sync_and_merge.feature](live_notebooklm_sync_and_merge.feature) | 31.1 Live NotebookLM Discovery, Single-Target Update and Multi-Notebook Merge | 4 | Capability 31 (31.1) — Completed | [test_live_notebooklm_sync_and_merge.py](../../step_defs/processing_targets/test_live_notebooklm_sync_and_merge.py) |
 | [multi_notebook_sync_ledger.feature](multi_notebook_sync_ledger.feature) | Multi-Notebook Compaction and Sync Mapping Ledger | 2 | Capability 33 (33.2) — Completed | [test_multi_notebook_sync_ledger.py](../../step_defs/processing_targets/test_multi_notebook_sync_ledger.py) |
 | [selective_source_pruning.feature](selective_source_pruning.feature) | Selective Remote Removal and Safe Local Deletion | 2 | Capability 33 (33.3) — Completed | [test_selective_source_pruning.py](../../step_defs/processing_targets/test_selective_source_pruning.py) |
+| [lossless_roundtrip_compaction.feature](lossless_roundtrip_compaction.feature) | 36.2 Lossless Compaction Framing and Round-Trip Verification | 2 | Capability 36 (36.2) — Planned | `Planned` |
+| [pre_update_metadata_audit.feature](pre_update_metadata_audit.feature) | 36.3 Pre-Update Metadata Audit Gate | 1 | Capability 36 (36.3) — Planned | `Planned` |
+| [notebooklm_real_gateway.feature](notebooklm_real_gateway.feature) | 36.4 Real Playwright NotebookLM Gateway | 1 | Capability 36 (36.4) — Planned | `Planned` |

@@ -15,6 +15,7 @@ The Process View captures the dynamic runtime behavior of the [src/notebookbridg
 - [9. Watchlist Conditional Change-Detection & Summarization Flow (Capability 27)](#9-watchlist-conditional-change-detection--summarization-flow-capability-27)
 - [10. Two-Phase Selective Pruning, Quota Preflight & Crash Reconciliation (Cap 30, 31 & 33)](#10-two-phase-selective-pruning-quota-preflight--crash-reconciliation-cap-30-31--33)
 - [11. Standalone Desktop Launch, Zero-Blocker Defaults and 5-Destination Shell (Cap 32–35)](#11-standalone-desktop-launch-zero-blocker-defaults-and-5-destination-shell-cap-3235)
+- [12. 3-Screen Wizard State Invalidation, Metadata Audit & 3-Way Pull State Machine (Cap 36–38 `[Planned]`)](#12-3-screen-wizard-state-invalidation-metadata-audit--3-way-pull-state-machine-cap-3638-planned)
 
 ## 1. Document Ingestion & Synchronization State Transitions
 
@@ -384,4 +385,26 @@ sequenceDiagram
     CLI->>App: run_universal_app(view=FLET_APP)
     App->>Shell: Mount 5-destination NavigationRail / NavigationBar
     Shell-->>User: Land directly on Update Notebook (Zero setup blocker)
+```
+
+---
+
+## 12. 3-Screen Wizard State Invalidation, Metadata Audit & 3-Way Pull State Machine (Cap 36–38 `[Planned]`)
+
+In Capabilities `36`–`38`, mutating Screen 1 staged sources invalidates `WizardState.compacted_bundles` and `verification_report` so Screen 2 enforces fresh lossless round-trip verification before advancing to Screen 3, while `MetadataAuditService` blocks sync whenever `blocking_count > 0` (`"Sync Anyway"` allowed only for warnings).
+
+```mermaid
+stateDiagram-v2
+    [*] --> Screen1ChooseSources
+    Screen1ChooseSources --> Screen2CleanInspect : Next clicked
+    Screen2CleanInspect --> Screen1ChooseSources : Back clicked
+    Screen2CleanInspect --> Screen2Verified : Lossless roundtrip passed
+    Screen1ChooseSources --> Screen2CleanInspect : Staged mutation clears bundles
+    Screen2Verified --> Screen3Destinations : Next enabled and clicked
+    Screen3Destinations --> Screen2Verified : Back clicked
+    Screen3Destinations --> MetadataAuditGate : Sync clicked
+    MetadataAuditGate --> SyncBlocked : blocking_count > 0
+    SyncBlocked --> MetadataAuditGate : Fix and Continue approved
+    MetadataAuditGate --> ExecutingTargets : Passed or warning-only Sync Anyway
+    ExecutingTargets --> [*] : Sync complete and ProgressBar reset
 ```

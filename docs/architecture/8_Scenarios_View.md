@@ -12,10 +12,11 @@ The +1 Scenarios View binds together the Logical, Process, Development, and Phys
 - [5. End-to-End Execution Trace: Scenario 3 — Delta State Tracking, Source Inspection & Diagnostics](#5-end-to-end-execution-trace-scenario-3--delta-state-tracking-source-inspection--diagnostics)
 - [6. End-to-End Execution Trace: Scenario 4 — Security Scan & Transitive SBOM Verification](#6-end-to-end-execution-trace-scenario-4--security-scan--transitive-sbom-verification)
 - [7. System Verification Targets & Quality Metrics](#7-system-verification-targets--quality-metrics)
-- [8. Active Capabilities 33-35 Gherkin Traceability Atlas](#8-active-capabilities-33-35-gherkin-traceability-atlas)
+- [8. Active Capabilities 33-38 Gherkin Traceability Atlas](#8-active-capabilities-33-38-gherkin-traceability-atlas)
   - [8.1 Capability 33: Shared Source Library, Metadata Selection & Multi-Notebook Sync Ledger](#81-capability-33-shared-source-library-metadata-selection--multi-notebook-sync-ledger)
   - [8.2 Capability 34: Streamlined Workflows, Zero-Blocker Defaults & Consolidated Diagnostics](#82-capability-34-streamlined-workflows-zero-blocker-defaults--consolidated-diagnostics)
   - [8.3 Capability 35: Material 3 Visual System, Form Ergonomics & Thread-Safe Views](#83-capability-35-material-3-visual-system-form-ergonomics--thread-safe-views)
+  - [8.4 Capabilities 36–38: Target-Agnostic Library, Bidirectional Sync & 3-Screen Wizard `[Planned]`](#84-capabilities-3638-target-agnostic-library-bidirectional-sync--3-screen-wizard-planned)
 
 ## 1. Capability→Feature Affinity Atlas (Cap 0–35)
 
@@ -369,13 +370,13 @@ sequenceDiagram
 | **[Mermaid](https://mermaid.js.org) Diagram Syntax** | 0 parse errors | `validate-mermaid docs/architecture/*.md` |
 | **Folder READMEs, TOCs & 3rd-Party Links** | 100% tracked folders indexed; active docs `>= 80` lines / `>= 4` headings have TOC | `scripts/verify_docs_integrity.py` (Cap 29.1) |
 | **Gherkin 9-Domain Parity & Drift Guard** | 0 root `.feature` / `test_*.py` files; 1:1 domain parity (`Planned` exempted) | `scripts/verify_docs_integrity.py` (Cap 29.2) |
-| **Capability -> Feature -> Gherkin Traceability** | 100% Cap 0–35 mapping verified in `tests/features/README.md` | `scripts/verify_docs_integrity.py` (Cap 29.3 / Cap 35) |
+| **Capability -> Feature -> Gherkin Traceability** | 100% Cap 0–38 mapping verified in `tests/features/README.md` | `scripts/verify_docs_integrity.py` (Cap 29.3 / Cap 35 / Cap 38) |
 
 ---
 
-## 8. Active Capabilities 33-35 Gherkin Traceability Atlas
+## 8. Active Capabilities 33-38 Gherkin Traceability Atlas
 
-All 12 feature specifications for Capabilities 33, 34, and 35 are organized across the canonical domain structure in [tests/features/README.md](../../tests/features/README.md) matching [ADR 0009](../adr/0009-wsjf-feature-prioritization-matrix.md):
+All implemented feature specifications (`Cap 33–35`) and planned feature specifications (`Cap 36–38`) are organized across the canonical domain structure in [tests/features/README.md](../../tests/features/README.md) matching [ADR 0009](../adr/0009-wsjf-feature-prioritization-matrix.md):
 
 ### 8.1 Capability 33: Shared Source Library, Metadata Selection & Multi-Notebook Sync Ledger
 **Capability AC:** Users filter/sort uncompacted local sources by rich metadata, push subsets to multiple [Google NotebookLM](https://notebooklm.google.com) notebooks with export-time compaction, create missing destinations inline, and selectively remove remote sources or delete local files with full provenance mapping.
@@ -445,3 +446,20 @@ All 12 feature specifications for Capabilities 33, 34, and 35 are organized acro
 - **35.3** `Thread-Safe Targeted Updates, Busy States, and Thin View Services` ([gui_async_and_service_boundaries.feature](../../tests/features/monitoring_diagnostics/gui_async_and_service_boundaries.feature)):
   - `Scenario: Dispatch background refreshes, scans, compactions, and merges without worker-thread UI crashes or double-click races`
   - `Scenario: Delegate compaction and merge orchestration from views to headless services with isolated notebook fallbacks`
+
+### 8.4 Capabilities 36–38: Target-Agnostic Library, Bidirectional Sync & 3-Screen Wizard `[Planned]`
+Per [ADR 0017](../adr/0017-target-agnostic-source-library-bidirectional-sync-and-wizard-gui.md) and the approved [Capabilities 36–38 Spec](../superpowers/specs/2026-12-18-cap36-38-target-agnostic-library-and-wizard-gui-spec.md), all 11 features below are registered as `Planned` in [ADR 0009](../adr/0009-wsjf-feature-prioritization-matrix.md):
+
+| Feature | Summary | Planned `.feature` File | Status |
+| :--- | :--- | :--- | :--- |
+| **36.1** Target-Agnostic Library & Ledger | Retire per-notebook disk dirs; track origin + destination metadata in `sync_ledger.json` | [target_agnostic_ledger.feature](../../tests/features/core_domain/target_agnostic_ledger.feature) | Planned |
+| **36.2** Lossless Compaction & Round-Trip Tests | Assert full content + metadata pre-upload and `uncompact(compact(docs)) == docs` | [lossless_roundtrip_compaction.feature](../../tests/features/processing_targets/lossless_roundtrip_compaction.feature) | Planned |
+| **36.3** Pre-Update Metadata Audit Gate | Audit metadata before syncing targets; show mismatches & prompt to fix | [pre_update_metadata_audit.feature](../../tests/features/processing_targets/pre_update_metadata_audit.feature) | Planned |
+| **36.4** Real [Playwright](https://playwright.dev) NotebookLM Gateway | Real browse, create, upload, delete & post-upload remote source verification | [notebooklm_real_gateway.feature](../../tests/features/processing_targets/notebooklm_real_gateway.feature) | Planned |
+| **37.1** Easy Unified Connections & Auth | 1-click sign-in, OS cloud folder detection & Connections status panel | [unified_connections_auth.feature](../../tests/features/setup_presets/unified_connections_auth.feature) | Planned |
+| **37.2** Interactive Cloud Drive Browser | Browse [Google Drive](https://drive.google.com), [Dropbox](https://www.dropbox.com) & [Microsoft OneDrive](https://www.microsoft.com/microsoft-365/onedrive/online-cloud-storage) with recursive folder scan | [cloud_drive_browser.feature](../../tests/features/sources_discovery/cloud_drive_browser.feature) | Planned |
+| **37.3** Bidirectional Target Pull | Populate Source Library from NotebookLM, [Obsidian](https://obsidian.md), [AnythingLLM](https://anythingllm.com) & Local RAG | [bidirectional_target_pull.feature](../../tests/features/sources_discovery/bidirectional_target_pull.feature) | Planned |
+| **38.1** 3-Screen Wizard & No Active Notebook | Remove Active Notebook default; 3 standalone Back/Next screens + scrollbars | [wizard_navigation_and_scroll.feature](../../tests/features/e2e/wizard_navigation_and_scroll.feature) | Planned |
+| **38.2** Wrapped Multi-Select & Input Fixes | Fix collapsed inputs, wrap multi-select sources, unify FilePicker & reader | [gui_inputs_and_layout_parity.feature](../../tests/features/e2e/gui_inputs_and_layout_parity.feature) | Planned |
+| **38.3** Live Browser, Preview & Error Issue | Live NotebookLM picker, Preview & Confirm, Merge cleanup & 1-click Bug Issue | [gui_notebooklm_preview_and_issues.feature](../../tests/features/e2e/gui_notebooklm_preview_and_issues.feature) | Planned |
+| **38.4** Real Playwright E2E & User Guides | Real typing/screenshot Playwright gates + refreshed README, User & Target Guides | [docs_guides_and_real_e2e.feature](../../tests/features/packaging_ci/docs_guides_and_real_e2e.feature) | Planned |
