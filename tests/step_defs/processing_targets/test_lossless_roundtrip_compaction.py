@@ -21,6 +21,12 @@ from notebookbridge.services.notebook_compaction import (
     LosslessVerificationReport,
     SingleNotebookCompactionEngine,
 )
+from notebookbridge.services.notebook_sync_coordinator import (
+    ExportTargetRequest,
+    NotebookSyncCoordinator,
+)
+from notebookbridge.services.source_library import SourceLibraryService
+from notebookbridge.services.sync_ledger import SyncLedgerService
 
 FEATURE_FILE = "../../features/processing_targets/lossless_roundtrip_compaction.feature"
 
@@ -55,6 +61,14 @@ def test_lossless_bundle_framing_preserves_content_pre_upload() -> None:
 )
 def test_roundtrip_compact_and_uncompact_restores_verbatim() -> None:
     """Scenario: Round-trip compact and uncompact restores original content verbatim."""
+
+
+@scenario(
+    FEATURE_FILE,
+    "Lossless export of oversized document preserves whitespace and round-trips to a single source",
+)
+def test_lossless_coordinator_export_oversized_preserves_whitespace() -> None:
+    """Scenario: Coordinator lossless export avoids lossy pre-splitting on oversized docs."""
 
 
 # Fixtures
@@ -373,3 +387,97 @@ def then_uncompact_restores_verbatim(context: dict[str, Any]) -> None:
         assert restored.content_hash is not None
         assert isinstance(restored.content_hash, ContentHash)
         assert restored.content_hash.hash_value == orig.content_hash.hash_value
+
+
+@given("an oversized SourceDocument with indented code blocks exceeding the configured max_words")
+def given_oversized_indented_doc_for_coordinator(context: dict[str, Any], tmp_path: Path) -> None:
+    code_block = (
+        "```python\n"
+        "def compute_metrics(items):\n"
+        "    total = 0\n"
+        "    for item in items:\n"
+        "        total += item\n"
+        "    return total\n"
+        "```\n\n"
+    )
+    filler_words = " ".join(f"token{i}" for i in range(90))
+    indented_content = (
+        f"{code_block}\tIndented\tline\twith\ttabs.\n\n{filler_words}\n    trailing indent\n"
+    )
+    doc = SourceDocument(
+        id="oversized_indented_doc",
+        title="Oversized Indented Spec",
+        content=indented_content,
+        metadata=ContextMetadata(
+            source_url="https://example.com/oversized-indented",
+            title="Oversized Indented Spec",
+            author="Engineer",
+            filename="oversized_indented_doc.md",
+            content_type="text/markdown",
+            resource_location="https://example.com/oversized-indented",
+        ),
+        content_hash=ContentHash.from_payload(indented_content),
+    )
+    context["oversized_coord_doc"] = doc
+    context["oversized_ws_dir"] = tmp_path / "ws"
+    context["oversized_state_dir"] = tmp_path / "state"
+
+
+@when("NotebookSyncCoordinator exports the document with lossless enabled")
+def when_coordinator_exports_oversized_lossless(context: dict[str, Any]) -> None:
+    doc: SourceDocument = context["oversized_coord_doc"]
+    ws_dir: Path = context["oversized_ws_dir"]
+    state_dir: Path = context["oversized_state_dir"]
+    ws_dir.mkdir(parents=True, exist_ok=True)
+    state_dir.mkdir(parents=True, exist_ok=True)
+
+    provider = FakeTargetProvider()
+    ledger_svc = SyncLedgerService(state_dir)
+    coordinator = NotebookSyncCoordinator(
+        library_service=SourceLibraryService(),
+        ledger_service=ledger_svc,
+    )
+    batch_res = coordinator.execute_export(
+        sources=[doc],
+        targets=[
+            ExportTargetRequest(
+                target_type="notebooklm",
+                notebook_slug="oversized-nb",
+                notebook_name="Oversized NB",
+                provider=provider,
+            )
+        ],
+        workspace_dir=ws_dir,
+        max_words=40,
+        lossless=True,
+    )
+    context["oversized_batch_res"] = batch_res
+    context["oversized_provider"] = provider
+    context["oversized_ledger"] = ledger_svc.load_ledger()
+
+
+@then(
+    "uploaded lossless bundles preserve indentation verbatim and uncompact back to a "
+    "single SourceDocument"
+)
+def then_oversized_lossless_export_roundtrips_single_doc(context: dict[str, Any]) -> None:
+    doc: SourceDocument = context["oversized_coord_doc"]
+    batch_res = context["oversized_batch_res"]
+    provider: FakeTargetProvider = context["oversized_provider"]
+    ledger = context["oversized_ledger"]
+
+    assert "oversized-nb" in batch_res.succeeded_targets
+    assert len(provider.uploaded_docs) >= 2
+
+    part_indices = sorted(
+        entry.part_index for entry in ledger.entries.values() if entry.source_id == doc.id
+    )
+    assert part_indices == list(range(len(provider.uploaded_docs)))
+
+    restored = ConsolidationService().uncompact(
+        [uploaded.content for _, uploaded in provider.uploaded_docs]
+    )
+    assert len(restored) == 1
+    assert restored[0].id == doc.id
+    assert restored[0].title == doc.title
+    assert restored[0].content == doc.content

@@ -15,6 +15,7 @@ from notebookbridge.domain.models import (
     ContentHash,
     SourceDocument,
     resolve_notebook_dir,
+    sanitize_notebook_slug,
 )
 from notebookbridge.extractors.media import MediaTranscriptExtractor
 from notebookbridge.extractors.recursive_url_crawler import RecursiveUrlCrawler
@@ -25,6 +26,11 @@ from notebookbridge.gui.views.import_export import ImportExportView
 from notebookbridge.services.resource_recommender import (
     ResourceRecommendation,
     ResourceRecommendationEngine,
+)
+from notebookbridge.services.sync_ledger import (
+    SyncLedgerEntry,
+    SyncLedgerService,
+    make_entry_key,
 )
 
 if TYPE_CHECKING:
@@ -130,6 +136,14 @@ def test_jit_target_authentication_prompt_during_step3_export() -> None:
 )
 def test_scheduled_auto_update_executes_import_diff_process_export() -> None:
     """Scenario 9: Scheduled Auto-Update executes import diff check, process, and export."""
+
+
+@scenario(
+    FEATURE_FILE,
+    "End-to-end Export to both NotebookLM and AnythingLLM simultaneously",
+)
+def test_export_both_notebooklm_and_anythingllm_simultaneously() -> None:
+    """Scenario 10: Multi-target export runs NotebookLM and AnythingLLM without skipping."""
 
 
 @pytest.fixture
@@ -1243,3 +1257,90 @@ def then_changed_sources_reprocessed_and_exported(
     assert any("Specification V2.0" in t for t in local_texts)
     assert any("Specification V2.0" in t for t in backup_texts)
     assert any("Cloud Backup" in r and "[OK]" in r for r in export_results)
+
+
+# ---------------------------------------------------------------------------
+# Scenario 10 Step Definitions (Multi-target NotebookLM + AnythingLLM)
+# ---------------------------------------------------------------------------
+
+
+@when("the user stages sources and checks both NotebookLM and AnythingLLM in Step 3 Export")
+def when_user_checks_both_notebooklm_and_anythingllm(context: dict[str, Any]) -> None:
+    """Stage source, seed an AnythingLLM ledger mismatch, and export to both targets."""
+    view: ImportExportView = context["view"]
+    dest_name = "Multi Target NB"
+    dest_slug = sanitize_notebook_slug(dest_name)
+    doc = SourceDocument(
+        id="multi_tgt_doc_1",
+        title="Multi Target Spec",
+        content="Multi target body content for NotebookLM and AnythingLLM.",
+        content_hash=ContentHash.from_payload(
+            "Multi target body content for NotebookLM and AnythingLLM."
+        ),
+    )
+    view.state.extracted_documents = [doc]
+    view.available_export_notebooks = [dest_name]
+    view.selected_export_notebooks = {dest_name}
+
+    ledger_svc = SyncLedgerService(view.state.state_dir)
+    ledger_svc.commit_export_mapping(
+        notebook_slug=dest_slug,
+        target_type="anythingllm",
+        entries=[
+            SyncLedgerEntry(
+                source_id=doc.id,
+                part_index=0,
+                title=doc.title,
+                content_hash=ContentHash.from_payload("stale anythingllm hash").hash_value,
+                logical_hash=ContentHash.from_logical_payload("stale anythingllm hash").hash_value,
+                target_type="anythingllm",
+                notebook_slug=dest_slug,
+                target_destination_id=dest_slug,
+                target_destination_name=dest_name,
+            )
+        ],
+    )
+
+    view.dest_disk_only = False
+    view.dest_notebooklm = True
+    view.dest_anythingllm = True
+    view.state.target_endpoint = "http://localhost:3001"
+    view.state.target_api_key = "test-key"  # pragma: allowlist secret
+
+    audit_report = view.run_metadata_audit()
+    context["multi_audit_report"] = audit_report
+    view.apply_metadata_auto_fixes()
+    export_results = view.execute_export()
+    context["multi_export_results"] = export_results
+    context["multi_dest_slug"] = dest_slug
+
+
+@then(
+    "MetadataAuditService audits both targets and execute_export uploads and commits "
+    "sync_ledger.json entries for both NotebookLM and AnythingLLM"
+)
+def then_both_notebooklm_and_anythingllm_audited_exported_and_ledgered(
+    context: dict[str, Any],
+) -> None:
+    """Verify audit, execute_target_pipeline, and ledger commits ran for both targets."""
+    view: ImportExportView = context["view"]
+    audit_report = context["multi_audit_report"]
+    export_results: list[str] = context["multi_export_results"]
+    dest_slug: str = context["multi_dest_slug"]
+
+    assert any(issue.field_name == "ledger.content_hash" for issue in audit_report.issues)
+    assert any("NotebookLM [OK]" in r for r in export_results)
+    assert any("AnythingLLM [OK]" in r for r in export_results)
+
+    pipeline_mock: MagicMock = view.coordinator.execute_target_pipeline  # type: ignore[assignment]
+    assert pipeline_mock.call_count == 2
+    called_targets = {
+        call.kwargs["target_provider"].target_name() for call in pipeline_mock.call_args_list
+    }
+    assert called_targets == {"notebooklm", "anythingllm"}
+
+    ledger = SyncLedgerService(view.state.state_dir).load_ledger()
+    nlm_key = make_entry_key("multi_tgt_doc_1", 0, "notebooklm", dest_slug)
+    allm_key = make_entry_key("multi_tgt_doc_1", 0, "anythingllm", dest_slug)
+    assert nlm_key in ledger.entries
+    assert allm_key in ledger.entries

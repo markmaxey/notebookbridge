@@ -67,6 +67,22 @@ def test_roundtrip_pull_and_repush_notebooklm_sources() -> None:
     """Scenario 3: Full round-trip pull, audit, re-compact/push, and re-pull."""
 
 
+@scenario(
+    FEATURE_FILE,
+    "CLI pull handles httpx network errors cleanly with exit code 1",
+)
+def test_cli_pull_handles_httpx_error_cleanly() -> None:
+    """Scenario 4: CLI pull catches httpx.HTTPError and returns exit code 1."""
+
+
+@scenario(
+    FEATURE_FILE,
+    "Second same-day KEEP_BOTH pull produces distinct source_id and ledger entry",
+)
+def test_second_same_day_keep_both_pull_distinct_source_id() -> None:
+    """Scenario 5: Second same-day KEEP_BOTH pull avoids source_id collision in ledger."""
+
+
 class FakeNotebookLMGateway:
     """In-memory NotebookLMGateway double supporting upload, list, fetch, and delete."""
 
@@ -558,6 +574,9 @@ def given_external_targets_and_active_library(pull_ctx: dict[str, Any]) -> None:
                                 "kind": "markdown",
                                 "extractable": "true",
                                 "content": "Content pulled from AnythingLLM workspace.",
+                                "author": "Alice Researcher",
+                                "source_url": "https://allm.local/docs/allm_doc_1",
+                                "remote_updated_at": "2026-12-10T11:30:00+00:00",
                             }
                         ],
                     }
@@ -578,6 +597,9 @@ def given_external_targets_and_active_library(pull_ctx: dict[str, Any]) -> None:
                             "kind": "text",
                             "extractable": "true",
                             "content": "Content pulled from Local RAG vector collection.",
+                            "author": "Bob Indexer",
+                            "url": "https://rag.local/chunks/rag_doc_1",
+                            "updatedAt": "2026-12-11T14:45:00+00:00",
                         }
                     ]
                 },
@@ -789,8 +811,24 @@ def then_verify_audit_and_library_folder_save(pull_ctx: dict[str, Any]) -> None:
     entries = {e.source_id: e for e in lib.index_workspace(ws_dir)}
     assert "allm_doc_1" in entries
     assert entries["allm_doc_1"].origin_provider == "anythingllm"
+    assert entries["allm_doc_1"].author == "Alice Researcher"
+    assert entries["allm_doc_1"].origin_uri == "https://allm.local/docs/allm_doc_1"
+    assert entries["allm_doc_1"].original_timestamp == "2026-12-10T11:30:00+00:00"
     assert "rag_doc_1" in entries
     assert entries["rag_doc_1"].origin_provider == "local_rag"
+    assert entries["rag_doc_1"].author == "Bob Indexer"
+    assert entries["rag_doc_1"].origin_uri == "https://rag.local/chunks/rag_doc_1"
+    assert entries["rag_doc_1"].original_timestamp == "2026-12-11T14:45:00+00:00"
+
+    allm_listed = pull_ctx["allm_provider"].list_sources("ws-alpha")
+    assert allm_listed[0]["author"] == "Alice Researcher"
+    assert allm_listed[0]["source_url"] == "https://allm.local/docs/allm_doc_1"
+    assert allm_listed[0]["remote_updated_at"] == "2026-12-10T11:30:00+00:00"
+
+    rag_listed = pull_ctx["rag_provider"].list_sources("col-1")
+    assert rag_listed[0]["author"] == "Bob Indexer"
+    assert rag_listed[0]["source_url"] == "https://rag.local/chunks/rag_doc_1"
+    assert rag_listed[0]["remote_updated_at"] == "2026-12-11T14:45:00+00:00"
 
     # CLI pull parity assertions
     cli_ws: Path = pull_ctx["cli_ws"]
@@ -1025,3 +1063,204 @@ def then_unframed_survives_roundtrip_without_duplication(pull_ctx: dict[str, Any
     assert fm["origin_provider"] == "notebooklm"
     assert fm["origin_uri"] == "https://youtube.com/watch?v=dQw4w9WgXcQ"
     assert fm["original_content_type"] == "video/youtube"
+
+
+# --- Scenario 4: CLI Pull httpx.HTTPError Handling ---
+
+
+@given(
+    "an AnythingLLM workspace pull whose HTTP transport raises an httpx.HTTPError",
+    target_fixture="http_err_ctx",
+)
+def given_anythingllm_pull_raising_httpx_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> dict[str, Any]:
+    def _failing_transport(request: httpx.Request) -> httpx.Response:
+        msg = "Connection refused by AnythingLLM"
+        raise httpx.ConnectError(msg, request=request)
+
+    failing_client = httpx.Client(
+        base_url="http://allm.unreachable",
+        transport=httpx.MockTransport(_failing_transport),
+    )
+    failing_provider = AnythingLLMProvider(
+        base_url="http://allm.unreachable",
+        client=failing_client,
+    )
+    monkeypatch.setattr(
+        "notebookbridge.cli._build_target_provider_lazy",
+        lambda *_args, **_kwargs: failing_provider,
+    )
+    ws_dir = tmp_path / "ws"
+    st_dir = tmp_path / "state"
+    ws_dir.mkdir(parents=True, exist_ok=True)
+    st_dir.mkdir(parents=True, exist_ok=True)
+    return {"ws_dir": ws_dir, "st_dir": st_dir}
+
+
+@when("notebookbridge pull runs against that AnythingLLM endpoint")
+def when_cli_pull_runs_against_failing_allm(
+    http_err_ctx: dict[str, Any],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    rc = cli_main(
+        [
+            "pull",
+            "--target",
+            "anythingllm",
+            "--source",
+            "ws-down",
+            "--endpoint",
+            "http://allm.unreachable",
+            "--workspace-dir",
+            str(http_err_ctx["ws_dir"]),
+            "--state-dir",
+            str(http_err_ctx["st_dir"]),
+        ]
+    )
+    captured = capsys.readouterr()
+    http_err_ctx["rc"] = rc
+    http_err_ctx["err"] = captured.err
+
+
+@then("CLI pull prints an error message to stderr and returns exit code 1 without crashing")
+def then_cli_pull_returns_1_with_error(http_err_ctx: dict[str, Any]) -> None:
+    assert http_err_ctx["rc"] == 1
+    assert "[ERROR] Pull failed:" in http_err_ctx["err"]
+
+
+# --- Scenario 5: Second Same-Day KEEP_BOTH Pull Distinct source_id ---
+
+
+@given(
+    "a source that has already completed one same-day KEEP_BOTH concurrent-conflict pull",
+    target_fixture="keep_both_ctx",
+)
+def given_source_with_first_same_day_keep_both_pull(tmp_path: Path) -> dict[str, Any]:
+    ws_dir = tmp_path / "ws"
+    st_dir = tmp_path / "state"
+    vault_dir = tmp_path / "vault"
+    ws_dir.mkdir(parents=True, exist_ok=True)
+    st_dir.mkdir(parents=True, exist_ok=True)
+    (vault_dir / "kb_nb").mkdir(parents=True, exist_ok=True)
+
+    lib = SourceLibraryService()
+    ledger_svc = SyncLedgerService(st_dir)
+    audit_svc = MetadataAuditService()
+    pull_svc = TargetPullService(lib, ledger_svc, audit_svc)
+
+    base_body = "Original baseline content."
+    local_doc = SourceDocument(
+        id="doc_keep_multi",
+        title="doc_keep_multi",
+        content="Local divergent edit staying on disk.",
+        metadata=ContextMetadata(
+            filename="doc_keep_multi.md",
+            source_url="https://example.com/doc_keep_multi",
+            content_type="text/markdown",
+            resource_location="https://example.com/doc_keep_multi",
+        ),
+    )
+    lib.write_source(local_doc, ws_dir, relative_subdir="synced")
+    ledger_svc.commit_export_mapping(
+        notebook_slug="kb_nb",
+        target_type="obsidian",
+        entries=[
+            SyncLedgerEntry(
+                source_id="doc_keep_multi",
+                part_index=0,
+                title="doc_keep_multi",
+                content_hash=ContentHash.from_payload(base_body).hash_value,
+                logical_hash=ContentHash.from_logical_payload(base_body).hash_value,
+                target_type="obsidian",
+                notebook_slug="kb_nb",
+                target_destination_id="kb_nb",
+                target_destination_name="kb_nb",
+            )
+        ],
+    )
+
+    remote_file = vault_dir / "kb_nb" / "doc_keep_multi.md"
+    remote_file.write_text(
+        "---\nsource_id: doc_keep_multi\ntitle: doc_keep_multi\n"
+        "original_timestamp: 2026-12-18T08:00:00+00:00\n"
+        "processed_timestamp: 2026-12-18T08:00:00+00:00\n"
+        "original_source_location: kb_nb/doc_keep_multi.md\n"
+        "original_content_type: text/markdown\n---\n"
+        "Remote divergent edit v1.",
+        encoding="utf-8",
+    )
+    provider = ObsidianTargetProvider(vault_dir=vault_dir)
+    first_res = pull_svc.execute_pull(
+        provider=provider,
+        destination_id="kb_nb",
+        destination_name="kb_nb",
+        workspace_dir=ws_dir,
+        relative_subdir="synced",
+        conflict_policy=PullConflictPolicy.KEEP_BOTH,
+    )
+    return {
+        "ws_dir": ws_dir,
+        "ledger_svc": ledger_svc,
+        "pull_svc": pull_svc,
+        "provider": provider,
+        "remote_file": remote_file,
+        "first_res": first_res,
+    }
+
+
+@when("a second same-day KEEP_BOTH concurrent-conflict pull occurs for the same source")
+def when_second_same_day_keep_both_pull_occurs(keep_both_ctx: dict[str, Any]) -> None:
+    remote_file: Path = keep_both_ctx["remote_file"]
+    remote_file.write_text(
+        "---\nsource_id: doc_keep_multi\ntitle: doc_keep_multi\n"
+        "original_timestamp: 2026-12-18T09:00:00+00:00\n"
+        "processed_timestamp: 2026-12-18T09:00:00+00:00\n"
+        "original_source_location: kb_nb/doc_keep_multi.md\n"
+        "original_content_type: text/markdown\n---\n"
+        "Remote divergent edit v2.",
+        encoding="utf-8",
+    )
+    pull_svc: TargetPullService = keep_both_ctx["pull_svc"]
+    second_res = pull_svc.execute_pull(
+        provider=keep_both_ctx["provider"],
+        destination_id="kb_nb",
+        destination_name="kb_nb",
+        workspace_dir=keep_both_ctx["ws_dir"],
+        relative_subdir="synced",
+        conflict_policy=PullConflictPolicy.KEEP_BOTH,
+    )
+    keep_both_ctx["second_res"] = second_res
+
+
+@then(
+    "the second pulled copy receives a distinct filename and source_id in sync_ledger.json "
+    "without overwriting the first pulled entry"
+)
+def then_second_keep_both_pull_has_distinct_ledger_entry(
+    keep_both_ctx: dict[str, Any],
+) -> None:
+    first_res: PullExecutionResult = keep_both_ctx["first_res"]
+    second_res: PullExecutionResult = keep_both_ctx["second_res"]
+    ledger_svc: SyncLedgerService = keep_both_ctx["ledger_svc"]
+    ws_dir: Path = keep_both_ctx["ws_dir"]
+
+    assert len(first_res.written_paths) == 1
+    assert len(second_res.written_paths) == 1
+    first_path = first_res.written_paths[0]
+    second_path = second_res.written_paths[0]
+    assert first_path != second_path
+    assert "_2.md" in second_path.name
+    assert "Remote divergent edit v1." in first_path.read_text(encoding="utf-8")
+    assert "Remote divergent edit v2." in second_path.read_text(encoding="utf-8")
+
+    pulled_entries = {
+        e.source_id: e
+        for e in ledger_svc.load_ledger().entries.values()
+        if e.source_id.startswith("doc_keep_multi_pulled_")
+    }
+    assert len(pulled_entries) == 2
+    assert any(sid.endswith("_2") for sid in pulled_entries)
+    assert any(not sid.endswith("_2") for sid in pulled_entries)
+    assert (ws_dir / "synced" / "doc_keep_multi.md").is_file()

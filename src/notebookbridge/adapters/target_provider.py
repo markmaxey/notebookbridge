@@ -173,7 +173,9 @@ def _build_external_source_document(
     title = str(fm.get("title") or item.get("title") or doc_id)
     kind = str(item.get("kind") or "text").strip().lower()
     origin_provider = str(fm.get("origin_provider") or default_provider)
-    origin_uri = str(fm.get("origin_uri") or fm.get("source_url") or default_uri)
+    origin_uri = str(
+        fm.get("origin_uri") or fm.get("source_url") or item.get("source_url") or default_uri
+    )
     author = str(fm.get("author") or item.get("author") or "")
     raw_orig_ts = str(
         fm.get("original_timestamp") or fm.get("created_at") or item.get("remote_updated_at") or ""
@@ -189,7 +191,7 @@ def _build_external_source_document(
     raw_tags = fm.get("tags") or ()
     tags = tuple(str(t) for t in raw_tags) if isinstance(raw_tags, list | tuple) else ()
     filename = str(fm.get("filename") or f"{sanitize_notebook_slug(doc_id)}.md")
-    source_url = str(fm.get("source_url") or origin_uri)
+    source_url = str(fm.get("source_url") or item.get("source_url") or origin_uri)
 
     meta = ContextMetadata(
         source_url=source_url,
@@ -454,6 +456,14 @@ class AnythingLLMProvider(TargetProvider):
                 "kind": str(doc.get("kind") or "text"),
                 "extractable": str(doc.get("extractable", "true")).lower(),
                 "content": str(doc.get("content") or ""),
+                "author": str(doc.get("author") or ""),
+                "source_url": str(doc.get("source_url") or doc.get("url") or ""),
+                "remote_updated_at": str(
+                    doc.get("remote_updated_at")
+                    or doc.get("updatedAt")
+                    or doc.get("createdAt")
+                    or ""
+                ),
             }
             for doc in documents
         ]
@@ -591,6 +601,11 @@ class LocalRAGProvider(TargetProvider):
                 "kind": str(d.get("kind") or "text"),
                 "extractable": str(d.get("extractable", "true")).lower(),
                 "content": str(d.get("content") or ""),
+                "author": str(d.get("author") or ""),
+                "source_url": str(d.get("source_url") or d.get("url") or ""),
+                "remote_updated_at": str(
+                    d.get("remote_updated_at") or d.get("updatedAt") or d.get("createdAt") or ""
+                ),
             }
             for d in docs
         ]

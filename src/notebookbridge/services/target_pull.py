@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -194,23 +195,42 @@ def _compute_remote_hashes(doc: SourceDocument) -> tuple[str, str]:
     return raw_h, logical_h
 
 
-def _prepare_keep_both_doc(
+def _prepare_keep_both_doc(  # noqa: PLR0913
     doc: SourceDocument,
     keep_path: Path,
     ws_path: Path,
     local_entry: SourceLibraryEntry | None,
     date_str: str,
+    existing_source_ids: set[str] | None = None,
 ) -> tuple[SourceDocument, str]:
     """Clone doc with non-colliding filename and distinct source_id if colliding."""
     new_subdir = (
         "" if keep_path.parent == ws_path else keep_path.parent.relative_to(ws_path).as_posix()
     )
+    known_ids = existing_source_ids if existing_source_ids is not None else set()
+    known_norm = {normalize_source_id_key(sid) for sid in known_ids if sid}
+    if local_entry is not None and local_entry.source_id:
+        known_ids.add(local_entry.source_id)
+        known_norm.add(normalize_source_id_key(local_entry.source_id))
+
     new_id = doc.id
-    if local_entry is not None and (
+    collides_with_local = local_entry is not None and (
         local_entry.source_id == doc.id
         or normalize_source_id_key(local_entry.source_id) == normalize_source_id_key(doc.id)
-    ):
-        new_id = f"{doc.id}_pulled_{date_str}"
+    )
+    collides_with_known = doc.id in known_ids or normalize_source_id_key(doc.id) in known_norm
+    if collides_with_local or collides_with_known:
+        suffix_match = re.search(rf"_pulled_{re.escape(date_str)}(_\d+)?$", keep_path.stem)
+        path_suffix = suffix_match.group(1) or "" if suffix_match else ""
+        base_pulled_id = f"{doc.id}_pulled_{date_str}"
+        candidate_id = f"{base_pulled_id}{path_suffix}"
+        counter = 2
+        while candidate_id in known_ids or normalize_source_id_key(candidate_id) in known_norm:
+            candidate_id = f"{base_pulled_id}_{counter}"
+            counter += 1
+        new_id = candidate_id
+        known_ids.add(new_id)
+
     base_meta = doc.metadata or ContextMetadata(title=doc.title)
     new_meta = replace(base_meta, filename=keep_path.name)
     updated_doc = SourceDocument(
@@ -589,6 +609,13 @@ class TargetPullService:
 
         date_str = datetime.now(UTC).strftime("%Y%m%d")
         policy_overrides = dict(per_item_policies or {})
+        existing_ledger = self.ledger_service.load_ledger()
+        existing_source_ids: set[str] = {
+            e.source_id for e in existing_ledger.entries.values() if e.source_id
+        }
+        for item in bundle.classified:
+            if item.local_entry is not None and item.local_entry.source_id:
+                existing_source_ids.add(item.local_entry.source_id)
 
         pending_writes: list[tuple[SourceDocument, str, str]] = []  # (doc, subdir, classification)
         linked_ids: list[str] = []
@@ -649,6 +676,7 @@ class TargetPullService:
                         ws_path=bundle.ws_path,
                         local_entry=item.local_entry,
                         date_str=date_str,
+                        existing_source_ids=existing_source_ids,
                     )
                     pending_writes.append((kb_doc, kb_subdir, "keep_both"))
                     conflict_resolutions[sid] = f"{PullConflictPolicy.KEEP_BOTH.value}:{keep_path}"

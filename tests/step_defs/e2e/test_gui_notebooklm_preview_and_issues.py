@@ -13,6 +13,7 @@ from flet.pubsub import PubSubHub
 from pytest_bdd import given, scenario, then, when
 
 from notebookbridge.cli.bug_reporter import GitHubBugReporter
+from notebookbridge.domain.exceptions import ValidationError
 from notebookbridge.domain.models import SourceDocument, sanitize_notebook_slug
 from notebookbridge.gui.config import AppConfigStore
 from notebookbridge.gui.state import FriendlyErrorTranslator
@@ -589,3 +590,78 @@ def then_verify_merge_error_banner_and_no_stale_exc(preview_ctx: dict[str, Any])
     direct_md: str = preview_ctx["direct_state_markdown"]
     assert "direct workspace state error" in direct_md
     assert "old stale error" not in direct_md
+
+
+@scenario(
+    FEATURE_FILE,
+    "Switching notebooks in Compact a Notebook clears replace confirmation and stale mode",
+)
+def test_compact_notebook_switch_clears_replace_confirmation() -> None:
+    """Verify switching notebooks resets confirm_replace_checkbox and avoids stale mode."""
+
+
+@given("Compact a Notebook is mounted with Alpha Notebook and Beta Notebook")
+def given_compact_mounted_with_two_notebooks(preview_ctx: dict[str, Any]) -> None:
+    app: NotebookBridgeUniversalApp = preview_ctx["app"]
+    page: ft.Page = preview_ctx["page"]
+    live_provider = _FakeNotebookProvider(
+        {
+            "Alpha Notebook": [
+                {
+                    "id": "a1",
+                    "title": "Alpha One",
+                    "content": "Alpha body content for compaction.",
+                    "extractable": "true",
+                }
+            ],
+            "Beta Notebook": [
+                {
+                    "id": "b1",
+                    "title": "Beta One",
+                    "content": "Beta body content for compaction.",
+                    "extractable": "true",
+                }
+            ],
+        }
+    )
+    compact_view = CompactNotebookView(app, target_provider=live_provider)
+    compact_view.state.auth_required = False
+    compact_view.refresh_live_notebooks()
+    root = compact_view.build()
+    page.add(root)
+    preview_ctx["switch_compact_view"] = compact_view
+
+
+@when("the user checks confirm_replace_checkbox on Alpha Notebook and switches to Beta Notebook")
+def when_confirm_replace_on_alpha_then_switch_to_beta(preview_ctx: dict[str, Any]) -> None:
+    compact_view: CompactNotebookView = preview_ctx["switch_compact_view"]
+    compact_view.set_selected_notebook("Alpha Notebook")
+    compact_view.target_mode_radio.value = CompactionTargetMode.REPLACE_IN_PLACE.value
+    compact_view._on_target_mode_radio_changed()  # noqa: SLF001
+    compact_view._on_compact_clicked()  # noqa: SLF001
+    assert compact_view.preview_confirm_container.visible is True
+
+    compact_view.confirm_replace_checkbox.value = True
+    compact_view._on_confirm_replace_changed()  # noqa: SLF001
+    assert compact_view.confirm_replace_checkbox.value is True
+
+    compact_view.set_selected_notebook("Beta Notebook")
+
+
+@then(
+    "confirm_replace_checkbox is reset to False and get_target_mode respects target_mode_radio "
+    "without stale replace arming"
+)
+def then_confirm_replace_cleared_and_mode_safe(preview_ctx: dict[str, Any]) -> None:
+    compact_view: CompactNotebookView = preview_ctx["switch_compact_view"]
+    assert compact_view.confirm_replace_checkbox.value is False
+    assert compact_view.preview_confirm_container.visible is False
+    assert compact_view.destructive_warning_container.visible is False
+
+    compact_view.target_mode_radio.value = CompactionTargetMode.CREATE_NEW_NOTEBOOK.value
+    assert compact_view.get_target_mode() == CompactionTargetMode.CREATE_NEW_NOTEBOOK
+
+    compact_view.target_mode_radio.value = CompactionTargetMode.REPLACE_IN_PLACE.value
+    compact_view._on_target_mode_radio_changed()  # noqa: SLF001
+    with pytest.raises(ValidationError, match="Confirmation required"):
+        compact_view.run_compaction()

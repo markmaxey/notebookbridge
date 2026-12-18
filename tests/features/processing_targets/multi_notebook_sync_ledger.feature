@@ -14,3 +14,8 @@ Feature: Multi-Notebook Compaction and Sync Mapping Ledger
     When export executes across the selected notebook targets
     Then each target receives independently packed bundles and ledger entries commit per target
     And sync_ledger.json records bipartite source-to-bundle and notebook mappings with ledger_audit.jsonl transactions
+
+  Scenario: Exporting colliding document titles to cloud backup preserves every document without overwriting
+    Given documents whose titles sanitize to the same cloud backup filename
+    When NotebookSyncCoordinator exports those documents to a cloud backup directory
+    Then every document is written to a distinct Markdown file without overwriting earlier documents

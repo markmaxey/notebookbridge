@@ -47,7 +47,11 @@ from notebookbridge.gui.targets import validate_destination_name
 from notebookbridge.gui.theme import SPACING_M, SPACING_S, SPACING_XS
 from notebookbridge.services.auth_sessions import AuthSessionManager
 from notebookbridge.services.consolidation import ConsolidationMode, ConsolidationService
-from notebookbridge.services.metadata_audit import MetadataAuditReport, MetadataAuditService
+from notebookbridge.services.metadata_audit import (
+    MetadataAuditReport,
+    MetadataAuditService,
+    MetadataIssue,
+)
 from notebookbridge.services.notebook_compaction import (
     CompactionDiffSummary,
     LocalNotebookExporter,
@@ -2439,23 +2443,55 @@ class AddSyncWizardView:
             self.wizard_state.library_folder = clean
         self.update_page()
 
+    def _enabled_audit_target_types(self) -> list[str]:
+        """Return enabled target types for pre-update metadata audit."""
+        targets: list[str] = []
+        if self.dest_notebooklm:
+            targets.append("notebooklm")
+        if self.dest_anythingllm:
+            targets.append("anythingllm")
+        if not targets:
+            targets.append("source_library")
+        return targets
+
     def run_metadata_audit(self) -> MetadataAuditReport:
         """Run automatic Pre-Update Metadata Audit on Screen 3."""
         docs = self.collect_documents()
         ledger_svc = SyncLedgerService(self.state.state_dir)
         ledger = ledger_svc.load_ledger()
-        target_type = "notebooklm" if self.dest_notebooklm else "source_library"
-        dest_id = (
+        dest_raw = (
             next(iter(sorted(self.selected_export_notebooks)), "")
             or self.wizard_state.library_folder
             or "library_root"
         )
+        dest_id = sanitize_notebook_slug(dest_raw)
         audit_svc = MetadataAuditService()
-        report = audit_svc.audit(
-            docs=docs,
-            ledger=ledger,
-            target_type=target_type,
-            target_destination_id=dest_id,
+        merged_issues: list[MetadataIssue] = []
+        seen_keys: set[tuple[str, str, str, str, str]] = set()
+        for target_type in self._enabled_audit_target_types():
+            sub_report = audit_svc.audit(
+                docs=docs,
+                ledger=ledger,
+                target_type=target_type,
+                target_destination_id=dest_id,
+            )
+            for issue in sub_report.issues:
+                key = (
+                    issue.source_id,
+                    issue.field_name,
+                    repr(issue.expected_value),
+                    repr(issue.actual_value),
+                    issue.severity,
+                )
+                if key not in seen_keys:
+                    seen_keys.add(key)
+                    merged_issues.append(issue)
+
+        report = MetadataAuditReport(
+            passed=not merged_issues,
+            issues=merged_issues,
+            auto_fixable_count=sum(1 for i in merged_issues if i.can_auto_fix),
+            blocking_count=sum(1 for i in merged_issues if i.severity == "error"),
         )
         self.wizard_state.audit_report = report
         self._render_audit_report(report)
@@ -2821,11 +2857,16 @@ class AddSyncWizardView:
             provider.upload_document(dest_id, doc)
         return f"Local RAG ({len(docs)} files) [OK]"
 
-    def _export_to_target_pipeline(self, docs: list[SourceDocument], cfg: AppConfig) -> str:
-        target_name = "NotebookLM" if self.dest_notebooklm else "AnythingLLM"
+    def _export_to_target_pipeline(
+        self,
+        docs: list[SourceDocument],
+        cfg: AppConfig,
+        target_name: str | None = None,
+    ) -> str:
+        resolved_target = target_name or ("NotebookLM" if self.dest_notebooklm else "AnythingLLM")
         try:
             provider = build_target_provider(
-                target_name,
+                resolved_target,
                 base_url=self.state.target_endpoint or cfg.target_endpoint,
                 api_key=self.state.target_api_key,
                 vault_dir=Path(cfg.workspace_dir) / "vault",
@@ -2848,11 +2889,11 @@ class AddSyncWizardView:
                     )
         except Exception as exc:  # noqa: BLE001
             logger.warning("Target export warning: %s", exc)
-            return f"{target_name} (Deferred) [WARN]"
+            return f"{resolved_target} (Deferred) [WARN]"
         else:
             if provider:
-                return f"{target_name} [OK]"
-            return f"{target_name} (Staged/Mocked) [OK]"
+                return f"{resolved_target} [OK]"
+            return f"{resolved_target} (Staged/Mocked) [OK]"
 
     def execute_export(self) -> list[str]:
         """Execute simultaneous exports to all selected destinations."""
@@ -2894,8 +2935,11 @@ class AddSyncWizardView:
         if self.dest_local_rag:
             results.append(self._export_to_local_rag(docs, cfg))
 
-        if self.dest_notebooklm or self.dest_anythingllm:
-            results.append(self._export_to_target_pipeline(docs, cfg))
+        if self.dest_notebooklm:
+            results.append(self._export_to_target_pipeline(docs, cfg, "NotebookLM"))
+
+        if self.dest_anythingllm:
+            results.append(self._export_to_target_pipeline(docs, cfg, "AnythingLLM"))
 
         self._record_ledger_links(docs, results)
         summary = f"[OK] Export completed: {', '.join(results)}"
@@ -2915,33 +2959,45 @@ class AddSyncWizardView:
             or "source_library"
         )
         dest_slug = sanitize_notebook_slug(dest_name)
-        target_type = "notebooklm" if self.dest_notebooklm else "local_library"
-        entries = [
-            SyncLedgerEntry(
-                source_id=doc.id or doc.source_id,
-                part_index=0,
-                title=doc.title,
-                content_hash=(
-                    doc.content_hash.hash_value
-                    if doc.content_hash
-                    else ContentHash.from_payload(doc.content).hash_value
-                ),
-                logical_hash=ContentHash.from_logical_payload(doc.content).hash_value,
-                target_type=target_type,
-                notebook_slug=dest_slug,
-                target_destination_id=dest_slug,
-                target_destination_name=dest_name,
-                sync_direction="push",
-            )
-            for doc in docs
-        ]
-        if entries:
-            with contextlib.suppress(Exception):
-                ledger_svc.commit_export_mapping(
-                    notebook_slug=dest_slug,
+        target_types: list[str] = []
+        if self.dest_notebooklm and any(
+            r.startswith("NotebookLM") and "[OK]" in r for r in results
+        ):
+            target_types.append("notebooklm")
+        if self.dest_anythingllm and any(
+            r.startswith("AnythingLLM") and "[OK]" in r for r in results
+        ):
+            target_types.append("anythingllm")
+        if not target_types:
+            target_types.append("local_library")
+
+        for target_type in target_types:
+            entries = [
+                SyncLedgerEntry(
+                    source_id=doc.id or doc.source_id,
+                    part_index=0,
+                    title=doc.title,
+                    content_hash=(
+                        doc.content_hash.hash_value
+                        if doc.content_hash
+                        else ContentHash.from_payload(doc.content).hash_value
+                    ),
+                    logical_hash=ContentHash.from_logical_payload(doc.content).hash_value,
                     target_type=target_type,
-                    entries=entries,
+                    notebook_slug=dest_slug,
+                    target_destination_id=dest_slug,
+                    target_destination_name=dest_name,
+                    sync_direction="push",
                 )
+                for doc in docs
+            ]
+            if entries:
+                with contextlib.suppress(Exception):
+                    ledger_svc.commit_export_mapping(
+                        notebook_slug=dest_slug,
+                        target_type=target_type,
+                        entries=entries,
+                    )
 
     def _on_execute_export_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
         self.execute_export()

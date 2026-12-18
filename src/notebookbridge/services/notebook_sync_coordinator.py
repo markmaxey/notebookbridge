@@ -394,6 +394,25 @@ class NotebookSyncCoordinator:
             library_paths=library_paths,
         )
 
+    def _prepare_export_docs(
+        self,
+        sources: Sequence[SourceDocument],
+        *,
+        lossless: bool,
+    ) -> tuple[list[SourceDocument], dict[str, tuple[str, int]]]:
+        """Prepare documents for bundling, preserving text verbatim when lossless=True."""
+        if lossless:
+            return list(sources), {}
+        split_docs: list[SourceDocument] = []
+        doc_part_map: dict[str, tuple[str, int]] = {}
+        for doc in sources:
+            parts = self.compaction_engine.split_oversized_document(doc, max_words=450_000)
+            split_docs.extend(parts)
+            orig_id = doc.id or doc.source_id
+            for part in parts:
+                doc_part_map[part.id] = (orig_id, getattr(part, "part_index", 0))
+        return split_docs, doc_part_map
+
     def _export_to_target(
         self,
         target: ExportTargetRequest,
@@ -416,15 +435,7 @@ class NotebookSyncCoordinator:
             configured_max_words=max_words or 450_000,
         )
 
-        split_docs: list[SourceDocument] = []
-        doc_part_map: dict[str, tuple[str, int]] = {}
-        for doc in sources:
-            parts = self.compaction_engine.split_oversized_document(doc, max_words=450_000)
-            split_docs.extend(parts)
-            for part in parts:
-                orig_id = doc.id or doc.source_id
-                part_idx = getattr(part, "part_index", 0)
-                doc_part_map[part.id] = (orig_id, part_idx)
+        split_docs, doc_part_map = self._prepare_export_docs(sources, lossless=lossless)
 
         bundles = self.consolidation_engine.consolidate(
             split_docs,
@@ -445,6 +456,7 @@ class NotebookSyncCoordinator:
         bundles_to_commit: list[BundleManifest] = []
         now = datetime.now(UTC).isoformat()
         doc_by_id = {d.id: d for d in split_docs}
+        seen_lossless_parts: dict[str, int] = {}
 
         for bundle in bundles:
             remote_source_id: str | None = None
@@ -462,7 +474,12 @@ class NotebookSyncCoordinator:
             )
 
             for mid in member_ids:
-                orig_id, part_idx = doc_part_map.get(mid, (mid, 0))
+                if lossless:
+                    orig_id = mid
+                    part_idx = seen_lossless_parts.get(mid, 0)
+                    seen_lossless_parts[mid] = part_idx + 1
+                else:
+                    orig_id, part_idx = doc_part_map.get(mid, (mid, 0))
                 m_doc = doc_by_id.get(mid)
                 content_h = m_doc.content_hash.hash_value if m_doc and m_doc.content_hash else ""
                 if not content_h and m_doc:
@@ -1114,9 +1131,18 @@ class NotebookSyncCoordinator:
         else:
             target_dir = root / clean_slug
         target_dir.mkdir(parents=True, exist_ok=True)
+        seen_names: set[str] = set()
         for idx, doc in enumerate(documents, 1):
             doc_id = doc.id or f"doc_{idx}"
             clean_file = sanitize_notebook_slug(doc.title or doc_id)
+            if clean_file in seen_names:
+                clean_file = f"{clean_file}_{sanitize_notebook_slug(doc_id)}"
+            base_name = clean_file
+            counter = 2
+            while clean_file in seen_names:
+                clean_file = f"{base_name}_{counter}"
+                counter += 1
+            seen_names.add(clean_file)
             target_file = target_dir / f"{clean_file}.md"
             header = f"# {doc.title}\n\n" if doc.title and not doc.content.startswith("#") else ""
             target_file.write_text(header + doc.content, encoding="utf-8")

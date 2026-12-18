@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from pytest_bdd import given, scenario, then, when
 
+from notebookbridge.cli import main as cli_main
 from notebookbridge.domain.exceptions import MetadataAuditError
 from notebookbridge.domain.models import (
     ContentHash,
@@ -63,6 +65,14 @@ class FakeAuditTargetProvider(TargetProvider):
 )
 def test_pre_update_metadata_audit() -> None:
     """Scenario: Pre-update audit detects stale hashes and offers interactive repair."""
+
+
+@scenario(
+    FEATURE_FILE,
+    "CLI consolidate and merge reject blocking metadata audit errors",
+)
+def test_cli_consolidate_and_merge_enforce_blocking_audit_gate() -> None:
+    """Scenario: CLI consolidate and merge fail cleanly when blocking audit errors remain."""
 
 
 @pytest.fixture
@@ -472,3 +482,181 @@ def then_apply_audit_fixes_updates_metadata_and_ledger(context: dict[str, Any]) 
         "Merge Doc Two",
         "merge_doc_3",
     ]
+
+
+@given(
+    "CLI input documents containing unfixable or unrepaired blocking metadata audit errors",
+    target_fixture="cli_audit_ctx",
+)
+def given_cli_docs_with_blocking_audit_errors(tmp_path: Path) -> dict[str, Any]:
+    fixable_json = tmp_path / "fixable_consolidate.json"
+    fixable_json.write_text(
+        json.dumps(
+            [
+                {
+                    "id": "cli_fix_1",
+                    "title": "Fixable CLI Doc",
+                    "content": (
+                        "---\n"
+                        "source_id: cli_fix_1\n"
+                        "title: Fixable CLI Doc\n"
+                        "original_timestamp: not-iso\n"
+                        "---\n"
+                        "Fixable body payload."
+                    ),
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    unfixable_json = tmp_path / "unfixable_consolidate.json"
+    unfixable_json.write_text(
+        json.dumps(
+            [
+                {
+                    "id": "",
+                    "title": "Missing Source ID",
+                    "content": "Document missing mandatory source_id.",
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    nb_dup_a = tmp_path / "nb_dup_a"
+    nb_dup_b = tmp_path / "nb_dup_b"
+    nb_dup_a.mkdir()
+    nb_dup_b.mkdir()
+    (nb_dup_a / "shared.md").write_text("First notebook copy.", encoding="utf-8")
+    (nb_dup_b / "shared.md").write_text("Second notebook copy.", encoding="utf-8")
+
+    nb_fix_a = tmp_path / "nb_fix_a"
+    nb_fix_b = tmp_path / "nb_fix_b"
+    nb_fix_a.mkdir()
+    nb_fix_b.mkdir()
+    (nb_fix_a / "doc_a.md").write_text(
+        "---\nsource_id: doc_a\ntitle: Doc A\noriginal_timestamp: invalid-ts\n---\nBody A.",
+        encoding="utf-8",
+    )
+    (nb_fix_b / "doc_b.md").write_text("Body B.", encoding="utf-8")
+
+    ws_dir = tmp_path / "cli_ws"
+    ws_dir.mkdir()
+    return {
+        "fixable_json": fixable_json,
+        "unfixable_json": unfixable_json,
+        "nb_dup_a": nb_dup_a,
+        "nb_dup_b": nb_dup_b,
+        "nb_fix_a": nb_fix_a,
+        "nb_fix_b": nb_fix_b,
+        "ws_dir": ws_dir,
+    }
+
+
+@when("notebookbridge consolidate or merge runs with and without --auto-fix-metadata")
+def when_cli_consolidate_and_merge_run_with_audit_gate(
+    cli_audit_ctx: dict[str, Any],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def _run(argv: list[str]) -> tuple[int, str, str]:
+        rc = cli_main(argv)
+        cap = capsys.readouterr()
+        return rc, cap.out, cap.err
+
+    cli_audit_ctx["consolidate_no_fix"] = _run(
+        [
+            "consolidate",
+            "--source-file",
+            str(cli_audit_ctx["fixable_json"]),
+            "--notebook-name",
+            "CLI Audit NB",
+            "--to-disk",
+            "--workspace-dir",
+            str(cli_audit_ctx["ws_dir"]),
+        ]
+    )
+    cli_audit_ctx["consolidate_auto_fix"] = _run(
+        [
+            "consolidate",
+            "--source-file",
+            str(cli_audit_ctx["fixable_json"]),
+            "--notebook-name",
+            "CLI Audit NB",
+            "--to-disk",
+            "--workspace-dir",
+            str(cli_audit_ctx["ws_dir"]),
+            "--auto-fix-metadata",
+        ]
+    )
+    cli_audit_ctx["consolidate_unfixable"] = _run(
+        [
+            "consolidate",
+            "--source-file",
+            str(cli_audit_ctx["unfixable_json"]),
+            "--notebook-name",
+            "CLI Audit NB",
+            "--auto-fix-metadata",
+        ]
+    )
+    cli_audit_ctx["merge_unfixable_dup"] = _run(
+        [
+            "merge",
+            "--source",
+            str(cli_audit_ctx["nb_dup_a"]),
+            "--source",
+            str(cli_audit_ctx["nb_dup_b"]),
+            "--dest",
+            "Merged Dup Fail",
+            "--workspace-dir",
+            str(cli_audit_ctx["ws_dir"]),
+            "--auto-fix-metadata",
+        ]
+    )
+    cli_audit_ctx["merge_no_fix"] = _run(
+        [
+            "merge",
+            "--source",
+            str(cli_audit_ctx["nb_fix_a"]),
+            "--source",
+            str(cli_audit_ctx["nb_fix_b"]),
+            "--dest",
+            "Merged Fixable Fail",
+            "--workspace-dir",
+            str(cli_audit_ctx["ws_dir"]),
+        ]
+    )
+    cli_audit_ctx["merge_auto_fix"] = _run(
+        [
+            "merge",
+            "--source",
+            str(cli_audit_ctx["nb_fix_a"]),
+            "--source",
+            str(cli_audit_ctx["nb_fix_b"]),
+            "--dest",
+            "Merged Fixable OK",
+            "--workspace-dir",
+            str(cli_audit_ctx["ws_dir"]),
+            "--auto-fix-metadata",
+        ]
+    )
+
+
+@then(
+    "unfixable or unrepaired blocking errors fail with an error message and exit code 1 "
+    "while auto-fixed valid documents succeed"
+)
+def then_cli_audit_gate_enforced(cli_audit_ctx: dict[str, Any]) -> None:
+    for key in (
+        "consolidate_no_fix",
+        "consolidate_unfixable",
+        "merge_unfixable_dup",
+        "merge_no_fix",
+    ):
+        rc, _out, err = cli_audit_ctx[key]
+        assert rc == 1, f"Expected exit code 1 for {key}, got {rc}, err={err!r}"
+        assert "[ERROR]" in err
+
+    for key in ("consolidate_auto_fix", "merge_auto_fix"):
+        rc, out, err = cli_audit_ctx[key]
+        assert rc == 0, f"Expected exit code 0 for {key}, got {rc}, err={err!r}, out={out!r}"

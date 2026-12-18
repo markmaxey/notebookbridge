@@ -16,6 +16,8 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any
 
+import httpx
+
 from notebookbridge.adapters.json_state import JsonStateRepository
 from notebookbridge.adapters.os_scheduler import OSSchedulerAdapter, ScheduleFrequency
 from notebookbridge.adapters.watchlist_store import AtomicWatchlistRepository
@@ -1066,30 +1068,57 @@ def _run_compact_consolidate_cli(
     return result, effective_notebook, 0
 
 
+def _audit_cli_documents(
+    docs: list[SourceDocument],
+    destination_id: str,
+    state_dir: str | Path,
+    *,
+    auto_fix: bool = False,
+) -> list[SourceDocument]:
+    """Audit CLI input docs, optionally auto-fix, and raise on remaining blocking issues."""
+    if not docs:
+        return docs
+    ledger_svc = SyncLedgerService(state_dir)
+    audit_svc = MetadataAuditService()
+    dest_slug = sanitize_notebook_slug(destination_id)
+    report = audit_svc.audit(
+        docs=docs,
+        ledger=ledger_svc.load_ledger(),
+        target_type="notebooklm",
+        target_destination_id=dest_slug,
+    )
+    working_docs = list(docs)
+    if not report.passed and auto_fix:
+        working_docs = list(
+            audit_svc.apply_audit_fixes(
+                docs=working_docs,
+                report=report,
+                ledger_service=ledger_svc,
+                fix_approved=True,
+            )
+        )
+        report = audit_svc.audit(
+            docs=working_docs,
+            ledger=ledger_svc.load_ledger(),
+            target_type="notebooklm",
+            target_destination_id=dest_slug,
+        )
+    if report.blocking_count > 0:
+        msg = (
+            f"Metadata audit failed for '{destination_id}' with "
+            f"{report.blocking_count} blocking error(s)."
+        )
+        raise MetadataAuditError(msg)
+    return working_docs
+
+
 def _auto_fix_cli_documents(
     docs: list[SourceDocument],
     destination_id: str,
     state_dir: str | Path,
 ) -> list[SourceDocument]:
-    """Repair auto-fixable metadata issues on CLI input docs when --auto-fix-metadata is set."""
-    if not docs:
-        return docs
-    ledger_svc = SyncLedgerService(state_dir)
-    audit_svc = MetadataAuditService()
-    report = audit_svc.audit(
-        docs=docs,
-        ledger=ledger_svc.load_ledger(),
-        target_type="notebooklm",
-        target_destination_id=sanitize_notebook_slug(destination_id),
-    )
-    if report.passed:
-        return docs
-    return audit_svc.apply_audit_fixes(
-        docs=docs,
-        report=report,
-        ledger_service=ledger_svc,
-        fix_approved=True,
-    )
+    """Repair auto-fixable metadata issues on CLI input docs and enforce blocking gate."""
+    return _audit_cli_documents(docs, destination_id, state_dir, auto_fix=True)
 
 
 def handle_consolidate(args: argparse.Namespace) -> int:
@@ -1098,10 +1127,30 @@ def handle_consolidate(args: argparse.Namespace) -> int:
     if input_err != 0:
         return input_err
 
-    if bool(getattr(args, "auto_fix_metadata", False)) and documents:
-        cfg_safe, cfg_err = _load_config_safe()
-        st_dir = cfg_safe.state_dir if (cfg_err == 0 and cfg_safe is not None) else "."
-        documents = _auto_fix_cli_documents(documents, args.notebook_name, st_dir)
+    if documents:
+        auto_fix = bool(getattr(args, "auto_fix_metadata", False))
+        has_target_sync = bool(
+            getattr(args, "compact", False)
+            or getattr(args, "to_disk", False)
+            or getattr(args, "to_obsidian", False)
+            or getattr(args, "backup_dir", None)
+        )
+        if auto_fix or has_target_sync:
+            try:
+                cfg_safe = _get_config_store().load()
+                st_dir: str | Path = cfg_safe.state_dir
+            except (StateError, OSError):
+                st_dir = "."
+            try:
+                documents = _audit_cli_documents(
+                    documents,
+                    args.notebook_name,
+                    st_dir,
+                    auto_fix=auto_fix,
+                )
+            except MetadataAuditError as exc:
+                print(f"[ERROR] {exc}", file=sys.stderr)
+                return 1
 
     replace_in_place = bool(getattr(args, "replace_in_place", False))
     confirm = bool(getattr(args, "confirm", False))
@@ -1908,18 +1957,30 @@ def handle_merge(args: argparse.Namespace) -> int:  # noqa: C901
     if err_code != 0:
         return err_code
 
-    if bool(getattr(args, "auto_fix_metadata", False)):
-        st_dir = getattr(cfg, "state_dir", ".")
-        for payload in source_payloads:
-            if payload.get("documents"):
-                payload["documents"] = _auto_fix_cli_documents(
-                    list(payload["documents"]),
-                    dest_name,
-                    st_dir,
-                )
-
+    all_merge_docs = [doc for payload in source_payloads for doc in payload.get("documents", [])]
     existing_titles = _collect_existing_notebook_titles(ws_root, dest_dir, dest_name)
     try:
+        auto_fix = bool(getattr(args, "auto_fix_metadata", False))
+        has_target_sync = bool(
+            not args.dry_run
+            or getattr(args, "to_disk", False)
+            or getattr(args, "to_obsidian", False)
+        )
+        if all_merge_docs and (auto_fix or has_target_sync):
+            st_dir = getattr(cfg, "state_dir", ".")
+            audited_docs = _audit_cli_documents(
+                all_merge_docs,
+                dest_name,
+                st_dir,
+                auto_fix=auto_fix,
+            )
+            offset = 0
+            for payload in source_payloads:
+                count = len(payload.get("documents", []))
+                if count:
+                    payload["documents"] = audited_docs[offset : offset + count]
+                    offset += count
+
         result = MultiNotebookConsolidationEngine().consolidate_multi_notebooks(
             source_notebooks=source_payloads,
             target_notebook_name=dest_name,
@@ -1946,7 +2007,7 @@ def handle_merge(args: argparse.Namespace) -> int:  # noqa: C901
                     vault_dir=vault_root,
                 ),
             )
-    except (ConsolidationError, ValidationError) as exc:
+    except (ConsolidationError, ValidationError, MetadataAuditError) as exc:
         print(f"[ERROR] {exc}", file=sys.stderr)
         return 1
 
@@ -2095,12 +2156,15 @@ def handle_pull(args: argparse.Namespace) -> int:
 
     normalized_target = target_backend.lower().replace("_", "").replace("-", "").replace(" ", "")
     gateway: Any = None
+    pw_error: type[BaseException] = OSError
     if normalized_target == "notebooklm":
         gateway_module = importlib.import_module("notebookbridge.adapters.playwright_gateway")
         gateway = gateway_module.PlaywrightNotebookLMGateway(
             user_data_dir=getattr(args, "user_data_dir", "~/.config/notebooklm/playwright"),
             headless=True,
         )
+        pw_sync_mod = importlib.import_module("playwright.sync_api")
+        pw_error = getattr(pw_sync_mod, "Error", OSError)
 
     vault_raw = getattr(args, "vault_dir", None) or (
         getattr(cfg, "obsidian_vault_dir", None) if cfg is not None else None
@@ -2170,7 +2234,15 @@ def handle_pull(args: argparse.Namespace) -> int:
             conflict_policy=policy,
             auto_fix_metadata=auto_fix,
         )
-    except (ValidationError, StateError, MetadataAuditError, DomainError, OSError) as exc:
+    except (
+        ValidationError,
+        StateError,
+        MetadataAuditError,
+        DomainError,
+        OSError,
+        httpx.HTTPError,
+        pw_error,
+    ) as exc:
         print(f"[ERROR] Pull failed: {exc}", file=sys.stderr)
         return 1
     finally:

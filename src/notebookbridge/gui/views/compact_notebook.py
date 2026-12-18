@@ -574,8 +574,6 @@ class CompactNotebookView:
 
     def get_target_mode(self) -> CompactionTargetMode:
         """Return active target execution mode."""
-        if bool(self.confirm_replace_checkbox.value):
-            return CompactionTargetMode.REPLACE_IN_PLACE
         raw_val = self.target_mode_radio.value or self.target_mode.value
         try:
             return CompactionTargetMode(raw_val)
@@ -888,11 +886,18 @@ class CompactNotebookView:
                 with contextlib.suppress(Exception):
                     set_status(message)
 
+    def _apply_mounted_update(self, control: ft.Control) -> None:
+        with contextlib.suppress(RuntimeError, AttributeError):
+            if getattr(control, "page", None) is not None:
+                control.update()
+
     def _clear_preview(self) -> None:
         self._preview_result = None
         self.preview_confirm_container.visible = False
         self.destructive_warning_container.visible = False
+        self.confirm_replace_checkbox.value = False
         self.preview_bundle_viewer.value = ""
+        self._apply_mounted_update(self.confirm_replace_checkbox)
 
     def _populate_preview_panel(self, result: CompactionResult, audit_summary: str) -> None:
         """Populate Preview & Confirm panel with stats, bundle content, and destructive warning."""
