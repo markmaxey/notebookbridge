@@ -34,6 +34,33 @@ _PROHIBITED_EXPAND_TYPES = (
     ft.DataTable,
     ft.ListView,
 )
+_FILTER_INPUT_LABELS = frozenset(
+    {
+        "Filter staged sources",
+        "Search Sources",
+        "Start Date (YYYY-MM-DD)",
+        "End Date (YYYY-MM-DD)",
+        "Date Filter By",
+        "Location Prefix",
+        "Content Type",
+        "Linked Notebook",
+        "Sort By",
+    }
+)
+_COMPACT_INPUT_LABELS = frozenset(
+    {
+        "Max Depth",
+        "Max Pages",
+        "Max Items",
+        "Port",
+        "Folder",
+        "Max Results",
+        "Min Relevance (0-1)",
+        "Max words per bundle",
+        "Consolidation Mode",
+        "Schedule Frequency",
+    }
+)
 
 
 class _InMemoryConnection(Connection):
@@ -319,22 +346,20 @@ def _exercise_source_library(
 
     entries = d_src_lib._filtered_entries  # noqa: SLF001
     assert len(entries) == 1
-    target_entry = entries[0]
     read_btns = _find_buttons_by_text(d_src_tree, "Read Full Content")
-    reader_dlg: ft.AlertDialog | None = None
-    if read_btns and callable(getattr(read_btns[0], "on_click", None)):
-        read_btns[0].on_click(None)
-        if d_page.overlay and isinstance(d_page.overlay[-1], ft.AlertDialog):
-            reader_dlg = d_page.overlay[-1]
-    if reader_dlg is None:
-        reader_dlg = d_src_lib.open_reader_dialog(target_entry)
+    assert read_btns, "Expected rendered 'Read Full Content' button in Source Library"
+    assert callable(getattr(read_btns[0], "on_click", None))
+    read_btns[0].on_click(None)
+    assert d_page.overlay
+    assert isinstance(d_page.overlay[-1], ft.AlertDialog)
+    reader_dlg = d_page.overlay[-1]
+    assert reader_dlg.open is True
 
     dlg_add_btns = _find_buttons_by_text(reader_dlg, "Add to Wizard")
-    if dlg_add_btns and callable(getattr(dlg_add_btns[0], "on_click", None)):
-        dlg_add_btns[0].on_click(None)
-    else:
-        d_src_lib.set_selected_entries([target_entry])
-        d_src_lib._on_add_to_notebooks_clicked()  # noqa: SLF001
+    assert dlg_add_btns, "Expected rendered 'Add to Wizard' button in reader dialog"
+    assert callable(getattr(dlg_add_btns[0], "on_click", None))
+    dlg_add_btns[0].on_click(None)
+    assert reader_dlg.open is False
 
     return {
         "d_src_lib": d_src_lib,
@@ -342,6 +367,60 @@ def _exercise_source_library(
         "d_src_tree": d_src_tree,
         "m_src_tree": m_src_tree,
         "reader_dlg": reader_dlg,
+    }
+
+
+def _exercise_picker_cancellation(
+    d_app: NotebookBridgeUniversalApp,
+    central_picker: ft.FilePicker,
+    loop: asyncio.AbstractEventLoop,
+    monkeypatch: pytest.MonkeyPatch,
+) -> dict[str, Any]:
+    cancel_dir_entered = threading.Event()
+    cancel_dir_task_holder: list[asyncio.Task[Any]] = []
+    cancel_dir_done = threading.Event()
+
+    async def _cancellable_dir_picker(**_kwargs: Any) -> str | None:
+        task = asyncio.current_task()
+        assert task is not None
+        cancel_dir_task_holder.append(task)
+        task.add_done_callback(lambda _t: cancel_dir_done.set())
+        cancel_dir_entered.set()
+        await asyncio.sleep(10)
+        return None
+
+    monkeypatch.setattr(central_picker, "get_directory_path", _cancellable_dir_picker)
+    dir_cancel_accepted = d_app.pick_directory("Cancelled Dir", lambda _c: None)
+    assert cancel_dir_entered.wait(timeout=2.0)
+    loop.call_soon_threadsafe(cancel_dir_task_holder[0].cancel)
+    assert cancel_dir_done.wait(timeout=2.0)
+    in_flight_after_dir_cancel = bool(d_app._picker_in_flight)  # noqa: SLF001
+
+    cancel_file_entered = threading.Event()
+    cancel_file_task_holder: list[asyncio.Task[Any]] = []
+    cancel_file_done = threading.Event()
+
+    async def _cancellable_file_picker(**_kwargs: Any) -> list[Any]:
+        task = asyncio.current_task()
+        assert task is not None
+        cancel_file_task_holder.append(task)
+        task.add_done_callback(lambda _t: cancel_file_done.set())
+        cancel_file_entered.set()
+        await asyncio.sleep(10)
+        return []
+
+    monkeypatch.setattr(central_picker, "pick_files", _cancellable_file_picker)
+    file_cancel_accepted = d_app.pick_files("Cancelled Files", lambda _p: None)
+    assert cancel_file_entered.wait(timeout=2.0)
+    loop.call_soon_threadsafe(cancel_file_task_holder[0].cancel)
+    assert cancel_file_done.wait(timeout=2.0)
+    in_flight_after_file_cancel = bool(d_app._picker_in_flight)  # noqa: SLF001
+
+    return {
+        "dir_cancel_accepted": dir_cancel_accepted,
+        "in_flight_after_dir_cancel": in_flight_after_dir_cancel,
+        "file_cancel_accepted": file_cancel_accepted,
+        "in_flight_after_file_cancel": in_flight_after_file_cancel,
     }
 
 
@@ -392,6 +471,12 @@ def _exercise_centralized_pickers(
     first_pick_accepted: bool | None = None
     second_pick_accepted: bool | None = None
     in_flight_during_wait: bool | None = None
+    dir_cancel_accepted: bool | None = None
+    in_flight_after_dir_cancel: bool | None = None
+    file_cancel_accepted: bool | None = None
+    in_flight_after_file_cancel: bool | None = None
+    post_cancel_files_accepted: bool | None = None
+    picked_file_results: list[str] = []
 
     try:
         central_picker = d_app.ensure_file_picker()
@@ -421,6 +506,30 @@ def _exercise_centralized_pickers(
         ev_loop, async_ev = release_event_holder[0]
         ev_loop.call_soon_threadsafe(async_ev.set)
         assert done_first.wait(timeout=2.0)
+
+        cancel_data = _exercise_picker_cancellation(
+            d_app, central_picker, loop_holder[0], monkeypatch
+        )
+        dir_cancel_accepted = cancel_data["dir_cancel_accepted"]
+        in_flight_after_dir_cancel = cancel_data["in_flight_after_dir_cancel"]
+        file_cancel_accepted = cancel_data["file_cancel_accepted"]
+        in_flight_after_file_cancel = cancel_data["in_flight_after_file_cancel"]
+
+        sample_file = tmp_path / "picked_note.md"
+        sample_file.write_text("# Sample\n", encoding="utf-8")
+        done_files = threading.Event()
+
+        async def _fast_file_picker(**_kwargs: Any) -> list[Any]:
+            return [SimpleNamespace(path=str(sample_file))]
+
+        monkeypatch.setattr(central_picker, "pick_files", _fast_file_picker)
+
+        def _on_picked_files(paths: list[str]) -> None:
+            picked_file_results.extend(paths)
+            done_files.set()
+
+        post_cancel_files_accepted = d_app.pick_files("Pick Files", _on_picked_files)
+        assert done_files.wait(timeout=2.0)
 
         async def _fast_dir_picker(**_kwargs: Any) -> str | None:
             return str(picked_ws_dir)
@@ -456,6 +565,13 @@ def _exercise_centralized_pickers(
         "first_pick_accepted": first_pick_accepted,
         "in_flight_during_wait": in_flight_during_wait,
         "concurrent_rejected": concurrent_rejected,
+        "dir_cancel_accepted": dir_cancel_accepted,
+        "in_flight_after_dir_cancel": in_flight_after_dir_cancel,
+        "file_cancel_accepted": file_cancel_accepted,
+        "in_flight_after_file_cancel": in_flight_after_file_cancel,
+        "post_cancel_files_accepted": post_cancel_files_accepted,
+        "picked_file_results": picked_file_results,
+        "sample_file": sample_file,
         "second_pick_accepted": second_pick_accepted,
         "picked_scan_dir": picked_scan_dir,
         "picked_ws_dir": picked_ws_dir,
@@ -548,6 +664,36 @@ def when_user_interacts_across_views_and_pickers(
         context, wiz_data["d_wizard"], d_settings, monkeypatch
     )
 
+    # Ensure all 3 views are cached on d_app and verify _on_page_resized -> on_form_factor_changed
+    cached_wizard = d_app._get_or_create_view_controller(UseCaseDestination.ADD_SYNC_SOURCES.value)  # noqa: SLF001
+    cached_src_lib = d_app._get_or_create_view_controller(UseCaseDestination.SOURCE_LIBRARY.value)  # noqa: SLF001
+    cached_settings = d_app._get_or_create_view_controller(UseCaseDestination.SETTINGS_TOOLS.value)  # noqa: SLF001
+    for ctrl in (cached_wizard, cached_src_lib, cached_settings):
+        if getattr(ctrl, "built_control", None) is None:
+            ctrl.built_control = ctrl.build()
+
+    d_page.width = 375
+    d_app._on_page_resized()  # noqa: SLF001
+    resize_mobile_state = {
+        "form_factor": d_app.form_factor,
+        "wizard_url_w": cached_wizard._web_url_field.width,  # noqa: SLF001
+        "wizard_imap_w": cached_wizard._imap_host_field.width,  # noqa: SLF001
+        "wizard_filter_w": cached_wizard._candidate_filter_field.width,  # noqa: SLF001
+        "src_search_w": cached_src_lib._search_field.width,  # noqa: SLF001
+        "settings_ws_w": cached_settings.workspace_dir_field.width,
+    }
+
+    d_page.width = 1280
+    d_app._on_page_resized()  # noqa: SLF001
+    resize_desktop_state = {
+        "form_factor": d_app.form_factor,
+        "wizard_url_w": cached_wizard._web_url_field.width,  # noqa: SLF001
+        "wizard_imap_w": cached_wizard._imap_host_field.width,  # noqa: SLF001
+        "wizard_filter_w": cached_wizard._candidate_filter_field.width,  # noqa: SLF001
+        "src_search_w": cached_src_lib._search_field.width,  # noqa: SLF001
+        "settings_ws_w": cached_settings.workspace_dir_field.width,
+    }
+
     context.update(wiz_data)
     context.update(src_data)
     context.update(picker_data)
@@ -558,8 +704,31 @@ def when_user_interacts_across_views_and_pickers(
             "d_settings_trees": d_settings_trees,
             "m_settings_tree": m_settings_tree,
             "imap_dlg": imap_dlg,
+            "resize_mobile_state": resize_mobile_state,
+            "resize_desktop_state": resize_desktop_state,
         }
     )
+
+
+def _validate_input_width(
+    name: str,
+    ctrl_label: str,
+    w: float,
+    is_mobile: bool,  # noqa: FBT001
+) -> str | None:
+    err: str | None = None
+    if ctrl_label in _FILTER_INPUT_LABELS:
+        if not (180 <= w <= 240):
+            err = f"{name}: filter {ctrl_label} width={w} not in 180..240"
+    elif ctrl_label in _COMPACT_INPUT_LABELS:
+        if not (100 <= w <= 220):
+            err = f"{name}: compact {ctrl_label} width={w} not in 100..220"
+    elif is_mobile:
+        if not (220 <= w <= 300):
+            err = f"{name}: mobile {ctrl_label} width={w} not in 220..300"
+    elif not (280 <= w <= 380):
+        err = f"{name}: desktop {ctrl_label} width={w} not in 280..380"
+    return err
 
 
 @then(
@@ -584,20 +753,36 @@ def then_zero_collapsed_inputs(context: dict[str, Any]) -> None:
 
     all_violations: list[str] = []
     all_missing_widths: list[str] = []
-    mobile_overflows: list[str] = []
+    width_range_errors: list[str] = []
 
     for name, tree, is_mobile in trees:
         audit = _audit_layout_tree(tree, name)
         all_violations.extend(audit["violations"])
         all_missing_widths.extend(audit["missing_widths"])
-        if is_mobile:
-            for ctrl_label, w in audit["input_widths"]:
-                if w > 300:
-                    mobile_overflows.append(f"{name}: {ctrl_label} width={w} > 300")
+        for ctrl_label, w in audit["input_widths"]:
+            err = _validate_input_width(name, ctrl_label, w, is_mobile)
+            if err is not None:
+                width_range_errors.append(err)
 
     assert not all_violations, "expand=True violations:\n" + "\n".join(all_violations)
     assert not all_missing_widths, "Missing explicit widths:\n" + "\n".join(all_missing_widths)
-    assert not mobile_overflows, "Mobile width overflows:\n" + "\n".join(mobile_overflows)
+    assert not width_range_errors, "Input width range errors:\n" + "\n".join(width_range_errors)
+
+    rm = context["resize_mobile_state"]
+    assert rm["form_factor"] == "MOBILE"
+    assert 220 <= rm["wizard_url_w"] <= 300
+    assert 220 <= rm["wizard_imap_w"] <= 300
+    assert 180 <= rm["wizard_filter_w"] <= 240
+    assert 180 <= rm["src_search_w"] <= 240
+    assert 220 <= rm["settings_ws_w"] <= 300
+
+    rd = context["resize_desktop_state"]
+    assert rd["form_factor"] == "DESKTOP"
+    assert 280 <= rd["wizard_url_w"] <= 380
+    assert 280 <= rd["wizard_imap_w"] <= 380
+    assert 180 <= rd["wizard_filter_w"] <= 240
+    assert 180 <= rd["src_search_w"] <= 240
+    assert 280 <= rd["settings_ws_w"] <= 380
 
     d_wiz: AddSyncWizardView = context["d_wizard"]
     assert d_wiz._web_url_field.value == "https://docs.python.org/3/"  # noqa: SLF001
@@ -677,6 +862,12 @@ def then_centralized_file_picker_handles_concurrent_triggers(context: dict[str, 
     assert context["first_pick_accepted"] is True
     assert context["in_flight_during_wait"] is True
     assert context["concurrent_rejected"] is False
+    assert context["dir_cancel_accepted"] is True
+    assert context["in_flight_after_dir_cancel"] is False
+    assert context["file_cancel_accepted"] is True
+    assert context["in_flight_after_file_cancel"] is False
+    assert context["post_cancel_files_accepted"] is True
+    assert [Path(p) for p in context["picked_file_results"]] == [context["sample_file"]]
     assert d_app._picker_in_flight is False  # noqa: SLF001
     assert Path(str(d_wizard._file_path_field.value)) == context["picked_scan_dir"]  # noqa: SLF001
 
@@ -704,4 +895,12 @@ def then_source_library_opens_reader_dialog(context: dict[str, Any]) -> None:
     assert "Body details for full reader inspection across multiple synced targets." in joined_dlg
 
     assert any(d.id == "src_arch_001" for d in d_app.workspace_state.extracted_documents)
+    assert any(
+        c.get("id") == "src_arch_001" and c.get("selected") is True
+        for c in d_app.workspace_state.candidate_sources
+    )
     assert d_app.active_view == UseCaseDestination.ADD_SYNC_SOURCES.value
+    cached_wiz = d_app._cached_views[UseCaseDestination.ADD_SYNC_SOURCES.value]  # noqa: SLF001
+    assert cached_wiz._footer_staged_text.value == "1 sources staged"  # noqa: SLF001
+    screen1_texts = "\n".join(_collect_all_text(cached_wiz.built_control))
+    assert "1 sources staged" in screen1_texts

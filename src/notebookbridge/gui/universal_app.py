@@ -1196,6 +1196,7 @@ class NotebookBridgeUniversalApp:
         self, entries: Sequence[SourceLibraryEntry]
     ) -> None:
         """Stage selected Source Library entries into Add & Sync Sources wizard."""
+        candidates: list[dict[str, Any]] = []
         for entry in entries:
             content = ""
             if entry.path and entry.path.is_file():
@@ -1217,10 +1218,29 @@ class NotebookBridgeUniversalApp:
                 ),
             )
             self._upsert_extracted_document(doc)
+            candidates.append(
+                {
+                    "id": doc.id,
+                    "title": doc.title,
+                    "file_type": "markdown",
+                    "path_or_url": doc.metadata.resource_location or str(entry.path),
+                    "content": doc.content,
+                    "content_preview": doc.content[:200],
+                    "selected": True,
+                }
+            )
+        if candidates:
+            self.workspace_state.clear_staged_snapshot = None
+            self.workspace_state.merge_candidates(candidates)
         self.workspace_state.wizard_state.invalidate_compaction()
         cached_ctrl = self._cached_views.get(UseCaseDestination.ADD_SYNC_SOURCES.value)
-        if cached_ctrl is not None and hasattr(cached_ctrl, "invalidate_compaction"):
-            cached_ctrl.invalidate_compaction()
+        if cached_ctrl is not None:
+            if hasattr(cached_ctrl, "invalidate_compaction"):
+                cached_ctrl.invalidate_compaction()
+            if hasattr(cached_ctrl, "_sync_candidate_controls"):
+                cached_ctrl._sync_candidate_controls()  # noqa: SLF001
+            elif hasattr(cached_ctrl, "_update_candidate_list"):
+                cached_ctrl._update_candidate_list()  # noqa: SLF001
         self.navigate_to_view(UseCaseDestination.ADD_SYNC_SOURCES.value)
 
     def _on_page_resized(self, _e: Any = None) -> None:  # noqa: ANN401
@@ -1571,7 +1591,7 @@ class NotebookBridgeUniversalApp:
             self._picker_in_flight = True
             try:
                 asyncio.run(coro_fn())
-            except RuntimeError:
+            except (RuntimeError, asyncio.CancelledError):
                 self._picker_in_flight = False
                 return False
             return True
@@ -1596,16 +1616,21 @@ class NotebookBridgeUniversalApp:
         )
 
         async def _pick() -> None:
+            chosen: str | None = None
+            err: Exception | None = None
             try:
                 chosen = await picker.get_directory_path(dialog_title=title)
             except Exception as exc:  # noqa: BLE001
+                err = exc
+            finally:
                 self._picker_in_flight = False
+
+            if err is not None:
                 if on_error is not None:
-                    on_error(exc)
+                    on_error(err)
                 else:
-                    self._report_error(exc)
+                    self._report_error(err)
             else:
-                self._picker_in_flight = False
                 on_result(chosen)
 
         return self._dispatch_picker_coro(page, _pick, is_patched=is_patched)
@@ -1628,6 +1653,8 @@ class NotebookBridgeUniversalApp:
         is_patched = getattr(picker.pick_files, "__func__", None) is not ft.FilePicker.pick_files
 
         async def _pick() -> None:
+            files: Any = None
+            err: Exception | None = None
             try:
                 ftype = (
                     ft.FilePickerFileType.CUSTOM
@@ -1641,13 +1668,16 @@ class NotebookBridgeUniversalApp:
                     allow_multiple=allow_multiple,
                 )
             except Exception as exc:  # noqa: BLE001
+                err = exc
+            finally:
                 self._picker_in_flight = False
+
+            if err is not None:
                 if on_error is not None:
-                    on_error(exc)
+                    on_error(err)
                 else:
-                    self._report_error(exc)
+                    self._report_error(err)
             else:
-                self._picker_in_flight = False
                 paths = [str(f.path) for f in (files or []) if getattr(f, "path", None)]
                 on_result(paths)
 

@@ -844,16 +844,26 @@ class SourceLibraryView:
             else:
                 _on_done(res)
 
+    def _sync_cached_wizard_view(self) -> None:
+        cached_views = getattr(self.app, "_cached_views", None)
+        if not isinstance(cached_views, dict):
+            return
+        wizard_ctrl = cached_views.get(UseCaseDestination.ADD_SYNC_SOURCES.value)
+        if wizard_ctrl is None:
+            return
+        if hasattr(wizard_ctrl, "invalidate_compaction"):
+            wizard_ctrl.invalidate_compaction()
+        if hasattr(wizard_ctrl, "_sync_candidate_controls"):
+            wizard_ctrl._sync_candidate_controls()  # noqa: SLF001
+        elif hasattr(wizard_ctrl, "_update_candidate_list"):
+            wizard_ctrl._update_candidate_list()  # noqa: SLF001
+
     def _stage_entries_into_wizard(self, entries: Sequence[SourceLibraryEntry]) -> None:
         """Stage entries into AddSyncWizardView / WizardState and navigate to ADD_SYNC_SOURCES."""
         open_fn = getattr(self.app, "open_source_library_selection_in_update", None)
         if callable(open_fn):
             open_fn(entries)
-            cached_views = getattr(self.app, "_cached_views", None)
-            if isinstance(cached_views, dict):
-                wizard_ctrl = cached_views.get(UseCaseDestination.ADD_SYNC_SOURCES.value)
-                if wizard_ctrl is not None and hasattr(wizard_ctrl, "_update_candidate_list"):
-                    wizard_ctrl._update_candidate_list()  # noqa: SLF001
+            self._sync_cached_wizard_view()
             return
 
         ws_state = getattr(self.app, "workspace_state", None)

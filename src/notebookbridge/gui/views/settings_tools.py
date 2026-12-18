@@ -1423,7 +1423,7 @@ class SettingsToolsView:
 
     def _open_imap_test_dialog(self) -> None:  # noqa: PLR0915
         """Show accessible modal dialog for testing IMAP host credentials."""
-        imap_w = self._input_width(240, 220)
+        imap_w = self._input_width(280, 220)
         host_field = ft.TextField(
             label="IMAP Host or Preset",
             hint_text="e.g. gmail, outlook, or imap.example.com",

@@ -296,7 +296,7 @@ class AddSyncWizardView:
         self._imap_host_field = ft.TextField(
             label="IMAP Host",
             value="imap.gmail.com",
-            width=self._input_width(240, 220),
+            width=self._input_width(280, 220),
             on_submit=self._on_scan_imap_clicked,
         )
         self._imap_port_field = ft.TextField(
@@ -312,7 +312,7 @@ class AddSyncWizardView:
             label="App Password",
             password=True,
             can_reveal_password=True,
-            width=self._input_width(240, 220),
+            width=self._input_width(280, 220),
             on_submit=self._on_scan_imap_clicked,
         )
         self._imap_folder_field = ft.TextField(
@@ -321,7 +321,7 @@ class AddSyncWizardView:
         self._imap_subject_field = ft.TextField(
             label="Subject Filter Query",
             hint_text="e.g. Research Brief",
-            width=self._input_width(260, 220),
+            width=self._input_width(280, 220),
             on_submit=self._on_scan_imap_clicked,
         )
         self._topic_field = ft.TextField(
@@ -538,7 +538,7 @@ class AddSyncWizardView:
             value=self.state.target_api_key,
             password=True,
             can_reveal_password=True,
-            width=self._input_width(260, 220),
+            width=self._input_width(280, 220),
             on_submit=self._on_save_anythingllm_preferences_clicked,
         )
         self._local_rag_collection_field = ft.TextField(
