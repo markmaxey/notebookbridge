@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -23,11 +24,12 @@ from notebookbridge.domain.models import (
     sanitize_notebook_slug,
 )
 from notebookbridge.domain.state import normalize_source_id_key
+from notebookbridge.services.sync_ledger import SyncLedgerEntry
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from notebookbridge.services.sync_ledger import SyncMappingLedger
+    from notebookbridge.services.sync_ledger import SyncLedgerService, SyncMappingLedger
 
 __all__ = [
     "BlobMetadataRecord",
@@ -35,10 +37,28 @@ __all__ = [
     "SourceFilterCriteria",
     "SourceLibraryEntry",
     "SourceLibraryService",
+    "validate_library_folder_name",
 ]
 
+FORBIDDEN_FOLDER_CHARS = frozenset('<>:"|?*')
 SHA256_HEX_LENGTH = 64
 FRONTMATTER_PATTERN = re.compile(r"^---\r?\n(.*?)\r?\n(?:---|\.\.\.)\r?\n?(.*)$", re.DOTALL)
+
+
+def validate_library_folder_name(name: str) -> str:
+    """Validate relative library folder name, rejecting traversal and invalid characters."""
+    if not name or not name.strip():
+        return ""
+    cleaned = name.strip()
+    if any(c in FORBIDDEN_FOLDER_CHARS for c in cleaned):
+        msg = "Folder name contains unsupported characters"
+        raise ValidationError(msg)
+    norm = cleaned.replace("\\", "/")
+    segments = [s for s in norm.split("/") if s]
+    if any(s == ".." for s in segments) or ".." in norm:
+        msg = "Folder name contains unsupported characters"
+        raise ValidationError(msg)
+    return "/".join(segments)
 
 
 def _extract_tags(val: object) -> list[str]:
@@ -261,7 +281,8 @@ class SourceLibraryService:
     ) -> Path:
         """Serialize document with YAML frontmatter to disk and store content-addressed CAS blob."""
         ws_path = Path(workspace_dir).resolve()
-        target_dir = (ws_path / relative_subdir).resolve() if relative_subdir else ws_path
+        clean_subdir = validate_library_folder_name(relative_subdir)
+        target_dir = (ws_path / clean_subdir).resolve() if clean_subdir else ws_path
         target_dir.mkdir(parents=True, exist_ok=True)
 
         meta = doc.metadata or ContextMetadata()
@@ -296,6 +317,8 @@ class SourceLibraryService:
             or doc.content_type
             or existing_fm.get("original_content_type", "text/markdown")
         )
+        origin_prov = meta.origin_provider or str(existing_fm.get("origin_provider", ""))
+        origin_uri = meta.origin_uri or str(existing_fm.get("origin_uri", ""))
 
         frontmatter: dict[str, object] = {
             "source_id": source_id,
@@ -314,6 +337,8 @@ class SourceLibraryService:
             "duration_seconds": meta.duration_seconds,
             "file_format": meta.file_format,
             "tags": list(tags) if tags else _extract_tags(existing_fm.get("tags")),
+            "origin_provider": origin_prov,
+            "origin_uri": origin_uri,
         }
 
         yaml_str = yaml.safe_dump(frontmatter, sort_keys=False, allow_unicode=True)
@@ -345,6 +370,8 @@ class SourceLibraryService:
             "duration_seconds": meta.duration_seconds,
             "file_format": meta.file_format,
             "tags": list(tags) if tags else _extract_tags(existing_fm.get("tags")),
+            "origin_provider": origin_prov,
+            "origin_uri": origin_uri,
         }
         meta_record = BlobMetadataRecord(sha256=sha256, title=title, metadata=meta_payload)
         meta_path = blobs_dir / f"{sha256}.meta.json"
@@ -362,6 +389,100 @@ class SourceLibraryService:
         )
 
         return md_path
+
+    def list_library_folders(self, workspace_dir: Path | str) -> list[str]:
+        """Enumerate relative subdirectories excluding .library, .git, and legacy notebooks/."""
+        ws_path = Path(workspace_dir).resolve()
+        if not ws_path.is_dir():
+            return []
+
+        folders: list[str] = []
+        for root, dirs, _ in os.walk(ws_path):
+            dirs[:] = [d for d in dirs if not d.startswith(".") and d.lower() != "notebooks"]
+            for d in sorted(dirs):
+                full_dir = Path(root) / d
+                rel_path = full_dir.relative_to(ws_path).as_posix()
+                folders.append(rel_path)
+
+        return sorted(set(folders))
+
+    def migrate_legacy_notebook_dirs(
+        self,
+        workspace_dir: Path | str,
+        ledger_service: SyncLedgerService,
+    ) -> int:
+        """Perform one-way migration of legacy notebooks/<slug>/*.md files into imported/<slug>/."""
+        ws_path = Path(workspace_dir).resolve()
+        notebooks_dir = ws_path / "notebooks"
+        if not notebooks_dir.is_dir():
+            return 0
+
+        migrated_count = 0
+        for slug_dir in sorted(notebooks_dir.iterdir()):
+            if not slug_dir.is_dir():
+                continue
+            slug = slug_dir.name
+            imported_dir = ws_path / "imported" / slug
+
+            for file in sorted(slug_dir.glob("**/*.md")):
+                if not file.is_file():
+                    continue
+
+                rel_under_slug = file.relative_to(slug_dir)
+                dest_file = imported_dir / rel_under_slug
+                dest_file.parent.mkdir(parents=True, exist_ok=True)
+
+                raw_source_text = file.read_text(encoding="utf-8")
+                src_hash, _ = self.compute_body_content_hash(raw_source_text)
+
+                if dest_file.exists():
+                    dest_hash, _ = self.compute_body_content_hash(
+                        dest_file.read_text(encoding="utf-8")
+                    )
+                    if dest_hash.hash_value == src_hash.hash_value:
+                        file.unlink()
+                        continue
+
+                shutil.move(str(file), str(dest_file))
+                migrated_count += 1
+
+                fm_data, _ = _split_frontmatter(raw_source_text)
+                body_hash, logical_hash = self.compute_body_content_hash(raw_source_text)
+                source_id = str(fm_data.get("source_id") or fm_data.get("id") or dest_file.stem)
+                title = str(fm_data.get("title", dest_file.stem))
+                origin_prov = str(fm_data.get("origin_provider", "local"))
+                origin_u = str(fm_data.get("origin_uri", ""))
+
+                entry = SyncLedgerEntry(
+                    source_id=source_id,
+                    part_index=0,
+                    title=title,
+                    content_hash=body_hash.hash_value,
+                    logical_hash=logical_hash.hash_value,
+                    target_type="notebooklm",
+                    notebook_slug=slug,
+                    target_destination_id=slug,
+                    target_destination_name=slug,
+                    origin_provider=origin_prov,
+                    origin_uri=origin_u,
+                    sync_direction="push",
+                    last_synced_at=datetime.now(UTC).isoformat(),
+                )
+                ledger_service.commit_export_mapping(
+                    notebook_slug=slug,
+                    target_type="notebooklm",
+                    entries=[entry],
+                )
+
+            with suppress(OSError):
+                if slug_dir.exists() and not any(slug_dir.iterdir()):
+                    slug_dir.rmdir()
+
+        with suppress(OSError):
+            if notebooks_dir.exists() and not any(notebooks_dir.iterdir()):
+                notebooks_dir.rmdir()
+
+        return migrated_count
 
     def resolve_blob_document(
         self, sha256: str, workspace_dir: Path | str
@@ -391,6 +512,8 @@ class SourceLibraryService:
                 scraped_at=str(meta_dict.get("scraped_at", "")),
                 duration_seconds=_extract_int(meta_dict.get("duration_seconds", 0)),
                 file_format=str(meta_dict.get("file_format", "")),
+                origin_provider=str(meta_dict.get("origin_provider", "")),
+                origin_uri=str(meta_dict.get("origin_uri", "")),
             )
             return SourceDocument(
                 id=str(meta_dict.get("source_id", sha256)),
@@ -476,6 +599,9 @@ class SourceLibraryService:
                             found.add(entry.notebook_slug)
                     linked_notebooks = tuple(sorted(found))
 
+                origin_prov = str(fm_data.get("origin_provider", ""))
+                origin_uri = str(fm_data.get("origin_uri", ""))
+
                 entries.append(
                     SourceLibraryEntry(
                         source_id=source_id,
@@ -491,6 +617,8 @@ class SourceLibraryService:
                         tags=tags,
                         linked_notebooks=linked_notebooks,
                         word_count=word_count,
+                        origin_provider=origin_prov,
+                        origin_uri=origin_uri,
                     )
                 )
 

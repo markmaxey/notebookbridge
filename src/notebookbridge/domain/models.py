@@ -5,6 +5,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from enum import StrEnum
 from pathlib import Path, PurePosixPath
 from typing import Any, Self
 
@@ -12,6 +13,22 @@ from notebookbridge.domain.exceptions import ValidationError
 
 EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 HASH_HEX_REGEX = re.compile(r"^[0-9a-f]{64}$")
+
+
+class OriginProviderKind(StrEnum):
+    """Source provenance origin provider classification."""
+
+    LOCAL = "local"
+    WEB = "web"
+    GDRIVE = "gdrive"
+    ONEDRIVE = "onedrive"
+    DROPBOX = "dropbox"
+    IMAP = "imap"
+    MEDIA = "media"
+    NOTEBOOKLM = "notebooklm"
+    OBSIDIAN = "obsidian"
+    ANYTHINGLLM = "anythingllm"
+    LOCAL_RAG = "local_rag"
 
 
 FENCE_START_REGEX = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})(.*)$")
@@ -132,6 +149,8 @@ class ContextMetadata:
     resource_location: str = ""
     duration_seconds: int = 0
     file_format: str = ""
+    origin_provider: str = ""
+    origin_uri: str = ""
 
     def __post_init__(self) -> None:
         if not self.created_at:
@@ -285,6 +304,7 @@ class SourceDocument:
     content_hash: ContentHash | None = None
     source_id: str = ""
     url: str = ""
+    part_index: int = 0
 
     def __post_init__(self) -> None:
         doc_id = self.id or self.source_id
@@ -303,6 +323,8 @@ class SourceDocument:
                 author=self.metadata.author if self.metadata else "",
                 created_at=self.metadata.created_at if self.metadata else "",
                 breadcrumbs=self.metadata.breadcrumbs if self.metadata else (),
+                origin_provider=self.metadata.origin_provider if self.metadata else "",
+                origin_uri=self.metadata.origin_uri if self.metadata else "",
             )
             object.__setattr__(self, "metadata", new_meta)
 
@@ -605,6 +627,8 @@ class SourceLibraryEntry:
     tags: tuple[str, ...]
     linked_notebooks: tuple[str, ...]
     word_count: int
+    origin_provider: str = ""
+    origin_uri: str = ""
 
     def __post_init__(self) -> None:
         if isinstance(self.tags, list):

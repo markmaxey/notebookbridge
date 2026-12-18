@@ -23,6 +23,19 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
 
+@dataclass(frozen=True)
+class TargetLinkRecord:
+    """Record representing a link between a source document and a target destination."""
+
+    target_type: str
+    target_destination_id: str
+    target_destination_name: str
+    sync_direction: str
+    last_synced_at: str
+    origin_provider: str = ""
+    origin_uri: str = ""
+
+
 @dataclass
 class SyncLedgerEntry:
     """Immutable or mutable record tracking mapping of a source part to a notebook target."""
@@ -38,6 +51,22 @@ class SyncLedgerEntry:
     remote_source_id: str | None = None
     last_synced_at: str = ""
     locally_deleted: bool = False
+    origin_provider: str = "local"
+    origin_uri: str = ""
+    target_destination_id: str = ""
+    target_destination_name: str = ""
+    sync_direction: str = "push"
+    remote_updated_at: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.target_destination_id and self.notebook_slug:
+            self.target_destination_id = self.notebook_slug
+        if not self.target_destination_name and self.notebook_slug:
+            self.target_destination_name = self.notebook_slug
+        if not self.notebook_slug and self.target_destination_name:
+            self.notebook_slug = self.target_destination_name
+        if not self.notebook_slug and self.target_destination_id:
+            self.notebook_slug = self.target_destination_id
 
 
 @dataclass
@@ -70,7 +99,7 @@ class LedgerAuditRecord:
 class SyncMappingLedger:
     """Bipartite ledger storing source part entries and composite bundle manifests."""
 
-    schema_version: int = 1
+    schema_version: int = 2
     entries: dict[str, SyncLedgerEntry] = field(default_factory=dict)
     bundles: dict[str, BundleManifest] = field(default_factory=dict)
 
@@ -127,6 +156,12 @@ def _import_state_file_entries(
             remote_source_id=state_entry.notebooklm_id or None,
             last_synced_at=state_entry.last_synced_at,
             locally_deleted=False,
+            origin_provider="local",
+            origin_uri="",
+            target_destination_id=slug,
+            target_destination_name=slug,
+            sync_direction="push",
+            remote_updated_at="",
         )
         ekey = make_entry_key(
             normalize_source_id_key(state_entry.source_id),
@@ -176,10 +211,13 @@ class SyncLedgerService:
         except OSError:
             return SyncMappingLedger()
 
-        schema_version = int(data.get("schema_version", 1))
+        schema_version = int(data.get("schema_version", 2))
         entries: dict[str, SyncLedgerEntry] = {}
         for k, raw in data.get("entries", {}).items():
             if isinstance(raw, dict):
+                dest_id = str(raw.get("target_destination_id") or raw.get("notebook_slug", ""))
+                dest_name = str(raw.get("target_destination_name") or raw.get("notebook_slug", ""))
+                nb_slug = str(raw.get("notebook_slug") or dest_id or "default")
                 entries[k] = SyncLedgerEntry(
                     source_id=raw.get("source_id", ""),
                     part_index=int(raw.get("part_index", 0)),
@@ -187,11 +225,17 @@ class SyncLedgerService:
                     content_hash=str(raw.get("content_hash", "")),
                     logical_hash=str(raw.get("logical_hash", raw.get("content_hash", ""))),
                     target_type=raw.get("target_type", "notebooklm"),
-                    notebook_slug=raw.get("notebook_slug", "default"),
+                    notebook_slug=nb_slug,
                     bundle_id=raw.get("bundle_id"),
                     remote_source_id=raw.get("remote_source_id"),
                     last_synced_at=raw.get("last_synced_at", ""),
                     locally_deleted=bool(raw.get("locally_deleted", False)),
+                    origin_provider=str(raw.get("origin_provider", "local")),
+                    origin_uri=str(raw.get("origin_uri", "")),
+                    target_destination_id=dest_id,
+                    target_destination_name=dest_name,
+                    sync_direction=str(raw.get("sync_direction", "push")),
+                    remote_updated_at=str(raw.get("remote_updated_at", "")),
                 )
 
         bundles: dict[str, BundleManifest] = {}
@@ -252,8 +296,13 @@ class SyncLedgerService:
         now = datetime.now(UTC).isoformat()
 
         for entry in entries:
+            if not entry.target_destination_id and entry.notebook_slug:
+                entry.target_destination_id = entry.notebook_slug
+            if not entry.target_destination_name and entry.notebook_slug:
+                entry.target_destination_name = entry.notebook_slug
             norm_id = normalize_source_id_key(entry.source_id)
-            k = make_entry_key(norm_id, entry.part_index, entry.target_type, entry.notebook_slug)
+            dest_key = entry.target_destination_id or entry.notebook_slug
+            k = make_entry_key(norm_id, entry.part_index, entry.target_type, dest_key)
             ledger.entries[k] = entry
 
         for bundle in bundles:
@@ -303,6 +352,37 @@ class SyncLedgerService:
 
         return ledger
 
+    def get_linked_targets(self, source_id: str) -> tuple[TargetLinkRecord, ...]:
+        """Return all active target destination linkages for a source ID."""
+        ledger = self.load_ledger()
+        norm_source_id = normalize_source_id_key(source_id)
+        linked: list[TargetLinkRecord] = []
+        seen: set[tuple[str, str]] = set()
+
+        for entry in ledger.entries.values():
+            if not entry.locally_deleted and (
+                entry.source_id == source_id
+                or normalize_source_id_key(entry.source_id) == norm_source_id
+            ):
+                dest_id = entry.target_destination_id or entry.notebook_slug
+                dest_name = entry.target_destination_name or entry.notebook_slug
+                key = (entry.target_type, dest_id)
+                if key not in seen:
+                    seen.add(key)
+                    linked.append(
+                        TargetLinkRecord(
+                            target_type=entry.target_type,
+                            target_destination_id=dest_id,
+                            target_destination_name=dest_name,
+                            sync_direction=entry.sync_direction,
+                            last_synced_at=entry.last_synced_at,
+                            origin_provider=entry.origin_provider,
+                            origin_uri=entry.origin_uri,
+                        )
+                    )
+
+        return tuple(linked)
+
     def get_linked_notebooks(self, source_id: str) -> tuple[str, ...]:
         """Return a sorted tuple of distinct notebook slugs linked to an active source ID."""
         ledger = self.load_ledger()
@@ -310,15 +390,18 @@ class SyncLedgerService:
         linked: set[str] = set()
 
         for entry in ledger.entries.values():
+            slug = (
+                entry.notebook_slug or entry.target_destination_name or entry.target_destination_id
+            )
             if (
                 not entry.locally_deleted
-                and entry.notebook_slug
+                and slug
                 and (
                     entry.source_id == source_id
                     or normalize_source_id_key(entry.source_id) == norm_source_id
                 )
             ):
-                linked.add(entry.notebook_slug)
+                linked.add(slug)
 
         return tuple(sorted(linked))
 
@@ -403,6 +486,6 @@ class SyncLedgerService:
         if root_state_path.is_file():
             _import_state_file_entries(root_state_path, "default", entries, bundles)
 
-        ledger = SyncMappingLedger(schema_version=1, entries=entries, bundles=bundles)
+        ledger = SyncMappingLedger(schema_version=2, entries=entries, bundles=bundles)
         self.save_ledger(ledger)
         return ledger

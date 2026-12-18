@@ -174,6 +174,33 @@ class ObsidianTargetProvider(TargetProvider):
                 return True
         return False
 
+    def pull_sources(self, destination_id: str = "") -> list[SourceDocument]:
+        """Pull markdown documents from vault destination folder as SourceDocument instances."""
+        target_dir = self._resolve_notebook_dir(destination_id)
+        if not target_dir.exists() or not target_dir.is_dir():
+            return []
+        docs: list[SourceDocument] = []
+        for file_path in sorted(target_dir.iterdir()):
+            if file_path.is_file() and not file_path.name.startswith("."):
+                try:
+                    content = file_path.read_text(encoding="utf-8")
+                except OSError:
+                    continue
+                docs.append(
+                    SourceDocument(
+                        id=file_path.name,
+                        title=file_path.stem,
+                        content=content,
+                        metadata=ContextMetadata(
+                            filename=file_path.name,
+                            title=file_path.stem,
+                            origin_provider="obsidian",
+                            origin_uri=str(file_path),
+                        ),
+                    )
+                )
+        return docs
+
 
 def build_target_provider(
     backend: str,
