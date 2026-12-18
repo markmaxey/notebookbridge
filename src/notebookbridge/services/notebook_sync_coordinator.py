@@ -1084,15 +1084,18 @@ class NotebookSyncCoordinator:
     ) -> list[Path]:
         """Export documents or compacted bundles to Obsidian vault directory (TD-036)."""
         exporter = ObsidianExporter()
-        dest_dir = Path(vault_dir).expanduser()
-        if notebook_name:
-            dest_dir = dest_dir / sanitize_notebook_slug(notebook_name)
-        dest_dir.mkdir(parents=True, exist_ok=True)
+        dest_root = Path(vault_dir).expanduser()
+        dest_root.mkdir(parents=True, exist_ok=True)
+        resolved_notebook = (
+            notebook_name.strip()
+            if isinstance(notebook_name, str) and notebook_name.strip()
+            else None
+        )
         return exporter.export_vault(
             documents=list(documents),
-            vault_dir=dest_dir,
+            vault_dir=dest_root,
             generate_index=generate_index,
-            notebook_name=notebook_name,
+            notebook_name=resolved_notebook,
         )
 
     def export_to_cloud_backup(

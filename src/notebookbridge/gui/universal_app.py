@@ -176,6 +176,8 @@ class NotebookBridgeUniversalApp:
         self._content_container: ft.Container | None = None
         self._workspace_area_container: ft.Container | None = None
         self._status_bar_container: ft.Container | None = None
+        self._last_error_exc: BaseException | None = None
+        self._error_details_expanded: bool = False
 
         # Persistent 1-Click Re-Auth banner
         self._reauth_banner_container: ft.Container = ft.Container(visible=False)
@@ -280,6 +282,8 @@ class NotebookBridgeUniversalApp:
             if success:
                 self.workspace_state.auth_required = False
                 self.workspace_state.last_error = None
+                self._last_error_exc = None
+                self._error_details_expanded = False
             else:
                 self.workspace_state.auth_required = True
             self._sync_reauth_banner()
@@ -1499,6 +1503,20 @@ class NotebookBridgeUniversalApp:
             return False
         return False
 
+    def _resolve_banner_error_exc(self) -> BaseException | None:
+        """Return cached exception only if it matches the active workspace_state.last_error."""
+        err = self.workspace_state.last_error
+        if err is None:
+            self._last_error_exc = None
+            return None
+        exc = getattr(self, "_last_error_exc", None)
+        if exc is not None:
+            translated = FriendlyErrorTranslator.translate(exc)
+            if translated.technical_summary != err.technical_summary:
+                self._last_error_exc = None
+                return None
+        return exc
+
     def open_bug_report_modal_for_error(
         self,
         exc: BaseException | None = None,
@@ -1513,9 +1531,14 @@ class NotebookBridgeUniversalApp:
             title_msg = report.title
         elif self.workspace_state.last_error is not None:
             report = self.workspace_state.last_error
-            err_msg = report.technical_summary or report.user_guidance or report.title
-            tb_str = report.traceback_text
-            title_msg = report.title
+            details = [
+                part
+                for part in (report.technical_summary, report.user_guidance)
+                if part and part.strip()
+            ]
+            err_msg = " - ".join(dict.fromkeys(details)) if details else report.title
+            tb_str = report.traceback_text or report.technical_summary or ""
+            title_msg = report.title or "Unexpected Operation Error"
         else:
             err_msg = "Unexpected Operation Error"
             tb_str = ""
@@ -1621,10 +1644,12 @@ class NotebookBridgeUniversalApp:
         if self._error_banner_container is not None:
             err = self.workspace_state.last_error
             if err is None:
+                self._last_error_exc = None
                 self._error_banner_container.visible = False
                 self._error_banner_container.content = None
                 self._error_details_expanded = False
             else:
+                self._resolve_banner_error_exc()
                 details_expanded = bool(getattr(self, "_error_details_expanded", False))
                 heading = err.title or "Unexpected Operation Error"
                 summary_text = err.user_guidance or "An unexpected operation error occurred."
@@ -1657,7 +1682,7 @@ class NotebookBridgeUniversalApp:
                                         "Create GitHub Issue",
                                         icon=ft.Icons.BUG_REPORT,
                                         on_click=lambda _e: self.open_bug_report_modal_for_error(
-                                            exc=getattr(self, "_last_error_exc", None),
+                                            exc=self._resolve_banner_error_exc(),
                                             view_name=self._active_view,
                                         ),
                                     ),

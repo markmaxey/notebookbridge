@@ -497,6 +497,9 @@ class CompactNotebookView:
         self._sync_auth_prompt()
         report = FriendlyErrorTranslator.translate(exc)
         self.state.last_error = report
+        if hasattr(self.app, "_last_error_exc") or hasattr(self.app, "_sync_error_banner"):
+            with contextlib.suppress(Exception):
+                self.app._last_error_exc = exc  # noqa: SLF001
         if feedback_control is not None:
             feedback_control.value = f"{report.title}: {report.user_guidance}"
         self.update_page()

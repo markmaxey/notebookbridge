@@ -14,7 +14,7 @@ import pytest
 from pytest_bdd import given, scenario, then, when
 
 from notebookbridge.domain.exceptions import ContentLossBlockedError
-from notebookbridge.domain.models import ContextMetadata, SourceDocument
+from notebookbridge.domain.models import ContextMetadata, SourceDocument, sanitize_notebook_slug
 from notebookbridge.gui.config import AppConfigStore
 from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
 from notebookbridge.gui.views.compact_notebook import CompactNotebookView
@@ -412,10 +412,17 @@ def then_replace_inplace_backup_and_exports(context: dict[str, Any]) -> None:
     for unext in context["unextractable_items"]:
         assert not any(unext in call for call in fake_target.call_log if "delete_source" in call)
 
-    obsidian_dir = Path(context["tmp_path"]) / "obsidian_vault"
-    assert obsidian_dir.exists()
-    obsidian_files = list(obsidian_dir.rglob("*.md"))
+    target_nb = result.target_notebook_name or result.notebook_name
+    obsidian_root = Path(context["tmp_path"]) / "obsidian_vault"
+    expected_vault_dir = obsidian_root / sanitize_notebook_slug(target_nb)
+    assert expected_vault_dir.exists()
+    obsidian_files = list(expected_vault_dir.glob("*.md"))
     assert len(obsidian_files) >= result.compacted_bundle_count
+    assert not (expected_vault_dir / sanitize_notebook_slug(target_nb)).exists()
+
+    exported_path = context["view"]._export_to_obsidian(result)  # noqa: SLF001
+    assert exported_path == expected_vault_dir
+    assert len(list(exported_path.glob("*.md"))) >= result.compacted_bundle_count
 
     cloud_dir = Path(context["tmp_path"]) / "downloads" / "cloud_backups"
     assert cloud_dir.exists()

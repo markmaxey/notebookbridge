@@ -9,3 +9,8 @@ Feature: 38.3 Live NotebookLM Browser, Preview & Confirm, Merge Cleanup, and 1-C
     Then Compact a Notebook and Merge Notebooks show live notebook pickers, explicit empty states, and Preview & Confirm before mutating remote data
     And Replace in Place or destination name collisions show explicit destructive confirmation warnings
     And the unexpected error banner provides a 1-click "Create GitHub Issue" button copying scrubbed markdown to clipboard and opening a concise issue URL
+
+  Scenario: Merge view errors sync global error banner without stale prior exception
+    Given an earlier reported error on NotebookBridgeUniversalApp
+    When Merge Notebooks fails after the earlier error and a subsequent view error updates state
+    Then the global error banner displays "Create GitHub Issue" for the latest view error without the stale error

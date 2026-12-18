@@ -15,7 +15,6 @@ from notebookbridge.domain.models import (
     resolve_notebook_dir,
     sanitize_notebook_slug,
 )
-from notebookbridge.extractors.obsidian import ObsidianExporter
 from notebookbridge.gui.config import AppConfigStore
 from notebookbridge.gui.pipeline import PipelineCoordinator
 from notebookbridge.gui.state import FriendlyErrorTranslator, GuiWorkspaceState
@@ -423,10 +422,24 @@ class MergeNotebooksView:
 
     def update_page(self) -> None:
         """Refresh active Flet page if mounted."""
+        sync_banner = getattr(self.app, "_sync_error_banner", None)
+        if callable(sync_banner):
+            with contextlib.suppress(Exception):
+                sync_banner()
         page = getattr(self.app, "_page", None)
         if page is not None:
             with contextlib.suppress(Exception):
                 page.update()
+
+    def _record_error(self, exc: BaseException) -> None:
+        """Translate error, sync app._last_error_exc, update status, and refresh banner."""
+        report = FriendlyErrorTranslator.translate(exc)
+        self.state.last_error = report
+        if hasattr(self.app, "_last_error_exc") or hasattr(self.app, "_sync_error_banner"):
+            with contextlib.suppress(Exception):
+                self.app._last_error_exc = exc  # noqa: SLF001
+        self._set_status(f"{report.title}: {report.user_guidance}", is_error=True)
+        self.update_page()
 
     def attach_target_provider(self, provider: Any) -> None:  # noqa: ANN401
         """Attach explicit target provider backend for compaction and live merge."""
@@ -826,10 +839,7 @@ class MergeNotebooksView:
             self._progress_bar.value = 0.0
             self._confirm_merge_button.disabled = False
             self.check_destination_collision()
-            report = FriendlyErrorTranslator.translate(exc)
-            self.state.last_error = report
-            self._set_status(f"{report.title}: {report.user_guidance}", is_error=True)
-            self.update_page()
+            self._record_error(exc)
 
         page = getattr(self.app, "_page", None)
         try:
@@ -1152,8 +1162,10 @@ class MergeNotebooksView:
             vault_dir = Path(
                 self.obsidian_vault_dir or cfg.obsidian_vault_dir or (ws_dir / "vault")
             )
-            ObsidianExporter().export_vault(
-                list(result.bundles), vault_dir=vault_dir, notebook_name=dest_name
+            self.sync_coordinator.export_to_obsidian(
+                documents=result.bundles,
+                vault_dir=vault_dir,
+                notebook_name=dest_name,
             )
 
         if self.export_cloud_backup_enabled and result.bundles:
@@ -1282,10 +1294,7 @@ class MergeNotebooksView:
             self.update_page()
 
         def _on_err(exc: BaseException) -> None:
-            report = FriendlyErrorTranslator.translate(exc)
-            self.state.last_error = report
-            self._set_status(f"{report.title}: {report.user_guidance}", is_error=True)
-            self.update_page()
+            self._record_error(exc)
 
         self.coordinator.run_background_task(
             _auth_task,

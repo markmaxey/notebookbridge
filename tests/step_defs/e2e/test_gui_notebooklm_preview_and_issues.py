@@ -15,6 +15,7 @@ from pytest_bdd import given, scenario, then, when
 from notebookbridge.cli.bug_reporter import GitHubBugReporter
 from notebookbridge.domain.models import SourceDocument, sanitize_notebook_slug
 from notebookbridge.gui.config import AppConfigStore
+from notebookbridge.gui.state import FriendlyErrorTranslator
 from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
 from notebookbridge.gui.views.compact_notebook import CompactNotebookView
 from notebookbridge.gui.views.merge_notebooks import MergeNotebooksView
@@ -481,3 +482,110 @@ def then_verify_error_banner_and_github_issue(preview_ctx: dict[str, Any]) -> No
     fallback_blob = "\n".join(preview_ctx["fallback_dlg_texts"])
     assert "Clipboard" in fallback_blob
     assert "bob@example.com" not in fallback_blob
+
+
+@scenario(
+    FEATURE_FILE,
+    "Merge view errors sync global error banner without stale prior exception",
+)
+def test_merge_error_banner_sync_and_no_stale_last_error_exc() -> None:
+    """Verify MergeNotebooksView errors sync _sync_error_banner and clear stale _last_error_exc."""
+
+
+@given("an earlier reported error on NotebookBridgeUniversalApp")
+def given_earlier_reported_error(preview_ctx: dict[str, Any]) -> None:
+    app: NotebookBridgeUniversalApp = preview_ctx["app"]
+    clipboard_captures: list[str] = []
+    setattr(app, "_clipboard_writer", clipboard_captures.append)  # noqa: B010
+    preview_ctx["stale_captures"] = clipboard_captures
+
+    app._report_error(RuntimeError("old stale error"))  # noqa: SLF001
+    assert app._last_error_exc is not None  # noqa: SLF001
+
+
+@when("Merge Notebooks fails after the earlier error and a subsequent view error updates state")
+def when_merge_fails_and_view_updates_error(preview_ctx: dict[str, Any]) -> None:
+    app: NotebookBridgeUniversalApp = preview_ctx["app"]
+    clipboard_captures: list[str] = preview_ctx["stale_captures"]
+
+    class _FailingMergeProvider(_FakeNotebookProvider):
+        def ensure_notebook_exists(self, title: str) -> str:
+            err_msg = f"new merge failure in provider: {title}"
+            raise RuntimeError(err_msg)
+
+    failing_provider = _FailingMergeProvider(
+        {
+            "Source A": [{"id": "a1", "title": "Doc A", "content": "Alpha", "extractable": "true"}],
+            "Source B": [{"id": "b1", "title": "Doc B", "content": "Beta", "extractable": "true"}],
+        }
+    )
+    merge_view = MergeNotebooksView(app)
+    merge_view.attach_target_provider(failing_provider)
+    merge_view.refresh_notebooks()
+    merge_view.select_source_notebook(failing_provider.id_map["Source A"], selected=True)
+    merge_view.select_source_notebook(failing_provider.id_map["Source B"], selected=True)
+    merge_view.set_destination_name("Fresh Merge Target")
+    merge_view.build()
+
+    merge_view._on_confirm_merge_clicked()  # noqa: SLF001
+
+    banner = app._error_banner_container  # noqa: SLF001
+    preview_ctx["merge_err_banner_visible"] = bool(banner is not None and banner.visible)
+    preview_ctx["merge_err_banner_buttons"] = [
+        btn.content if isinstance(btn.content, str) else getattr(btn, "text", "")
+        for btn in _walk_controls(banner)
+        if isinstance(btn, ft.FilledButton | ft.OutlinedButton | ft.TextButton)
+    ]
+
+    issue_btns = _find_buttons(banner, "Create GitHub Issue")
+    assert issue_btns
+    issue_btns[0].on_click(None)  # type: ignore[misc]
+    preview_ctx["merge_issue_markdown"] = clipboard_captures[-1]
+
+    # Also verify CompactNotebookView.record_error overwrites an earlier _report_error
+    app._report_error(RuntimeError("old stale error"))  # noqa: SLF001
+    compact_view = CompactNotebookView(app)
+    compact_view.record_error(RuntimeError("new compact view error"))
+    issue_btns_compact = _find_buttons(banner, "Create GitHub Issue")
+    assert issue_btns_compact
+    issue_btns_compact[0].on_click(None)  # type: ignore[misc]
+    preview_ctx["compact_issue_markdown"] = clipboard_captures[-1]
+
+    # Verify _clear_error_banner clears _last_error_exc and direct state fallback works
+    app._clear_error_banner()  # noqa: SLF001
+    preview_ctx["cleared_last_exc"] = app._last_error_exc  # noqa: SLF001
+
+    app._report_error(RuntimeError("old stale error"))  # noqa: SLF001
+    app.workspace_state.last_error = FriendlyErrorTranslator.translate(
+        RuntimeError("direct workspace state error")
+    )
+    app._sync_error_banner()  # noqa: SLF001
+    preview_ctx["direct_state_cleared_exc"] = app._last_error_exc  # noqa: SLF001
+    issue_btns_direct = _find_buttons(banner, "Create GitHub Issue")
+    assert issue_btns_direct
+    issue_btns_direct[0].on_click(None)  # type: ignore[misc]
+    preview_ctx["direct_state_markdown"] = clipboard_captures[-1]
+
+
+@then(
+    'the global error banner displays "Create GitHub Issue" for the latest view error '
+    "without the stale error"
+)
+def then_verify_merge_error_banner_and_no_stale_exc(preview_ctx: dict[str, Any]) -> None:
+    assert preview_ctx["merge_err_banner_visible"] is True
+    assert "Create GitHub Issue" in preview_ctx["merge_err_banner_buttons"]
+
+    merge_md: str = preview_ctx["merge_issue_markdown"]
+    assert "new merge failure in provider" in merge_md
+    assert "old stale error" not in merge_md
+
+    compact_md: str = preview_ctx["compact_issue_markdown"]
+    assert "new compact view error" in compact_md
+    assert "old stale error" not in compact_md
+
+    assert preview_ctx["cleared_last_exc"] is None
+    assert preview_ctx["direct_state_cleared_exc"] is None
+
+    direct_md: str = preview_ctx["direct_state_markdown"]
+    assert "direct workspace state error" in direct_md
+    assert "old stale error" not in direct_md
