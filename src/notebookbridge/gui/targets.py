@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 import threading
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -12,10 +13,12 @@ from notebookbridge.adapters.target_provider import (
     AnythingLLMProvider,
     LocalRAGProvider,
     NotebookLMTargetProvider,
+    _is_valid_iso_timestamp,
+    _split_yaml_frontmatter,
     validate_destination_name,
 )
 from notebookbridge.domain.exceptions import ValidationError
-from notebookbridge.domain.models import ContextMetadata, SourceDocument
+from notebookbridge.domain.models import ContentHash, ContextMetadata, SourceDocument
 from notebookbridge.domain.target import TargetProvider
 from notebookbridge.extractors.obsidian import ObsidianExporter
 from notebookbridge.services.consolidation import ConsolidationMode, ConsolidationService
@@ -67,6 +70,8 @@ class ObsidianTargetProvider(TargetProvider):
     ) -> None:
         self.vault_dir: Path = Path(vault_dir).expanduser()
         self.exporter: ObsidianExporter = exporter or ObsidianExporter()
+        self.last_pull_warnings: list[str] = []
+        self.last_pull_metadata: dict[str, dict[str, str]] = {}
 
     def target_name(self) -> str:
         """Return the unique backend identifier."""
@@ -176,33 +181,81 @@ class ObsidianTargetProvider(TargetProvider):
 
     def pull_sources(self, destination_id: str = "") -> list[SourceDocument]:
         """Pull markdown documents from vault destination folder as SourceDocument instances."""
+        self.last_pull_warnings = []
+        self.last_pull_metadata = {}
         target_dir = self._resolve_notebook_dir(destination_id)
         if not target_dir.exists() or not target_dir.is_dir():
             return []
+        utc_now = datetime.now(UTC).isoformat()
         docs: list[SourceDocument] = []
         for file_path in sorted(target_dir.iterdir()):
-            if (
-                file_path.is_file()
-                and not file_path.name.startswith(".")
-                and file_path.suffix.lower() == ".md"
-            ):
-                try:
-                    content = file_path.read_text(encoding="utf-8")
-                except (OSError, UnicodeDecodeError):
-                    continue
-                docs.append(
-                    SourceDocument(
-                        id=file_path.name,
-                        title=file_path.stem,
-                        content=content,
-                        metadata=ContextMetadata(
-                            filename=file_path.name,
-                            title=file_path.stem,
-                            origin_provider="obsidian",
-                            origin_uri=str(file_path),
-                        ),
-                    )
+            if not file_path.is_file() or file_path.name.startswith("."):
+                continue
+            if file_path.suffix.lower() != ".md":
+                self.last_pull_warnings.append(
+                    f"Skipped non-markdown file '{file_path.name}' in Obsidian vault."
                 )
+                continue
+            try:
+                raw_text = file_path.read_text(encoding="utf-8")
+            except UnicodeDecodeError:
+                self.last_pull_warnings.append(
+                    f"Skipped unreadable binary/non-UTF-8 file '{file_path.name}' "
+                    "in Obsidian vault."
+                )
+                continue
+            except OSError:
+                continue
+
+            fm, body = _split_yaml_frontmatter(raw_text)
+            doc_content = body if fm else raw_text
+            doc_id = str(fm.get("source_id") or file_path.name)
+            title = str(fm.get("title") or file_path.stem)
+            origin_provider = str(fm.get("origin_provider") or "obsidian")
+            origin_uri = str(fm.get("origin_uri") or fm.get("source_url") or str(file_path))
+            author = str(fm.get("author") or "")
+            raw_orig_ts = str(fm.get("original_timestamp") or fm.get("created_at") or "")
+            orig_ts = raw_orig_ts if _is_valid_iso_timestamp(raw_orig_ts) else utc_now
+            raw_proc_ts = str(fm.get("processed_timestamp") or fm.get("scraped_at") or "")
+            proc_ts = raw_proc_ts if _is_valid_iso_timestamp(raw_proc_ts) else utc_now
+            content_type = str(
+                fm.get("original_content_type") or fm.get("content_type") or "text/markdown"
+            )
+            source_url = str(fm.get("source_url") or origin_uri)
+            raw_tags = fm.get("tags") or ()
+            tags = tuple(str(t) for t in raw_tags) if isinstance(raw_tags, list | tuple) else ()
+            filename = str(fm.get("filename") or file_path.name)
+
+            docs.append(
+                SourceDocument(
+                    id=doc_id,
+                    title=title,
+                    content=doc_content,
+                    metadata=ContextMetadata(
+                        source_url=source_url,
+                        title=title,
+                        author=author,
+                        created_at=orig_ts,
+                        filename=filename,
+                        content_type=content_type,
+                        file_size=len(doc_content.encode("utf-8")),
+                        resource_location=str(fm.get("original_source_location") or origin_uri),
+                        scraped_at=proc_ts,
+                        creation_date=orig_ts,
+                        modification_date=proc_ts,
+                        file_format=str(fm.get("file_format") or content_type),
+                        origin_provider=origin_provider,
+                        origin_uri=origin_uri,
+                        tags=tags,
+                    ),
+                    content_hash=ContentHash.from_payload(doc_content),
+                    url=source_url,
+                )
+            )
+            self.last_pull_metadata[doc_id] = {
+                "remote_source_id": file_path.name,
+                "remote_updated_at": orig_ts,
+            }
         return docs
 
 

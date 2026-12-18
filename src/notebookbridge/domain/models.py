@@ -151,6 +151,7 @@ class ContextMetadata:
     file_format: str = ""
     origin_provider: str = ""
     origin_uri: str = ""
+    tags: tuple[str, ...] = field(default_factory=tuple)
 
     def __post_init__(self) -> None:
         if not self.created_at:
@@ -323,8 +324,20 @@ class SourceDocument:
                 author=self.metadata.author if self.metadata else "",
                 created_at=self.metadata.created_at if self.metadata else "",
                 breadcrumbs=self.metadata.breadcrumbs if self.metadata else (),
+                filename=self.metadata.filename if self.metadata else "",
+                content_type=self.metadata.content_type if self.metadata else "",
+                file_size=self.metadata.file_size if self.metadata else 0,
+                scraped_at=self.metadata.scraped_at if self.metadata else "",
+                creation_date=self.metadata.creation_date if self.metadata else "",
+                modification_date=self.metadata.modification_date if self.metadata else "",
+                resource_location=(
+                    self.metadata.resource_location if self.metadata else target_url
+                ),
+                duration_seconds=self.metadata.duration_seconds if self.metadata else 0,
+                file_format=self.metadata.file_format if self.metadata else "",
                 origin_provider=self.metadata.origin_provider if self.metadata else "",
                 origin_uri=self.metadata.origin_uri if self.metadata else "",
+                tags=self.metadata.tags if self.metadata else (),
             )
             object.__setattr__(self, "metadata", new_meta)
 

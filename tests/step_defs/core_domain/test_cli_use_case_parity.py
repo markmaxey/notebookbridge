@@ -603,8 +603,8 @@ def then_verify_consolidate_recommend_merge_backup(cli_ctx: dict[str, Any]) -> N
     vault_dir: Path = cli_ctx["vault_dir"]
     backup_dir: Path = cli_ctx["backup_dir"]
 
-    # Verify all 15 subcommands registered
-    assert len(COMMAND_HANDLERS) == 15
+    # Verify all 16 subcommands registered
+    assert len(COMMAND_HANDLERS) == 16
     for cmd in (
         "setup",
         "recommend",
@@ -613,6 +613,7 @@ def then_verify_consolidate_recommend_merge_backup(cli_ctx: dict[str, Any]) -> N
         "consolidate",
         "health",
         "library",
+        "pull",
     ):
         assert cmd in COMMAND_HANDLERS
 

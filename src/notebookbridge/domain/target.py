@@ -48,3 +48,14 @@ class TargetProvider(Protocol):
             True if deletion succeeded, False otherwise.
         """
         ...
+
+    def pull_sources(self, destination_id: str) -> list[SourceDocument]:
+        """Pull extractable sources from the destination as SourceDocument instances.
+
+        Args:
+            destination_id: Target remote notebook ID, workspace slug, collection, or folder.
+
+        Returns:
+            List of extracted or uncompacted SourceDocument instances.
+        """
+        ...

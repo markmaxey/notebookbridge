@@ -489,6 +489,10 @@ class ConsolidationService:
                 raise CompactionIntegrityError(msg)
 
             fm = sorted_parts[0]["frontmatter"]
+            raw_tags = fm.get("tags") or ()
+            parsed_tags = (
+                tuple(str(t) for t in raw_tags) if isinstance(raw_tags, list | tuple) else ()
+            )
             meta = ContextMetadata(
                 source_url=str(fm.get("source_url") or fm.get("original_source_location") or ""),
                 title=str(fm.get("title") or ""),
@@ -514,6 +518,7 @@ class ConsolidationService:
                 file_format=str(fm.get("file_format") or fm.get("original_content_type") or ""),
                 origin_provider=str(fm.get("origin_provider") or ""),
                 origin_uri=str(fm.get("origin_uri") or ""),
+                tags=parsed_tags,
             )
 
             restored_doc = SourceDocument(

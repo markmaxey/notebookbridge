@@ -318,6 +318,9 @@ uv run notebookbridge library delete --source-id doc-001 --remove-remote
 
 # Reconcile interrupted pending deletions and vacuum orphaned CAS blobs
 uv run notebookbridge library reconcile --notebook "Research Vault"
+
+# Pull remote sources from a target into a Library Folder with 3-way conflict handling
+uv run notebookbridge pull --target obsidian --source "Research Vault" --folder pulled/obsidian --conflict-policy keep_both --auto-fix-metadata
 ```
 
 <a id="troubleshooting-sync"></a>

@@ -24,6 +24,7 @@ from notebookbridge.cli.bug_reporter import GitHubBugReporter, create_bug_report
 from notebookbridge.domain.exceptions import (
     ConsolidationError,
     DomainError,
+    MetadataAuditError,
     StateError,
     ValidationError,
 )
@@ -38,6 +39,7 @@ from notebookbridge.domain.models import (
 from notebookbridge.domain.watchlist import WatchlistSourceKind
 from notebookbridge.extractors.obsidian import ObsidianExporter
 from notebookbridge.services.consolidation import ConsolidationService
+from notebookbridge.services.metadata_audit import MetadataAuditService
 from notebookbridge.services.notebook_compaction import (
     CompactionResult,
     CompactionTargetMode,
@@ -50,6 +52,7 @@ from notebookbridge.services.resource_recommender import ResourceRecommendationE
 from notebookbridge.services.source_library import SourceFilterCriteria, SourceLibraryService
 from notebookbridge.services.subprocess_guard import SubprocessGuardError
 from notebookbridge.services.sync_ledger import SyncLedgerService
+from notebookbridge.services.target_pull import PullConflictPolicy, TargetPullService
 from notebookbridge.services.validation import PreflightValidator
 from notebookbridge.services.watchlist_monitor import WatchlistMonitorService
 from notebookbridge.services.web_discovery import WebResourceDiscoveryService
@@ -414,6 +417,64 @@ def _add_merge_subparser(
         default=None,
         help="Obsidian vault root directory for --to-obsidian exports",
     )
+    merge_parser.add_argument(
+        "--auto-fix-metadata",
+        action="store_true",
+        help="Automatically repair fixable metadata discrepancies before merging",
+    )
+
+
+def _add_pull_subparser(
+    subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> None:
+    pull_parser = subparsers.add_parser(
+        "pull",
+        help="Pull sources from NotebookLM, Obsidian, AnythingLLM, or Local RAG",
+    )
+    pull_parser.add_argument(
+        "--target",
+        default="notebooklm",
+        help="Target provider backend (notebooklm, obsidian, anythingllm, localrag)",
+    )
+    pull_parser.add_argument(
+        "--source",
+        required=True,
+        help="Remote notebook ID/name, Obsidian vault subfolder, workspace slug, or collection ID",
+    )
+    pull_parser.add_argument(
+        "--folder",
+        default="",
+        help="Relative Library Folder subdirectory under workspace",
+    )
+    pull_parser.add_argument(
+        "--conflict-policy",
+        choices=["keep_both", "overwrite", "overwrite_local", "skip"],
+        default="keep_both",
+        help="Conflict resolution policy for concurrent edits (default: keep_both)",
+    )
+    pull_parser.add_argument(
+        "--auto-fix-metadata",
+        action="store_true",
+        help="Automatically repair fixable metadata discrepancies during pull audit",
+    )
+    pull_parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Preview pull classification without writing files or mutating ledger",
+    )
+    pull_parser.add_argument("--workspace-dir", default=None, help="Workspace root directory")
+    pull_parser.add_argument("--state-dir", default=None, help="State root directory")
+    pull_parser.add_argument("--vault-dir", default=None, help="Obsidian vault root directory")
+    pull_parser.add_argument(
+        "--endpoint", default="", help="REST endpoint URL for AnythingLLM or Local RAG"
+    )
+    pull_parser.add_argument("--api-key", default="", help="API key for AnythingLLM")
+    pull_parser.add_argument(
+        "--user-data-dir",
+        default="~/.config/notebooklm/playwright",
+        help="Persistent Playwright user data directory for NotebookLM pulls",
+    )
+    pull_parser.add_argument("--json", action="store_true", help="Output pull summary as JSON")
 
 
 def _add_backup_subparser(
@@ -520,6 +581,11 @@ def _add_consolidate_subparser(
         "--vault-dir",
         default=None,
         help="Obsidian vault root directory for --to-obsidian exports",
+    )
+    consolidate_parser.add_argument(
+        "--auto-fix-metadata",
+        action="store_true",
+        help="Automatically repair fixable metadata discrepancies before consolidating",
     )
 
 
@@ -678,6 +744,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_backup_subparser(subparsers)
     _add_health_subparser(subparsers)
     _add_library_subparser(subparsers)
+    _add_pull_subparser(subparsers)
 
     return parser
 
@@ -999,11 +1066,42 @@ def _run_compact_consolidate_cli(
     return result, effective_notebook, 0
 
 
+def _auto_fix_cli_documents(
+    docs: list[SourceDocument],
+    destination_id: str,
+    state_dir: str | Path,
+) -> list[SourceDocument]:
+    """Repair auto-fixable metadata issues on CLI input docs when --auto-fix-metadata is set."""
+    if not docs:
+        return docs
+    ledger_svc = SyncLedgerService(state_dir)
+    audit_svc = MetadataAuditService()
+    report = audit_svc.audit(
+        docs=docs,
+        ledger=ledger_svc.load_ledger(),
+        target_type="notebooklm",
+        target_destination_id=sanitize_notebook_slug(destination_id),
+    )
+    if report.passed:
+        return docs
+    return audit_svc.apply_audit_fixes(
+        docs=docs,
+        report=report,
+        ledger_service=ledger_svc,
+        fix_approved=True,
+    )
+
+
 def handle_consolidate(args: argparse.Namespace) -> int:
     """Handle consolidate subcommand execution with optional chaining and compaction modes."""
     documents, input_err = _load_consolidate_inputs(args)
     if input_err != 0:
         return input_err
+
+    if bool(getattr(args, "auto_fix_metadata", False)) and documents:
+        cfg_safe, cfg_err = _load_config_safe()
+        st_dir = cfg_safe.state_dir if (cfg_err == 0 and cfg_safe is not None) else "."
+        documents = _auto_fix_cli_documents(documents, args.notebook_name, st_dir)
 
     replace_in_place = bool(getattr(args, "replace_in_place", False))
     confirm = bool(getattr(args, "confirm", False))
@@ -1785,7 +1883,7 @@ def _collect_existing_notebook_titles(
     return existing_titles
 
 
-def handle_merge(args: argparse.Namespace) -> int:
+def handle_merge(args: argparse.Namespace) -> int:  # noqa: C901
     """Handle merge subcommand across 2+ source notebooks with collision and isolation guards."""
     sources: list[str] = list(getattr(args, "source", None) or [])
     min_merge_sources = 2
@@ -1809,6 +1907,16 @@ def handle_merge(args: argparse.Namespace) -> int:
     source_payloads, err_code = _load_merge_sources(sources)
     if err_code != 0:
         return err_code
+
+    if bool(getattr(args, "auto_fix_metadata", False)):
+        st_dir = getattr(cfg, "state_dir", ".")
+        for payload in source_payloads:
+            if payload.get("documents"):
+                payload["documents"] = _auto_fix_cli_documents(
+                    list(payload["documents"]),
+                    dest_name,
+                    st_dir,
+                )
 
     existing_titles = _collect_existing_notebook_titles(ws_root, dest_dir, dest_name)
     try:
@@ -1942,6 +2050,167 @@ def handle_backup(args: argparse.Namespace) -> int:
     return 0
 
 
+def _resolve_pull_conflict_policy(raw_policy: str) -> PullConflictPolicy:
+    """Map CLI --conflict-policy argument to PullConflictPolicy."""
+    normalized = raw_policy.strip().lower()
+    if normalized == "overwrite":
+        return PullConflictPolicy.OVERWRITE_LOCAL
+    return PullConflictPolicy(normalized)
+
+
+def _resolve_pull_workspace_and_state(
+    args: argparse.Namespace,
+) -> tuple[Path, Path, Any]:
+    """Resolve workspace_dir, state_dir, and loaded AppConfig for pull."""
+    store = _get_config_store(config_path=getattr(args, "config_path", None))
+    try:
+        cfg = store.load()
+        default_ws = cfg.workspace_dir
+        default_st = cfg.state_dir
+    except (StateError, OSError, json.JSONDecodeError, KeyError):
+        cfg = None
+        default_ws = "."
+        default_st = "."
+
+    ws_dir = Path(getattr(args, "workspace_dir", None) or default_ws).resolve()
+    st_dir = Path(getattr(args, "state_dir", None) or default_st).resolve()
+    return ws_dir, st_dir, cfg
+
+
+def handle_pull(args: argparse.Namespace) -> int:
+    """Handle pull subcommand for bidirectional target synchronization into Source Library."""
+    ws_dir, st_dir, cfg = _resolve_pull_workspace_and_state(args)
+    target_backend = str(getattr(args, "target", "notebooklm")).strip()
+    source_dest = str(getattr(args, "source", "")).strip()
+    folder = str(getattr(args, "folder", "") or "")
+    dry_run = bool(getattr(args, "dry_run", False))
+    auto_fix = bool(getattr(args, "auto_fix_metadata", False))
+    as_json = bool(getattr(args, "json", False))
+
+    try:
+        policy = _resolve_pull_conflict_policy(str(getattr(args, "conflict_policy", "keep_both")))
+    except ValueError as exc:
+        print(f"[ERROR] Invalid conflict policy: {exc}", file=sys.stderr)
+        return 1
+
+    normalized_target = target_backend.lower().replace("_", "").replace("-", "").replace(" ", "")
+    gateway: Any = None
+    if normalized_target == "notebooklm":
+        gateway_module = importlib.import_module("notebookbridge.adapters.playwright_gateway")
+        gateway = gateway_module.PlaywrightNotebookLMGateway(
+            user_data_dir=getattr(args, "user_data_dir", "~/.config/notebooklm/playwright"),
+            headless=True,
+        )
+
+    vault_raw = getattr(args, "vault_dir", None) or (
+        getattr(cfg, "obsidian_vault_dir", None) if cfg is not None else None
+    )
+    vault_path = Path(vault_raw) if vault_raw else None
+
+    try:
+        provider = _build_target_provider_lazy(
+            target_backend,
+            base_url=str(getattr(args, "endpoint", "") or ""),
+            api_key=str(getattr(args, "api_key", "") or ""),
+            vault_dir=vault_path,
+            gateway=gateway,
+        )
+        service = TargetPullService(
+            library_service=SourceLibraryService(),
+            ledger_service=SyncLedgerService(st_dir),
+            audit_service=MetadataAuditService(),
+        )
+        if dry_run:
+            preview = service.preview_pull(
+                provider=provider,
+                destination_id=source_dest,
+                destination_name=source_dest,
+                workspace_dir=ws_dir,
+                relative_subdir=folder,
+            )
+            if as_json:
+                print(
+                    json.dumps(
+                        {
+                            "dry_run": True,
+                            "target": preview.target_type,
+                            "source": preview.destination_id,
+                            "pulled": len(preview.pulled_documents),
+                            "new": len(preview.new_documents),
+                            "identical": len(preview.identical_source_ids),
+                            "fast_forward": len(preview.fast_forward_documents),
+                            "local_ahead": [c.source_id for c in preview.local_ahead_items],
+                            "conflicts": [c.source_id for c in preview.conflicts],
+                            "warnings": preview.warnings,
+                        },
+                        indent=2,
+                        ensure_ascii=True,
+                    )
+                )
+            else:
+                print(
+                    f"[OK] Pull preview for {preview.target_type}:{preview.destination_id} "
+                    f"(new={len(preview.new_documents)}, "
+                    f"identical={len(preview.identical_source_ids)}, "
+                    f"fast_forward={len(preview.fast_forward_documents)}, "
+                    f"local_ahead={len(preview.local_ahead_items)}, "
+                    f"conflicts={len(preview.conflicts)})."
+                )
+                for w in preview.warnings:
+                    safe_w = w.encode("ascii", errors="replace").decode("ascii")
+                    print(f"[WARN] {safe_w}")
+            return 0
+
+        res = service.execute_pull(
+            provider=provider,
+            destination_id=source_dest,
+            destination_name=source_dest,
+            workspace_dir=ws_dir,
+            relative_subdir=folder,
+            conflict_policy=policy,
+            auto_fix_metadata=auto_fix,
+        )
+    except (ValidationError, StateError, MetadataAuditError, DomainError, OSError) as exc:
+        print(f"[ERROR] Pull failed: {exc}", file=sys.stderr)
+        return 1
+    finally:
+        if gateway is not None and hasattr(gateway, "close"):
+            gateway.close()
+
+    if as_json:
+        print(
+            json.dumps(
+                {
+                    "dry_run": False,
+                    "target": res.target_type,
+                    "source": res.destination_id,
+                    "written_paths": [str(p) for p in res.written_paths],
+                    "linked_source_ids": res.linked_source_ids,
+                    "fast_forwarded_source_ids": res.fast_forwarded_source_ids,
+                    "local_ahead_source_ids": res.local_ahead_source_ids,
+                    "conflict_resolutions": res.conflict_resolutions,
+                    "skipped_source_ids": res.skipped_source_ids,
+                    "warnings": res.warnings,
+                },
+                indent=2,
+                ensure_ascii=True,
+            )
+        )
+    else:
+        print(
+            f"[OK] Pulled {len(res.written_paths)} file(s) from "
+            f"{res.target_type}:{res.destination_id} "
+            f"(linked={len(res.linked_source_ids)}, "
+            f"fast_forwarded={len(res.fast_forwarded_source_ids)}, "
+            f"local_ahead={len(res.local_ahead_source_ids)}, "
+            f"skipped={len(res.skipped_source_ids)})."
+        )
+        for w in res.warnings:
+            safe_w = w.encode("ascii", errors="replace").decode("ascii")
+            print(f"[WARN] {safe_w}")
+    return 0
+
+
 COMMAND_HANDLERS: dict[str, Callable[[argparse.Namespace], int]] = {
     "test-health": handle_test_health,
     "health": handle_health,
@@ -1958,6 +2227,7 @@ COMMAND_HANDLERS: dict[str, Callable[[argparse.Namespace], int]] = {
     "recommend": handle_recommend,
     "merge": handle_merge,
     "backup": handle_backup,
+    "pull": handle_pull,
 }
 
 

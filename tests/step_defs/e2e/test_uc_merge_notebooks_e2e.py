@@ -119,6 +119,18 @@ class FakeTargetProvider:
                 return True
         return False
 
+    def pull_sources(self, destination_id: str) -> list[SourceDocument]:
+        """Pull extractable sources for the specified notebook."""
+        return [
+            SourceDocument(
+                id=s["id"],
+                title=s["title"],
+                content=s["content"],
+            )
+            for s in self.list_sources(destination_id)
+            if s.get("extractable") != "false" and s.get("content", "").strip()
+        ]
+
 
 @scenario(
     _FEATURE,
