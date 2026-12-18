@@ -181,10 +181,14 @@ class ObsidianTargetProvider(TargetProvider):
             return []
         docs: list[SourceDocument] = []
         for file_path in sorted(target_dir.iterdir()):
-            if file_path.is_file() and not file_path.name.startswith("."):
+            if (
+                file_path.is_file()
+                and not file_path.name.startswith(".")
+                and file_path.suffix.lower() == ".md"
+            ):
                 try:
                     content = file_path.read_text(encoding="utf-8")
-                except OSError:
+                except (OSError, UnicodeDecodeError):
                     continue
                 docs.append(
                     SourceDocument(

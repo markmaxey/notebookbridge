@@ -271,6 +271,7 @@ def given_authenticated_gateway_returning_notebooks(tmp_path: Path) -> dict[str,
     (nb2_dir / "paper.md").write_text("# Research Paper\nAbstract content", encoding="utf-8")
     (nb2_dir / "diagram.png").write_bytes(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\xff\xfe\xfd")
     (nb2_dir / "manual.pdf").write_bytes(b"%PDF-1.4\n\xff\xfe\xfd\xfc")
+    (nb2_dir / "corrupted.md").write_bytes(b"\xff\xfe\xfd invalid utf-8")
 
     obsidian_provider = ObsidianTargetProvider(vault_dir=vault_dir)
 
@@ -406,6 +407,14 @@ def then_all_existing_notebooks_appear(sync_context: dict[str, Any]) -> None:
     assert research_sources["manual"]["extractable"] == "false"
     assert research_sources["manual"]["kind"] == "pdf"
     assert research_sources["manual"]["content"] == ""
+
+    # Verify pull_sources skips non-markdown/binary files and catches UnicodeDecodeError
+    pulled_sources = obs_provider.pull_sources("research_vault")
+    assert len(pulled_sources) == 1
+    assert pulled_sources[0].id == "paper.md"
+    assert pulled_sources[0].title == "paper"
+    assert "Abstract content" in pulled_sources[0].content
+    assert pulled_sources[0].metadata.origin_provider == "obsidian"
 
     # 5. Test LocalRAGProvider error propagation (404 empty collection vs 500 error)
     rag_provider: LocalRAGProvider = sync_context["localrag_provider"]
