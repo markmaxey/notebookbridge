@@ -584,9 +584,8 @@ def when_run_dry_run_compaction_and_merge(context: dict[str, Any]) -> None:
     compact_view: CompactNotebookView = context["compact_view"]
     merge_view: MergeNotebooksView = context["merge_view"]
 
-    # 1. Dry-run single-notebook compaction via UC-2 CompactNotebookView
-    compact_view.notebook_field.value = "Research Alpha"
-    compact_view.dry_run_checkbox.value = True
+    # 1. Dry-run single-notebook compaction via CompactNotebookView
+    compact_view.set_selected_notebook("Research Alpha")
     compaction_res = compact_view.run_compaction(dry_run=True)
     compact_view.last_compaction_result = compaction_res
 

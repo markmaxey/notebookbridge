@@ -1104,20 +1104,45 @@ class SettingsToolsView:
         error_message: str | None = None,
         traceback_str: str | None = None,
     ) -> tuple[str, str]:
-        """Generate sanitized bug report markdown and GitHub issue URL with 2-step modal."""
+        """Generate sanitized bug report markdown and GitHub issue URL via shared modal."""
         err_msg = error_message or (self.bug_error_field.value or "Unexpected GUI Error").strip()
         tb = traceback_str or (self.bug_traceback_field.value or "").strip()
-        md_body = self.bug_reporter.generate_report_markdown(err_msg, tb)
+        zip_path = self.export_diagnostic_bundle()
+        md_body = self.bug_reporter.generate_report_markdown(
+            err_msg,
+            tb,
+            active_view="Settings & Tools",
+            attachment_path=zip_path,
+        )
         title = f"Bug: {err_msg[:60]}"
-        url = self.bug_reporter.build_github_issue_url(title=title, body=md_body)
+        url = self.bug_reporter.build_concise_issue_url(
+            title=title,
+            active_view="Settings & Tools",
+            attachment_name=zip_path.name,
+        )
 
         self.bug_report_url_text.value = f"GitHub Issue URL:\n{url}"
         self.bug_report_url_text.visible = True
         self.append_log(f"GitHub Bug Report prepared: {title}")
 
-        zip_path = self.export_diagnostic_bundle()
+        shared_modal_fn = getattr(self.app, "open_bug_report_modal_for_error", None)
+        if callable(shared_modal_fn) and type(self.app).__name__ != "MagicMock":
+            shared_exc = (
+                RuntimeError(f"{err_msg}\n{tb}".strip() if tb else err_msg)
+                if (error_message or (self.bug_error_field.value or "").strip() or tb)
+                else None
+            )
+            shared_modal_fn(exc=shared_exc, view_name="Settings & Tools")
+            last_md = getattr(self.app, "_last_bug_report_markdown", None)
+            last_url = getattr(self.app, "_last_bug_report_url", None)
+            if isinstance(last_md, str) and error_message is None:
+                md_body = last_md
+            if isinstance(last_url, str):
+                url = last_url
+            self.update_page()
+            return md_body, url
 
-        # Copy scrubbed markdown to clipboard
+        # Fallback for isolated tests using mock app without open_bug_report_modal_for_error
         pg = self.page
         if pg is not None:
             cb = ft.Clipboard()

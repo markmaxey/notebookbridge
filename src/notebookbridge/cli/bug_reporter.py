@@ -29,6 +29,9 @@ class GitHubBugReporter:
         error_message: str,
         traceback_str: str,
         extra_context: dict[str, Any] | None = None,
+        *,
+        active_view: str = "",
+        attachment_path: Path | str | None = None,
     ) -> str:
         """Generate sanitized Markdown report content."""
         sanitized_error = sanitize_pii(error_message)
@@ -47,6 +50,14 @@ class GitHubBugReporter:
             f"- **Package Version**: {sys_info['package_version']}",
             f"- **Architecture**: {sys_info['architecture']}",
         ]
+        if active_view.strip():
+            lines.append(f"- **Active View**: {sanitize_pii(active_view.strip())}")
+        if attachment_path is not None and str(attachment_path).strip():
+            att_name = Path(str(attachment_path)).name or sanitize_pii(str(attachment_path))
+            lines.append(
+                f"- **Diagnostic Archive**: `{sanitize_pii(att_name)}` "
+                "(attach PII-scrubbed ZIP to this issue)"
+            )
 
         if extra_context:
             for key, value in extra_context.items():
@@ -119,6 +130,30 @@ class GitHubBugReporter:
         if len(final_url) > self.MAX_ISSUE_URL_CHARS:
             final_url = final_url[: self.MAX_ISSUE_URL_CHARS]
         return final_url
+
+    def build_concise_issue_url(
+        self,
+        title: str,
+        repo: str = "markmaxey/notebookbridge",
+        labels: list[str] | None = None,
+        *,
+        active_view: str = "",
+        attachment_name: str = "",
+    ) -> str:
+        """Build short GitHub issues/new URL (< 1800 chars) with clipboard paste placeholder."""
+        clean_title = sanitize_pii(title).strip()[:100] or "Bug: Unexpected Operation Error"
+        body_lines = ["<!-- Paste the clipboard diagnostic report here -->"]
+        if active_view.strip():
+            body_lines.append(f"Active View: {sanitize_pii(active_view.strip())}")
+        if attachment_name.strip():
+            att_name = Path(attachment_name.strip()).name
+            body_lines.append(f"Diagnostic Bundle: {sanitize_pii(att_name)}")
+        return self.build_github_issue_url(
+            title=clean_title,
+            body="\n".join(body_lines),
+            repo=repo,
+            labels=labels,
+        )
 
     def export_report_file(
         self,

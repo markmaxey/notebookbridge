@@ -568,7 +568,7 @@ def when_execute_notebook_extraction(context: dict[str, Any]) -> None:
     docs: list[SourceDocument] = context["docs"]
     exporter: LocalNotebookExporter = context["exporter"]
 
-    compact_view.notebook_field.value = "ResearchNB"
+    compact_view.set_selected_notebook("ResearchNB")
     compact_view.keep_local_backup_checkbox.value = True
     compact_view.archive_dir_override = out_dir
 

@@ -363,17 +363,14 @@ def when_run_compaction_replace_inplace(context: dict[str, Any]) -> None:
     view: CompactNotebookView = context["view"]
 
     view._on_refresh_clicked()  # noqa: SLF001
-    view.notebook_dropdown.value = context.get("notebook_name", view.get_selected_notebook_name())
-    view._on_notebook_dropdown_changed()  # noqa: SLF001
-    view._on_notebook_field_changed()  # noqa: SLF001
-    view.dry_run_checkbox.value = True
-    view._on_dry_run_changed()  # noqa: SLF001
+    view.set_selected_notebook(context.get("notebook_name", view.get_selected_notebook_name()))
 
-    view._on_preview_clicked()  # noqa: SLF001
+    view._on_compact_clicked()  # noqa: SLF001
     preview_result = view.last_compaction_result
     assert preview_result is not None
     assert preview_result.changes_needed is True
     assert preview_result.word_count_savings > 0
+    assert view.preview_confirm_container.visible is True
 
     view.target_mode_radio.value = CompactionTargetMode.REPLACE_IN_PLACE.value
     view._on_target_mode_radio_changed()  # noqa: SLF001
@@ -386,7 +383,7 @@ def when_run_compaction_replace_inplace(context: dict[str, Any]) -> None:
     view.obsidian_vault_field.value = str(context["tmp_path"] / "obsidian_vault")
     view.cloud_storage_backup_checkbox.value = True
 
-    view._on_execute_clicked()  # noqa: SLF001
+    view._on_confirm_compact_clicked()  # noqa: SLF001
     result = view.last_compaction_result
     assert result is not None
     context["compaction_result"] = result
@@ -642,9 +639,9 @@ def when_run_compaction_without_force_prune(context: dict[str, Any]) -> None:
     view._on_force_prune_changed()  # noqa: SLF001
 
     # Exercise UI click handlers' ContentLossBlockedError recovery branches
-    view._on_preview_clicked()  # noqa: SLF001
+    view._on_compact_clicked()  # noqa: SLF001
     assert view.guardrail_blocked is True
-    view._on_execute_clicked()  # noqa: SLF001
+    view._on_confirm_compact_clicked()  # noqa: SLF001
     assert view.guardrail_blocked is True
 
     with pytest.raises(ContentLossBlockedError) as exc_info:
