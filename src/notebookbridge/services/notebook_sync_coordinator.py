@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import copy
 import logging
 import urllib.parse
-from dataclasses import dataclass, field
+from collections.abc import Sequence
+from dataclasses import dataclass, field, is_dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 from uuid import uuid4
 
 from notebookbridge.domain.exceptions import (
@@ -38,7 +40,7 @@ from notebookbridge.services.sync_ledger import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable
     from typing import Any
 
     from notebookbridge.domain.target import TargetProvider
@@ -50,6 +52,91 @@ logger = logging.getLogger(__name__)
 
 NOTEBOOK_MAX_QUOTA = 50
 SPLIT_KEY_PARTS_MIN = 3
+_MERGE_DOC_KEYS = ("extracted_documents", "documents", "sources", "docs")
+
+
+def _extract_merge_candidate_docs(source_notebooks: Sequence[object]) -> list[SourceDocument]:
+    """Collect SourceDocument instances across Notebook, dict, or sequence entries."""
+    candidate_docs: list[SourceDocument] = []
+    for nb in source_notebooks:
+        if isinstance(nb, SourceDocument):
+            candidate_docs.append(nb)
+        elif isinstance(nb, dict):
+            for key in _MERGE_DOC_KEYS:
+                seq = nb.get(key)
+                if isinstance(seq, Sequence) and not isinstance(seq, str | bytes) and seq:
+                    candidate_docs.extend(d for d in seq if isinstance(d, SourceDocument))
+                    break
+        elif isinstance(nb, Sequence) and not isinstance(nb, str | bytes):
+            candidate_docs.extend(d for d in nb if isinstance(d, SourceDocument))
+        else:
+            for attr in _MERGE_DOC_KEYS:
+                seq = getattr(nb, attr, None)
+                if isinstance(seq, Sequence) and not isinstance(seq, str | bytes) and seq:
+                    candidate_docs.extend(d for d in seq if isinstance(d, SourceDocument))
+                    break
+    return candidate_docs
+
+
+def _replace_source_docs_in_sequence(
+    seq: Sequence[object],
+    next_repaired: Callable[[SourceDocument], SourceDocument],
+) -> list[object] | tuple[object, ...]:
+    """Replace SourceDocument elements within a list or tuple while preserving container type."""
+    replaced = [next_repaired(d) if isinstance(d, SourceDocument) else d for d in seq]
+    return tuple(replaced) if isinstance(seq, tuple) else replaced
+
+
+def _propagate_single_notebook_entry(
+    nb: object,
+    next_repaired: Callable[[SourceDocument], SourceDocument],
+) -> object:
+    """Propagate repaired SourceDocuments back into a single notebook entry."""
+    result: object = nb
+    if isinstance(nb, SourceDocument):
+        result = next_repaired(nb)
+    elif isinstance(nb, dict):
+        for key in _MERGE_DOC_KEYS:
+            seq = nb.get(key)
+            if isinstance(seq, Sequence) and not isinstance(seq, str | bytes) and seq:
+                result = {**nb, key: _replace_source_docs_in_sequence(seq, next_repaired)}
+                break
+    elif isinstance(nb, Sequence) and not isinstance(nb, str | bytes):
+        result = _replace_source_docs_in_sequence(nb, next_repaired)
+    else:
+        for attr in _MERGE_DOC_KEYS:
+            seq = getattr(nb, attr, None)
+            if isinstance(seq, Sequence) and not isinstance(seq, str | bytes) and seq:
+                updated_seq = _replace_source_docs_in_sequence(seq, next_repaired)
+                if is_dataclass(nb) and not isinstance(nb, type):
+                    result = replace(cast("Any", nb), **{attr: updated_seq})
+                else:
+                    copied = copy.copy(nb)
+                    setattr(copied, attr, updated_seq)
+                    result = copied
+                break
+    return result
+
+
+def _propagate_repaired_merge_docs(
+    source_notebooks: Sequence[object],
+    repaired_docs: Sequence[SourceDocument],
+) -> list[object]:
+    """Propagate repaired SourceDocuments back into source_notebooks by index/id."""
+    repaired_by_id = {d.id: d for d in repaired_docs if d.id}
+    idx = 0
+
+    def _next_repaired(orig: SourceDocument) -> SourceDocument:
+        nonlocal idx
+        if idx < len(repaired_docs):
+            candidate = repaired_docs[idx]
+            idx += 1
+            if not orig.id or candidate.id == orig.id:
+                return candidate
+        return repaired_by_id.get(orig.id, orig)
+
+    return [_propagate_single_notebook_entry(nb, _next_repaired) for nb in source_notebooks]
+
 
 __all__ = [
     "ExportBatchResult",
@@ -958,27 +1045,28 @@ class NotebookSyncCoordinator:
         audit_consent_cb: Callable[[MetadataAuditReport], bool] | None = None,
     ) -> MultiNotebookConsolidationResult:
         """Consolidate and compact source documents across multiple notebooks."""
+        effective_source_notebooks: Sequence[object] = source_notebooks
         if not dry_run:
-            candidate_docs: list[SourceDocument] = []
-            for nb in source_notebooks:
-                docs = (
-                    getattr(nb, "extracted_documents", None) or getattr(nb, "sources", None) or []
-                )
-                candidate_docs.extend(d for d in docs if isinstance(d, SourceDocument))
-
+            candidate_docs = _extract_merge_candidate_docs(source_notebooks)
             if candidate_docs:
                 target_slug = sanitize_notebook_slug(target_notebook_name)
-                self._run_audit_gate(
-                    docs=candidate_docs,
-                    target_type="notebooklm",
-                    destination_id=target_slug,
-                    auto_fix_metadata=auto_fix_metadata,
-                    sync_anyway=sync_anyway,
-                    audit_consent_cb=audit_consent_cb,
+                repaired_docs = list(
+                    self._run_audit_gate(
+                        docs=candidate_docs,
+                        target_type="notebooklm",
+                        destination_id=target_slug,
+                        auto_fix_metadata=auto_fix_metadata,
+                        sync_anyway=sync_anyway,
+                        audit_consent_cb=audit_consent_cb,
+                    )
+                )
+                effective_source_notebooks = _propagate_repaired_merge_docs(
+                    source_notebooks=source_notebooks,
+                    repaired_docs=repaired_docs,
                 )
 
         return self.multi_consolidation_engine.consolidate_multi_notebooks(
-            source_notebooks=source_notebooks,
+            source_notebooks=effective_source_notebooks,
             target_notebook_name=target_notebook_name,
             target_provider=target_provider,
             dry_run=dry_run,

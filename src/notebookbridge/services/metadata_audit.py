@@ -7,6 +7,7 @@ import re
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import yaml
@@ -263,8 +264,12 @@ def _audit_single_document(
 ) -> list[MetadataIssue]:
     """Perform metadata checks across a single candidate document."""
     fm, body = _split_frontmatter(doc.content)
-    sid = doc.id or doc.source_id or str(fm.get("source_id", ""))
-    title = doc.title or (doc.metadata.title if doc.metadata else "") or str(fm.get("title", ""))
+    sid = doc.id or doc.source_id or str(fm.get("source_id") or "")
+    doc_title = doc.title.strip() if doc.title else ""
+    meta_title = doc.metadata.title.strip() if doc.metadata and doc.metadata.title else ""
+    fm_title_raw = fm.get("title")
+    fm_title = str(fm_title_raw).strip() if fm_title_raw is not None else ""
+    title = doc_title or meta_title or fm_title
 
     issues = _audit_identity_and_title(
         sid=sid,
@@ -348,6 +353,17 @@ def _repair_single_document(
     has_fm = bool(fm)
     new_fm = dict(fm) if has_fm else {}
 
+    fm_title_raw = new_fm.get("title") if has_fm else None
+    fm_title = str(fm_title_raw).strip() if fm_title_raw is not None else ""
+    meta_title = doc.metadata.title.strip() if doc.metadata and doc.metadata.title else ""
+    raw_filename = doc.metadata.filename.strip() if doc.metadata and doc.metadata.filename else ""
+    filename_stem = Path(raw_filename).stem if raw_filename else ""
+    repaired_title = (
+        (doc.title.strip() if doc.title else "") or fm_title or meta_title or filename_stem or sid
+    )
+    if has_fm:
+        new_fm["title"] = repaired_title
+
     new_hash = ContentHash.from_payload(body)
 
     raw_ct = (
@@ -405,7 +421,7 @@ def _repair_single_document(
             if repaired_loc.startswith(("http://", "https://"))
             else (doc.metadata.source_url if doc.metadata else "")
         ),
-        title=doc.title,
+        title=repaired_title,
         author=doc.metadata.author if doc.metadata else "",
         created_at=repaired_ot,
         breadcrumbs=doc.metadata.breadcrumbs if doc.metadata else (),
@@ -420,7 +436,7 @@ def _repair_single_document(
 
     return SourceDocument(
         id=sid,
-        title=doc.title,
+        title=repaired_title,
         content=new_content,
         metadata=new_metadata,
         content_hash=new_hash,

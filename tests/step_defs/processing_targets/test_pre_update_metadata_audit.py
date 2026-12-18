@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from pytest_bdd import given, scenario, then, when
@@ -11,12 +11,17 @@ from notebookbridge.domain.exceptions import MetadataAuditError
 from notebookbridge.domain.models import (
     ContentHash,
     ContextMetadata,
+    Notebook,
     SourceDocument,
 )
 from notebookbridge.domain.target import TargetProvider
 from notebookbridge.services.metadata_audit import (
     MetadataAuditReport,
     MetadataAuditService,
+)
+from notebookbridge.services.notebook_consolidation import (
+    MultiNotebookConsolidationEngine,
+    MultiNotebookConsolidationResult,
 )
 from notebookbridge.services.notebook_sync_coordinator import (
     ExportTargetRequest,
@@ -318,3 +323,152 @@ def then_apply_audit_fixes_updates_metadata_and_ledger(context: dict[str, Any]) 
         i for i in post_report.issues if i.source_id == "doc_stale" and i.severity == "error"
     ]
     assert len(doc_stale_issues) == 0
+
+    # Missing/whitespace title repair: flagged can_auto_fix=True, repaired, passes re-audit
+    doc_no_title_sid = SourceDocument(
+        id="doc_untitled_sid",
+        title="   ",
+        content="Body content for untitled document falling back to sid.",
+        metadata=ContextMetadata(
+            source_url="https://example.com/untitled.md",
+            content_type="text/markdown",
+            created_at="2026-12-18T10:00:00+00:00",
+            scraped_at="2026-12-18T10:00:00+00:00",
+            resource_location="https://example.com/untitled.md",
+        ),
+    )
+    doc_no_title_file = SourceDocument(
+        id="doc_untitled_file",
+        title="",
+        content="---\noriginal_timestamp: 2026-12-18T10:00:00+00:00\n---\nBody content.",
+        metadata=ContextMetadata(
+            filename="guides/architecture_overview.md",
+            source_url="https://example.com/arch.md",
+            content_type="text/markdown",
+            created_at="2026-12-18T10:00:00+00:00",
+            scraped_at="2026-12-18T10:00:00+00:00",
+            resource_location="https://example.com/arch.md",
+        ),
+    )
+    empty_ledger = SyncMappingLedger()
+    title_report = audit_service.audit(
+        docs=[doc_no_title_sid, doc_no_title_file],
+        ledger=empty_ledger,
+        target_type=context["target_type"],
+        target_destination_id=context["target_destination_id"],
+    )
+    title_issues = [i for i in title_report.issues if i.field_name == "title"]
+    assert len(title_issues) == 2
+    assert all(i.can_auto_fix for i in title_issues)
+
+    repaired_title_docs = audit_service.apply_audit_fixes(
+        docs=[doc_no_title_sid, doc_no_title_file],
+        report=title_report,
+        fix_approved=True,
+    )
+    assert repaired_title_docs[0].title == "doc_untitled_sid"
+    assert repaired_title_docs[0].metadata.title == "doc_untitled_sid"
+    assert repaired_title_docs[1].title == "architecture_overview"
+    assert repaired_title_docs[1].metadata.title == "architecture_overview"
+
+    re_audit_title_report = audit_service.audit(
+        docs=repaired_title_docs,
+        ledger=empty_ledger,
+        target_type=context["target_type"],
+        target_destination_id=context["target_destination_id"],
+    )
+    assert re_audit_title_report.passed is True
+    assert re_audit_title_report.issues == []
+
+    # execute_merge(..., auto_fix_metadata=True) propagates repaired docs into consolidation
+    merge_doc_dict = SourceDocument(
+        id="merge_doc_1",
+        title="",
+        content="Merge document one body content for consolidation.",
+        content_hash=ContentHash.from_payload("stale merge hash 1"),
+    )
+    merge_doc_nb = SourceDocument(
+        id="merge_doc_2",
+        title="Merge Doc Two",
+        content=(
+            "---\n"
+            "original_timestamp: not-iso\n"
+            "original_source_location: ''\n"
+            "original_content_type: ''\n"
+            "---\n"
+            "Merge document two body content for consolidation."
+        ),
+        content_hash=ContentHash.from_payload("stale merge hash 2"),
+    )
+    merge_doc_seq = SourceDocument(
+        id="merge_doc_3",
+        title="   ",
+        content="Merge document three body content for consolidation.",
+        content_hash=ContentHash.from_payload("stale merge hash 3"),
+    )
+
+    captured_notebooks: list[object] = []
+
+    class SpyConsolidationEngine(MultiNotebookConsolidationEngine):
+        def consolidate_multi_notebooks(
+            self,
+            source_notebooks: Any,
+            target_notebook_name: str,
+            target_provider: Any = None,
+            dry_run: bool = False,  # noqa: FBT001, FBT002
+            *,
+            allow_overwrite: bool | None = None,
+            existing_destination_titles: Any = None,
+            skipped_unextractable: Any = None,
+            lossless: bool = True,
+        ) -> MultiNotebookConsolidationResult:
+            captured_notebooks.extend(source_notebooks)
+            return super().consolidate_multi_notebooks(
+                source_notebooks=source_notebooks,
+                target_notebook_name=target_notebook_name,
+                target_provider=target_provider,
+                dry_run=dry_run,
+                allow_overwrite=allow_overwrite,
+                existing_destination_titles=existing_destination_titles,
+                skipped_unextractable=skipped_unextractable,
+                lossless=lossless,
+            )
+
+    merge_coordinator = NotebookSyncCoordinator(
+        library_service=context["library_service"],
+        ledger_service=ledger_service,
+        multi_consolidation_engine=SpyConsolidationEngine(),
+    )
+    merge_result = merge_coordinator.execute_merge(
+        source_notebooks=[
+            {"title": "Source A", "documents": [merge_doc_dict]},
+            Notebook(
+                id="nb_b",
+                name="Source B",
+                sources=cast("Any", (merge_doc_nb,)),
+            ),
+            [merge_doc_seq],
+        ],
+        target_notebook_name="Merged Audited Destination",
+        auto_fix_metadata=True,
+    )
+
+    assert len(captured_notebooks) == 3
+    passed_dict_entry = cast("dict[str, Any]", captured_notebooks[0])
+    passed_doc_1 = cast("SourceDocument", passed_dict_entry["documents"][0])
+    passed_nb_entry = cast("Notebook", captured_notebooks[1])
+    passed_doc_2 = cast("SourceDocument", passed_nb_entry.sources[0])
+    passed_seq_entry = cast("list[SourceDocument]", captured_notebooks[2])
+    passed_doc_3 = passed_seq_entry[0]
+
+    assert passed_doc_1.title == "merge_doc_1"
+    assert passed_doc_1.content_hash == ContentHash.from_payload(passed_doc_1.content)
+    assert passed_doc_2.content_hash != merge_doc_nb.content_hash
+    assert passed_doc_2.metadata.content_type == "text/markdown"
+    assert passed_doc_2.metadata.resource_location != ""
+    assert passed_doc_3.title == "merge_doc_3"
+    assert [d.title for d in merge_result.original_documents] == [
+        "merge_doc_1",
+        "Merge Doc Two",
+        "merge_doc_3",
+    ]
