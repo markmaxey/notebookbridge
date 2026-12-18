@@ -347,7 +347,7 @@ class AddSyncWizardView:
         self._candidate_filter_field = ft.TextField(
             label="Filter staged sources",
             hint_text="Search staged by title or path...",
-            width=self._input_width(320, 240),
+            width=self._input_width(240, 200),
             on_change=self._on_candidate_filter_changed,
             on_submit=self._on_candidate_filter_submitted,
         )
@@ -614,7 +614,8 @@ class AddSyncWizardView:
 
     def on_form_factor_changed(self, form_factor: str) -> None:
         """Resize explicit input widths when viewport crosses desktop/mobile threshold."""
-        w = _MOBILE_INPUT_WIDTH if form_factor == "MOBILE" else _DESKTOP_INPUT_WIDTH
+        is_mobile = str(form_factor).strip().upper() == "MOBILE"
+        w = _MOBILE_INPUT_WIDTH if is_mobile else _DESKTOP_INPUT_WIDTH
         for fld in (
             self._file_path_field,
             self._web_url_field,
@@ -625,6 +626,27 @@ class AddSyncWizardView:
             self._cloud_backup_field,
         ):
             fld.width = w
+        for fld in (
+            self._imap_host_field,
+            self._imap_user_field,
+            self._imap_pass_field,
+            self._imap_subject_field,
+            self._library_folder_dd,
+            self._library_folder_field,
+            self._inline_create_name_field,
+            self._anythingllm_key_field,
+            self._local_rag_collection_field,
+        ):
+            fld.width = 220 if is_mobile else 280
+        for fld in (
+            self._topic_field,
+            self._existing_notebooks_dd,
+            self._anythingllm_endpoint_field,
+        ):
+            fld.width = 240 if is_mobile else 300
+        self._candidate_filter_field.width = 200 if is_mobile else 240
+        if self._review_dialog_filter_field is not None:
+            self._review_dialog_filter_field.width = 200 if is_mobile else 240
         self._apply_mounted_update(self._active_screen_host)
 
     # --- Invalidation & Navigation ---
@@ -832,6 +854,17 @@ class AddSyncWizardView:
         return self._file_picker
 
     def _pick_directory(self, target_field: ft.TextField, title: str) -> None:
+        def _on_picked(chosen: str | None) -> None:
+            if chosen:
+                target_field.value = chosen
+                target_field.error = None
+                self.update_page()
+
+        app_pick_dir = getattr(self.app, "pick_directory", None)
+        if callable(app_pick_dir):
+            app_pick_dir(title, _on_picked, on_error=self.record_error)
+            return
+
         page = getattr(self.app, "_page", None)
         picker = self._ensure_file_picker()
         if page is None or picker is None:
@@ -843,10 +876,7 @@ class AddSyncWizardView:
             except Exception as exc:  # noqa: BLE001
                 self.record_error(exc)
             else:
-                if chosen:
-                    target_field.value = chosen
-                    target_field.error = None
-                    self.update_page()
+                _on_picked(chosen)
 
         page.run_task(_pick)
 
@@ -856,6 +886,23 @@ class AddSyncWizardView:
         title: str,
         allowed_extensions: list[str] | None = None,
     ) -> None:
+        def _on_files_picked(paths: list[str]) -> None:
+            if paths:
+                target_field.value = paths[0]
+                target_field.error = None
+                self.update_page()
+
+        app_pick_files = getattr(self.app, "pick_files", None)
+        if callable(app_pick_files):
+            app_pick_files(
+                title,
+                _on_files_picked,
+                allowed_extensions=allowed_extensions,
+                allow_multiple=False,
+                on_error=self.record_error,
+            )
+            return
+
         page = getattr(self.app, "_page", None)
         picker = self._ensure_file_picker()
         if page is None or picker is None:
@@ -877,10 +924,8 @@ class AddSyncWizardView:
             except Exception as exc:  # noqa: BLE001
                 self.record_error(exc)
             else:
-                if files and files[0].path:
-                    target_field.value = files[0].path
-                    target_field.error = None
-                    self.update_page()
+                paths = [str(f.path) for f in (files or []) if getattr(f, "path", None)]
+                _on_files_picked(paths)
 
         page.run_task(_pick)
 
@@ -1131,7 +1176,7 @@ class AddSyncWizardView:
             label="Filter staged sources",
             hint_text="Search staged by title or path...",
             value=self._review_dialog_filter_query,
-            width=self._input_width(320, 240),
+            width=self._input_width(240, 200),
             on_change=self._on_review_dialog_filter_changed,
             on_submit=self._on_review_dialog_filter_changed,
         )
@@ -2950,6 +2995,7 @@ class AddSyncWizardView:
                         ),
                     ],
                     spacing=SPACING_S,
+                    run_spacing=SPACING_S,
                     wrap=True,
                 ),
                 self._file_scan_status,
@@ -2973,6 +3019,7 @@ class AddSyncWizardView:
                         ),
                     ],
                     spacing=SPACING_S,
+                    run_spacing=SPACING_S,
                     wrap=True,
                 ),
                 self._crawl_status,
@@ -3002,6 +3049,7 @@ class AddSyncWizardView:
                         ),
                     ],
                     spacing=SPACING_S,
+                    run_spacing=SPACING_S,
                     wrap=True,
                 ),
                 self._bookmark_status,
@@ -3028,6 +3076,7 @@ class AddSyncWizardView:
                         ),
                     ],
                     spacing=SPACING_S,
+                    run_spacing=SPACING_S,
                     wrap=True,
                 ),
             ],
@@ -3049,6 +3098,7 @@ class AddSyncWizardView:
                         ),
                     ],
                     spacing=SPACING_S,
+                    run_spacing=SPACING_S,
                     wrap=True,
                 ),
             ],
@@ -3070,6 +3120,7 @@ class AddSyncWizardView:
                         self._imap_user_field,
                     ],
                     spacing=SPACING_S,
+                    run_spacing=SPACING_S,
                     wrap=True,
                 ),
                 ft.Row(
@@ -3079,6 +3130,7 @@ class AddSyncWizardView:
                         self._imap_subject_field,
                     ],
                     spacing=SPACING_S,
+                    run_spacing=SPACING_S,
                     wrap=True,
                 ),
                 ft.Row(
@@ -3095,6 +3147,7 @@ class AddSyncWizardView:
                         ),
                     ],
                     spacing=SPACING_S,
+                    run_spacing=SPACING_S,
                     wrap=True,
                 ),
             ],
@@ -3116,6 +3169,7 @@ class AddSyncWizardView:
                         ),
                     ],
                     spacing=SPACING_S,
+                    run_spacing=SPACING_S,
                     wrap=True,
                 ),
             ],
@@ -3141,6 +3195,7 @@ class AddSyncWizardView:
                         ),
                     ],
                     spacing=SPACING_S,
+                    run_spacing=SPACING_S,
                     wrap=True,
                 ),
             ],
@@ -3249,6 +3304,7 @@ class AddSyncWizardView:
                             ),
                         ],
                         spacing=SPACING_S,
+                        run_spacing=SPACING_S,
                         wrap=True,
                     ),
                 ],
@@ -3275,6 +3331,7 @@ class AddSyncWizardView:
                             ),
                         ],
                         spacing=SPACING_S,
+                        run_spacing=SPACING_S,
                         wrap=True,
                     ),
                 ],
@@ -3321,6 +3378,7 @@ class AddSyncWizardView:
                             ),
                         ],
                         spacing=SPACING_S,
+                        run_spacing=SPACING_S,
                         wrap=True,
                     ),
                 ],
@@ -3356,6 +3414,7 @@ class AddSyncWizardView:
                             self._inline_create_btn,
                         ],
                         spacing=SPACING_S,
+                        run_spacing=SPACING_S,
                         wrap=True,
                     ),
                     self._inline_create_error_text,
@@ -3398,6 +3457,7 @@ class AddSyncWizardView:
                             self._next_to_step2_btn,
                         ],
                         spacing=SPACING_S,
+                        run_spacing=SPACING_S,
                         wrap=True,
                     ),
                 ],

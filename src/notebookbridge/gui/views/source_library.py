@@ -12,9 +12,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, cast
 
 import flet as ft
+import yaml
 
 from notebookbridge.domain.exceptions import ValidationError
-from notebookbridge.gui.state import SourceLibraryFilterState
+from notebookbridge.domain.models import ContextMetadata, SourceDocument
+from notebookbridge.gui.state import SourceLibraryFilterState, UseCaseDestination
 from notebookbridge.gui.targets import build_target_provider
 from notebookbridge.gui.theme import (
     SPACING_L,
@@ -96,11 +98,32 @@ class SourceLibraryView:
         self.app.source_library_service = fallback
         return fallback
 
+    def _input_width(self, desktop: int = 220, mobile: int = 200) -> int:
+        ff = str(getattr(self.app, "form_factor", "DESKTOP")).upper()
+        return mobile if ff == "MOBILE" else desktop
+
+    def on_form_factor_changed(self, form_factor: str) -> None:
+        """Update explicit filter widths when viewport crosses desktop/mobile threshold."""
+        is_mobile = str(form_factor).strip().upper() == "MOBILE"
+        self._search_field.width = 200 if is_mobile else 240
+        self._linked_notebook_dd.width = 200 if is_mobile else 220
+        for ctrl in (
+            self._start_date_field,
+            self._end_date_field,
+            self._date_field_dd,
+            self._location_field,
+            self._content_type_dd,
+            self._sort_by_dd,
+        ):
+            ctrl.width = 180
+        if self._built_control is not None:
+            self._apply_mounted_update(self._built_control)
+
     def _init_filter_controls(self) -> None:
         self._search_field = ft.TextField(
             label="Search Sources",
             hint_text="Filter by keyword, title, or path...",
-            expand=True,
+            width=self._input_width(240, 200),
             on_submit=self._on_search_submitted,
         )
         self._start_date_field = ft.TextField(
@@ -148,7 +171,7 @@ class SourceLibraryView:
             label="Linked Notebook",
             value="",
             options=[ft.dropdown.Option("", "All Notebooks")],
-            expand=True,
+            width=self._input_width(220, 200),
         )
         self._sort_by_dd = ft.Dropdown(
             label="Sort By",
@@ -176,10 +199,10 @@ class SourceLibraryView:
             weight=ft.FontWeight.W_500,
         )
         self._add_to_notebooks_btn = ft.FilledButton(
-            "Add to Notebook(s)",
+            "Add to Wizard",
             icon=ft.Icons.ADD_TO_PHOTOS,
             on_click=self._on_add_to_notebooks_clicked,
-            tooltip="Stage selected sources in Update Notebook",
+            tooltip="Stage selected sources into Add & Sync Sources wizard",
         )
         self._remove_from_notebook_btn = ft.OutlinedButton(
             "Remove from Notebook",
@@ -242,7 +265,7 @@ class SourceLibraryView:
             alignment=ft.Alignment(0, 0),
             visible=False,
         )
-        self._table_column = ft.Column(spacing=SPACING_XS, expand=True)
+        self._table_column = ft.Column(spacing=SPACING_XS)
 
     def _apply_mounted_update(self, control: ft.Control) -> None:
         """Safely update a Flet control only if attached to an active page."""
@@ -291,6 +314,8 @@ class SourceLibraryView:
                                 self._reset_filters_btn,
                             ],
                             spacing=SPACING_S,
+                            run_spacing=SPACING_S,
+                            wrap=True,
                         ),
                         ft.Row(
                             controls=[
@@ -301,6 +326,7 @@ class SourceLibraryView:
                                 self._content_type_dd,
                             ],
                             spacing=SPACING_S,
+                            run_spacing=SPACING_S,
                             wrap=True,
                         ),
                         self._date_error_text,
@@ -311,6 +337,7 @@ class SourceLibraryView:
                                 self._sort_desc_chk,
                             ],
                             spacing=SPACING_S,
+                            run_spacing=SPACING_S,
                             wrap=True,
                         ),
                     ],
@@ -343,11 +370,15 @@ class SourceLibraryView:
                                 self._delete_locally_btn,
                             ],
                             spacing=SPACING_S,
+                            run_spacing=SPACING_S,
                             wrap=True,
                         ),
                     ],
                     alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    spacing=SPACING_S,
+                    run_spacing=SPACING_S,
+                    wrap=True,
                 ),
                 padding=SPACING_S,
             )
@@ -362,9 +393,7 @@ class SourceLibraryView:
                     self._table_column,
                 ],
                 spacing=SPACING_S,
-                expand=True,
             ),
-            expand=True,
         )
 
         self._built_control = ft.Container(
@@ -463,8 +492,151 @@ class SourceLibraryView:
         for ctrl in (self._zero_match_container, self._table_column):
             self._apply_mounted_update(ctrl)
 
+    def _resolve_linked_targets(self, entry: SourceLibraryEntry) -> list[str]:
+        """Resolve multi-target linkages via SyncLedgerService.get_linked_targets()."""
+        cfg_store = getattr(self.app, "config_store", None)
+        if cfg_store is not None:
+            with contextlib.suppress(Exception):
+                st_dir = Path(cfg_store.load().state_dir)
+                ledger_svc = SyncLedgerService(st_dir)
+                records = ledger_svc.get_linked_targets(entry.source_id)
+                if records:
+                    return [
+                        f"{rec.target_type}: "
+                        f"{rec.target_destination_name or rec.target_destination_id}"
+                        for rec in records
+                    ]
+        if entry.linked_notebooks:
+            return [f"NotebookLM: {nb}" for nb in entry.linked_notebooks]
+        return []
+
+    def _read_entry_markdown(self, entry: SourceLibraryEntry) -> tuple[dict[str, str], str]:
+        """Read local Markdown file and split YAML frontmatter metadata from body."""
+        meta: dict[str, str] = {}
+        body = ""
+        frontmatter_parts_count = 3
+        if entry.path and entry.path.is_file():
+            with contextlib.suppress(OSError):
+                raw = entry.path.read_text(encoding="utf-8")
+                if raw.startswith("---"):
+                    parts = raw.split("---", 2)
+                    if len(parts) >= frontmatter_parts_count:
+                        with contextlib.suppress(Exception):
+                            parsed = yaml.safe_load(parts[1])
+                            if isinstance(parsed, dict):
+                                meta = {str(k): str(v) for k, v in parsed.items() if v is not None}
+                        body = parts[2].strip()
+                    else:
+                        body = raw
+                else:
+                    body = raw
+        if not body:
+            body = "_No local Markdown body found on disk._"
+        return meta, body
+
+    def create_reader_dialog(self, entry: SourceLibraryEntry) -> ft.AlertDialog:
+        """Build full-content Markdown reader AlertDialog with metadata header."""
+        meta, body = self._read_entry_markdown(entry)
+        linked_targets = self._resolve_linked_targets(entry)
+        targets_label = ", ".join(linked_targets) if linked_targets else "Unlinked (Local Only)"
+        author = meta.get("author") or entry.author or "Unknown"
+        origin = (
+            meta.get("original_source_location")
+            or entry.original_source_location
+            or str(entry.path)
+        )
+        orig_ts = meta.get("original_timestamp") or entry.original_timestamp or "N/A"
+        proc_ts = meta.get("processed_timestamp") or entry.processed_timestamp or "N/A"
+
+        metadata_header = ft.Container(
+            content=ft.Column(
+                controls=[
+                    ft.Text(
+                        f"Author: {author} | Words: {entry.word_count} | "
+                        f"Type: {entry.original_content_type or 'text/markdown'}",
+                        size=12,
+                        color=ft.Colors.ON_SURFACE_VARIANT,
+                    ),
+                    ft.Text(
+                        f"Origin: {origin}",
+                        size=12,
+                        color=ft.Colors.ON_SURFACE_VARIANT,
+                    ),
+                    ft.Text(
+                        f"Original: {orig_ts} | Processed: {proc_ts}",
+                        size=12,
+                        color=ft.Colors.ON_SURFACE_VARIANT,
+                    ),
+                    ft.Text(
+                        f"Linked Targets: {targets_label}",
+                        size=12,
+                        weight=ft.FontWeight.W_600,
+                        color=ft.Colors.PRIMARY,
+                    ),
+                ],
+                spacing=SPACING_XS,
+            ),
+            padding=SPACING_S,
+            bgcolor=ft.Colors.SURFACE_CONTAINER_LOW,
+            border_radius=6,
+        )
+
+        dlg_ref: list[ft.AlertDialog] = []
+
+        def _on_close(_e: Any = None) -> None:  # noqa: ANN401
+            if dlg_ref:
+                dlg_ref[0].open = False
+                if self.page is not None:
+                    with contextlib.suppress(Exception):
+                        self.page.update()
+
+        def _on_add_to_wizard(_e: Any = None) -> None:  # noqa: ANN401
+            _on_close()
+            self._stage_entries_into_wizard([entry])
+
+        dlg = ft.AlertDialog(
+            title=ft.Text(entry.title, weight=ft.FontWeight.BOLD),
+            content=ft.Container(
+                width=640,
+                height=420,
+                content=ft.Column(
+                    controls=[
+                        metadata_header,
+                        ft.Divider(height=1),
+                        ft.Markdown(value=body, selectable=True),
+                    ],
+                    spacing=SPACING_S,
+                    scroll=ft.ScrollMode.AUTO,
+                ),
+            ),
+            actions=[
+                ft.TextButton("Close", tooltip="Close reader", on_click=_on_close),
+                ft.FilledButton(
+                    "Add to Wizard",
+                    icon=ft.Icons.ADD_TO_PHOTOS,
+                    tooltip="Stage this source in Add & Sync Sources wizard",
+                    on_click=_on_add_to_wizard,
+                ),
+            ],
+            actions_alignment=ft.MainAxisAlignment.END,
+        )
+        dlg_ref.append(dlg)
+        return dlg
+
+    def open_reader_dialog(self, entry: SourceLibraryEntry) -> ft.AlertDialog:
+        """Open full-content Markdown reader dialog for an entry."""
+        dlg = self.create_reader_dialog(entry)
+        pg = self.page
+        if pg is not None:
+            if hasattr(pg, "overlay") and isinstance(pg.overlay, list) and dlg not in pg.overlay:
+                pg.overlay.append(dlg)
+            dlg.open = True
+            with contextlib.suppress(Exception):
+                pg.update()
+        return dlg
+
     def _render_table_rows(self) -> None:
-        """Render selectable source items with metadata badges."""
+        """Render selectable source items with metadata badges and multi-target links."""
         rows: list[ft.Control] = []
         for entry in self._filtered_entries:
             is_checked = entry.source_id in self._selected_entry_ids
@@ -484,7 +656,7 @@ class SourceLibraryView:
                 on_change=_make_toggle(entry.source_id),
                 tooltip=f"Select source {entry.title}",
             )
-            title_text = ft.Text(entry.title, weight=ft.FontWeight.W_500, size=14, expand=True)
+            title_text = ft.Text(entry.title, weight=ft.FontWeight.W_500, size=14)
             words_badge = ft.Container(
                 content=ft.Text(f"{entry.word_count} words", size=11),
                 padding=ft.Padding.symmetric(horizontal=6, vertical=2),
@@ -498,14 +670,47 @@ class SourceLibraryView:
                 no_wrap=True,
                 max_lines=1,
             )
-            nbs_text = (
-                ft.Text(
-                    f"Linked: {', '.join(entry.linked_notebooks)}",
-                    size=11,
-                    color=ft.Colors.PRIMARY,
+
+            linked_targets = self._resolve_linked_targets(entry)
+            target_badges: list[ft.Control] = [
+                ft.Container(
+                    content=ft.Text(lbl, size=11, color=ft.Colors.PRIMARY),
+                    padding=ft.Padding.symmetric(horizontal=6, vertical=2),
+                    border_radius=4,
+                    bgcolor=ft.Colors.PRIMARY_CONTAINER,
                 )
-                if entry.linked_notebooks
-                else ft.Container()
+                for lbl in linked_targets
+            ]
+
+            clickable_summary = ft.Container(
+                content=ft.Column(
+                    controls=[
+                        ft.Row(
+                            controls=[title_text, words_badge],
+                            spacing=SPACING_S,
+                            run_spacing=SPACING_S,
+                            wrap=True,
+                        ),
+                        ft.Row(
+                            controls=[loc_text, *target_badges],
+                            spacing=SPACING_S,
+                            run_spacing=SPACING_S,
+                            wrap=True,
+                        ),
+                    ],
+                    spacing=SPACING_XS,
+                ),
+                ink=True,
+                tooltip=f"Read full content of {entry.title}",
+                on_click=lambda _e, item=entry: self.open_reader_dialog(item),
+            )
+            setattr(clickable_summary, "semantics_label", f"Read {entry.title}")  # noqa: B010
+
+            read_btn = ft.OutlinedButton(
+                "Read Full Content",
+                icon=ft.Icons.MENU_BOOK,
+                tooltip=f"Read full content of {entry.title}",
+                on_click=lambda _e, item=entry: self.open_reader_dialog(item),
             )
 
             row_card = ft.Card(
@@ -514,16 +719,12 @@ class SourceLibraryView:
                         controls=[
                             chk,
                             ft.Icon(ft.Icons.DESCRIPTION, size=18, color=ft.Colors.PRIMARY),
-                            ft.Column(
-                                controls=[
-                                    ft.Row(controls=[title_text, words_badge], spacing=SPACING_S),
-                                    ft.Row(controls=[loc_text, nbs_text], spacing=SPACING_M),
-                                ],
-                                spacing=SPACING_XS,
-                                expand=True,
-                            ),
+                            clickable_summary,
+                            read_btn,
                         ],
                         spacing=SPACING_S,
+                        run_spacing=SPACING_S,
+                        wrap=True,
                         vertical_alignment=ft.CrossAxisAlignment.CENTER,
                     ),
                     padding=SPACING_S,
@@ -643,16 +844,69 @@ class SourceLibraryView:
             else:
                 _on_done(res)
 
+    def _stage_entries_into_wizard(self, entries: Sequence[SourceLibraryEntry]) -> None:
+        """Stage entries into AddSyncWizardView / WizardState and navigate to ADD_SYNC_SOURCES."""
+        open_fn = getattr(self.app, "open_source_library_selection_in_update", None)
+        if callable(open_fn):
+            open_fn(entries)
+            cached_views = getattr(self.app, "_cached_views", None)
+            if isinstance(cached_views, dict):
+                wizard_ctrl = cached_views.get(UseCaseDestination.ADD_SYNC_SOURCES.value)
+                if wizard_ctrl is not None and hasattr(wizard_ctrl, "_update_candidate_list"):
+                    wizard_ctrl._update_candidate_list()  # noqa: SLF001
+            return
+
+        ws_state = getattr(self.app, "workspace_state", None)
+        if ws_state is not None:
+            for entry in entries:
+                _, body = self._read_entry_markdown(entry)
+                doc = SourceDocument(
+                    id=entry.source_id,
+                    title=entry.title,
+                    content=body,
+                    metadata=ContextMetadata(
+                        title=entry.title,
+                        author=entry.author,
+                        resource_location=entry.original_source_location or str(entry.path),
+                        creation_date=entry.original_timestamp,
+                        modification_date=entry.processed_timestamp,
+                        is_local=True,
+                    ),
+                )
+                if hasattr(ws_state, "extracted_documents"):
+                    ws_state.extracted_documents = [
+                        d for d in ws_state.extracted_documents if d.id != doc.id
+                    ]
+                    ws_state.extracted_documents.append(doc)
+                if hasattr(ws_state, "merge_candidates"):
+                    ws_state.merge_candidates(
+                        [
+                            {
+                                "id": doc.id,
+                                "title": doc.title,
+                                "file_type": "markdown",
+                                "path_or_url": doc.metadata.resource_location or "",
+                                "content": doc.content,
+                                "content_preview": doc.content[:200],
+                                "selected": True,
+                            }
+                        ]
+                    )
+            if hasattr(ws_state, "wizard_state"):
+                ws_state.wizard_state.invalidate_compaction()
+
+        nav_fn = getattr(self.app, "navigate_to_view", None)
+        if callable(nav_fn):
+            nav_fn(UseCaseDestination.ADD_SYNC_SOURCES.value)
+
     def _on_add_to_notebooks_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
         selected = [e for e in self._entries if e.source_id in self._selected_entry_ids]
         if not selected:
-            self._status_text.value = "[WARN] Select at least one source to add to notebook."
+            self._status_text.value = "[WARN] Select at least one source to add to wizard."
             self._apply_mounted_update(self._status_text)
             return
 
-        open_fn = getattr(self.app, "open_source_library_selection_in_update", None)
-        if callable(open_fn):
-            open_fn(selected)
+        self._stage_entries_into_wizard(selected)
 
     def create_delete_locally_dialog(self) -> ft.AlertDialog:
         """Build confirmation dialog for local file deletion."""

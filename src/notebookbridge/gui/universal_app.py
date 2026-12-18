@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import importlib.util
 import logging
@@ -192,6 +193,8 @@ class NotebookBridgeUniversalApp:
         self._stage_status_label: str = "Idle"
 
         self._desktop_rail: ft.NavigationRail | None = None
+        self._file_picker: ft.FilePicker | None = None
+        self._picker_in_flight: bool = False
 
     def set_active_notebook(
         self,
@@ -1247,6 +1250,7 @@ class NotebookBridgeUniversalApp:
         page.title = "NotebookBridge Universal"
         page.on_disconnect = self._shutdown_session
         page.on_resize = self._on_page_resized
+        self.ensure_file_picker()
         page_width = getattr(page, "width", None)
         mobile_breakpoint = 600
         if isinstance(page_width, int | float) and page_width > 0:
@@ -1508,6 +1512,146 @@ class NotebookBridgeUniversalApp:
             self._sync_error_banner()
             with contextlib.suppress(Exception):
                 self._page.update()
+
+    @staticmethod
+    def _find_existing_file_picker(page: Any) -> ft.FilePicker | None:  # noqa: ANN401
+        for attr in ("services", "overlay"):
+            container = getattr(page, attr, None)
+            if isinstance(container, list):
+                existing = next((c for c in container if isinstance(c, ft.FilePicker)), None)
+                if existing is not None:
+                    return existing
+        return None
+
+    def ensure_file_picker(self) -> ft.FilePicker | None:
+        """Return centralized FilePicker registered in page.services (or page.overlay fallback)."""
+        page = self._page
+        if page is None:
+            return None
+
+        existing = self._find_existing_file_picker(page)
+        if existing is not None:
+            self._file_picker = existing
+            return existing
+
+        if self._file_picker is None:
+            with contextlib.suppress(Exception):
+                self._file_picker = ft.FilePicker()
+        if self._file_picker is None:
+            return None
+
+        services = getattr(page, "services", None)
+        overlay = getattr(page, "overlay", None)
+        if isinstance(services, list) and self._file_picker not in services:
+            services.append(self._file_picker)
+        elif isinstance(overlay, list) and self._file_picker not in overlay:
+            overlay.append(self._file_picker)
+        return self._file_picker
+
+    def _dispatch_picker_coro(
+        self,
+        page: ft.Page,
+        coro_fn: Callable[[], Any],
+        *,
+        is_patched: bool,
+    ) -> bool:
+        """Run an async FilePicker coroutine via page.run_task or deterministic headless."""
+        if self.coordinator.is_page_loop_running(page) or (
+            not isinstance(page, ft.Page) and callable(getattr(page, "run_task", None))
+        ):
+            self._picker_in_flight = True
+            try:
+                page.run_task(coro_fn)
+            except (RuntimeError, AttributeError, TypeError, ValueError):
+                self._picker_in_flight = False
+                return False
+            return True
+
+        if is_patched:
+            self._picker_in_flight = True
+            try:
+                asyncio.run(coro_fn())
+            except RuntimeError:
+                self._picker_in_flight = False
+                return False
+            return True
+        return False
+
+    def pick_directory(
+        self,
+        title: str,
+        on_result: Callable[[str | None], None],
+        *,
+        on_error: Callable[[BaseException], None] | None = None,
+    ) -> bool:
+        """Invoke centralized FilePicker directory selection guarded by _picker_in_flight."""
+        page = self._page
+        picker = self.ensure_file_picker()
+        if page is None or picker is None or self._picker_in_flight:
+            return False
+
+        is_patched = (
+            getattr(picker.get_directory_path, "__func__", None)
+            is not ft.FilePicker.get_directory_path
+        )
+
+        async def _pick() -> None:
+            try:
+                chosen = await picker.get_directory_path(dialog_title=title)
+            except Exception as exc:  # noqa: BLE001
+                self._picker_in_flight = False
+                if on_error is not None:
+                    on_error(exc)
+                else:
+                    self._report_error(exc)
+            else:
+                self._picker_in_flight = False
+                on_result(chosen)
+
+        return self._dispatch_picker_coro(page, _pick, is_patched=is_patched)
+
+    def pick_files(
+        self,
+        title: str,
+        on_result: Callable[[list[str]], None],
+        *,
+        allowed_extensions: list[str] | None = None,
+        allow_multiple: bool = False,
+        on_error: Callable[[BaseException], None] | None = None,
+    ) -> bool:
+        """Invoke centralized FilePicker file selection guarded by _picker_in_flight."""
+        page = self._page
+        picker = self.ensure_file_picker()
+        if page is None or picker is None or self._picker_in_flight:
+            return False
+
+        is_patched = getattr(picker.pick_files, "__func__", None) is not ft.FilePicker.pick_files
+
+        async def _pick() -> None:
+            try:
+                ftype = (
+                    ft.FilePickerFileType.CUSTOM
+                    if allowed_extensions
+                    else ft.FilePickerFileType.ANY
+                )
+                files = await picker.pick_files(
+                    dialog_title=title,
+                    file_type=ftype,
+                    allowed_extensions=allowed_extensions,
+                    allow_multiple=allow_multiple,
+                )
+            except Exception as exc:  # noqa: BLE001
+                self._picker_in_flight = False
+                if on_error is not None:
+                    on_error(exc)
+                else:
+                    self._report_error(exc)
+            else:
+                self._picker_in_flight = False
+                paths = [str(f.path) for f in (files or []) if getattr(f, "path", None)]
+                on_result(paths)
+
+        return self._dispatch_picker_coro(page, _pick, is_patched=is_patched)
 
     def run(self) -> None:
         """Launch the Flet application UI."""

@@ -185,6 +185,29 @@ class SettingsToolsView:
         # UI Controls Initialization
         self._init_controls()
 
+    def _input_width(self, desktop: int = 340, mobile: int = 240) -> int:
+        ff = str(getattr(self.app, "form_factor", "DESKTOP")).upper()
+        return mobile if ff == "MOBILE" else desktop
+
+    def on_form_factor_changed(self, form_factor: str) -> None:
+        """Resize explicit input widths when viewport crosses desktop/mobile threshold."""
+        is_mobile = str(form_factor).strip().upper() == "MOBILE"
+        w = 240 if is_mobile else 340
+        for ctrl in (
+            self.profile_name_field,
+            self.primary_email_field,
+            self.workspace_dir_field,
+            self.state_dir_field,
+            self.downloads_dir_field,
+            self.theme_mode_dropdown,
+        ):
+            ctrl.width = w
+        bug_w = 260 if is_mobile else 380
+        self.bug_error_field.width = bug_w
+        self.bug_traceback_field.width = bug_w
+        if self.built_control is not None:
+            self._apply_mounted_update(self.built_control)
+
     @property
     def page(self) -> ft.Page | None:
         """Return attached Flet Page instance if mounted."""
@@ -226,8 +249,22 @@ class SettingsToolsView:
             with contextlib.suppress(Exception):
                 pg.update()
 
-    def _open_file_picker(self, picker: ft.FilePicker, title: str) -> None:
-        """Mount and open native directory picker dialog."""
+    def _pick_directory_into(self, field: ft.TextField, title: str) -> None:
+        """Open centralized FilePicker directory dialog and populate target TextField."""
+
+        def _on_picked(chosen: str | None) -> None:
+            if chosen:
+                field.value = str(chosen)
+                self._apply_mounted_update(field)
+
+        pick_fn = getattr(self.app, "pick_directory", None)
+        if callable(pick_fn):
+            pick_fn(title, _on_picked)
+
+    def _open_file_picker(self, picker: ft.FilePicker | None, title: str) -> None:
+        """Backward-compatible helper delegating to centralized picker when available."""
+        if picker is None:
+            return
         pg = self.page
         if pg is not None and hasattr(pg, "overlay") and isinstance(pg.overlay, list):
             if picker not in pg.overlay:
@@ -252,20 +289,20 @@ class SettingsToolsView:
             if hasattr(res, "close"):
                 res.close()
 
-    def _on_workspace_dir_picked(self, e: ft.FilePickerResultEvent) -> None:
-        path_val = getattr(e, "path", None)
+    def _on_workspace_dir_picked(self, e: ft.FilePickerResultEvent | str | None) -> None:
+        path_val = e if isinstance(e, str) else getattr(e, "path", None)
         if path_val:
             self.workspace_dir_field.value = str(path_val)
             self._apply_mounted_update(self.workspace_dir_field)
 
-    def _on_state_dir_picked(self, e: ft.FilePickerResultEvent) -> None:
-        path_val = getattr(e, "path", None)
+    def _on_state_dir_picked(self, e: ft.FilePickerResultEvent | str | None) -> None:
+        path_val = e if isinstance(e, str) else getattr(e, "path", None)
         if path_val:
             self.state_dir_field.value = str(path_val)
             self._apply_mounted_update(self.state_dir_field)
 
-    def _on_downloads_dir_picked(self, e: ft.FilePickerResultEvent) -> None:
-        path_val = getattr(e, "path", None)
+    def _on_downloads_dir_picked(self, e: ft.FilePickerResultEvent | str | None) -> None:
+        path_val = e if isinstance(e, str) else getattr(e, "path", None)
         if path_val:
             self.downloads_dir_field.value = str(path_val)
             self._apply_mounted_update(self.downloads_dir_field)
@@ -292,6 +329,8 @@ class SettingsToolsView:
         label: str,
         help_text: str,
         picker: ft.FilePicker | None = None,
+        *,
+        on_browse: Any = None,  # noqa: ANN401
     ) -> ft.Row:
         """Wrap control with Browse... button and companion '?' guidance modal trigger."""
         help_btn = ft.IconButton(
@@ -300,8 +339,16 @@ class SettingsToolsView:
             icon_size=18,
             on_click=lambda _: self._show_help_dialog(label, help_text),
         )
-        row_controls: list[ft.Control] = [ft.Container(content=control, expand=True)]
-        if picker is not None:
+        row_controls: list[ft.Control] = [control]
+        if callable(on_browse):
+            browse_btn = ft.OutlinedButton(
+                "Browse...",
+                icon=ft.Icons.FOLDER_OPEN,
+                tooltip=f"Browse for {label}",
+                on_click=lambda _: on_browse(),
+            )
+            row_controls.append(browse_btn)
+        elif picker is not None:
             browse_btn = ft.OutlinedButton(
                 "Browse...",
                 icon=ft.Icons.FOLDER_OPEN,
@@ -314,14 +361,19 @@ class SettingsToolsView:
             controls=row_controls,
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
             spacing=SPACING_S,
+            run_spacing=SPACING_S,
+            wrap=True,
         )
 
     def _init_controls(self) -> None:
         """Initialize all Flet controls for the three functional sections."""
-        # FilePickers for Native Folder Selection
-        self._workspace_picker = ft.FilePicker(on_result=self._on_workspace_dir_picked)
-        self._state_picker = ft.FilePicker(on_result=self._on_state_dir_picked)
-        self._downloads_picker = ft.FilePicker(on_result=self._on_downloads_dir_picked)
+        # Centralized FilePicker lives on NotebookBridgeUniversalApp (no per-view FilePickers)
+        self._workspace_picker: ft.FilePicker | None = None
+        self._state_picker: ft.FilePicker | None = None
+        self._downloads_picker: ft.FilePicker | None = None
+
+        w = self._input_width(340, 240)
+        bug_w = self._input_width(380, 260)
 
         # Preferences & Setup Controls
         self.profile_name_field = ft.TextField(
@@ -330,6 +382,7 @@ class SettingsToolsView:
             hint_text="Anonymous Local",
             helper="Defaults to Anonymous Local when blank",
             tooltip="Your local profile name. Leave blank for Anonymous Local use.",
+            width=w,
             on_submit=lambda _: self.complete_setup(),
         )
 
@@ -339,6 +392,7 @@ class SettingsToolsView:
             hint_text="user@example.com",
             helper="Optional: Omitted from required setup for zero-PII local use",
             tooltip="Optional primary email. Omitted from required setup for zero-PII local use.",
+            width=w,
             on_submit=lambda _: self.complete_setup(),
         )
 
@@ -346,6 +400,7 @@ class SettingsToolsView:
             label="Workspace Folder",
             value=self.config.workspace_dir,
             tooltip="Directory where NotebookBridge workspace data and notebooks are stored.",
+            width=w,
             on_submit=lambda _: self.complete_setup(),
         )
 
@@ -353,6 +408,7 @@ class SettingsToolsView:
             label="State Folder",
             value=self.config.state_dir,
             tooltip="Directory where state.json and runtime session files are stored.",
+            width=w,
             on_submit=lambda _: self.complete_setup(),
         )
 
@@ -360,6 +416,7 @@ class SettingsToolsView:
             label="Downloads Folder",
             value=self.config.downloads_dir,
             tooltip="Directory where downloaded audio, transcripts, and export files are saved.",
+            width=w,
             on_submit=lambda _: self.complete_setup(),
         )
 
@@ -372,6 +429,7 @@ class SettingsToolsView:
                 ft.dropdown.Option("Dark"),
             ],
             tooltip="Choose application appearance (System, Light, or Dark).",
+            width=w,
             on_select=self._on_theme_mode_changed,
         )
 
@@ -381,7 +439,7 @@ class SettingsToolsView:
             content=ft.Row(
                 controls=[
                     ft.Icon(ft.Icons.WARNING_AMBER_ROUNDED, color=ft.Colors.RED_800),
-                    ft.Container(content=self.warning_text, expand=True),
+                    self.warning_text,
                     ft.OutlinedButton(
                         "Acknowledge & Proceed",
                         icon=ft.Icons.ARROW_FORWARD,
@@ -389,6 +447,9 @@ class SettingsToolsView:
                     ),
                 ],
                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                spacing=SPACING_S,
+                run_spacing=SPACING_S,
+                wrap=True,
             ),
             visible=False,
             bgcolor=ft.Colors.RED_50,
@@ -462,6 +523,7 @@ class SettingsToolsView:
             label="Error Message",
             hint_text="Describe the error or paste the error summary",
             tooltip="Sanitized error description for the issue.",
+            width=bug_w,
             on_submit=lambda _: self.create_bug_report_action(),
         )
         self.bug_traceback_field = ft.TextField(
@@ -471,6 +533,7 @@ class SettingsToolsView:
             max_lines=8,
             hint_text="Paste traceback here if available",
             tooltip="Traceback will be automatically scrubbed of PII.",
+            width=bug_w,
         )
         self.bug_report_url_text = ft.Text(
             "", selectable=True, visible=False, color=ft.Colors.BLUE_700
@@ -479,13 +542,13 @@ class SettingsToolsView:
         # Navigation Header Bar
         self.section_nav_row = ft.Row(
             controls=self._build_nav_buttons(),
-            spacing=10,
+            spacing=SPACING_S,
+            run_spacing=SPACING_S,
             wrap=True,
         )
 
         self.content_area = ft.Container(
             content=self._render_section(self.active_section),
-            expand=True,
         )
 
     def _on_theme_mode_changed(self, e: ft.ControlEvent | None = None) -> None:
@@ -877,12 +940,13 @@ class SettingsToolsView:
                         f"- {probe.message}",
                         size=12,
                         color=ft.Colors.ON_SURFACE_VARIANT,
-                        expand=True,
                     ),
                     ft.Text(f"{probe.latency_ms:.1f}ms", size=11, color=ft.Colors.GREY_600),
                 ],
                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 spacing=SPACING_S,
+                run_spacing=SPACING_S,
+                wrap=True,
             )
             self._health_probes_column.controls.append(row)
 
@@ -1291,7 +1355,8 @@ class SettingsToolsView:
                         ft.Row(
                             controls=action_buttons,
                             wrap=True,
-                            spacing=8,
+                            spacing=SPACING_S,
+                            run_spacing=SPACING_S,
                         ),
                     ],
                     spacing=8,
@@ -1315,8 +1380,6 @@ class SettingsToolsView:
         return ft.Column(
             controls=cards,
             spacing=12,
-            expand=True,
-            scroll=ft.ScrollMode.AUTO,
         )
 
     def _on_provider_signin_clicked(self, provider: ProviderKind) -> None:
@@ -1360,19 +1423,23 @@ class SettingsToolsView:
 
     def _open_imap_test_dialog(self) -> None:  # noqa: PLR0915
         """Show accessible modal dialog for testing IMAP host credentials."""
+        imap_w = self._input_width(240, 220)
         host_field = ft.TextField(
             label="IMAP Host or Preset",
             hint_text="e.g. gmail, outlook, or imap.example.com",
             value="gmail",
+            width=imap_w,
         )
         user_field = ft.TextField(
             label="Email / Username",
             hint_text="user@example.com",
+            width=imap_w,
         )
         pass_field = ft.TextField(
             label="Password or App Password",
             password=True,
             can_reveal_password=True,
+            width=imap_w,
         )
         progress_bar = ft.ProgressBar(value=0.0, visible=False)
         result_label = ft.Text("", size=12)
@@ -1494,19 +1561,25 @@ class SettingsToolsView:
                     self.workspace_dir_field,
                     "Workspace Folder",
                     "Root directory where local source documents and journals reside.",
-                    picker=self._workspace_picker,
+                    on_browse=lambda: self._pick_directory_into(
+                        self.workspace_dir_field, "Select Workspace Folder"
+                    ),
                 ),
                 self._make_field_row(
                     self.state_dir_field,
                     "State Folder",
                     "Directory where runtime state.json and diagnostics are stored.",
-                    picker=self._state_picker,
+                    on_browse=lambda: self._pick_directory_into(
+                        self.state_dir_field, "Select State Folder"
+                    ),
                 ),
                 self._make_field_row(
                     self.downloads_dir_field,
                     "Downloads Folder",
                     "Directory where audio, transcripts, and exported ZIP archives are saved.",
-                    picker=self._downloads_picker,
+                    on_browse=lambda: self._pick_directory_into(
+                        self.downloads_dir_field, "Select Downloads Folder"
+                    ),
                 ),
                 self._make_field_row(
                     self.theme_mode_dropdown,
@@ -1516,12 +1589,12 @@ class SettingsToolsView:
                 ft.Divider(height=15),
                 ft.Row(
                     controls=[self.complete_setup_button, self.reset_setup_button],
-                    spacing=12,
+                    spacing=SPACING_S,
+                    run_spacing=SPACING_S,
+                    wrap=True,
                 ),
             ],
             spacing=12,
-            expand=True,
-            scroll=ft.ScrollMode.AUTO,
         )
 
     def _build_activity_section(self) -> ft.Control:
@@ -1537,7 +1610,9 @@ class SettingsToolsView:
                                 self.ram_metric_text,
                                 self.metrics_timestamp_text,
                             ],
-                            spacing=20,
+                            spacing=SPACING_S,
+                            run_spacing=SPACING_S,
+                            wrap=True,
                         ),
                         ft.FilledButton(
                             "Refresh Metrics",
@@ -1578,7 +1653,9 @@ class SettingsToolsView:
                                     on_click=lambda _: self.stop_dashboard(),
                                 ),
                             ],
-                            spacing=12,
+                            spacing=SPACING_S,
+                            run_spacing=SPACING_S,
+                            wrap=True,
                         ),
                     ],
                     spacing=10,
@@ -1618,7 +1695,6 @@ class SettingsToolsView:
                 ),
                 padding=12,
             ),
-            expand=True,
         )
 
         return ft.Column(
@@ -1629,8 +1705,6 @@ class SettingsToolsView:
                 activity_card,
             ],
             spacing=12,
-            expand=True,
-            scroll=ft.ScrollMode.AUTO,
         )
 
     def _build_diagnostics_section(self) -> ft.Control:
@@ -1687,8 +1761,6 @@ class SettingsToolsView:
                 bug_report_card,
             ],
             spacing=12,
-            expand=True,
-            scroll=ft.ScrollMode.AUTO,
         )
 
     def build(self) -> ft.Control:
