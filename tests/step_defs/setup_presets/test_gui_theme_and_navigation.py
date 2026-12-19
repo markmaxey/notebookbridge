@@ -149,7 +149,7 @@ def navigate_all_five_destinations(scenario_context: dict[str, Any]) -> None:
     mobile_app: NotebookBridgeUniversalApp = scenario_context["mobile_app"]
 
     destinations = [
-        UseCaseDestination.UPDATE_NOTEBOOK.value,
+        UseCaseDestination.ADD_SYNC_SOURCES.value,
         UseCaseDestination.SOURCE_LIBRARY.value,
         UseCaseDestination.COMPACT_NOTEBOOK.value,
         UseCaseDestination.MERGE_NOTEBOOKS.value,
@@ -194,7 +194,7 @@ def interactive_controls_semantics_labels(scenario_context: dict[str, Any]) -> N
 
     labels = [d.label for d in rail.destinations]
     assert labels == [
-        UseCaseDestination.UPDATE_NOTEBOOK.value,
+        UseCaseDestination.ADD_SYNC_SOURCES.value,
         UseCaseDestination.SOURCE_LIBRARY.value,
         UseCaseDestination.COMPACT_NOTEBOOK.value,
         UseCaseDestination.MERGE_NOTEBOOKS.value,

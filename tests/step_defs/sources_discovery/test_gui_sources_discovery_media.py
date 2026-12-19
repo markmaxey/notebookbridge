@@ -113,6 +113,11 @@ def _set_checkbox(root: Any, label: str, *, value: bool) -> ft.Checkbox:
     return chk
 
 
+_LEGACY_CHIP_ALIASES: dict[str, str] = {
+    "Files & Folders": "Local Files & Folders",
+}
+
+
 def _find_button(root: Any, label: str) -> ft.FilledButton | ft.OutlinedButton | ft.TextButton:
     return next(
         c
@@ -121,7 +126,23 @@ def _find_button(root: Any, label: str) -> ft.FilledButton | ft.OutlinedButton |
     )
 
 
+def _find_chip(root: Any, label: str) -> ft.Chip | None:
+    target = _LEGACY_CHIP_ALIASES.get(label, label)
+    for c in _walk_controls(root):
+        if isinstance(c, ft.Chip):
+            lbl = c.label.value if isinstance(c.label, ft.Text) else str(c.label)
+            if lbl in (label, target):
+                return c
+    return None
+
+
 def _click_button(root: Any, label: str) -> None:
+    chip = _find_chip(root, label)
+    if chip is not None:
+        if not chip.selected and callable(chip.on_select):
+            handler = cast("Callable[[ft.Event[Any]], Any]", chip.on_select)
+            handler(ft.Event(name="select", control=chip))
+        return
     btn = _find_button(root, label)
     assert callable(btn.on_click), f"Button '{label}' has no on_click handler"
     handler = cast("Callable[[ft.Event[Any]], Any]", btn.on_click)
@@ -532,7 +553,7 @@ def when_run_dynamic_and_recursive_crawl(context: dict[str, Any]) -> None:
 
     with (
         patch(
-            "notebookbridge.gui.views.import_export.EthicalCrawlingPolicy",
+            "notebookbridge.gui.views.add_sync_wizard.EthicalCrawlingPolicy",
             _RobotsEthicalCrawlingPolicy,
         ),
         patch.object(RecursiveUrlCrawler, "__init__", _guarded_crawler_init),

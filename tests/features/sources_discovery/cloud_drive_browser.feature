@@ -9,3 +9,8 @@ Feature: 37.2 Interactive Cloud Drive Browser
     Then CloudDriveBrowserService lists folders and files cleanly and prioritizes mounted local sync folders when present
     And scan_folder_recursive reports live file counts, supports cancellation, and downloads selected SourceDocuments
     And empty folders display "No supported files found in '<folder>'" instead of failing silently
+
+  Scenario: Resolve Markdown MIME types deterministically when host OS registry lacks .md mapping
+    Given a local cloud folder and remote payload containing Markdown files when OS mimetypes returns None
+    When CloudDriveBrowserService lists the local and remote folders
+    Then Markdown items resolve to text/markdown instead of application/octet-stream

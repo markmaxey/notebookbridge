@@ -13,6 +13,7 @@ from typing import Any
 import yaml
 
 from notebookbridge.domain.exceptions import (
+    CompactionIntegrityError,
     NotebookCapacityExceededError,
     ValidationError,
 )
@@ -49,6 +50,29 @@ class CompactionTargetMode(StrEnum):
     CREATE_NEW_NOTEBOOK = "create_new_notebook"
 
 
+@dataclass(frozen=True)
+class CompactionDiffSummary:
+    """Summary of word count and line/paragraph pruning diffs per source."""
+
+    source_id: str
+    original_word_count: int
+    transformed_word_count: int
+    removed_boilerplate_lines: int
+    removed_duplicate_paragraphs: int
+
+
+@dataclass(frozen=True)
+class LosslessVerificationReport:
+    """Audit report from round-trip uncompaction verification prior to upload."""
+
+    passed: bool
+    input_count: int
+    uncompacted_count: int
+    mismatched_source_ids: list[str] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
+    diff_summaries: list[CompactionDiffSummary] = field(default_factory=list)
+
+
 @dataclass
 class CompactionResult:
     """Dataclass storing statistics and output of a notebook compaction run."""
@@ -74,6 +98,7 @@ class CompactionResult:
     mutation_metrics: MutationMetrics = field(default_factory=MutationMetrics)
     unextractable_warnings: list[str] = field(default_factory=list)
     target_notebook_name: str = ""
+    diff_summaries: list[CompactionDiffSummary] = field(default_factory=list)
 
     def format_metrics_summary(self) -> str:
         """Format human-readable summary of compaction and mutation metrics."""
@@ -273,7 +298,77 @@ class SingleNotebookCompactionEngine:
 
         return backup_dir
 
-    def compact_notebook(  # noqa: PLR0913
+    def verify_lossless_roundtrip(
+        self,
+        input_docs: Sequence[SourceDocument],
+        bundles: Sequence[ConsolidatedSource],
+        *,
+        raise_on_error: bool = False,
+    ) -> LosslessVerificationReport:
+        """Verify that bundles uncompact to restore input_docs verbatim without data loss.
+
+        Raises CompactionIntegrityError if raise_on_error is True and any verification check fails.
+        """
+        try:
+            uncompacted_docs = self.consolidation_service.uncompact(bundles)
+        except CompactionIntegrityError as exc:
+            if raise_on_error:
+                raise
+            return LosslessVerificationReport(
+                passed=False,
+                input_count=len(input_docs),
+                uncompacted_count=0,
+                mismatched_source_ids=[d.id for d in input_docs],
+                errors=[str(exc)],
+            )
+
+        uncompacted_by_id = {doc.id: doc for doc in uncompacted_docs}
+        input_by_id = {doc.id: doc for doc in input_docs}
+
+        mismatched_ids: list[str] = []
+        errors: list[str] = []
+
+        for doc in input_docs:
+            if doc.id not in uncompacted_by_id:
+                mismatched_ids.append(doc.id)
+                errors.append(f"SourceDocument '{doc.id}' missing from uncompacted bundles")
+                continue
+
+            uncompacted = uncompacted_by_id[doc.id]
+            if uncompacted.content != doc.content:
+                mismatched_ids.append(doc.id)
+                errors.append(f"Content mismatch for SourceDocument '{doc.id}'")
+
+            if uncompacted.title != doc.title:
+                mismatched_ids.append(doc.id)
+                errors.append(
+                    f"Title mismatch for SourceDocument '{doc.id}': "
+                    f"expected '{doc.title}', got '{uncompacted.title}'"
+                )
+
+        for uncompacted in uncompacted_docs:
+            if uncompacted.id not in input_by_id:
+                mismatched_ids.append(uncompacted.id)
+                errors.append(f"Unexpected document '{uncompacted.id}' in uncompacted bundles")
+
+        dedup_mismatches = list(dict.fromkeys(mismatched_ids))
+        passed = len(errors) == 0
+
+        report = LosslessVerificationReport(
+            passed=passed,
+            input_count=len(input_docs),
+            uncompacted_count=len(uncompacted_docs),
+            mismatched_source_ids=dedup_mismatches,
+            errors=errors,
+        )
+
+        if not passed and raise_on_error:
+            msg = f"Lossless round-trip verification failed: {'; '.join(errors)}"
+            raise CompactionIntegrityError(msg)
+
+        return report
+
+    def compact_notebook(  # noqa: C901, PLR0912, PLR0913, PLR0915
         self,
         notebook_name: str,
         target_provider: TargetProvider | None = None,
@@ -285,6 +380,9 @@ class SingleNotebookCompactionEngine:
         confirm_replace: bool = False,  # noqa: FBT001, FBT002
         new_notebook_name: str | None = None,
         skipped_unextractable: Sequence[str] | None = None,
+        lossless: bool = False,  # noqa: FBT001, FBT002
+        *,
+        enable_transforms: bool | None = None,
     ) -> CompactionResult:
         """Execute single-notebook compaction engine.
 
@@ -337,28 +435,57 @@ class SingleNotebookCompactionEngine:
         original_word_count = sum(len(doc.content.split()) for doc in input_sources)
         original_source_count = len(input_sources)
 
-        # Step 1: Strip layout noise and web boilerplate per source
-        cleaned_docs: list[SourceDocument] = []
-        for doc in input_sources:
-            cleaned_content = self.strip_boilerplate(doc.content)
-            cleaned_doc = SourceDocument(
-                id=doc.id,
-                title=doc.title,
-                content=cleaned_content,
-                metadata=doc.metadata,
-                url=doc.url,
-            )
-            cleaned_docs.append(cleaned_doc)
+        apply_transforms = enable_transforms if enable_transforms is not None else (not lossless)
 
-        # Step 2: Deduplicate redundant paragraphs across documents
-        deduped_docs = self.redundancy_service.deduplicate_paragraphs_across_documents(cleaned_docs)
+        if apply_transforms:
+            # Step 1: Strip layout noise and web boilerplate per source
+            cleaned_docs: list[SourceDocument] = []
+            for doc in input_sources:
+                cleaned_content = self.strip_boilerplate(doc.content)
+                cleaned_doc = SourceDocument(
+                    id=doc.id,
+                    title=doc.title,
+                    content=cleaned_content,
+                    metadata=doc.metadata,
+                    url=doc.url,
+                )
+                cleaned_docs.append(cleaned_doc)
+
+            # Step 2: Deduplicate redundant paragraphs across documents
+            deduped_docs = self.redundancy_service.deduplicate_paragraphs_across_documents(
+                cleaned_docs
+            )
+        else:
+            cleaned_docs = list(input_sources)
+            deduped_docs = list(input_sources)
 
         # Step 3: Re-bundle into capacity-optimized consolidated sources
         consolidated_bundles = self.consolidation_service.consolidate(
             deduped_docs,
             notebook_name=dest_notebook_name,
             max_words=max_words,
+            lossless=lossless,
         )
+
+        diff_summaries: list[CompactionDiffSummary] = []
+        for orig, dedup in zip(input_sources, deduped_docs, strict=False):
+            orig_wc = len(orig.content.split())
+            trans_wc = len(dedup.content.split())
+            orig_lines = len(orig.content.splitlines())
+            cleaned_lines = len(self.strip_boilerplate(orig.content).splitlines())
+            removed_bp_lines = max(0, orig_lines - cleaned_lines)
+            cleaned_paras = len([p for p in orig.content.split("\n\n") if p.strip()])
+            dedup_paras = len([p for p in dedup.content.split("\n\n") if p.strip()])
+            removed_dup_paras = max(0, cleaned_paras - dedup_paras)
+            diff_summaries.append(
+                CompactionDiffSummary(
+                    source_id=orig.id,
+                    original_word_count=orig_wc,
+                    transformed_word_count=trans_wc,
+                    removed_boilerplate_lines=removed_bp_lines,
+                    removed_duplicate_paragraphs=removed_dup_paras,
+                )
+            )
 
         effective_max_words = max_words or self.consolidation_service.default_max_words
         before_source_metrics = [
@@ -401,6 +528,7 @@ class SingleNotebookCompactionEngine:
                 skipped_unextractable=unextractable_list,
                 unextractable_warnings=unextractable_warnings,
                 target_notebook_name=dest_notebook_name,
+                diff_summaries=diff_summaries,
             )
 
         if dry_run:
@@ -422,6 +550,7 @@ class SingleNotebookCompactionEngine:
                 skipped_unextractable=unextractable_list,
                 unextractable_warnings=unextractable_warnings,
                 target_notebook_name=dest_notebook_name,
+                diff_summaries=diff_summaries,
             )
 
         # Non-dry-run mode:
@@ -432,6 +561,10 @@ class SingleNotebookCompactionEngine:
         remote_synced = False
         uploaded_remote_ids: dict[str, str] = {}
         if target_provider:
+            if lossless:
+                self.verify_lossless_roundtrip(
+                    deduped_docs, consolidated_bundles, raise_on_error=True
+                )
             notebook_id = target_provider.ensure_notebook_exists(dest_notebook_name)
             for bundle in consolidated_bundles:
                 bundle_doc = SourceDocument(
@@ -479,6 +612,7 @@ class SingleNotebookCompactionEngine:
             skipped_unextractable=unextractable_list,
             unextractable_warnings=unextractable_warnings,
             target_notebook_name=dest_notebook_name,
+            diff_summaries=diff_summaries,
         )
 
     def _reconcile_mutations(  # noqa: C901, PLR0912, PLR0915

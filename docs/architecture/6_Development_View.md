@@ -26,8 +26,8 @@ flowchart TD
         SOURCE_LIB["services.source_library<br/>(SourceLibraryService & CAS Blobs)"]
         SYNC_LEDGER["services.sync_ledger<br/>(SyncLedgerService & Bipartite Ledger)"]
         SYNC_COORD["services.notebook_sync_coordinator<br/>(NotebookSyncCoordinator)"]
-        META_AUDIT["services.metadata_audit [Planned]<br/>(MetadataAuditService)"]
-        AUTH_PULL["services.auth_sessions & target_pull [Planned]<br/>(AuthSessionManager & TargetPullService)"]
+        META_AUDIT["services.metadata_audit<br/>(MetadataAuditService)"]
+        AUTH_PULL["services.auth_sessions & target_pull<br/>(AuthSessionManager & TargetPullService)"]
         VALIDATION["services.validation & policy (6-Probe Health)"]
         RESILIENCE["services.resilience, checkpoint & session_recovery"]
         SECURITY["services.ci_security_gate, cve_audit & ast_security"]
@@ -53,7 +53,7 @@ flowchart TD
         UAPP["gui.universal_app (5-Destination NavRail/NavBar)"]
         THEME_MOD["gui.theme<br/>(Material 3 SemanticPalette & Themes)"]
         GCFG["gui.config (AppConfigStore config.json v2 & platformdirs)"]
-        GVIEWS["gui.views (Add & Sync Wizard [Planned], Compact, Merge, Settings & Tools)"]
+        GVIEWS["gui.views (Add & Sync Wizard, Compact, Merge, Settings & Tools)"]
         SOURCE_LIB_VIEW["gui.views.source_library<br/>(SourceLibraryView)"]
         GSTATE["gui.state (GuiWorkspaceState, 5 Destinations & Session State)"]
         TARGETS["gui.targets (ObsidianTargetProvider, build_target_provider)"]
@@ -169,6 +169,6 @@ To monitor codebase size independently of whitespace, comments, docstrings, and 
 
 | Scope | Path | Logical Lines of Code (LLOC) | Notes |
 | :--- | :--- | :---: | :--- |
-| **Production Source** | [src/notebookbridge/](../../src/notebookbridge/) | 16,008 | Excludes blank lines, comments, formatting, and docstrings |
-| **Test Suites** | [tests/](../../tests/) | 26,271 | BDD step definitions, fixtures, and E2E suites |
+| **Production Source** | [src/notebookbridge/](../../src/notebookbridge/) | 20,105 | Excludes blank lines, comments, formatting, and docstrings |
+| **Test Suites** | [tests/](../../tests/) | 29,758 | BDD step definitions, fixtures, and E2E suites |
 | **Automation Scripts** | [scripts/](../../scripts/) | 924 | Build, docs integrity, and CI helper utilities |

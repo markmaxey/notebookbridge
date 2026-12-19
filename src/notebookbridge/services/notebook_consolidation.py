@@ -8,6 +8,7 @@ from typing import Any
 from notebookbridge.domain.exceptions import ConsolidationError
 from notebookbridge.domain.models import ConsolidatedSource, Notebook, SourceDocument
 from notebookbridge.services.consolidation import ConsolidationService
+from notebookbridge.services.notebook_compaction import SingleNotebookCompactionEngine
 from notebookbridge.services.redundancy_pruning import RedundancyPruningService
 
 
@@ -86,9 +87,13 @@ class MultiNotebookConsolidationEngine:
         self,
         consolidation_service: ConsolidationService | None = None,
         redundancy_pruning_service: RedundancyPruningService | None = None,
+        compaction_engine: SingleNotebookCompactionEngine | None = None,
     ) -> None:
         self.consolidation_service = consolidation_service or ConsolidationService()
         self.redundancy_pruning_service = redundancy_pruning_service or RedundancyPruningService()
+        self.compaction_engine = compaction_engine or SingleNotebookCompactionEngine(
+            consolidation_service=self.consolidation_service
+        )
 
     def _extract_documents(
         self, source_notebooks: Sequence[object]
@@ -186,6 +191,7 @@ class MultiNotebookConsolidationEngine:
         allow_overwrite: bool | None = None,
         existing_destination_titles: Sequence[str] | None = None,
         skipped_unextractable: Sequence[str] | None = None,
+        lossless: bool = True,
     ) -> MultiNotebookConsolidationResult:
         """Deduplicate and compact multiple source notebooks into consolidated bundles.
 
@@ -277,7 +283,9 @@ class MultiNotebookConsolidationEngine:
 
         # 3. Consolidation into capacity bundles
         bundles = self.consolidation_service.consolidate(
-            compacted_docs, notebook_name=target_notebook_name
+            compacted_docs,
+            notebook_name=target_notebook_name,
+            lossless=lossless,
         )
 
         final_word_count = sum(bundle.word_count for bundle in bundles)
@@ -302,6 +310,10 @@ class MultiNotebookConsolidationEngine:
         uploaded_doc_ids: list[str] = []
 
         if target_provider is not None and not dry_run:
+            if lossless:
+                self.compaction_engine.verify_lossless_roundtrip(
+                    compacted_docs, bundles, raise_on_error=True
+                )
             if hasattr(target_provider, "ensure_notebook_exists"):
                 target_notebook_id = target_provider.ensure_notebook_exists(target_notebook_name)
             if target_notebook_id and hasattr(target_provider, "upload_document"):

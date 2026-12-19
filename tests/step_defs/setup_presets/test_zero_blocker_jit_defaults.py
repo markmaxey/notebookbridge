@@ -18,7 +18,7 @@ from notebookbridge.gui.config import (
 )
 from notebookbridge.gui.state import UseCaseDestination
 from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
-from notebookbridge.gui.views.import_export import ImportExportView
+from notebookbridge.gui.views.add_sync_wizard import AddSyncWizardView
 
 if TYPE_CHECKING:
     import pytest
@@ -171,9 +171,9 @@ def then_user_lands_directly_on_update_notebook(init_context: dict[str, Any]) ->
     assert store.are_configured_paths_writable() is True
 
     app = NotebookBridgeUniversalApp(config_store=store)
-    assert app.active_view == UseCaseDestination.UPDATE_NOTEBOOK.value
-    view_ctrl = app._get_or_create_view_controller(UseCaseDestination.UPDATE_NOTEBOOK.value)
-    assert isinstance(view_ctrl, ImportExportView)
+    assert app.active_view == UseCaseDestination.ADD_SYNC_SOURCES.value
+    view_ctrl = app._get_or_create_view_controller(UseCaseDestination.ADD_SYNC_SOURCES.value)
+    assert isinstance(view_ctrl, AddSyncWizardView)
 
 
 @given(
@@ -207,7 +207,7 @@ def then_inline_prompt_requests_required_param(jit_context: dict[str, Any]) -> N
     assert jit_context["missing_requested"] == "PROMPT:obsidian_vault_dir"
 
     app = NotebookBridgeUniversalApp()
-    view = ImportExportView(app)
+    view = AddSyncWizardView(app)
     assert view._obsidian_jit_container.visible is False
     view.dest_obsidian = True
     view._obsidian_jit_container.visible = True

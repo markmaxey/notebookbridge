@@ -195,6 +195,10 @@ class _RecordingNotebookLMGateway:
     def authenticate(self) -> None:
         """Mock authentication."""
 
+    def create_notebook(self, name: str) -> str:
+        self.selected.append(name)
+        return f"nlm-nb-{len(self.selected)}"
+
     def select_notebook(self, name: str) -> str:
         self.selected.append(name)
         return f"nlm-nb-{len(self.selected)}"
@@ -211,6 +215,16 @@ class _RecordingNotebookLMGateway:
 
     def list_sources(self, _notebook_id: str) -> list[dict[str, str]]:
         return []
+
+    def fetch_source_content(self, notebook_id: str, remote_source_id: str) -> dict[str, str]:
+        _ = (notebook_id, remote_source_id)
+        return {
+            "id": remote_source_id,
+            "title": "Mock Source",
+            "kind": "text",
+            "extractable": "true",
+            "content": "",
+        }
 
 
 def _mount_universal_app(
@@ -325,10 +339,13 @@ def given_docs_with_boilerplate_and_entities(context: dict[str, Any], tmp_path: 
 def when_scrub_and_prune_without_force(context: dict[str, Any]) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
     page: ft.Page = context["page"]
+    wizard = app._get_or_create_view_controller(UseCaseDestination.ADD_SYNC_SOURCES.value)  # noqa: SLF001
+    if hasattr(wizard, "go_to_step"):
+        wizard.go_to_step(2)
     controls = _walk_controls(page)
 
-    # 1. BoilerplateFilter via Step 2 of UC-1
-    _set_checkbox(controls, "Strip boilerplate / header noise", value=True)
+    # 1. BoilerplateFilter via Step 2 of Add & Sync Sources wizard
+    _set_checkbox(controls, "Remove web boilerplate", value=True)
     filter_engine = BoilerplateFilter()
     cleaned_docs: list[SourceDocument] = []
     for doc in app.workspace_state.extracted_documents:
@@ -567,9 +584,8 @@ def when_run_dry_run_compaction_and_merge(context: dict[str, Any]) -> None:
     compact_view: CompactNotebookView = context["compact_view"]
     merge_view: MergeNotebooksView = context["merge_view"]
 
-    # 1. Dry-run single-notebook compaction via UC-2 CompactNotebookView
-    compact_view.notebook_field.value = "Research Alpha"
-    compact_view.dry_run_checkbox.value = True
+    # 1. Dry-run single-notebook compaction via CompactNotebookView
+    compact_view.set_selected_notebook("Research Alpha")
     compaction_res = compact_view.run_compaction(dry_run=True)
     compact_view.last_compaction_result = compaction_res
 
@@ -720,7 +736,7 @@ def when_select_and_sync_each_backend(context: dict[str, Any]) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
     view: ImportExportView = context["import_view"]
     test_doc: SourceDocument = context["test_doc"]
-    notebook_title = app.workspace_state.active_notebook
+    notebook_title = app.workspace_state.active_notebook or "Target Sync Bundle"
 
     state_file = app.workspace_state.state_dir / "state.json"
     state_repo = AtomicJsonStateRepository(state_file)

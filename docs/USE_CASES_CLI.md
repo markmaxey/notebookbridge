@@ -23,7 +23,7 @@ This guide documents all command-line workflows in `notebookbridge` (`src/notebo
 | **ST-1 Setup & Auth** | `setup`, `auth` | `--zero-pii`, `--show`, `--reset`, `--workspace-dir` | [uc_settings_tools_e2e.feature](../tests/features/e2e/uc_settings_tools_e2e.feature) |
 | **ST-2 Activity & Metrics** | `web-dashboard` | `--host`, `--port`, `--no-browser` | [uc_settings_tools_e2e.feature](../tests/features/e2e/uc_settings_tools_e2e.feature) |
 | **ST-3 Diagnostics & State** | `health`, `test-health`, `sync-state`, `bug-report` | `--json`, `--workspace-dir`, `--path`, `--state-file`, `--error`, `--output-zip` | [uc_settings_tools_e2e.feature](../tests/features/e2e/uc_settings_tools_e2e.feature), [consolidated_health_and_bug_report.feature](../tests/features/monitoring_diagnostics/consolidated_health_and_bug_report.feature) |
-| **Source Library** | `library` (`list`, `prune`, `delete`, `reconcile`) | `--query`, `--location`, `--type`, `--notebook`, `--source-id`, `--delete-full-bundle`, `--remove-remote` | [source_library_metadata.feature](../tests/features/sources_discovery/source_library_metadata.feature), [cli_use_case_parity.feature](../tests/features/core_domain/cli_use_case_parity.feature) |
+| **Source Library** | `library` (`list`, `prune`, `delete`, `reconcile`), `pull` | `--query`, `--location`, `--type`, `--notebook`, `--target`, `--source`, `--folder`, `--conflict-policy` | [source_library_metadata.feature](../tests/features/sources_discovery/source_library_metadata.feature), [bidirectional_target_pull.feature](../tests/features/sources_discovery/bidirectional_target_pull.feature) |
 
 ```mermaid
 flowchart LR
@@ -190,4 +190,7 @@ uv run notebookbridge library delete --source-id doc-001 --remove-remote
 
 # Reconcile interrupted pending deletions and vacuum orphaned CAS blobs
 uv run notebookbridge library reconcile --notebook "Distributed Systems"
+
+# Pull external sources non-destructively with 3-way conflict resolution
+uv run notebookbridge pull --target notebooklm --source "Distributed Systems" --folder pulled/nlm --conflict-policy keep_both --auto-fix-metadata
 ```

@@ -47,3 +47,8 @@ Feature: UC-1 End-to-End Import, Process, and Export Workflows
     Given a monitored source and destination configuration registered under Auto-Update Schedule in Import, Process, and Export
     When the OS background schedule triggers after an upstream content change
     Then changed sources are re-imported, re-processed under notebooks/<notebook_slug>/, and exported to all configured destinations
+
+  Scenario: End-to-end Export to both NotebookLM and AnythingLLM simultaneously
+    Given minimal global setup is saved in config.json and target NotebookLM authentication is active
+    When the user stages sources and checks both NotebookLM and AnythingLLM in Step 3 Export
+    Then MetadataAuditService audits both targets and execute_export uploads and commits sync_ledger.json entries for both NotebookLM and AnythingLLM

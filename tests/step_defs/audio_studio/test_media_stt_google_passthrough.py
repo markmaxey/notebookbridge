@@ -298,6 +298,14 @@ def _select_dropdown(root: Any, label: str, value: str) -> ft.Dropdown:
 
 
 def _click_button(root: Any, label: str) -> None:
+    for c in _walk_controls(root):
+        if isinstance(c, ft.Chip):
+            lbl = c.label.value if isinstance(c.label, ft.Text) else str(c.label)
+            if lbl == label:
+                if not c.selected and callable(c.on_select):
+                    handler = cast("Callable[[ft.Event[Any]], Any]", c.on_select)
+                    handler(ft.Event(name="select", control=c))
+                return
     btn = next(
         c
         for c in _walk_controls(root)
@@ -501,6 +509,10 @@ def when_processing_media_with_passthrough(context: dict[str, Any]) -> None:
     assert stt_chk.value is True
     _set_textfield(page, "Media URL (YouTube, Vimeo, Podcast RSS)", media_url)
     _set_checkbox(page, "Enable STT Fallback", value=False)
+    _click_button(page, "Extract Transcript")
+    _click_button(page, "Next: Clean & Inspect")
+    _click_button(page, "Build & Verify Bundles")
+    _click_button(page, "Next: Choose Destinations & Sync")
     nlm_chk = next(
         c
         for c in _walk_controls(page)
@@ -508,7 +520,8 @@ def when_processing_media_with_passthrough(context: dict[str, Any]) -> None:
     )
     assert nlm_chk.value is False
     _set_checkbox(page, "Google NotebookLM", value=True)
-    _click_button(page, "Extract Transcript")
+    _click_button(page, "Back: Clean & Inspect")
+    _click_button(page, "Back: Choose Sources")
 
     app: NotebookBridgeUniversalApp = context["app"]
     passthrough_doc = SourceDocument(

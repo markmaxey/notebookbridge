@@ -29,16 +29,16 @@ graph TB
 
 ## Container Architecture (C4 Level 2)
 
-The Container diagram depicts the high-level boundary containers and execution environments within the software factory, including the 5-destination [Flet](https://flet.dev) GUI shell (`Add & Sync Sources` `[Planned - Cap 38]` / `Update Notebook`, `Source Library`, `Compact a Notebook`, `Merge Notebooks`, `Settings & Tools`), headless orchestration (`NotebookSyncCoordinator`, `SourceLibraryService`, `SyncLedgerService`, `MetadataAuditService` `[Planned]`, `TargetPullService` `[Planned]`, `AuthSessionManager` `[Planned]`), live `WebDashboard` server (`REMOTE_SERVER` dispatch), `notebookbridge auth`, transitive `uv.lock` SBOM, `pip-audit`/`bandit` security scanning, and `$0.00` local `faster-whisper` STT / NotebookLM native media passthrough.
+The Container diagram depicts the high-level boundary containers and execution environments within the software factory, including the 5-destination [Flet](https://flet.dev) GUI shell (`Add & Sync Sources`, `Source Library`, `Compact a Notebook`, `Merge Notebooks`, `Settings & Tools`), headless orchestration (`NotebookSyncCoordinator`, `SourceLibraryService`, `SyncLedgerService`, `MetadataAuditService`, `TargetPullService`, `AuthSessionManager`), live `WebDashboard` server (`REMOTE_SERVER` dispatch), `notebookbridge auth`, transitive `uv.lock` SBOM, `pip-audit`/`bandit` security scanning, and `$0.00` local `faster-whisper` STT / NotebookLM native media passthrough.
 
 ```mermaid
 graph TB
     subgraph ClientEnv ["Client Environment (Desktop / Mobile / Localhost)"]
         CLI["NotebookBridge CLI Dispatcher<br/>(cli/__init__.py + auth + pull/setup/library/health/bug-report)"]
-        FletGUI["Flet 1.1.4 Standalone Desktop GUI<br/>(5 Destinations, AddSyncWizardView [Planned], Centralized FilePicker)"]
+        FletGUI["Flet 1.1.4 Standalone Desktop GUI<br/>(5 Destinations, AddSyncWizardView, Centralized FilePicker)"]
         WebDash["Live WebDashboard ASGI Server<br/>(gui/web_dashboard.py + /api/v1/jobs/ingest)"]
-        DomainCore["Core Ingestion, Compaction & Audit Services<br/>(NotebookSyncCoordinator, LosslessBundleCodec, MetadataAuditService [Planned])"]
-        PullAuth["Connections & Bidirectional Pull [Planned]<br/>(AuthSessionManager, TargetPullService)"]
+        DomainCore["Core Ingestion, Compaction & Audit Services<br/>(NotebookSyncCoordinator, LosslessBundleCodec, MetadataAuditService)"]
+        PullAuth["Connections & Bidirectional Pull<br/>(AuthSessionManager, TargetPullService)"]
         StateStore["SyncLedgerService & CAS Storage<br/>(sync_ledger.json v2 + audit.jsonl + .library/blobs)"]
         Diagnostics["Diagnostic Exporter, Bug Reporter & Security/SBOM<br/>(diagnostics.py, ci_security_gate.py, sbom.py)"]
     end
@@ -77,7 +77,7 @@ graph TB
 
 ## Component Architecture (C4 Level 3)
 
-The Component diagram breaks down the module relationships within [src/notebookbridge/](../../src/notebookbridge/), highlighting Capabilities 33–35 headless services (`SourceLibraryService`, `SyncLedgerService`, `NotebookSyncCoordinator`) alongside Capabilities 36–38 `[Planned]` components (`MetadataAuditService`, `LosslessBundleCodec`, `AuthSessionManager`, `TargetPullService`, `CloudDriveBrowserService`, and `AddSyncWizardView`).
+The Component diagram breaks down the module relationships within [src/notebookbridge/](../../src/notebookbridge/), highlighting Capabilities 33–38 headless services (`SourceLibraryService`, `SyncLedgerService`, `NotebookSyncCoordinator`, `MetadataAuditService`, `LosslessBundleCodec`, `AuthSessionManager`, `TargetPullService`, `CloudDriveBrowserService`, and `AddSyncWizardView`).
 
 ```mermaid
 graph TB
@@ -91,20 +91,20 @@ graph TB
         SourceLibSvc["source_library.py<br/>(User Library Folders & CAS Blobs)"]
         SyncLedgerSvc["sync_ledger.py<br/>(SyncLedgerService v2 Ledger)"]
         SyncCoord["notebook_sync_coordinator.py<br/>(Orchestration & Audit Gate)"]
-        MetaAudit["metadata_audit.py [Planned]<br/>(MetadataAuditService)"]
-        AuthMgr["auth_sessions.py [Planned]<br/>(AuthSessionManager)"]
-        PullSvc["target_pull.py [Planned]<br/>(TargetPullService)"]
-        SingleComp["consolidation.py & notebook_compaction.py<br/>(LosslessBundleCodec [Planned])"]
+        MetaAudit["metadata_audit.py<br/>(MetadataAuditService)"]
+        AuthMgr["auth_sessions.py<br/>(AuthSessionManager)"]
+        PullSvc["target_pull.py<br/>(TargetPullService)"]
+        SingleComp["consolidation.py & notebook_compaction.py<br/>(LosslessBundleCodec)"]
         Validation["validation.py<br/>(PreflightValidator 6-Probe Health)"]
         AudioSTT["audio_downloader.py<br/>(FasterWhisperSTTEngine)"]
     end
 
     subgraph AdapterGuiLayer ["Infrastructure Adapters, Packaging & GUI Layer"]
         JsonState["atomic_json_state.py<br/>(AtomicJsonStateRepository)"]
-        PWGateway["playwright_gateway.py<br/>(Real DOM Operations [Planned])"]
-        CloudStorage["cloud_storage.py<br/>(CloudDriveBrowserService [Planned])"]
+        PWGateway["playwright_gateway.py<br/>(Real DOM Operations)"]
+        CloudStorage["cloud_storage.py<br/>(CloudDriveBrowserService)"]
         ThemeMod["gui/theme.py<br/>(Material 3 SemanticPalette)"]
-        GuiShell["gui/universal_app.py & views/<br/>(AddSyncWizardView [Planned], Centralized FilePicker)"]
+        GuiShell["gui/universal_app.py & views/<br/>(AddSyncWizardView, Centralized FilePicker)"]
         WebDashComp["gui/web_dashboard.py<br/>(POST /api/v1/jobs/ingest)"]
         HelpLinker["gui/help_linker.py<br/>(Multi-Doc Help Linker)"]
         SBOMGenerator["packaging/sbom.py<br/>(SPDXSBOMGenerator)"]
@@ -142,9 +142,9 @@ graph TB
 ## Key Design Decisions & ADR Traceability
 
 1. **Layered DDD Architecture ([ADR 0001](../adr/0001-notebooklm-ingestion-architecture.md) & [ADR 0013](../adr/0013-notebookbridge-rebranding-multi-target-distribution-and-zero-pii-acceptance-testing.md)):** Domain logic in [src/notebookbridge/domain/](../../src/notebookbridge/domain/) has zero third-party dependencies, making state tracking and document consolidation unit-testable in isolation.
-2. **Dependency-First WSJF Roadmap ([ADR 0009](../adr/0009-wsjf-feature-prioritization-matrix.md)):** Capabilities 0–35 are implemented and verified; Capabilities 36–38 are **Planned** ([ADR 0017](../adr/0017-target-agnostic-source-library-bidirectional-sync-and-wizard-gui.md); see the scenario atlas in [8_Scenarios_View.md](8_Scenarios_View.md)).
+2. **Dependency-First WSJF Roadmap ([ADR 0009](../adr/0009-wsjf-feature-prioritization-matrix.md)):** Capabilities 0–38 are implemented and verified ([ADR 0017](../adr/0017-target-agnostic-source-library-bidirectional-sync-and-wizard-gui.md); see the scenario atlas in [8_Scenarios_View.md](8_Scenarios_View.md)).
 3. **Modern Python Toolchain Standard (`modern-python`):** Enforces `uv`, Python 3.11+, strict `uv run ty check` typing, `ruff` formatting/linting, `pytest-bdd` (>=80% coverage), and `Pillow` image preprocessing (`PIL`).
 4. **Unified Flet GUI & Two-Tier E2E ([ADR 0014](../adr/0014-unified-flet-gui-and-e2e-verification-architecture.md)):** Adaptive views share synchronized `GuiWorkspaceState`, event-loop-safe `PipelineCoordinator`, and decoupled [src/notebookbridge/gui/targets.py](../../src/notebookbridge/gui/targets.py) target factories.
 5. **Standalone Desktop & Use-Case Architecture ([ADR 0016](../adr/0016-use-case-driven-desktop-gui-and-cli-parity.md)):** Transitions to native `flet-desktop` (`ft.AppView.FLET_APP`), retiring GUI `Audio Studio` while keeping media ingestion inside unified flows, with minimal `config.json` + JIT prompts.
 6. **Shared Source Library, Streamlined Workflows & Material 3 Ergonomics ([ADR 0009](../adr/0009-wsjf-feature-prioritization-matrix.md), Capabilities 33–35):** Headless services (`SourceLibraryService`, `SyncLedgerService`, `NotebookSyncCoordinator`) decouple state and CAS blob storage from UI. Material 3 visual system (`theme.py`) ensures WCAG AA contrast, and zero-blocker `platformdirs` storage defaults allow immediate launch into the 5-destination shell.
-7. **Target-Agnostic Library, Bidirectional Pull & 3-Screen Wizard ([ADR 0017](../adr/0017-target-agnostic-source-library-bidirectional-sync-and-wizard-gui.md), Capabilities 36–38 `[Planned]`):** Retires `<workspace_dir>/notebooks/<slug>/` disk coupling and `"Active Notebook"` / `"NotebookBridge Sync"` defaults, introduces `LosslessBundleCodec` + `MetadataAuditService` + real [Playwright](https://playwright.dev) DOM operations, adds `AuthSessionManager` + `CloudDriveBrowserService` + `TargetPullService`, and splits ingestion into a 3-screen `Add & Sync Sources` wizard with live NotebookLM Preview & Confirm and 1-click error-to-issue reporting.
+7. **Target-Agnostic Library, Bidirectional Pull & 3-Screen Wizard ([ADR 0017](../adr/0017-target-agnostic-source-library-bidirectional-sync-and-wizard-gui.md), Capabilities 36–38):** Retires `<workspace_dir>/notebooks/<slug>/` disk coupling and `"Active Notebook"` / `"NotebookBridge Sync"` defaults, introduces `LosslessBundleCodec` + `MetadataAuditService` + real [Playwright](https://playwright.dev) DOM operations, adds `AuthSessionManager` + `CloudDriveBrowserService` + `TargetPullService`, and splits ingestion into a 3-screen `Add & Sync Sources` wizard with live NotebookLM Preview & Confirm and 1-click error-to-issue reporting.

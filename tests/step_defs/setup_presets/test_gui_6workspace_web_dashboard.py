@@ -35,7 +35,7 @@ if TYPE_CHECKING:
 FEATURE_FILE = "../../features/setup_presets/gui_6workspace_web_dashboard.feature"
 
 EXPECTED_PRIMARY_DESTINATIONS = [
-    UseCaseDestination.UPDATE_NOTEBOOK.value,
+    UseCaseDestination.ADD_SYNC_SOURCES.value,
     UseCaseDestination.SOURCE_LIBRARY.value,
     UseCaseDestination.COMPACT_NOTEBOOK.value,
     UseCaseDestination.MERGE_NOTEBOOKS.value,
@@ -262,7 +262,10 @@ def when_navigate_across_use_case_views(
     for view_name in (v1, v2, v3, v4):
         section = "setup" if view_name == UseCaseDestination.SETTINGS_TOOLS.value else None
         app.navigate_to_view(view_name, section)
-        assert app.get_active_view_title() in (view_name, UseCaseDestination.UPDATE_NOTEBOOK.value)
+        assert app.get_active_view_title() in (
+            view_name,
+            UseCaseDestination.ADD_SYNC_SOURCES.value,
+        )
         assert sess.get_page_patch() is not None
         visited_controls[view_name] = _walk_controls(page)
     context["visited_controls"] = visited_controls

@@ -17,7 +17,7 @@ FEATURE_FILE = "../../features/setup_presets/gui_streamlining_and_rebrand.featur
 
 @scenario(
     FEATURE_FILE,
-    "Rebrand Import Process and Export to Update Notebook and purge UC labels from GUI",
+    "Rebrand Update Notebook to Add & Sync Sources and purge UC labels from GUI",
 )
 def test_rebrand_import_process_and_export() -> None:
     pass
@@ -59,13 +59,20 @@ def inspect_navigation_and_headers(scenario_context: dict[str, Any]) -> None:
     scenario_context["labels"] = labels
 
 
-@then("the primary ingestion workflow is titled Update Notebook")
-def primary_workflow_titled_update_notebook(scenario_context: dict[str, Any]) -> None:
+@then("the primary ingestion workflow is titled Add & Sync Sources")
+def primary_workflow_titled_add_sync_sources(scenario_context: dict[str, Any]) -> None:
+    app: NotebookBridgeUniversalApp = scenario_context["app"]
     labels: list[str] = scenario_context["labels"]
-    assert "Update Notebook" in labels
+    assert "Add & Sync Sources" in labels
+    assert "Update Notebook" not in labels
     assert "Import, Process & Export" not in labels
+    assert hasattr(UseCaseDestination, "ADD_SYNC_SOURCES")
+    assert UseCaseDestination.ADD_SYNC_SOURCES.value == "Add & Sync Sources"
+    # Legacy UPDATE_NOTEBOOK alias remains preserved and mapped to ADD_SYNC_SOURCES
     assert hasattr(UseCaseDestination, "UPDATE_NOTEBOOK")
     assert UseCaseDestination.UPDATE_NOTEBOOK.value == "Update Notebook"
+    app.navigate_to_view(UseCaseDestination.UPDATE_NOTEBOOK.value)
+    assert app.active_view == UseCaseDestination.ADD_SYNC_SOURCES.value
 
 
 @then("all UC and ST identifier labels and jargon prefixes are purged from the user interface")
@@ -122,7 +129,7 @@ def verify_only_five_destinations_accessible(scenario_context: dict[str, Any]) -
     assert rail is not None
 
     expected = [
-        "Update Notebook",
+        "Add & Sync Sources",
         "Source Library",
         "Compact a Notebook",
         "Merge Notebooks",

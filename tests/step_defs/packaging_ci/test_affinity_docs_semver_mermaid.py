@@ -100,7 +100,9 @@ def given_active_docs(docs_context: dict[str, Any]) -> None:
 )
 def when_auditing_cli_and_workspaces(docs_context: dict[str, Any]) -> None:
     docs_context["expected_subcommands"] = list(COMMAND_HANDLERS.keys())
-    docs_context["expected_workspaces"] = [ws.value for ws in UseCaseDestination]
+    docs_context["expected_workspaces"] = [
+        ws.value for ws in UseCaseDestination if ws != UseCaseDestination.UPDATE_NOTEBOOK
+    ]
 
 
 def _github_heading_slug(heading_text: str) -> str:
@@ -139,7 +141,7 @@ def _collect_markdown_anchors(markdown_text: str) -> set[str]:
 
 
 @then(
-    "all 15 real CLI subcommands and all 5 GUI UseCaseDestinations should be documented "
+    "all 16 real CLI subcommands and all 5 GUI UseCaseDestinations should be documented "
     "in canonical order with zero phantom commands and zero broken anchors"
 )
 def then_verify_subcommands_workspaces_and_no_phantoms(
@@ -149,7 +151,7 @@ def then_verify_subcommands_workspaces_and_no_phantoms(
     subcommands: list[str] = docs_context["expected_subcommands"]
     workspaces: list[str] = docs_context["expected_workspaces"]
 
-    assert len(subcommands) == 15
+    assert len(subcommands) == 16
     assert len(workspaces) == 5
 
     assert "docs/USE_CASES_GUI.md" in docs["README.md"]
@@ -479,7 +481,7 @@ def when_running_semver_and_changelog_checks(
         "docs/USE_CASES_GUI.md",
         "docs/USE_CASES_CLI.md",
         "docs/USE_CASE_TRACEABILITY.md",
-        "docs/USE_CASE_TRACEABILITY.md",
+        "docs/TARGET_IMPORT_EXPORT_GUIDE.md",
         "docs/ACCEPTANCE_TESTING.md",
         "docs/QUICKSTART_GUI.md",
         "docs/QUICKSTART_CLI.md",
@@ -676,7 +678,9 @@ def then_verify_mermaid_and_architecture_sync(docs_context: dict[str, Any]) -> N
             f"validate-mermaid failed:\n{docs_context.get('validate_mermaid_output', '')}"
         )
 
-    expected_workspaces = [ws.value for ws in UseCaseDestination]
+    expected_workspaces = [
+        ws.value for ws in UseCaseDestination if ws != UseCaseDestination.UPDATE_NOTEBOOK
+    ]
     atlas_found = False
     for filename, content in arch_contents.items():
         _assert_clean_architecture_content(filename, content)

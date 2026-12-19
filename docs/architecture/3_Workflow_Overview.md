@@ -11,8 +11,8 @@
 - [Capability 33 Multi-Notebook Export-Time Compaction & Sync Ledger Workflow](#capability-33-multi-notebook-export-time-compaction--sync-ledger-workflow)
 - [Capability 33 Two-Phase Selective Remote Pruning & Safe Local Deletion Workflow](#capability-33-two-phase-selective-remote-pruning--safe-local-deletion-workflow)
 - [Capability 34 6-Probe Health Check & Zero-gh 2-Step Bug Reporting Workflow](#capability-34-6-probe-health-check--zero-gh-2-step-bug-reporting-workflow)
-- [Capability 36–38 3-Screen Wizard, Lossless Verification & Metadata Audit Workflow `[Planned]`](#capability-3638-3-screen-wizard-lossless-verification--metadata-audit-workflow-planned)
-- [Capability 37 Unified Connections & Bidirectional Target Pull Workflow `[Planned]`](#capability-37-unified-connections--bidirectional-target-pull-workflow-planned)
+- [Capability 36–38 3-Screen Wizard, Lossless Verification & Metadata Audit Workflow](#capability-3638-3-screen-wizard-lossless-verification--metadata-audit-workflow)
+- [Capability 37 Unified Connections & Bidirectional Target Pull Workflow](#capability-37-unified-connections--bidirectional-target-pull-workflow)
 - [Workflow Step Summary](#workflow-step-summary)
 
 ## Core Ingestion & Sync Workflow (Baseline)
@@ -323,7 +323,7 @@ sequenceDiagram
 
 ---
 
-## Capability 36–38 3-Screen Wizard, Lossless Verification & Metadata Audit Workflow `[Planned]`
+## Capability 36–38 3-Screen Wizard, Lossless Verification & Metadata Audit Workflow
 
 Defined in [ADR 0017](../adr/0017-target-agnostic-source-library-bidirectional-sync-and-wizard-gui.md), `AddSyncWizardView` separates source intake (`Screen 1`), cleaning/lossless verification/inspection (`Screen 2`), and destination selection/Metadata Audit/sync (`Screen 3`).
 
@@ -361,7 +361,7 @@ sequenceDiagram
 
 ---
 
-## Capability 37 Unified Connections & Bidirectional Target Pull Workflow `[Planned]`
+## Capability 37 Unified Connections & Bidirectional Target Pull Workflow
 
 Users authenticate once via `AuthSessionManager` (or use detected OS cloud mounts), browse folders recursively with `CloudDriveBrowserService`, and pull remote collections back into the local Source Library via `TargetPullService` with automatic bundle uncompaction and 3-way conflict resolution (`remote_hash` vs `ledger_hash` vs `local_hash`).
 

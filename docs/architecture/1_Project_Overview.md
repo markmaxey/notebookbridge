@@ -36,19 +36,19 @@
 
 Under Capabilities 33–38, NotebookBridge transitions from the legacy per-notebook disk shell into a target-agnostic **5-Destination Material 3 Desktop Architecture** (`Add & Sync Sources` 3-screen wizard in Capability 38 replaces `Update Notebook` while preserving `UPDATE_NOTEBOOK` as a legacy alias):
 
-1. **`Add & Sync Sources` `[Planned - Cap 38]` (currently `Update Notebook`):** 3-screen wizard (`Choose Sources` -> `Clean, Compact & Inspect` -> `Choose Destinations & Sync`) with wrapped multi-select source intake, connected-app pull, lossless bundle preview, Pre-Update Metadata Audit, and user-chosen Library Folders.
-2. **`Source Library`:** Rich metadata filtering, multi-column sorting, full-content markdown reader `[Planned - Cap 38]`, offline content-addressed body recovery (`.library/blobs/<sha256>`), and selective remote/local pruning.
-3. **`Compact a Notebook`:** Standalone single-notebook composite re-packing connected to live [Google NotebookLM](https://notebooklm.google.com) notebook browsing and **Preview & Confirm** `[Planned - Cap 38]`.
-4. **`Merge Notebooks`:** Cross-notebook synthesis connected to live NotebookLM multi-select browsing, destination creation, and **Preview & Confirm** `[Planned - Cap 38]`.
-5. **`Settings & Tools`:** Preferences (theme mode, directories, targets), unified **Connections** status & 1-click sign-in (`Google Drive`, `Dropbox`, `OneDrive`, `NotebookLM`, `AnythingLLM`, `Obsidian`, `IMAP`) `[Planned - Cap 37]`, 6-probe System Health Check, 1-click error-to-GitHub-issue reporter, and diagnostic bundle export.
+1. **`Add & Sync Sources` (replaces legacy `Update Notebook`):** 3-screen wizard (`Choose Sources` -> `Clean, Compact & Inspect` -> `Choose Destinations & Sync`) with wrapped multi-select source intake, connected-app pull, lossless bundle preview, Pre-Update Metadata Audit, and user-chosen Library Folders.
+2. **`Source Library`:** Rich metadata filtering, multi-column sorting, full-content markdown reader, offline content-addressed body recovery (`.library/blobs/<sha256>`), and selective remote/local pruning.
+3. **`Compact a Notebook`:** Standalone single-notebook composite re-packing connected to live [Google NotebookLM](https://notebooklm.google.com) notebook browsing and **Preview & Confirm**.
+4. **`Merge Notebooks`:** Cross-notebook synthesis connected to live NotebookLM multi-select browsing, destination creation, and **Preview & Confirm**.
+5. **`Settings & Tools`:** Preferences (theme mode, directories, targets), unified **Connections & Auth** status & 1-click sign-in (`Google Drive`, `Dropbox`, `OneDrive`, `NotebookLM`, `AnythingLLM`, `Obsidian`, `IMAP`), 6-probe System Health Check, 1-click error-to-GitHub-issue reporter, and diagnostic bundle export.
 
 ### Capabilities 33–38 Strategic Summary
 - **Capability 33 (`Shared Source Library, Metadata Selection & Multi-Notebook Sync Ledger`):** Implements `SourceLibraryService`, `SyncLedgerService`, and `NotebookSyncCoordinator` to preserve raw uncompacted sources on disk, pack composite bundles per NotebookLM target, maintain an atomic bipartite ledger (`sync_ledger.json` + `ledger_audit.jsonl`), and support two-phase selective remote pruning.
 - **Capability 34 (`Streamlined Workflows, Zero-Blocker Defaults & Consolidated Diagnostics`):** Replaces blocking setup screens with auto-initialized `platformdirs` defaults, purges legacy clutter (`gui/workspaces/`, `encrypted_vault.py`, `virality.py`, `Quick Ingest`, `Default Export Target`), resolves Help URIs to local HTML viewers with anchor jumping, expands the synchronous 6-probe System Health Check, and introduces deterministic synthetic cross-OS corpus builders (`tests/fixtures/corpus/builders.py`).
 - **Capability 35 (`Material 3 Visual System, Form Ergonomics & Thread-Safe Views`):** Implements a centralized Material 3 theme module (`theme.py`) with WCAG AA token contrast, keyboard `on_submit` forms, 5-second `SnackBar` Undo for staging, plain-language error cards, and thread-safe background workers in `PipelineCoordinator.run_background_task` returning pure I/O DTOs marshaled to the UI loop.
-- **Capability 36 (`Target-Agnostic Source Library, Lossless Compaction, Metadata Audit & Real NotebookLM Gateway`) `[Planned]`:** Retires `<workspace_dir>/notebooks/<slug>/` disk isolation in favor of user-chosen Library Folders + `sync_ledger.json` (`schema_version = 2`), adds `LosslessBundleCodec` (`uncompact(compact(docs)) == docs`), `MetadataAuditService` pre-update gate, and real [Playwright](https://playwright.dev) DOM execution in `PlaywrightNotebookLMGateway`.
-- **Capability 37 (`Unified Connections, Interactive Cloud Drives & Bidirectional Target Pull`) `[Planned]`:** Adds `AuthSessionManager` (1-click isolated browser sessions + OS cloud mount detection), `CloudDriveBrowserService` (recursive browsing across [Google Drive](https://drive.google.com), [Dropbox](https://www.dropbox.com), and [Microsoft OneDrive](https://www.microsoft.com/microsoft-365/onedrive/online-cloud-storage)), and `TargetPullService` (3-way conflict resolution + bundle uncompaction from NotebookLM, [Obsidian](https://obsidian.md), [AnythingLLM](https://anythingllm.com), and Local RAG).
-- **Capability 38 (`3-Screen Wizard GUI, Layout/Scroll Fixes, Error-to-Issue & Documentation Refresh`) `[Planned]`:** Replaces `ImportExportView` with `AddSyncWizardView`, removes `"Active Notebook"` / `"NotebookBridge Sync"`, bans unbounded `expand=True` inside wrapped/scrollable containers, centralizes `ft.FilePicker`, adds 1-click **"Create GitHub Issue"** on error banners, enforces real-input Playwright + screenshot E2E gates, and refreshes all user/target guides.
+- **Capability 36 (`Target-Agnostic Source Library, Lossless Compaction, Metadata Audit & Real NotebookLM Gateway`):** Retires `<workspace_dir>/notebooks/<slug>/` disk isolation in favor of user-chosen Library Folders + `sync_ledger.json` (`schema_version = 2`), adds `LosslessBundleCodec` (`uncompact(compact(docs)) == docs`), `MetadataAuditService` pre-update gate, and real [Playwright](https://playwright.dev) DOM execution in `PlaywrightNotebookLMGateway`.
+- **Capability 37 (`Unified Connections, Interactive Cloud Drives & Bidirectional Target Pull`):** Adds `AuthSessionManager` (1-click isolated browser sessions + OS cloud mount detection), `CloudDriveBrowserService` (recursive browsing across [Google Drive](https://drive.google.com), [Dropbox](https://www.dropbox.com), and [Microsoft OneDrive](https://www.microsoft.com/microsoft-365/onedrive/online-cloud-storage)), and `TargetPullService` (3-way conflict resolution + bundle uncompaction from NotebookLM, [Obsidian](https://obsidian.md), [AnythingLLM](https://anythingllm.com), and Local RAG).
+- **Capability 38 (`3-Screen Wizard GUI, Layout/Scroll Fixes, Error-to-Issue & Documentation Refresh`):** Replaces `ImportExportView` with `AddSyncWizardView`, removes `"Active Notebook"` / `"NotebookBridge Sync"`, bans unbounded `expand=True` inside wrapped/scrollable containers, centralizes `ft.FilePicker`, adds 1-click **"Create GitHub Issue"** on error banners, enforces real-input Playwright + screenshot E2E gates, and refreshes all user/target guides.
 
 ## Project Structure ([src/notebookbridge/](../../src/notebookbridge/))
 
@@ -77,10 +77,10 @@ src/notebookbridge/
 │   ├── source_library.py      # SourceLibraryService (YAML frontmatter + CAS blobs & metadata sidecars)
 │   ├── sync_ledger.py         # SyncLedgerService (atomic sync_ledger.json v2 + ledger_audit.jsonl)
 │   ├── notebook_sync_coordinator.py # NotebookSyncCoordinator (cross-target orchestration + audit gate)
-│   ├── metadata_audit.py      # [Planned - Cap 36] Pre-update metadata & ledger audit gate
-│   ├── auth_sessions.py       # [Planned - Cap 37] Multi-provider session & OS cloud mount manager
-│   ├── target_pull.py         # [Planned - Cap 37] Bidirectional target pull & 3-way conflict resolution
-│   ├── consolidation.py       # ConsolidationService & LosslessBundleCodec [Planned - Cap 36]
+│   ├── metadata_audit.py      # Pre-update metadata & ledger audit gate
+│   ├── auth_sessions.py       # Multi-provider session & OS cloud mount manager
+│   ├── target_pull.py         # Bidirectional target pull & 3-way conflict resolution
+│   ├── consolidation.py       # ConsolidationService & LosslessBundleCodec
 │   ├── deduplication_service.py # DeduplicationService & SourceChangeStatus
 │   ├── diff_analyzer.py       # ContentDiffAnalyzer & Delta Digest Packaging
 │   ├── watchlist_monitor.py   # WatchlistMonitorService (ETag polling & alerts)
@@ -131,7 +131,7 @@ src/notebookbridge/
 │   ├── theme.py               # Material 3 Theme Module (SemanticPalette, Light/Dark Modes)
 │   ├── config.py              # AppConfig (v2 schema) & AppConfigStore (platformdirs defaults)
 │   ├── views/                 # 5 Destination Views (legacy workspaces/ retired in Cap 35)
-│   │   ├── add_sync_wizard.py # [Planned - Cap 38] 3-screen Add & Sync Sources Wizard
+│   │   ├── add_sync_wizard.py # 3-screen Add & Sync Sources Wizard
 │   │   ├── import_export.py   # Update Notebook View (delegates to AddSyncWizardView in Cap 38)
 │   │   ├── source_library.py  # Source Library View (filtering, sorting, full reader, selective deletion)
 │   │   ├── compact_notebook.py# Compact a Notebook View (live NotebookLM browser & Preview & Confirm)

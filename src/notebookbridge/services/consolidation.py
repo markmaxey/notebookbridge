@@ -1,12 +1,193 @@
 """Consolidation domain service for packaging source documents into consolidated sources."""
 
 import hashlib
+import html
 import re
 from collections.abc import Sequence
 from enum import Enum
+from typing import Any
 
-from notebookbridge.domain.exceptions import ConsolidationError
-from notebookbridge.domain.models import ConsolidatedSource, SourceDocument
+import yaml
+
+from notebookbridge.domain.exceptions import CompactionIntegrityError, ConsolidationError
+from notebookbridge.domain.models import (
+    ConsolidatedSource,
+    ContentHash,
+    ContextMetadata,
+    SourceDocument,
+)
+
+
+class LosslessBundleCodec:
+    """Deterministic lossless framing codec for bundling SourceDocuments.
+
+    Wraps formatted YAML metadata and exact raw body inside HTML boundary comments:
+    <!-- nb-source:start id="<escaped_id>" part="<part_index + 1>"
+         total="<total_parts>" sha256="<content_hash>" -->
+    ---
+    ... YAML frontmatter ...
+    ---
+
+    exact raw body
+    <!-- nb-source:end id="<escaped_id>" part="<part_index + 1>" -->
+    """
+
+    START_MARKER_PATTERN = re.compile(
+        r'<!--\s*nb-source:start\s+id="(?P<id>[^"]+)"\s+part="(?P<part>\d+)"\s+total="(?P<total>\d+)"\s+sha256="(?P<sha>[^"]+)"\s*-->'
+    )
+    END_MARKER_PATTERN = re.compile(
+        r'<!--\s*nb-source:end\s+id="(?P<id>[^"]+)"\s+part="(?P<part>\d+)"\s*-->'
+    )
+
+    @classmethod
+    def pack_document(
+        cls,
+        doc: SourceDocument,
+        *,
+        part_index: int = 0,
+        total_parts: int = 1,
+    ) -> str:
+        """Wrap formatted YAML metadata header and exact raw body in HTML boundary comments.
+
+        part_index is 0-based in Python models, while part="<k>" in comment marker is 1-based
+        (part = part_index + 1).
+        """
+        escaped_id = html.escape(doc.id or doc.source_id, quote=True)
+        part_num = part_index + 1
+        content_hash = (
+            doc.content_hash.hash_value
+            if doc.content_hash
+            else ContentHash.from_payload(doc.content).hash_value
+        )
+        meta = doc.metadata
+
+        source_id = doc.id or doc.source_id
+        doc_title = doc.title or (meta.title if meta else "")
+        author = meta.author if meta else ""
+        orig_ts = (meta.creation_date or meta.created_at or meta.date) if meta else ""
+        proc_ts = (meta.scraped_at or meta.created_at) if meta else ""
+        orig_loc = (
+            (meta.resource_location or meta.source_url or doc.url or meta.filename)
+            if meta
+            else (doc.url or "")
+        )
+        orig_ct = (meta.file_format or meta.content_type) if meta else ""
+        origin_prov = meta.origin_provider if meta else ""
+        origin_uri = meta.origin_uri if meta else ""
+        tags = list(getattr(meta, "tags", ())) if meta and hasattr(meta, "tags") else []
+
+        frontmatter: dict[str, object] = {
+            "source_id": source_id,
+            "title": doc_title,
+            "author": author,
+            "original_timestamp": orig_ts,
+            "processed_timestamp": proc_ts,
+            "original_source_location": orig_loc,
+            "original_content_type": orig_ct,
+            "origin_provider": origin_prov,
+            "origin_uri": origin_uri,
+            "tags": tags,
+            "part_index": part_index,
+            "total_parts": total_parts,
+            "content_hash": content_hash,
+        }
+
+        if meta:
+            if meta.source_url:
+                frontmatter["source_url"] = meta.source_url
+            if meta.filename:
+                frontmatter["filename"] = meta.filename
+            if meta.file_size:
+                frontmatter["file_size"] = meta.file_size
+            if meta.duration_seconds:
+                frontmatter["duration_seconds"] = meta.duration_seconds
+            if meta.modification_date:
+                frontmatter["modification_date"] = meta.modification_date
+            if meta.breadcrumbs:
+                frontmatter["breadcrumbs"] = list(meta.breadcrumbs)
+
+        yaml_str = yaml.safe_dump(frontmatter, sort_keys=False, allow_unicode=True)
+
+        start_tag = (
+            f'<!-- nb-source:start id="{escaped_id}" part="{part_num}" '
+            f'total="{total_parts}" sha256="{content_hash}" -->'
+        )
+        end_tag = f'<!-- nb-source:end id="{escaped_id}" part="{part_num}" -->'
+        return f"{start_tag}\n---\n{yaml_str}---\n\n{doc.content}\n{end_tag}"
+
+    @classmethod
+    def split_preserving_text(cls, text: str, max_words: int) -> list[str]:
+        """Split text along paragraph then line then character-offset word boundaries.
+
+        Concatenating the resulting chunks ("".join(chunks)) restores text byte-for-byte.
+        """
+        if max_words <= 0:
+            msg = f"max_words must be greater than 0, got {max_words}"
+            raise ConsolidationError(msg)
+
+        words = text.split()
+        if len(words) <= max_words:
+            return [text] if text else [""]
+
+        # Step 1: Split by paragraphs preserving delimiters
+        para_units = re.split(r"(?<=\n\n)", text)
+
+        # Step 2: Subdivide any paragraph exceeding max_words by line boundaries
+        line_units: list[str] = []
+        for p_unit in para_units:
+            if len(p_unit.split()) <= max_words:
+                line_units.append(p_unit)
+            else:
+                l_units = re.split(r"(?<=\n)", p_unit)
+                for l_unit in l_units:
+                    if len(l_unit.split()) <= max_words:
+                        line_units.append(l_unit)
+                    else:
+                        # Step 3: Subdivide line exceeding cap by character-offset word boundaries
+                        w_units = cls._split_line_at_word_boundaries(l_unit, max_words)
+                        line_units.extend(w_units)
+
+        # Step 4: Group atomic units into chunks <= max_words
+        chunks: list[str] = []
+        current_chunk: list[str] = []
+        current_word_count = 0
+
+        for unit in line_units:
+            unit_words = len(unit.split())
+            if current_chunk and (current_word_count + unit_words > max_words):
+                chunks.append("".join(current_chunk))
+                current_chunk = [unit]
+                current_word_count = unit_words
+            else:
+                current_chunk.append(unit)
+                current_word_count += unit_words
+
+        if current_chunk:
+            chunks.append("".join(current_chunk))
+
+        return chunks
+
+    @classmethod
+    def _split_line_at_word_boundaries(cls, line: str, max_words: int) -> list[str]:
+        """Split a single line into character-preserving chunks at word boundaries."""
+        matches = list(re.finditer(r"\S+", line))
+        if len(matches) <= max_words:
+            return [line]
+
+        chunks: list[str] = []
+        cur_start = 0
+        idx = 0
+        while idx < len(matches):
+            take = min(max_words, len(matches) - idx)
+            if idx + take < len(matches):
+                next_word_start = matches[idx + take].start()
+                chunks.append(line[cur_start:next_word_start])
+                cur_start = next_word_start
+            else:
+                chunks.append(line[cur_start:])
+            idx += take
+
+        return chunks
 
 
 class ConsolidationMode(Enum):
@@ -30,13 +211,14 @@ class ConsolidationService:
             raise ConsolidationError(msg)
         self.default_max_words = default_max_words
 
-    def consolidate(
+    def consolidate(  # noqa: C901, PLR0912, PLR0913, PLR0915
         self,
         documents: Sequence[SourceDocument],
         notebook_name: str = "default",
         max_words: int | None = None,
         mode: ConsolidationMode = ConsolidationMode.FULL_SYNC,
         target_capacity: int = 50,
+        lossless: bool = False,  # noqa: FBT001, FBT002
     ) -> list[ConsolidatedSource]:
         """Consolidate source documents into one or more ConsolidatedSource aggregate bundles.
 
@@ -46,6 +228,7 @@ class ConsolidationService:
             max_words: Maximum word count cap per bundle. Defaults to self.default_max_words.
             mode: Consolidation execution mode (CONSOLIDATE_ONLY, FILL_CAPACITY, FULL_SYNC).
             target_capacity: Maximum number of raw sources to include when in FILL_CAPACITY mode.
+            lossless: Whether to encode bundles with deterministic boundary framing.
 
         Returns:
             List of ConsolidatedSource aggregate objects.
@@ -94,37 +277,262 @@ class ConsolidationService:
             current_word_count = 0
 
         for doc in target_docs:
-            formatted_doc = self._format_doc_markdown(doc)
-            doc_words = len(formatted_doc.split())
-
-            if doc_words > cap:
-                # Flush any pending accumulated docs first
-                flush_bundle()
-                # Split oversized document into chunks
-                chunks = self._split_document_content(doc, cap)
-                for chunk_idx, chunk_text in enumerate(chunks, 1):
-                    header = self._format_chunk_header(doc.title, chunk_idx)
-                    formatted_chunk = f"{header}\n\n{chunk_text}"
-                    bundle_idx = len(bundles) + 1
-                    bundle_id = f"{slug}_bundle_{bundle_idx}"
-                    bundle_title = f"{notebook_name} - Bundle {bundle_idx}"
-                    bundles.append(
-                        ConsolidatedSource(
-                            id=bundle_id,
-                            title=bundle_title,
-                            content=formatted_chunk,
-                            source_ids=(doc.id,),
-                        )
-                    )
-            else:
-                if current_parts and (current_word_count + doc_words > cap):
+            if lossless:
+                doc_words = len(doc.content.split())
+                if doc_words > cap:
                     flush_bundle()
+                    chunks = LosslessBundleCodec.split_preserving_text(doc.content, cap)
+                    total_parts = len(chunks)
+                    for chunk_idx, chunk_text in enumerate(chunks):
+                        part_doc = SourceDocument(
+                            id=doc.id,
+                            title=doc.title,
+                            content=chunk_text,
+                            metadata=doc.metadata,
+                            content_hash=doc.content_hash,
+                            url=doc.url,
+                            part_index=chunk_idx,
+                        )
+                        formatted_part = LosslessBundleCodec.pack_document(
+                            part_doc,
+                            part_index=chunk_idx,
+                            total_parts=total_parts,
+                        )
+                        bundle_idx = len(bundles) + 1
+                        bundle_id = f"{slug}_bundle_{bundle_idx}"
+                        bundle_title = f"{notebook_name} - Bundle {bundle_idx}"
+                        bundles.append(
+                            ConsolidatedSource(
+                                id=bundle_id,
+                                title=bundle_title,
+                                content=formatted_part,
+                                source_ids=(doc.id,),
+                            )
+                        )
+                else:
+                    formatted_doc = LosslessBundleCodec.pack_document(
+                        doc,
+                        part_index=0,
+                        total_parts=1,
+                    )
+                    packed_words = len(formatted_doc.split())
+                    if current_parts and (current_word_count + packed_words > cap):
+                        flush_bundle()
+                    current_parts.append((doc.id, formatted_doc))
+                    current_word_count += packed_words
+            else:
+                formatted_doc = self._format_doc_markdown(doc)
+                doc_words = len(formatted_doc.split())
 
-                current_parts.append((doc.id, formatted_doc))
-                current_word_count += doc_words
+                if doc_words > cap:
+                    # Flush any pending accumulated docs first
+                    flush_bundle()
+                    # Split oversized document into chunks
+                    chunks = self._split_document_content(doc, cap)
+                    for chunk_idx, chunk_text in enumerate(chunks, 1):
+                        header = self._format_chunk_header(doc.title, chunk_idx)
+                        formatted_chunk = f"{header}\n\n{chunk_text}"
+                        bundle_idx = len(bundles) + 1
+                        bundle_id = f"{slug}_bundle_{bundle_idx}"
+                        bundle_title = f"{notebook_name} - Bundle {bundle_idx}"
+                        bundles.append(
+                            ConsolidatedSource(
+                                id=bundle_id,
+                                title=bundle_title,
+                                content=formatted_chunk,
+                                source_ids=(doc.id,),
+                            )
+                        )
+                else:
+                    if current_parts and (current_word_count + doc_words > cap):
+                        flush_bundle()
+
+                    current_parts.append((doc.id, formatted_doc))
+                    current_word_count += doc_words
 
         flush_bundle()
         return bundles
+
+    def uncompact(  # noqa: C901, PLR0912, PLR0915
+        self,
+        bundles: Sequence[ConsolidatedSource | str] | str,
+    ) -> list[SourceDocument]:
+        """Parse lossless bundle framing and restore original SourceDocuments verbatim.
+
+        Guards against single str vs Sequence input and verifies content_hash integrity.
+        Raises CompactionIntegrityError on any missing parts, corrupted syntax, or hash mismatch.
+        """
+        if isinstance(bundles, str):
+            bundle_texts = [bundles] if bundles.strip() else []
+        else:
+            bundle_texts = [
+                b.content if isinstance(b, ConsolidatedSource) else str(b) for b in bundles
+            ]
+
+        if not bundle_texts or all(not t.strip() for t in bundle_texts):
+            return []
+
+        parts_by_id: dict[str, list[dict[str, Any]]] = {}
+        total_markers_found = 0
+
+        for bundle_idx, text in enumerate(bundle_texts):
+            pos = 0
+            while pos < len(text):
+                start_match = LosslessBundleCodec.START_MARKER_PATTERN.search(text, pos)
+                if not start_match:
+                    if LosslessBundleCodec.END_MARKER_PATTERN.search(text, pos):
+                        msg = f"Orphaned end marker found in bundle {bundle_idx}"
+                        raise CompactionIntegrityError(msg)
+                    break
+
+                if text[pos : start_match.start()].strip():
+                    msg = (
+                        f"Corrupted bundle: extraneous content outside markers in "
+                        f"bundle {bundle_idx}"
+                    )
+                    raise CompactionIntegrityError(msg)
+
+                s_id = html.unescape(start_match.group("id"))
+                part_num = int(start_match.group("part"))
+                total_parts = int(start_match.group("total"))
+                expected_sha = start_match.group("sha")
+
+                escaped_s_id = re.escape(start_match.group("id"))
+                end_pat = re.compile(
+                    rf'<!--\s*nb-source:end\s+id="{escaped_s_id}"\s+part="{part_num}"\s*-->'
+                )
+                end_match = end_pat.search(text, start_match.end())
+                if not end_match:
+                    msg = f"Truncated bundle: missing closing marker for id={s_id} part={part_num}"
+                    raise CompactionIntegrityError(msg)
+
+                intermediate_start = LosslessBundleCodec.START_MARKER_PATTERN.search(
+                    text, start_match.end(), end_match.start()
+                )
+                if intermediate_start:
+                    msg = f"Corrupted bundle: nested or overlapping markers for id={s_id}"
+                    raise CompactionIntegrityError(msg)
+
+                block_content = (
+                    text[start_match.end() : end_match.start()]
+                    .removeprefix("\n")
+                    .removesuffix("\n")
+                )
+
+                fm_match = re.match(r"^---\n(.*?)\n---\n\n", block_content, re.DOTALL)
+                if not fm_match:
+                    msg = f"Missing or corrupted YAML frontmatter in block for id={s_id}"
+                    raise CompactionIntegrityError(msg)
+
+                fm_str = fm_match.group(1)
+                try:
+                    frontmatter = yaml.safe_load(fm_str) or {}
+                except Exception as exc:
+                    msg = f"Failed to parse YAML frontmatter for id={s_id}: {exc}"
+                    raise CompactionIntegrityError(msg) from exc
+
+                raw_body = block_content[fm_match.end() :]
+
+                part_index = int(frontmatter.get("part_index", part_num - 1))
+                doc_total_parts = int(frontmatter.get("total_parts", total_parts))
+                doc_hash = str(frontmatter.get("content_hash") or expected_sha)
+
+                if s_id not in parts_by_id:
+                    parts_by_id[s_id] = []
+
+                parts_by_id[s_id].append(
+                    {
+                        "source_id": s_id,
+                        "part_index": part_index,
+                        "total_parts": doc_total_parts,
+                        "expected_sha": doc_hash,
+                        "frontmatter": frontmatter,
+                        "body": raw_body,
+                    }
+                )
+                total_markers_found += 1
+                pos = end_match.end()
+
+            if text[pos:].strip():
+                msg = f"Corrupted bundle: extraneous content after markers in bundle {bundle_idx}"
+                raise CompactionIntegrityError(msg)
+
+        if total_markers_found == 0:
+            msg = "Corrupted bundle: no valid framing boundary markers found"
+            raise CompactionIntegrityError(msg)
+
+        restored_docs: list[SourceDocument] = []
+        for s_id, parts in parts_by_id.items():
+            sorted_parts = sorted(parts, key=lambda p: int(p["part_index"]))
+            total_parts = sorted_parts[0]["total_parts"]
+            expected_sha = sorted_parts[0]["expected_sha"]
+
+            if len(sorted_parts) != total_parts:
+                msg = (
+                    f"Incomplete parts for document '{s_id}': "
+                    f"expected {total_parts} parts, got {len(sorted_parts)}"
+                )
+                raise CompactionIntegrityError(msg)
+
+            indices = [p["part_index"] for p in sorted_parts]
+            if indices != list(range(total_parts)):
+                msg = f"Non-contiguous part indices for document '{s_id}': {indices}"
+                raise CompactionIntegrityError(msg)
+
+            full_content = "".join(p["body"] for p in sorted_parts)
+            actual_sha = ContentHash.from_payload(full_content).hash_value
+            if actual_sha != expected_sha:
+                msg = (
+                    f"Content hash mismatch for document '{s_id}': "
+                    f"expected {expected_sha}, got {actual_sha}"
+                )
+                raise CompactionIntegrityError(msg)
+
+            fm = sorted_parts[0]["frontmatter"]
+            raw_tags = fm.get("tags") or ()
+            parsed_tags = (
+                tuple(str(t) for t in raw_tags) if isinstance(raw_tags, list | tuple) else ()
+            )
+            meta = ContextMetadata(
+                source_url=str(fm.get("source_url") or fm.get("original_source_location") or ""),
+                title=str(fm.get("title") or ""),
+                author=str(fm.get("author") or ""),
+                created_at=str(fm.get("created_at") or fm.get("original_timestamp") or ""),
+                breadcrumbs=tuple(fm.get("breadcrumbs") or ()),
+                filename=str(fm.get("filename") or ""),
+                content_type=str(fm.get("content_type") or fm.get("original_content_type") or ""),
+                file_size=int(fm.get("file_size") or 0),
+                sender=str(fm.get("sender") or ""),
+                subject=str(fm.get("subject") or ""),
+                date=str(fm.get("date") or ""),
+                is_attachment=bool(fm.get("is_attachment", False)),
+                is_cached=bool(fm.get("is_cached", False)),
+                is_local=bool(fm.get("is_local", False)),
+                scraped_at=str(fm.get("scraped_at") or fm.get("processed_timestamp") or ""),
+                creation_date=str(fm.get("creation_date") or fm.get("original_timestamp") or ""),
+                modification_date=str(fm.get("modification_date") or ""),
+                resource_location=str(
+                    fm.get("resource_location") or fm.get("original_source_location") or ""
+                ),
+                duration_seconds=int(fm.get("duration_seconds") or 0),
+                file_format=str(fm.get("file_format") or fm.get("original_content_type") or ""),
+                origin_provider=str(fm.get("origin_provider") or ""),
+                origin_uri=str(fm.get("origin_uri") or ""),
+                tags=parsed_tags,
+            )
+
+            restored_doc = SourceDocument(
+                id=s_id,
+                title=str(fm.get("title") or s_id),
+                content=full_content,
+                metadata=meta,
+                content_hash=ContentHash(hash_value=actual_sha),
+                url=meta.source_url,
+                part_index=0,
+            )
+            restored_docs.append(restored_doc)
+
+        return restored_docs
 
     @classmethod
     def _filter_documents_by_mode(

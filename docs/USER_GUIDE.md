@@ -8,34 +8,32 @@ Welcome to the **NotebookBridge: Universal Knowledge Ingestion Software Factory*
 1. [Overview & Core v3.9.0 Capabilities](#overview--core-v390-capabilities)
 2. [Installation Guide](#installation-guide)
 3. [Architecture Overview & Package Boundaries](#architecture-overview--package-boundaries)
-4. [Update Notebook](#update-notebook)
+4. [Add & Sync Sources](#add--sync-sources)
    - [Gated Authentication & Browser Session Setup (`gated-auth`)](#gated-authentication--browser-session-setup)
 5. [Source Library](#source-library)
+   - [Obsidian & Logseq Vault Export (`obsidian-vault-export`)](#obsidian--logseq-vault-export)
 6. [Compact a Notebook](#compact-a-notebook)
 7. [Merge Notebooks](#merge-notebooks)
 8. [Settings & Tools](#settings--tools)
-8. [5. Monitor & Extract](#5-monitor--extract)
-   - [Obsidian & Logseq Vault Export (`obsidian-vault-export`)](#obsidian--logseq-vault-export)
-9. [6. State, Settings & Diagnostics](#6-state-settings--diagnostics)
+   - [Activity Monitoring, WebDashboard & Scheduled Watchlists](#activity-monitoring-webdashboard--scheduled-watchlists)
    - [State Storage & State Inspector (`state-storage`)](#state-storage--state-inspector)
    - [Source Library Management & Sync Ledger](#source-library-management--sync-ledger)
    - [Troubleshooting Sync Errors & Support Bundles (`troubleshooting-sync`)](#troubleshooting-sync-errors--support-bundles)
    - [Preflight Health Checks & Auth Diagnostics (`preflight-health-checks`)](#preflight-health-checks--auth-diagnostics)
-10. [3rd-Party Dependencies & Consuming Target Tools](#3rd-party-dependencies--consuming-target-tools)
-11. [Security, Privacy & Legal Compliance](#security-privacy--legal-compliance)
+9. [3rd-Party Dependencies & Consuming Target Tools](#3rd-party-dependencies--consuming-target-tools)
+10. [Security, Privacy & Legal Compliance](#security-privacy--legal-compliance)
 
 ---
 
 ## Overview & Core v3.9.0 Capabilities
 
-NotebookBridge is an automated, fault-tolerant, idempotent pipeline that aligns every CLI command and Universal [Flet](https://flet.dev) GUI workspace around **6 functional affinities** defined in [`WorkspaceName`](../src/notebookbridge/gui/state.py):
+NotebookBridge is an automated, fault-tolerant, idempotent pipeline that aligns every CLI command and [Flet](https://flet.dev) Desktop GUI view around **5 primary destinations** defined in [`UseCaseDestination`](../src/notebookbridge/gui/state.py):
 
-1. **Setup & Presets** — Guided first-run setup, Chrome/Firefox bookmarks import, preset selection, and interactive NotebookLM browser authentication (`notebookbridge auth`).
-2. **Sources & Discovery** — Source checklist matrix, local directory parsing (PDF, DOCX, PPTX, XLSX, HTML, TXT, MD), cloud scrapers ([Google Drive](https://drive.google.com), OneDrive, [Dropbox](https://www.dropbox.com)), [Playwright](https://playwright.dev) JS web crawling & RSS auto-detection, universal IMAP email (`Gmail`, `AOL`, `Outlook`, `Yahoo`), `pytesseract` + `Pillow` OCR, and `$0.00` audio/video transcripts.
-3. **Process & Targets** — `trafilatura` + `beautifulsoup4` boilerplate cleanup, content-loss-guarded pruning, semantic clustering, word-capped compaction (`notebookbridge consolidate`), webhooks, and multi-target delivery to **Google NotebookLM**, **AnythingLLM**, **LocalRAG**, and **Obsidian**.
-4. **Audio Studio** — Programmatic NotebookLM Audio Overview generation, local MP3/WAV + transcript downloads, and citation lineage verification.
-5. **Monitor & Extract** — Live `LOCAL_ENGINE` / `REMOTE_SERVER` progress monitoring, [FastAPI](https://fastapi.tiangolo.com) `WebDashboard` (`notebookbridge web-dashboard`), checkpoint recovery (`session_checkpoint.json`), system tray scheduling, local Markdown extraction (`notebookbridge extract-notebook`), and scheduled source monitoring (`notebookbridge watch`).
-6. **State, Settings & Diagnostics** — Atomic state inspection (`state.json`, `notebookbridge sync-state`), PII-scrubbed config export/import, preflight checks (`notebookbridge test-health notebookbridge gui`), `HelpLinker` guide modal, anonymized `diagnostics.zip`, and 1-click GitHub bug reports (`notebookbridge bug-report`).
+1. **Add & Sync Sources** — 3-screen wizard covering multi-source selection (local directory parsing for PDF, DOCX, PPTX, XLSX, HTML, TXT, MD; [Google Drive](https://drive.google.com), OneDrive, [Dropbox](https://www.dropbox.com); [Playwright](https://playwright.dev) JS web crawling & RSS; universal IMAP email; `pytesseract` + `Pillow` OCR; `$0.00` audio/video transcripts; browser bookmarks; and **From Connected Apps**), `trafilatura` + `beautifulsoup4` boilerplate cleanup & lossless bundle compaction (`notebookbridge consolidate`), and multi-target delivery to **Google NotebookLM**, **AnythingLLM**, **LocalRAG**, and **Obsidian**.
+2. **Source Library** — Target-agnostic Markdown catalog under user-chosen Library Folders (`source_library/<folder>/`), tracked by content-addressed blobs and `sync_ledger.json`, with search, metadata filters, bidirectional sync (`notebookbridge pull`), and safe deletion.
+3. **Compact a Notebook** — Single-notebook dry-run preview, content-loss-guarded pruning, and lossless bundle compaction (in-place backup & replace or new compacted notebook).
+4. **Merge Notebooks** — Multi-notebook deduplication, collision protection, and unified export (`notebookbridge merge`).
+5. **Settings & Tools** — Minimal zero-PII `config.json` setup (`notebookbridge setup`), **Connections & Auth** (`notebookbridge auth`), **Activity Log & Metrics** ([FastAPI](https://fastapi.tiangolo.com) `WebDashboard` via `notebookbridge web-dashboard`, scheduled `notebookbridge watch`, checkpoint recovery), and **Diagnostics & Bug Report** (`state.json`, `notebookbridge sync-state`, `notebookbridge health` / `notebookbridge test-health`, `HelpLinker` guides, anonymized `diagnostics.zip`, and `notebookbridge bug-report`).
 
 - **$0.00 Gemini & STT API Cost**: Runs via local Playwright browser automation and optional local `faster-whisper` transcription (or NotebookLM native media passthrough) without paid cloud APIs.
 
@@ -87,15 +85,21 @@ All package modules live under [../src/notebookbridge/](../src/notebookbridge/):
 3. **Adapters & System Services (`notebookbridge.adapters`, `notebookbridge.services`)**:
    - Playwright Web Gateway ([playwright_gateway.py](../src/notebookbridge/adapters/playwright_gateway.py)), [Tesseract](https://github.com/tesseract-ocr/tesseract) + `Pillow` OCR Engine ([ocr_engine.py](../src/notebookbridge/adapters/ocr_engine.py)), IMAP Email Adapter ([imap_adapter.py](../src/notebookbridge/adapters/imap_adapter.py)), Atomic State Repository ([atomic_json_state.py](../src/notebookbridge/adapters/atomic_json_state.py)), Consolidation Service ([consolidation.py](../src/notebookbridge/services/consolidation.py)), and Preflight Validator ([validation.py](../src/notebookbridge/services/validation.py)).
 4. **Presentation & Interface (`notebookbridge.gui`, `notebookbridge.cli`)**:
-   - Universal 6-Workspace Flet GUI ([universal_app.py](../src/notebookbridge/gui/universal_app.py)), Help Linker ([help_linker.py](../src/notebookbridge/gui/help_linker.py)), and CLI Dispatcher ([__init__.py](../src/notebookbridge/cli/__init__.py)).
+   - Use-Case-Driven Flet Desktop GUI ([universal_app.py](../src/notebookbridge/gui/universal_app.py)), Help Linker ([help_linker.py](../src/notebookbridge/gui/help_linker.py)), and CLI Dispatcher ([__init__.py](../src/notebookbridge/cli/__init__.py)).
 
 Detailed C4 diagrams and 4+1 View Models are maintained in [C4 & 4+1 Architecture Docs](architecture/1_Project_Overview.md).
 
 ---
 
-## Update Notebook
+<a id="update-notebook"></a>
+## Add & Sync Sources
 
-**GUI Destination:** `Update Notebook` ([import_export.py](../src/notebookbridge/gui/views/import_export.py))
+**GUI Destination:** `Add & Sync Sources` ([add_sync_wizard.py](../src/notebookbridge/gui/views/add_sync_wizard.py))
+
+NotebookBridge organizes ingestion into a **3-screen standalone wizard** with persistent `Back` / `Next` sticky footers:
+1. **Screen 1 — Choose Sources:** Select local files/folders, web URLs/crawls, browser bookmarks, interactive **Cloud Drives** (`Google Drive`, `Dropbox`, `OneDrive` recursive folder browser), YouTube/podcasts, IMAP email, or existing connected target notebooks.
+2. **Screen 2 — Clean, Compact & Inspect:** Deduplicate paragraphs, remove web boilerplate, click **Build & Verify Bundles** (deterministic lossless round-trip verification), and inspect compacted Markdown before advancing.
+3. **Screen 3 — Choose Destinations & Sync:** Pick a target-agnostic **Source Library Destination Folder** (no `notebooks/<slug>/` lock-in and no default `"Active Notebook"`), choose 0, 1, or N targets (`Google NotebookLM`, `Obsidian`, `AnythingLLM`, `Local RAG`, `Cloud Storage Backup`), run the **Pre-Update Metadata Audit**, and sync. See [Target Import & Export Guide](TARGET_IMPORT_EXPORT_GUIDE.md) for target-specific push & pull workflows.
 
 ### Launching the Universal GUI & Setup Wizard
 Launch the cross-platform Flet GUI on Desktop, Web, or Mobile viewports, or initialize zero-PII `config.json` setup directly from the CLI:
@@ -136,7 +140,7 @@ Authenticate once into a persistent Chromium user data directory (`~/.config/not
 uv run notebookbridge auth --user-data-dir ~/.config/notebooklm/playwright --timeout 120
 ```
 
-You can also trigger interactive sign-in directly inside the GUI by opening **State, Settings & Diagnostics** → **Preflight & Diagnostics** and clicking **Authenticate NotebookLM**.
+You can also trigger interactive sign-in directly inside the GUI by opening **Settings & Tools** → **Connections & Auth** (for Google NotebookLM, Google Drive, Dropbox, OneDrive, AnythingLLM, and Obsidian) or **Diagnostics & Bug Report**.
 
 #### 2. Gated Whitepaper & IMAP Confirmation Links
 When web discovery encounters a registration wall, `GatedAuthConfig` submits your non-sensitive registration profile and polls your configured IMAP mailbox (`imap.gmail.com:993`, `imap.aol.com:993`, `outlook.office365.com:993`, `imap.mail.yahoo.com:993`) using an App Password to confirm the verification link automatically.
@@ -147,7 +151,33 @@ When web discovery encounters a registration wall, `GatedAuthConfig` submits you
 
 **GUI Destination:** `Source Library` ([source_library.py](../src/notebookbridge/gui/views/source_library.py))
 
-The Source Library provides a consolidated view of all discovered and ingested knowledge sources across notebooks with real-time filtering, content previews, and direct staging into the Update Notebook workflow.
+The **Source Library** provides a target-agnostic catalog of all uncompacted local Markdown sources organized by Library Folder (tracked in `sync_ledger.json`), featuring real-time filtering, content previews, **Add to Wizard** staging, and safe deletion with CAS blob vacuuming. To pull remote updates from Google NotebookLM, Obsidian, AnythingLLM, or Local RAG into your Source Library, use **Pull from Connected Apps** (**Preview Pull** -> **Pull & Stage Sources**) on **Add & Sync Sources** Screen 1 or run `notebookbridge pull`.
+
+<a id="obsidian-vault-export"></a>
+
+### Obsidian & Logseq Vault Export
+
+All extracted and compacted documents can be exported to a local Markdown archive folder (default `~/NotebookLM_Archives/` or `./extracted_sources`) formatted with YAML front matter, sanitized filenames, and `[[Source Title]]` wikilinks.
+
+#### Opening in Obsidian or Logseq (GUI & CLI)
+1. In **Add & Sync Sources** (Screen 3 — **Choose Destinations & Sync**), check **Obsidian Vault**, select your vault directory, and click **Sync to Targets** (or run `notebookbridge extract-notebook` / `notebookbridge consolidate --to-obsidian --vault-dir ...`).
+2. Open **Obsidian** or **Logseq**, choose **Open folder as vault**, and select your export folder.
+
+#### Extracting & Backing Up via CLI (`notebookbridge extract-notebook` & `notebookbridge backup`)
+```bash
+uv run notebookbridge extract-notebook \
+  --notebook research_vault \
+  --output-dir ~/NotebookLM_Archives/research_vault \
+  --compact \
+  --max-words 500000
+
+# Back up a Library Folder into isolated storage (and optional Obsidian vault)
+uv run notebookbridge backup \
+  --notebook research_vault \
+  --source-dir ./source_library/research_vault \
+  --backup-dir ./backups \
+  --to-obsidian
+```
 
 ---
 
@@ -155,14 +185,12 @@ The Source Library provides a consolidated view of all discovered and ingested k
 
 **GUI Destination:** `Compact a Notebook` ([compact_notebook.py](../src/notebookbridge/gui/views/compact_notebook.py))
 
-### GUI Discovery Workflow
-1. **Local & Cloud tab**: Click **Browse Scan Dir** (`FilePicker`) to select a local folder (recursively parses PDF, DOCX, PPTX, XLSX, HTML, TXT, MD, plus scanned images via `pytesseract` + `Pillow`), or configure Google Drive / OneDrive / Dropbox directory scraping.
-2. **Web Crawl & IMAP tab**: Enter seed URLs for Playwright dynamic JS rendering and RSS/Atom feed auto-detection, or fetch Sent emails & attachments from Gmail, AOL, Outlook, or Yahoo IMAP folders.
-3. **Media & Recommender tab**: Paste YouTube URLs or podcast RSS feeds. Native captions are extracted as Tier 1; when captions are missing, enable **NotebookLM Native Media Passthrough** or install the `[stt]` extra (`faster-whisper`) for `$0.00` local transcription.
-4. **Source Checklist tab**: Filter discovered candidates by `[All]`, `[Web]`, `[PDF]`, `[Media]`, or `[Email]`, inspect word count estimates, toggle checkboxes, and batch-select sources for processing.
+### GUI Discovery & Compaction Workflow
+1. Select an existing notebook and click **Dry-Run Preview** (or **Preview & Confirm**) to inspect projected word and bundle reductions, unextractable items, and content-loss guardrail checks.
+2. Choose **Replace Original Notebook Resources In-Place** (requires explicit confirmation and creates a local backup) or **Create New Compacted Notebook** (preserves the original notebook untouched).
 
 ### CLI Discovery Note
-Use `notebookbridge recommend` to discover and rank web resources from a topic, local source file, or seed URLs, or configure full GUI discovery in `Sources & Discovery` (`uv run notebookbridge gui --web --no-browser`):
+Use `notebookbridge recommend` to discover and rank web resources from a topic, local source file, or seed URLs, or configure source discovery in **Add & Sync Sources** Screen 1 (`uv run notebookbridge gui --web --no-browser`):
 
 ```bash
 uv run notebookbridge recommend --topic "algorithmic bias" --max-results 5 --json
@@ -177,10 +205,10 @@ uv run notebookbridge recommend --topic "algorithmic bias" --max-results 5 --jso
 ### GUI Processing & Multi-Target Sync
 - **Clean, Prune & Cluster tab**: Run `BoilerplateFilter` (`trafilatura` + `beautifulsoup4`), `SourcePruningEngine` guarded by `ContentLossGuardrail`, and `SemanticClusteringEngine`.
 - **Compact & Merge tab**: Preview dry-run compaction and enforce `max_words` limits (default `500,000` words per NotebookLM source bundle).
-- **Targets & Webhooks tab**: Select your consuming target (`Google NotebookLM`, `AnythingLLM`, `LocalRAG`, or `Obsidian`) and configure optional HMAC-signed webhook notifications.
+- **Targets & Webhooks tab**: Select your consuming target (`Google NotebookLM`, `AnythingLLM`, `Local RAG`, or `Obsidian`), inspect changes in **Preview & Confirm**, and configure optional HMAC-signed webhook notifications.
 
 ### CLI Consolidation Example (`notebookbridge consolidate`)
-Run headless document consolidation from any JSON array of source payloads (`[{"id": "...", "title": "...", "content": "..."}]`), optionally chaining browser bookmarks and isolated multi-target outputs, or merge 2+ existing notebooks with `notebookbridge merge`:
+Run headless document consolidation from any JSON array of source payloads (`[{"id": "...", "title": "...", "content": "..."}]`), optionally chaining browser bookmarks and isolated multi-target outputs, or merge 2+ existing Library Folders with `notebookbridge merge`:
 
 ```bash
 uv run notebookbridge consolidate \
@@ -192,10 +220,10 @@ uv run notebookbridge consolidate \
   --to-obsidian \
   --backup-dir ./backups
 
-# Merge 2+ existing notebook directories into a new destination notebook
+# Merge 2+ existing Library Folders into a new destination notebook
 uv run notebookbridge merge \
-  --source ./notebooks/alpha \
-  --source ./notebooks/beta \
+  --source ./source_library/alpha \
+  --source ./source_library/beta \
   --dest "Merged Study" \
   --to-disk
 ```
@@ -204,60 +232,19 @@ uv run notebookbridge merge \
 
 ## Settings & Tools
 
-**GUI Integration:** `Audio Studio` workspace (retired/headless) but `AudioStudioService` and media ingestion remain fully active in `UC-1: Import, Process & Export`.
-**Tabs:** `Studio Generator` · `Citation Lineage`
+**GUI Destination:** `Settings & Tools` ([settings_tools.py](../src/notebookbridge/gui/views/settings_tools.py))
+**Sections:** `Setup & Preferences` · `Connections & Auth` · `Activity Log & Metrics` · `Diagnostics & Bug Report`
 
-### GUI Audio Overview & Citation Verification
-1. Ensure you have an authenticated session (`uv run notebookbridge auth`).
-2. Open **Audio Studio** → **Studio Generator**, configure host focus prompt, target length (positive integer minutes), and tone, then click **Generate Audio Overview** to trigger NotebookLM studio creation and download `.mp3` + `_transcript.json` locally.
-3. Open **Citation Lineage** to verify that generated claims trace back to ingested source documents.
+- **Setup & Preferences:** Configure `Profile Name`, optional email, writable `Workspace Folder` / `State Folder` / `Downloads Folder`, `Theme Mode`, **Complete Setup**, and non-destructive **Reset Preferences** (preserving `state.json`, `sync_ledger.json`, and local Source Library files).
+- **Connections & Auth:** Manage browser sessions and endpoints for **Google NotebookLM** (`Sign In` / `Disconnect`), **Google Drive**, **OneDrive**, **Dropbox**, **Obsidian**, **AnythingLLM**, and **IMAP** (`Test Connection`).
 
-```bash
-# Authenticate session first, then launch GUI for Audio Studio generation
-uv run notebookbridge auth --timeout 120
-uv run notebookbridge gui
-```
+### Activity Monitoring, WebDashboard & Scheduled Watchlists
 
----
-
-## 5. Monitor & Extract
-
-**GUI Destination:** `Source Library` ([source_library.py](../src/notebookbridge/gui/views/source_library.py))
-
-### Live Execution, WebDashboard & System Tray
-- **Runtime Mode Switcher**: Run pipelines directly in `LOCAL_ENGINE` mode or dispatch jobs over HTTP to a running `WebDashboard` (`POST /api/v1/jobs/ingest`) in `REMOTE_SERVER` mode.
-- **Checkpoints & Tray**: Resume interrupted runs from `session_checkpoint.json` or enable `TrayScheduler` background execution.
-- **Launch WebDashboard**: Click **Launch WebDashboard** in the GUI or start the standalone FastAPI telemetry server via CLI:
+- **Activity Log & Metrics (`Activity Log & Metrics`)**: Monitor live CPU/RAM usage, pipeline job activity, and checkpoint recovery (`session_checkpoint.json`), or launch the standalone [FastAPI](https://fastapi.tiangolo.com) `WebDashboard` monitoring server (`POST /api/v1/jobs/ingest`):
 
 ```bash
 # Serve the FastAPI WebDashboard monitoring and remote-ingest server
 uv run notebookbridge web-dashboard --host 127.0.0.1 --port 8000 --no-browser
-```
-
-<a id="obsidian-vault-export"></a>
-
-### Obsidian & Logseq Vault Export
-
-All extracted and compacted documents can be exported to a local Markdown archive folder (default `~/NotebookLM_Archives/` or `./extracted_sources`) formatted with YAML front matter, sanitized filenames, and `[[Source Title]]` wikilinks.
-
-#### Opening in Obsidian or Logseq (GUI)
-1. Open **Monitor & Extract** → **Notebook Extractor**, click **Browse Export Dir** (`FilePicker`), toggle compaction if desired, and click **Extract Notebook**.
-2. Open **Obsidian** or **Logseq**, choose **Open folder as vault**, and select your export folder.
-
-#### Extracting via CLI (`notebookbridge extract-notebook` & `notebookbridge backup`)
-```bash
-uv run notebookbridge extract-notebook \
-  --notebook research_vault \
-  --output-dir ~/NotebookLM_Archives/research_vault \
-  --compact \
-  --max-words 500000
-
-# Back up a notebook into isolated notebooks/<notebook_slug>/ storage (and optional Obsidian vault)
-uv run notebookbridge backup \
-  --notebook research_vault \
-  --source-dir ./notebooks/research_vault \
-  --backup-dir ./backups \
-  --to-obsidian
 ```
 
 #### Monitoring Scheduled Watchlists via CLI (`notebookbridge watch`)
@@ -270,23 +257,15 @@ uv run notebookbridge watch \
   --summarize
 ```
 
----
-
-## 6. State, Settings & Diagnostics
-
-**GUI Destination:** `Settings & Tools` ([settings_tools.py](../src/notebookbridge/gui/views/settings_tools.py))
-
 <a id="state-storage"></a>
 
 ### State Storage & State Inspector
 
 NotebookBridge tracks every ingested document idempotently using SHA-256 `ContentHash` digests inside an atomic JSON repository (`state.json`, managed by [`AtomicJsonStateRepository`](../src/notebookbridge/adapters/atomic_json_state.py)).
 
-#### Inspecting & Retrying State in the GUI
-- Open **State, Settings & Diagnostics** → **State Inspector** to filter synced/failed sources, click **Inspect** to view `char_count`, `word_count`, `estimated_tokens`, `content_hash`, and `content_preview`, retry failed entries, or click **Browse History Export** to save sync history JSON.
-- Open **Settings & Overrides** to adjust `max_words`, `state_dir`, `downloads_dir`, and export/import PII-scrubbed `config.json` files using **Browse Export Config** / **Browse Import Config**.
+#### Inspecting & Updating State in GUI & CLI (`notebookbridge sync-state`)
+- In **Settings & Tools** → **Setup & Preferences**, adjust `State Folder` / `Workspace Folder` / `Downloads Folder` in `config.json`, or inspect and update `state.json` directly via CLI:
 
-#### Inspecting & Updating State via CLI (`notebookbridge sync-state`)
 ```bash
 # Inspect current entries in state.json
 uv run notebookbridge sync-state --state-file state.json
@@ -318,6 +297,9 @@ uv run notebookbridge library delete --source-id doc-001 --remove-remote
 
 # Reconcile interrupted pending deletions and vacuum orphaned CAS blobs
 uv run notebookbridge library reconcile --notebook "Research Vault"
+
+# Pull remote sources from a target into a Library Folder with 3-way conflict handling
+uv run notebookbridge pull --target obsidian --source "Research Vault" --folder pulled/obsidian --conflict-policy keep_both --auto-fix-metadata
 ```
 
 <a id="troubleshooting-sync"></a>
@@ -325,12 +307,12 @@ uv run notebookbridge library reconcile --notebook "Research Vault"
 
 ### Troubleshooting Sync Errors & Support Bundles
 
-Every GUI workspace renders a persistent global error banner powered by [`FriendlyErrorTranslator`](../src/notebookbridge/gui/state.py) (with **Clear Error** dismissal) that scrubs PII before displaying guidance.
+Every GUI workspace renders a persistent global error banner powered by [`FriendlyErrorTranslator`](../src/notebookbridge/gui/state.py) (with **Dismiss**, **Technical Details**, and 1-click **`Create GitHub Issue`** pre-filled issue submission) that scrubs PII before displaying guidance.
 
 #### Common Recovery Steps
-1. **Unauthenticated Session**: Run `uv run notebookbridge auth` or click **Authenticate NotebookLM** in **Preflight & Diagnostics**.
-2. **Content Loss Guardrail Blocked**: Review pruned entity counts in **Process & Targets** or adjust pruning sensitivity.
-3. **Export Support Bundle (`diagnostics.zip`)**: Click **Export Diagnostics Bundle** in **Preflight & Diagnostics** to generate a PII-redacted `diagnostics.zip` containing sanitized `errors.log` entries and environment metadata.
+1. **Unauthenticated Session**: Run `uv run notebookbridge auth` or click **Sign In** in **Settings & Tools** → **Connections & Auth**.
+2. **Content Loss Guardrail Blocked**: Review compaction diffs in **Add & Sync Sources** (Screen 2) or **Compact a Notebook** before confirming.
+3. **Export Support Bundle (`diagnostics.zip`)**: Open **Settings & Tools** → **Diagnostics & Bug Report** to generate a PII-redacted `diagnostics.zip` containing sanitized `errors.log` entries and environment metadata.
 
 #### Generating a PII-Scrubbed Bug Report via CLI (`notebookbridge bug-report`)
 ```bash
@@ -348,10 +330,10 @@ Attach the generated `bug_report.md` or `diagnostics.zip` when opening an issue 
 Before executing large ingestion batches, verify environment health, free disk space, and browser authentication status.
 
 #### Running Preflight & Auth in the GUI
-Open **State, Settings & Diagnostics** → **Preflight & Diagnostics** and click:
-- **Run Preflight Check**: Verifies writable directories, disk space, Playwright readiness, and OCR dependencies.
-- **Authenticate NotebookLM**: Opens an interactive Chromium window (`headless=False`) to refresh Google NotebookLM session cookies.
-- **View Help** / **Open Help in Browser**: Launches this section via [`HelpLinker`](../src/notebookbridge/gui/help_linker.py).
+Open **Settings & Tools** → **Diagnostics & Bug Report** (or **Connections & Auth**) to:
+- Click **Run Preflight Health Check** to verify writable directories, disk space, Playwright readiness, and OCR dependencies.
+- Click **Sign In** under **Connections & Auth** to open an interactive Chromium window (`headless=False`) and refresh Google NotebookLM session cookies.
+- Use **Help** controls to launch documentation sections via [`HelpLinker`](../src/notebookbridge/gui/help_linker.py).
 
 #### Running Preflight, Health & Auth via CLI (`notebookbridge health`, `notebookbridge test-health` & `notebookbridge auth`)
 ```bash
@@ -388,9 +370,9 @@ uv run notebookbridge auth --user-data-dir ~/.config/notebooklm/playwright --tim
 | `faster-whisper` *(optional `[stt]` extra)* | `$0.00` local audio/video Speech-to-Text fallback |
 
 ### Consuming Target Platforms
-- **Google NotebookLM**: Automated Playwright web upload, Audio Studio generation, citation verification, and native media passthrough.
-- **AnythingLLM**: Workspace document ingestion via REST API.
-- **LocalRAG**: Local vector database ingestion endpoint.
+- **Google NotebookLM**: Automated Playwright web upload, bidirectional pull, source compaction, and native media passthrough.
+- **AnythingLLM**: Workspace document ingestion and bidirectional pull via REST API.
+- **LocalRAG**: Local vector database ingestion and pull endpoint.
 - **Obsidian / Logseq**: Structured Markdown vault export (`~/NotebookLM_Archives/`) with YAML front matter and `[[wikilinks]]`.
 
 ---

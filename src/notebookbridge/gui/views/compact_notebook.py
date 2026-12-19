@@ -1,4 +1,4 @@
-"""UC-2: Compact a Notebook view for previewing and compacting single notebook resources."""
+"""Compact a Notebook view with live NotebookLM browser and Preview & Confirm."""
 
 from __future__ import annotations
 
@@ -19,7 +19,10 @@ from notebookbridge.domain.models import (
 from notebookbridge.gui.config import AppConfigStore
 from notebookbridge.gui.pipeline import PipelineCoordinator
 from notebookbridge.gui.state import FriendlyErrorTranslator, GuiWorkspaceState
-from notebookbridge.gui.targets import ObsidianTargetProvider, build_target_provider
+from notebookbridge.gui.targets import build_target_provider
+from notebookbridge.gui.theme import SPACING_M, SPACING_S, SPACING_XS
+from notebookbridge.services.auth_sessions import AuthSessionManager
+from notebookbridge.services.metadata_audit import MetadataAuditService
 from notebookbridge.services.notebook_compaction import (
     CompactionResult,
     CompactionTargetMode,
@@ -37,12 +40,14 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_NOTEBOOK_NAME: Final[str] = "NotebookBridge Sync"
+DEFAULT_NOTEBOOK_NAME: Final[str] = ""
 SUMMARY_ENTITIES_LIMIT: Final[int] = 3
+_DESKTOP_INPUT_WIDTH: Final[int] = 340
+_MOBILE_INPUT_WIDTH: Final[int] = 260
 
 
 class CompactNotebookView:
-    """UC-2 view component for single-notebook compaction, preview, and target modes."""
+    """View component for single-notebook compaction with live browser and Preview & Confirm."""
 
     def __init__(
         self,
@@ -63,48 +68,100 @@ class CompactNotebookView:
         # State tracking
         self.target_mode: CompactionTargetMode = CompactionTargetMode.CREATE_NEW_NOTEBOOK
         self.last_compaction_result: CompactionResult | None = None
+        self._preview_result: CompactionResult | None = None
         self._unextractable_sources_map: dict[str, list[str]] = {}
         self.entities_at_risk: list[str] = []
         self.guardrail_blocked: bool = False
         self.guardrail_enabled: bool = pruning_engine is not None
         self.pruning_query: str = ""
-        self._status_message: str = "Ready to preview or compact notebook."
+        self._status_message: str = "Select a notebook from NotebookLM to compact."
         self.archive_dir_override: Path | None = None
         self.is_compacting: bool = False
         self.is_refreshing: bool = False
+        self._selected_notebook_name: str = self._initial_notebook_name()
 
-        # --- Flet Controls ---
-        # 1. Source Notebook Selection
-        default_nb = self._initial_notebook_name()
-        self.notebook_field = ft.TextField(
-            label="Target Notebook Title",
-            value=default_nb,
-            hint_text="Enter or select existing notebook name",
-            expand=True,
-            on_change=self._on_notebook_field_changed,
-            on_submit=self._on_field_submitted,
-        )
-        self.notebook_dropdown = ft.Dropdown(
-            label="Select Notebook",
-            options=[],
-            width=260,
-            on_select=self._on_notebook_dropdown_changed,
-        )
+        self._init_browser_and_mode_controls()
+        self._init_guardrail_and_preview_controls()
+
+        self._sync_inventory_from_state()
+        self._sync_auth_prompt()
+
+    def _init_browser_and_mode_controls(self) -> None:
+        """Initialize live NotebookLM browser, mode radio, and target name controls."""
+        input_w = self._input_width()
+
+        # --- 1. Live NotebookLM Notebook Browser ---
         self.refresh_button = ft.FilledButton(
-            "Refresh Live Notebooks",
+            "Refresh Notebooks",
             icon=ft.Icons.REFRESH,
-            tooltip="Refresh live notebooks inventory",
+            tooltip="Refresh live Google NotebookLM notebook list",
             on_click=self._on_refresh_clicked,
         )
+        self.create_new_notebook_cta = ft.OutlinedButton(
+            "+ Create New Notebook",
+            icon=ft.Icons.ADD,
+            tooltip="Configure a new compacted destination notebook",
+            on_click=self._on_create_new_cta_clicked,
+        )
+        self.sign_in_button = ft.FilledButton(
+            "Sign in to NotebookLM",
+            icon=ft.Icons.LOGIN,
+            tooltip="Authenticate Google NotebookLM session",
+            on_click=self._on_inline_signin_clicked,
+        )
+        self.sign_in_prompt_container = ft.Container(
+            content=ft.Row(
+                controls=[
+                    ft.Icon(ft.Icons.LOCK_OUTLINE, color=ft.Colors.AMBER_900),
+                    ft.Text(
+                        "Sign in to Google NotebookLM to browse live notebooks.",
+                        size=13,
+                        color=ft.Colors.AMBER_900,
+                    ),
+                    self.sign_in_button,
+                ],
+                wrap=True,
+                spacing=SPACING_S,
+                run_spacing=SPACING_S,
+            ),
+            bgcolor=ft.Colors.AMBER_50,
+            border=ft.Border.all(1, ft.Colors.AMBER_300),
+            border_radius=8,
+            padding=12,
+            visible=False,
+        )
+        self.empty_notebooks_text = ft.Text(
+            "No notebooks found in Google NotebookLM. Click '+ Create New Notebook' to create one.",
+            size=13,
+            italic=True,
+            color=ft.Colors.ON_SURFACE_VARIANT,
+        )
+        self.empty_state_container = ft.Container(
+            content=ft.Column(
+                controls=[
+                    self.empty_notebooks_text,
+                    self.create_new_notebook_cta,
+                ],
+                spacing=SPACING_S,
+            ),
+            padding=SPACING_S,
+            visible=False,
+        )
+        self.notebook_browser_column = ft.Column(spacing=SPACING_XS)
+        self.notebook_browser_group = ft.RadioGroup(
+            content=self.notebook_browser_column,
+            value=self._selected_notebook_name or None,
+            on_change=self._on_browser_selection_changed,
+        )
 
-        # 2. Target Mode Choice
+        # --- 2. Target Mode Choice ---
         self.create_new_radio = ft.Radio(
             value=CompactionTargetMode.CREATE_NEW_NOTEBOOK.value,
-            label="Create New Compacted Notebook",
+            label="Create New Notebook",
         )
         self.replace_inplace_radio = ft.Radio(
             value=CompactionTargetMode.REPLACE_IN_PLACE.value,
-            label="Replace Original Notebook Resources In-Place",
+            label="Replace in Place",
         )
         self.target_mode_radio = ft.RadioGroup(
             content=ft.Column(
@@ -112,7 +169,7 @@ class CompactNotebookView:
                     self.create_new_radio,
                     self.replace_inplace_radio,
                 ],
-                spacing=4,
+                spacing=SPACING_XS,
             ),
             value=self.target_mode.value,
             on_change=self._on_target_mode_radio_changed,
@@ -122,11 +179,11 @@ class CompactNotebookView:
         self.new_notebook_name_field = ft.TextField(
             label="New Compacted Notebook Name",
             value="",
-            hint_text="Leave blank to default to '<name> (Compacted YYYY-MM-DD)'",
-            expand=True,
+            hint_text="Blank defaults to '<name> (Compacted YYYY-MM-DD)'",
+            width=input_w,
             on_submit=self._on_field_submitted,
         )
-        self.unextractable_warning_column = ft.Column(spacing=4)
+        self.unextractable_warning_column = ft.Column(spacing=SPACING_XS)
         self.unextractable_warning_container = ft.Container(
             content=ft.Column(
                 controls=[
@@ -139,11 +196,11 @@ class CompactNotebookView:
                                 color=ft.Colors.AMBER_900,
                             ),
                         ],
-                        spacing=8,
+                        spacing=SPACING_S,
                     ),
                     ft.Text(
                         "The following unextractable sources remain only in the original "
-                        "notebook and were not copied to the new compacted notebook:",
+                        "notebook and will not be copied:",
                         size=12,
                         color=ft.Colors.AMBER_900,
                     ),
@@ -162,74 +219,80 @@ class CompactNotebookView:
                 self.new_notebook_name_field,
                 self.unextractable_warning_container,
             ],
-            spacing=8,
+            spacing=SPACING_S,
             visible=True,
         )
 
-        # 2b. REPLACE_IN_PLACE Section
+        # 2b. REPLACE_IN_PLACE Section & Destructive Confirmation
         self.confirm_replace_checkbox = ft.Checkbox(
-            label="Replace Original Notebook Resources In-Place",
+            label="Confirm replacing original notebook sources in place (local backup saved first)",
             value=False,
             on_change=self._on_confirm_replace_changed,
         )
         self.replace_backup_notice = ft.Text(
-            "Notice: A timestamped local backup will be saved under "
-            "<workspace_dir>/archives/<slug>_<timestamp>/ prior to modifying target resources.",
+            "A timestamped local backup is saved under <workspace>/archives/ before replacement.",
             size=12,
             italic=True,
-            color=ft.Colors.GREY_700,
+            color=ft.Colors.ON_SURFACE_VARIANT,
         )
         self.replace_section = ft.Column(
             controls=[
-                self.confirm_replace_checkbox,
                 self.replace_backup_notice,
             ],
             spacing=6,
             visible=False,
         )
 
-        # 3. Content Loss Safety Guardrail
+        # --- 3. Content Loss Safety Guardrail ---
+        self._init_guardrail_section(input_w)
+
+    def _init_guardrail_and_preview_controls(self) -> None:
+        """Initialize guardrail, optional exports, Preview & Confirm, and status controls."""
+        input_w = self._input_width()
+        self._init_preview_and_status_controls(input_w)
+
+    def _init_guardrail_section(self, input_w: int) -> None:
+        _ = input_w
         self.force_prune_checkbox = ft.Checkbox(
             label="Force Prune (override ContentLossGuardrail)",
             value=False,
             on_change=self._on_force_prune_changed,
         )
-        self.content_loss_text = ft.Text("", size=12, color=ft.Colors.RED_900)
-        self.content_loss_column = ft.Column(spacing=4)
+        self.content_loss_text = ft.Text("", size=12, color=ft.Colors.ON_ERROR_CONTAINER)
+        self.content_loss_column = ft.Column(spacing=SPACING_XS)
         self.content_loss_banner = ft.Container(
             content=ft.Column(
                 controls=[
                     ft.Row(
                         controls=[
-                            ft.Icon(ft.Icons.BLOCK, color=ft.Colors.RED_700),
+                            ft.Icon(ft.Icons.BLOCK, color=ft.Colors.ERROR),
                             ft.Text(
                                 "Content Loss Guardrail Blocked",
                                 weight=ft.FontWeight.BOLD,
-                                color=ft.Colors.RED_900,
+                                color=ft.Colors.ON_ERROR_CONTAINER,
                             ),
                         ],
-                        spacing=8,
+                        spacing=SPACING_S,
                     ),
                     self.content_loss_text,
                     self.content_loss_column,
                     ft.Text(
-                        "Pruning would drop high-value unique entities from the notebook. "
-                        "Remote replacement or creation has been halted. "
-                        "To proceed, confirm 'Force Prune' and retry.",
+                        "Pruning would drop high-value unique entities. "
+                        "Confirm 'Force Prune' to proceed.",
                         size=12,
-                        color=ft.Colors.RED_900,
+                        color=ft.Colors.ON_ERROR_CONTAINER,
                     ),
                 ],
                 spacing=6,
             ),
-            bgcolor=ft.Colors.RED_50,
-            border=ft.Border.all(1, ft.Colors.RED_300),
+            bgcolor=ft.Colors.ERROR_CONTAINER,
+            border=ft.Border.all(1, ft.Colors.ERROR),
             border_radius=8,
             padding=12,
             visible=False,
         )
 
-        # 4. Optional Extra Exports
+        # --- 4. Optional Extra Exports (TD-036 delegated to NotebookSyncCoordinator) ---
         self.keep_local_backup_checkbox = ft.Checkbox(
             label="Keep Local Backup (Disk)",
             value=True,
@@ -244,38 +307,112 @@ class CompactNotebookView:
             value="",
             hint_text="Default: ~/.notebookbridge/obsidian_vault",
             visible=False,
-            expand=True,
+            width=input_w,
         )
         self.cloud_storage_backup_checkbox = ft.Checkbox(
             label="Cloud Storage Backup",
             value=False,
         )
 
-        # 5. Actions & Preview
-        self.preview_button = ft.OutlinedButton(
-            "Preview Compaction",
-            icon=ft.Icons.PREVIEW,
-            tooltip="Preview compaction statistics without mutating targets",
-            on_click=self._on_preview_clicked,
-        )
+    def _init_preview_and_status_controls(self, input_w: int) -> None:
+        """Initialize Preview & Confirm panel and status output controls."""
+        # --- 5. Primary CTA & Preview & Confirm Panel ---
         self.execute_button = ft.FilledButton(
             "Compact Notebook",
             icon=ft.Icons.COMPRESS,
-            tooltip="Execute compaction on the target notebook",
-            on_click=self._on_execute_clicked,
+            tooltip="Audit metadata and preview lossless compaction before modifying NotebookLM",
+            on_click=self._on_compact_clicked,
         )
-        self.dry_run_button = self.preview_button
-        self.dry_run_checkbox = ft.Checkbox(
-            label="Dry-Run Preview Only",
-            value=True,
+        self.progress_bar = ft.ProgressBar(value=0.0, visible=False)
+
+        self.preview_stats_text = ft.Text("", size=13, weight=ft.FontWeight.W_600)
+        self.preview_audit_text = ft.Text("", size=12, color=ft.Colors.ON_SURFACE_VARIANT)
+        self.preview_bundle_viewer = ft.TextField(
+            label="Compacted Bundle Preview (Inspect Before Confirming)",
+            value="",
+            multiline=True,
+            read_only=True,
+            min_lines=5,
+            max_lines=12,
+            width=input_w,
+        )
+        self.destructive_warning_text = ft.Text(
+            "Destructive Action: Replace in Place deletes original extractable sources "
+            "and uploads compacted bundles.",
+            size=13,
+            weight=ft.FontWeight.W_600,
+            color=ft.Colors.ON_ERROR_CONTAINER,
+        )
+        self.destructive_warning_container = ft.Container(
+            content=ft.Column(
+                controls=[
+                    ft.Row(
+                        controls=[
+                            ft.Icon(ft.Icons.WARNING_AMBER, color=ft.Colors.ERROR),
+                            ft.Text(
+                                "Replace in Place Confirmation Required",
+                                weight=ft.FontWeight.BOLD,
+                                color=ft.Colors.ON_ERROR_CONTAINER,
+                            ),
+                        ],
+                        spacing=SPACING_S,
+                    ),
+                    self.destructive_warning_text,
+                    self.confirm_replace_checkbox,
+                ],
+                spacing=SPACING_S,
+            ),
+            bgcolor=ft.Colors.ERROR_CONTAINER,
+            border=ft.Border.all(2, ft.Colors.ERROR),
+            border_radius=8,
+            padding=12,
             visible=False,
-            on_change=self._on_dry_run_changed,
+        )
+        self.confirm_compact_button = ft.FilledButton(
+            "Confirm & Compact",
+            icon=ft.Icons.CHECK_CIRCLE,
+            tooltip="Apply compacted bundles to NotebookLM",
+            on_click=self._on_confirm_compact_clicked,
+        )
+        self.cancel_preview_button = ft.OutlinedButton(
+            "Cancel",
+            icon=ft.Icons.CLOSE,
+            tooltip="Cancel preview without changing remote notebook",
+            on_click=self._on_cancel_preview_clicked,
+        )
+        self.preview_confirm_container = ft.Container(
+            content=ft.Column(
+                controls=[
+                    ft.Text("Preview & Confirm", weight=ft.FontWeight.BOLD, size=15),
+                    self.preview_stats_text,
+                    self.preview_audit_text,
+                    self.preview_bundle_viewer,
+                    self.destructive_warning_container,
+                    ft.Row(
+                        controls=[
+                            self.confirm_compact_button,
+                            self.cancel_preview_button,
+                        ],
+                        wrap=True,
+                        spacing=SPACING_S,
+                        run_spacing=SPACING_S,
+                    ),
+                ],
+                spacing=SPACING_S,
+            ),
+            bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
+            border=ft.Border.all(1, ft.Colors.OUTLINE),
+            border_radius=8,
+            padding=12,
+            visible=False,
         )
 
-        # 6. Status & Metrics Output
+        # --- 6. Status & Metrics Output ---
         self.status_text = ft.Text(self._status_message, italic=True, size=13)
         self.metrics_summary_text = ft.Text("", selectable=True, size=12)
-        self.backup_path_text = ft.Text("", size=12, color=ft.Colors.GREY_800, selectable=True)
+        self.backup_path_text = ft.Text(
+            "", size=12, color=ft.Colors.ON_SURFACE_VARIANT, selectable=True
+        )
         self.metrics_container = ft.Container(
             content=ft.Column(
                 controls=[
@@ -291,8 +428,9 @@ class CompactNotebookView:
             visible=False,
         )
 
-        # Synchronize live notebooks dropdown on init
-        self._sync_inventory_from_state()
+    def _input_width(self) -> int:
+        ff = str(getattr(self.app, "form_factor", "DESKTOP")).upper()
+        return _MOBILE_INPUT_WIDTH if ff == "MOBILE" else _DESKTOP_INPUT_WIDTH
 
     @property
     def state(self) -> GuiWorkspaceState:
@@ -312,9 +450,7 @@ class CompactNotebookView:
         coord = getattr(self.app, "sync_coordinator", None)
         if isinstance(coord, NotebookSyncCoordinator):
             return coord
-        lib_service = getattr(self.app, "source_library_service", None)
-        if lib_service is None:
-            lib_service = SourceLibraryService()
+        lib_service = getattr(self.app, "source_library_service", None) or SourceLibraryService()
         ledger_service = getattr(self.app, "sync_ledger_service", None)
         if ledger_service is None:
             ledger_dir = Path(getattr(self.app, "workspace_dir", self.state.state_dir)) / ".ledger"
@@ -342,12 +478,6 @@ class CompactNotebookView:
         """Retrieve attached Flet page if available."""
         return getattr(self.app, "_page", None)
 
-    def _apply_mounted_update(self, control: ft.Control) -> None:
-        """Update a single Flet 1.1.4 control only while attached to a live page."""
-        if getattr(control, "page", None) is not None:
-            with contextlib.suppress(Exception):
-                control.update()
-
     def update_page(self) -> None:
         """Refresh active Flet page if mounted."""
         sync_fn = getattr(self.app, "_sync_error_banner", None)
@@ -364,8 +494,12 @@ class CompactNotebookView:
         msg = str(exc).lower()
         if "not authenticated" in msg or "notebookbridge auth" in msg:
             self.state.auth_required = True
+        self._sync_auth_prompt()
         report = FriendlyErrorTranslator.translate(exc)
         self.state.last_error = report
+        if hasattr(self.app, "_last_error_exc") or hasattr(self.app, "_sync_error_banner"):
+            with contextlib.suppress(Exception):
+                self.app._last_error_exc = exc  # noqa: SLF001
         if feedback_control is not None:
             feedback_control.value = f"{report.title}: {report.user_guidance}"
         self.update_page()
@@ -377,37 +511,69 @@ class CompactNotebookView:
             return ws_state.active_notebook
         return DEFAULT_NOTEBOOK_NAME
 
+    def _is_notebooklm_authenticated(self) -> bool:
+        """Check whether NotebookLM session or injected provider/gateway is ready."""
+        if self.state.auth_required:
+            return False
+        provider = self.target_provider or getattr(self.app, "_target_provider", None)
+        gateway = getattr(self.app, "_target_gateway", None)
+        if provider is not None or gateway is not None:
+            return True
+        if self.state.live_notebooks:
+            return True
+        cfg_store = getattr(self.app, "config_store", None)
+        auth_mgr = AuthSessionManager(
+            config_store=cfg_store if isinstance(cfg_store, AppConfigStore) else None
+        )
+        return auth_mgr.get_status("notebooklm").status == "connected"
+
+    def _sync_auth_prompt(self) -> None:
+        """Show inline NotebookLM sign-in prompt when session is unauthenticated."""
+        self.sign_in_prompt_container.visible = not self._is_notebooklm_authenticated()
+
     def _sync_inventory_from_state(self) -> None:
-        """Sync live notebook inventory from state to dropdown."""
+        """Sync live notebook inventory from state to the single-select browser."""
         notebooks = self.state.live_notebooks
-        options: list[ft.dropdown.Option] = []
+        controls: list[ft.Control] = []
+        titles: list[str] = []
         for nb in notebooks:
-            title = nb.get("title") or nb.get("name") or nb.get("id") or "Untitled"
-            options.append(ft.dropdown.Option(key=title, text=title))
-        self.notebook_dropdown.options = options
-        current = self.notebook_field.value.strip()
-        if current and any(opt.key == current for opt in options):
-            self.notebook_dropdown.value = current
-        elif options and not self.notebook_dropdown.value:
-            self.notebook_dropdown.value = options[0].key
+            title = str(nb.get("title") or nb.get("name") or nb.get("id") or "Untitled")
+            count_str = str(nb.get("source_count", "")).strip()
+            label = f"{title} ({count_str} sources)" if count_str else title
+            titles.append(title)
+            controls.append(ft.Radio(value=title, label=label))
+
+        self.notebook_browser_column.controls = controls
+        self.empty_state_container.visible = len(controls) == 0
+
+        current = self._selected_notebook_name.strip()
+        if current and current in titles:
+            self.notebook_browser_group.value = current
+        elif titles and not self._selected_notebook_name:
+            self._selected_notebook_name = titles[0]
+            self.notebook_browser_group.value = titles[0]
+        elif not titles:
+            self.notebook_browser_group.value = None
 
     def get_selected_notebook_name(self) -> str:
-        """Return current notebook title from text field or state."""
+        """Return currently selected notebook title."""
         return (
-            self.notebook_field.value.strip() or self.state.active_notebook or DEFAULT_NOTEBOOK_NAME
+            self._selected_notebook_name.strip()
+            or str(self.notebook_browser_group.value or "").strip()
+            or self.state.active_notebook
+            or DEFAULT_NOTEBOOK_NAME
         )
 
     def set_selected_notebook(self, name: str) -> None:
-        """Programmatically select or enter a notebook name."""
+        """Programmatically select a notebook name in the live browser."""
         cleaned = name.strip()
-        self.notebook_field.value = cleaned
-        self.notebook_dropdown.value = cleaned
+        self._selected_notebook_name = cleaned
+        self.notebook_browser_group.value = cleaned or None
+        self._clear_preview()
         self._on_notebook_name_changed(cleaned)
 
     def get_target_mode(self) -> CompactionTargetMode:
         """Return active target execution mode."""
-        if bool(self.confirm_replace_checkbox.value):
-            return CompactionTargetMode.REPLACE_IN_PLACE
         raw_val = self.target_mode_radio.value or self.target_mode.value
         try:
             return CompactionTargetMode(raw_val)
@@ -424,6 +590,17 @@ class CompactNotebookView:
         self.compaction_engine.register_notebook(notebook_name, sources)
         if unextractable is not None:
             self._unextractable_sources_map[notebook_name] = list(unextractable)
+        if not any(
+            (nb.get("title") or nb.get("id")) == notebook_name for nb in self.state.live_notebooks
+        ):
+            self.state.live_notebooks.append(
+                {
+                    "id": notebook_name,
+                    "title": notebook_name,
+                    "source_count": str(len(sources)),
+                }
+            )
+            self._sync_inventory_from_state()
         if self.get_selected_notebook_name() == notebook_name:
             self._sync_unextractable_warning_banner(notebook_name, list(unextractable or []))
 
@@ -453,12 +630,10 @@ class CompactNotebookView:
         """Resolve extractable source documents and unextractable items for a notebook."""
         unextractables = self.get_unextractable_sources(notebook_name)
 
-        # 1. Registered in compaction engine
         registered = self.compaction_engine.get_notebook_sources(notebook_name)
         if registered:
             return list(registered), unextractables
 
-        # 2. Target provider or app provider
         provider = self.target_provider or getattr(self.app, "_target_provider", None)
         if provider is not None:
             getter = getattr(provider, "get_notebook_sources", None)
@@ -469,7 +644,9 @@ class CompactNotebookView:
 
             notebooks_map = getattr(provider, "notebooks", None)
             if isinstance(notebooks_map, dict) and notebook_name in notebooks_map:
-                return list(notebooks_map[notebook_name]), unextractables
+                raw_or_docs = notebooks_map[notebook_name]
+                if raw_or_docs and isinstance(raw_or_docs[0], SourceDocument):
+                    return list(raw_or_docs), unextractables
 
             lister = getattr(provider, "list_sources", None)
             if callable(lister):
@@ -496,19 +673,19 @@ class CompactNotebookView:
                         self._unextractable_sources_map[notebook_name] = unext_items
                         return ext_docs, unext_items
 
-        # 3. Active notebook session
         slug = sanitize_notebook_slug(notebook_name)
         if slug in self.state.sessions:
             session = self.state.sessions[slug]
             if session.extracted_documents:
                 return list(session.extracted_documents), unextractables
 
-        # TD-029: Gate extracted_documents fallback strictly on matching active notebook slug
         active_slug = sanitize_notebook_slug(self.state.active_notebook)
-        if slug == active_slug and self.state.extracted_documents:
+        if (
+            slug == active_slug
+            or (not self.state.active_notebook and notebook_name == "Extracted Notebook")
+        ) and self.state.extracted_documents:
             return list(self.state.extracted_documents), unextractables
 
-        # 4. Fallback to candidate sources
         working = self._resolve_working_documents()
         return working, unextractables
 
@@ -641,7 +818,7 @@ class CompactNotebookView:
             f"Blocked: {len(entities)} unique entity(ies) or key fact(s) would be dropped."
         )
         self.content_loss_column.controls = [
-            ft.Text(f"- Entity at risk: {ent}", size=12, color=ft.Colors.RED_900)
+            ft.Text(f"- Entity at risk: {ent}", size=12, color=ft.Colors.ON_ERROR_CONTAINER)
             for ent in entities
         ]
         self.content_loss_banner.visible = True
@@ -657,7 +834,7 @@ class CompactNotebookView:
         self.update_page()
 
     def _export_to_obsidian(self, result: CompactionResult) -> Path:
-        """Export compacted bundles to Obsidian vault directory."""
+        """Delegate Obsidian export to NotebookSyncCoordinator (TD-036)."""
         raw_vault = (
             self.obsidian_vault_field.value.strip() if self.obsidian_vault_field.value else ""
         )
@@ -666,20 +843,16 @@ class CompactNotebookView:
             if raw_vault
             else self.state.downloads_dir / "obsidian_vault"
         )
-        provider = ObsidianTargetProvider(vault_dir=vault_dir)
         target_nb = result.target_notebook_name or result.notebook_name
-        nb_id = provider.ensure_notebook_exists(target_nb)
-        for bundle in result.consolidated_sources:
-            bundle_doc = SourceDocument(
-                id=bundle.id,
-                title=bundle.title,
-                content=bundle.content,
-            )
-            provider.upload_document(nb_id, bundle_doc)
-        return vault_dir / nb_id
+        self.sync_coordinator.export_to_obsidian(
+            documents=result.consolidated_sources,
+            vault_dir=vault_dir,
+            notebook_name=target_nb,
+        )
+        return vault_dir / sanitize_notebook_slug(target_nb)
 
     def _export_to_cloud_backup(self, result: CompactionResult) -> Path:
-        """Create cloud backup archive directory containing compacted bundles."""
+        """Delegate timestamped cloud backup export to NotebookSyncCoordinator (TD-036)."""
         try:
             config_store = getattr(self.app, "config_store", None) or AppConfigStore()
             cfg_cloud_dir = config_store.load().cloud_backup_dir
@@ -689,28 +862,19 @@ class CompactNotebookView:
         cloud_root = (
             Path(cfg_cloud_dir) if cfg_cloud_dir else self.state.downloads_dir / "cloud_backups"
         )
-
-        timestamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
         target_nb = result.target_notebook_name or result.notebook_name
-        clean_name = sanitize_notebook_slug(target_nb)
-        cloud_dir = cloud_root / f"{clean_name}_{timestamp}"
-        cloud_dir.mkdir(parents=True, exist_ok=True)
-        for idx, bundle in enumerate(result.consolidated_sources, 1):
-            b_id = bundle.id or f"bundle_{idx}"
-            b_file = cloud_dir / f"{b_id}.md"
-            header = (
-                f"# {bundle.title}\n\n"
-                if bundle.title and not bundle.content.startswith("#")
-                else ""
-            )
-            b_file.write_text(f"{header}{bundle.content}", encoding="utf-8")
-        return cloud_dir
+        return self.sync_coordinator.export_to_cloud_backup(
+            documents=result.consolidated_sources,
+            backup_dir=cloud_root,
+            notebook_name=target_nb,
+            timestamped=True,
+        )
 
     def _set_status(self, message: str, *, is_error: bool = False) -> None:
         """Update status message locally and propagate to unified bottom status bar."""
         self._status_message = message
         self.status_text.value = message
-        self.status_text.color = ft.Colors.RED_700 if is_error else ft.Colors.ON_SURFACE
+        self.status_text.color = ft.Colors.ERROR if is_error else ft.Colors.ON_SURFACE
 
         set_status_bar = getattr(self.app, "set_status_bar", None)
         if callable(set_status_bar):
@@ -721,6 +885,49 @@ class CompactNotebookView:
             if callable(set_status):
                 with contextlib.suppress(Exception):
                     set_status(message)
+
+    def _apply_mounted_update(self, control: ft.Control) -> None:
+        with contextlib.suppress(RuntimeError, AttributeError):
+            if getattr(control, "page", None) is not None:
+                control.update()
+
+    def _clear_preview(self) -> None:
+        self._preview_result = None
+        self.preview_confirm_container.visible = False
+        self.destructive_warning_container.visible = False
+        self.confirm_replace_checkbox.value = False
+        self.preview_bundle_viewer.value = ""
+        self._apply_mounted_update(self.confirm_replace_checkbox)
+
+    def _populate_preview_panel(self, result: CompactionResult, audit_summary: str) -> None:
+        """Populate Preview & Confirm panel with stats, bundle content, and destructive warning."""
+        self._preview_result = result
+        mode = self.get_target_mode()
+        nb_name = self.get_selected_notebook_name()
+
+        self.preview_stats_text.value = (
+            f"Sources: {result.original_source_count} -> {result.compacted_bundle_count} "
+            f"bundle(s) (-{result.bundle_count_reduction}) | "
+            f"Word savings: {result.word_count_savings:,} words "
+            f"({result.original_word_count:,} -> {result.compacted_word_count:,})"
+        )
+        self.preview_audit_text.value = audit_summary
+
+        bundle_chunks = []
+        for idx, bundle in enumerate(result.consolidated_sources, 1):
+            title = getattr(bundle, "title", f"Bundle {idx}")
+            content = getattr(bundle, "content", "")
+            bundle_chunks.append(f"=== Bundle {idx}: {title} ===\n{content}")
+        self.preview_bundle_viewer.value = "\n\n".join(bundle_chunks) or "(No bundle text)"
+
+        is_replace = mode == CompactionTargetMode.REPLACE_IN_PLACE
+        self.destructive_warning_container.visible = is_replace
+        if is_replace:
+            self.destructive_warning_text.value = (
+                f"Destructive Action: 'Replace in Place' will delete original extractable "
+                f"sources from '{nb_name}' and upload compacted bundles (local backup saved first)."
+            )
+        self.preview_confirm_container.visible = True
 
     # --- Core Execution Methods ---
 
@@ -733,15 +940,28 @@ class CompactNotebookView:
     ) -> CompactionResult:
         """Execute single-notebook compaction engine with target modes and safety checks."""
         notebook_name = self.get_selected_notebook_name()
+        if not notebook_name:
+            if self.state.extracted_documents:
+                notebook_name = "Extracted Notebook"
+            else:
+                msg = "Select a notebook from NotebookLM before compacting."
+                err = ValidationError(msg)
+                self._set_status(msg, is_error=True)
+                self.record_error(err, self.status_text)
+                raise err
+
         target_mode = self.get_target_mode()
 
-        # Replacement confirmation check
         effective_confirm = (
             confirm_replace
             if confirm_replace is not None
             else bool(self.confirm_replace_checkbox.value)
         )
-        if target_mode == CompactionTargetMode.REPLACE_IN_PLACE and not effective_confirm:
+        if (
+            not dry_run
+            and target_mode == CompactionTargetMode.REPLACE_IN_PLACE
+            and not effective_confirm
+        ):
             msg = "Confirmation required to replace existing notebook in-place."
             err = ValidationError(msg)
             self._set_status(msg, is_error=True)
@@ -752,10 +972,8 @@ class CompactNotebookView:
             force_prune if force_prune is not None else bool(self.force_prune_checkbox.value)
         )
 
-        # Resolve extractable documents and unextractable items
         sources, unextractable = self.resolve_notebook_sources(notebook_name)
 
-        # Content Loss Safety Guardrail pre-check
         if self.guardrail_enabled and self.pruning_engine is not None:
             try:
                 retained_docs, _ = self.pruning_engine.prune_with_guardrail(
@@ -770,7 +988,22 @@ class CompactNotebookView:
                 self._handle_content_loss_blocked(exc)
                 raise
 
-        # Target notebook naming
+        # Run Metadata Audit during preview & execution
+        audit_summary = "Metadata Audit: no sources to audit."
+        if sources:
+            audit_report = MetadataAuditService().audit(
+                docs=sources,
+                ledger=self.sync_coordinator.ledger_service.load_ledger(),
+                target_type="notebooklm",
+                target_destination_id=sanitize_notebook_slug(notebook_name),
+            )
+            warning_count = sum(1 for i in audit_report.issues if i.severity == "warning")
+            audit_summary = (
+                f"Metadata Audit: passed={audit_report.passed}, "
+                f"warnings={warning_count}, "
+                f"blocking={audit_report.blocking_count}"
+            )
+
         raw_new_name = (
             self.new_notebook_name_field.value.strip() if self.new_notebook_name_field.value else ""
         )
@@ -790,8 +1023,8 @@ class CompactNotebookView:
                     sources=sources,
                     max_words=self.state.max_words,
                     archive_dir=archive_root,
-                    target_mode=target_mode,
-                    new_notebook_name=dest_new_name,
+                    target_mode=CompactionTargetMode.CREATE_NEW_NOTEBOOK,
+                    new_notebook_name=dest_new_name or notebook_name,
                     skipped_unextractable=unextractable,
                 )
             else:
@@ -813,7 +1046,6 @@ class CompactNotebookView:
             self.record_error(exc, self.status_text)
             raise
 
-        # Optional extra exports
         if not dry_run:
             if bool(self.keep_local_backup_checkbox.value) and result.backup_path is None:
                 backup_path = self.compaction_engine.create_local_backup(
@@ -825,12 +1057,10 @@ class CompactNotebookView:
             if bool(self.cloud_storage_backup_checkbox.value):
                 self._export_to_cloud_backup(result)
 
-        # Update state and active session
         self.last_compaction_result = result
         self.state.active_session.last_compaction_result = result
         self.app.last_compaction_result = result
 
-        # Update metrics and summary UI
         summary = result.format_metrics_summary()
         self._set_status(summary)
         self.metrics_summary_text.value = summary
@@ -840,7 +1070,11 @@ class CompactNotebookView:
             self.backup_path_text.value = "Local Backup: None (dry-run preview)"
         self.metrics_container.visible = True
 
-        # Synchronize unextractable warnings
+        if dry_run:
+            self._populate_preview_panel(result, audit_summary)
+        else:
+            self._clear_preview()
+
         if result.unextractable_warnings:
             self.unextractable_warning_column.controls = [
                 ft.Text(f"- {w}", size=12, color=ft.Colors.AMBER_900)
@@ -857,8 +1091,7 @@ class CompactNotebookView:
         return result
 
     def preview_compaction(self) -> CompactionResult:
-        """Run dry-run preview compaction without mutating remote targets or state."""
-        self.dry_run_checkbox.value = True
+        """Run Metadata Audit + lossless compaction preview without mutating targets."""
         return self.run_compaction(dry_run=True)
 
     def execute_compaction(
@@ -868,7 +1101,6 @@ class CompactNotebookView:
         force_prune: bool | None = None,
     ) -> CompactionResult:
         """Run live compaction syncing to target provider and saving backups."""
-        self.dry_run_checkbox.value = False
         return self.run_compaction(
             dry_run=False,
             confirm_replace=confirm_replace,
@@ -900,6 +1132,7 @@ class CompactNotebookView:
         if update_ui:
             self.state.live_notebooks = notebooks
             self._sync_inventory_from_state()
+            self._sync_auth_prompt()
             msg = f"Refreshed {len(notebooks)} live notebook(s)."
             self._set_status(msg)
             self.update_page()
@@ -908,22 +1141,17 @@ class CompactNotebookView:
     # --- UI Event Handlers ---
 
     def _on_field_submitted(self, _e: Any = None) -> None:  # noqa: ANN401
-        """Handle keyboard Enter on input fields by triggering preview."""
-        self._on_preview_clicked()
+        """Handle keyboard Enter on input fields by opening Preview & Confirm."""
+        self._on_compact_clicked()
 
-    def _on_notebook_field_changed(self, e: Any = None) -> None:  # noqa: ANN401
+    def _on_browser_selection_changed(self, e: Any = None) -> None:  # noqa: ANN401
         val = getattr(getattr(e, "control", None), "value", None)
         if val is None:
-            val = self.notebook_field.value
-        self._on_notebook_name_changed(val or "")
-
-    def _on_notebook_dropdown_changed(self, e: Any = None) -> None:  # noqa: ANN401
-        val = getattr(getattr(e, "control", None), "value", None)
-        if val is None:
-            val = self.notebook_dropdown.value
+            val = self.notebook_browser_group.value
         if val:
-            self.notebook_field.value = val
-            self._on_notebook_name_changed(val)
+            self._selected_notebook_name = str(val).strip()
+            self._clear_preview()
+            self._on_notebook_name_changed(self._selected_notebook_name)
 
     def _on_notebook_name_changed(self, name: str) -> None:
         cleaned = name.strip()
@@ -933,6 +1161,44 @@ class CompactNotebookView:
             self._sync_unextractable_warning_banner(cleaned, unextractable)
             self.update_page()
 
+    def _on_create_new_cta_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
+        self.target_mode = CompactionTargetMode.CREATE_NEW_NOTEBOOK
+        self.target_mode_radio.value = CompactionTargetMode.CREATE_NEW_NOTEBOOK.value
+        self.confirm_replace_checkbox.value = False
+        self._sync_mode_visibility()
+        self.update_page()
+
+    def _on_inline_signin_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
+        reauth_fn = getattr(self.app, "_on_reauth_click", None)
+        if callable(reauth_fn):
+            reauth_fn()
+            return
+        cfg_store = getattr(self.app, "config_store", None)
+        auth_mgr = AuthSessionManager(
+            config_store=cfg_store if isinstance(cfg_store, AppConfigStore) else None
+        )
+
+        def _auth_task() -> bool:
+            status = auth_mgr.authenticate_browser_provider("notebooklm")
+            return status.status == "connected"
+
+        def _on_done(ok: bool) -> None:  # noqa: FBT001
+            self.state.auth_required = not ok
+            self._sync_auth_prompt()
+            if ok:
+                self.refresh_live_notebooks()
+            self.update_page()
+
+        def _on_err(exc: BaseException) -> None:
+            self.record_error(exc, self.status_text)
+
+        self.coordinator.run_background_task(
+            _auth_task,
+            page=self._page(),
+            on_complete=_on_done,
+            on_error=_on_err,
+        )
+
     def _on_target_mode_radio_changed(self, e: Any = None) -> None:  # noqa: ANN401
         val = getattr(getattr(e, "control", None), "value", None)
         if val is None:
@@ -940,7 +1206,10 @@ class CompactNotebookView:
         if val:
             with contextlib.suppress(ValueError):
                 self.target_mode = CompactionTargetMode(val)
+        if self.target_mode == CompactionTargetMode.CREATE_NEW_NOTEBOOK:
+            self.confirm_replace_checkbox.value = False
         self._sync_mode_visibility()
+        self._clear_preview()
         self.update_page()
 
     def _sync_mode_visibility(self) -> None:
@@ -967,8 +1236,7 @@ class CompactNotebookView:
         val = getattr(getattr(e, "control", None), "value", None)
         if val is None:
             val = self.force_prune_checkbox.value
-        is_checked = bool(val)
-        if is_checked:
+        if bool(val):
             self.guardrail_blocked = False
             self.content_loss_banner.visible = False
         self.update_page()
@@ -980,16 +1248,13 @@ class CompactNotebookView:
         self.obsidian_vault_field.visible = bool(val)
         self.update_page()
 
-    def _on_dry_run_changed(self, e: Any = None) -> None:  # noqa: ANN401
-        val = getattr(getattr(e, "control", None), "value", None)
-        if val is None:
-            val = self.dry_run_checkbox.value
-
     def _on_refresh_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
         if self.is_refreshing or self.is_compacting:
             return
         self.is_refreshing = True
         self.refresh_button.disabled = True
+        self.progress_bar.value = None
+        self.progress_bar.visible = True
         self._set_status("Refreshing live notebooks...")
         self.update_page()
 
@@ -999,15 +1264,19 @@ class CompactNotebookView:
         def _on_complete(notebooks: list[dict[str, str]]) -> None:
             self.is_refreshing = False
             self.refresh_button.disabled = False
+            self.progress_bar.value = 0.0
+            self.progress_bar.visible = False
             self.state.live_notebooks = notebooks
             self._sync_inventory_from_state()
-            msg = f"Refreshed {len(notebooks)} live notebook(s)."
-            self._set_status(msg)
+            self._sync_auth_prompt()
+            self._set_status(f"Refreshed {len(notebooks)} live notebook(s).")
             self.update_page()
 
         def _on_error(exc: BaseException) -> None:
             self.is_refreshing = False
             self.refresh_button.disabled = False
+            self.progress_bar.value = 0.0
+            self.progress_bar.visible = False
             self.record_error(exc, self.status_text)
             self.update_page()
 
@@ -1018,14 +1287,16 @@ class CompactNotebookView:
             on_error=_on_error,
         )
 
-    def _on_preview_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
+    def _on_compact_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
+        """Run Metadata Audit + lossless compaction and open Preview & Confirm."""
         if self.is_compacting:
             return
         self.is_compacting = True
-        self.preview_button.disabled = True
         self.execute_button.disabled = True
         self.refresh_button.disabled = True
-        self._set_status("Previewing compaction...")
+        self.progress_bar.value = None
+        self.progress_bar.visible = True
+        self._set_status("Running metadata audit and building compaction preview...")
         self.update_page()
 
         def _task() -> CompactionResult:
@@ -1033,16 +1304,18 @@ class CompactNotebookView:
 
         def _on_complete(_res: CompactionResult) -> None:
             self.is_compacting = False
-            self.preview_button.disabled = False
             self.execute_button.disabled = False
             self.refresh_button.disabled = False
+            self.progress_bar.value = 0.0
+            self.progress_bar.visible = False
             self.update_page()
 
         def _on_error(exc: BaseException) -> None:
             self.is_compacting = False
-            self.preview_button.disabled = False
             self.execute_button.disabled = False
             self.refresh_button.disabled = False
+            self.progress_bar.value = 0.0
+            self.progress_bar.visible = False
             if isinstance(exc, ContentLossBlockedError):
                 self._handle_content_loss_blocked(exc)
             else:
@@ -1056,14 +1329,17 @@ class CompactNotebookView:
             on_error=_on_error,
         )
 
-    def _on_execute_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
+    def _on_confirm_compact_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
+        """Execute confirmed remote mutation from Preview & Confirm."""
         if self.is_compacting:
             return
         self.is_compacting = True
-        self.preview_button.disabled = True
         self.execute_button.disabled = True
+        self.confirm_compact_button.disabled = True
         self.refresh_button.disabled = True
-        self._set_status("Executing compaction...")
+        self.progress_bar.value = None
+        self.progress_bar.visible = True
+        self._set_status("Applying compacted bundles to NotebookLM...")
         self.update_page()
 
         def _task() -> CompactionResult:
@@ -1071,9 +1347,11 @@ class CompactNotebookView:
 
         def _on_complete(res: CompactionResult) -> None:
             self.is_compacting = False
-            self.preview_button.disabled = False
             self.execute_button.disabled = False
+            self.confirm_compact_button.disabled = False
             self.refresh_button.disabled = False
+            self.progress_bar.value = 0.0
+            self.progress_bar.visible = False
             if not getattr(res, "dry_run", False):
                 self.confirm_replace_checkbox.value = False
                 self.force_prune_checkbox.value = False
@@ -1085,9 +1363,11 @@ class CompactNotebookView:
 
         def _on_error(exc: BaseException) -> None:
             self.is_compacting = False
-            self.preview_button.disabled = False
             self.execute_button.disabled = False
+            self.confirm_compact_button.disabled = False
             self.refresh_button.disabled = False
+            self.progress_bar.value = 0.0
+            self.progress_bar.visible = False
             if isinstance(exc, ContentLossBlockedError):
                 self._handle_content_loss_blocked(exc)
             else:
@@ -1101,10 +1381,22 @@ class CompactNotebookView:
             on_error=_on_error,
         )
 
+    def _on_cancel_preview_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
+        self._clear_preview()
+        self._set_status("Compaction preview cancelled. No remote changes made.")
+        self.update_page()
+
     # --- View Builder ---
 
     def build(self) -> ft.Control:
         """Construct and return the complete Flet view control hierarchy."""
+        input_w = self._input_width()
+        self.new_notebook_name_field.width = input_w
+        self.obsidian_vault_field.width = input_w
+        self.preview_bundle_viewer.width = input_w
+        self._sync_inventory_from_state()
+        self._sync_auth_prompt()
+
         return ft.Column(
             controls=[
                 # Header
@@ -1114,54 +1406,60 @@ class CompactNotebookView:
                         ft.Column(
                             controls=[
                                 ft.Text(
-                                    "UC-2: Compact a Notebook",
+                                    "Compact a Notebook",
                                     weight=ft.FontWeight.BOLD,
                                     size=20,
                                 ),
                                 ft.Text(
-                                    "Extract, preview, and re-bundle notebook resources "
-                                    "under capacity limits with safety guardrails.",
+                                    "Browse your NotebookLM notebooks, preview compaction savings, "
+                                    "and confirm before updating.",
                                     size=13,
-                                    color=ft.Colors.GREY_700,
+                                    color=ft.Colors.ON_SURFACE_VARIANT,
                                 ),
                             ],
                             spacing=2,
                         ),
                     ],
-                    spacing=12,
+                    wrap=True,
+                    spacing=SPACING_S,
+                    run_spacing=SPACING_S,
                 ),
                 ft.Divider(),
-                # Section 1: Source Notebook Selection
+                # Section 1: Live NotebookLM Notebook Browser
                 ft.Card(
                     content=ft.Container(
                         content=ft.Column(
                             controls=[
-                                ft.Text(
-                                    "1. Source Notebook Selection",
-                                    weight=ft.FontWeight.BOLD,
-                                    size=14,
-                                ),
                                 ft.Row(
                                     controls=[
-                                        self.notebook_dropdown,
-                                        self.notebook_field,
+                                        ft.Text(
+                                            "1. NotebookLM Notebook Browser",
+                                            weight=ft.FontWeight.BOLD,
+                                            size=14,
+                                        ),
                                         self.refresh_button,
                                     ],
-                                    spacing=10,
+                                    wrap=True,
+                                    spacing=SPACING_S,
+                                    run_spacing=SPACING_S,
+                                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                                 ),
+                                self.sign_in_prompt_container,
+                                self.empty_state_container,
+                                self.notebook_browser_group,
                             ],
-                            spacing=8,
+                            spacing=SPACING_S,
                         ),
                         padding=12,
                     ),
                 ),
-                # Section 2: Compaction Mode & Target Settings
+                # Section 2: Compaction Mode
                 ft.Card(
                     content=ft.Container(
                         content=ft.Column(
                             controls=[
                                 ft.Text(
-                                    "2. Target Compaction Mode",
+                                    "2. Compaction Mode",
                                     weight=ft.FontWeight.BOLD,
                                     size=14,
                                 ),
@@ -1170,12 +1468,12 @@ class CompactNotebookView:
                                 self.create_new_section,
                                 self.replace_section,
                             ],
-                            spacing=8,
+                            spacing=SPACING_S,
                         ),
                         padding=12,
                     ),
                 ),
-                # Section 3: Content Loss Guardrail
+                # Section 3: Content Loss Safety Guardrail
                 ft.Card(
                     content=ft.Container(
                         content=ft.Column(
@@ -1188,18 +1486,18 @@ class CompactNotebookView:
                                 self.content_loss_banner,
                                 self.force_prune_checkbox,
                             ],
-                            spacing=8,
+                            spacing=SPACING_S,
                         ),
                         padding=12,
                     ),
                 ),
-                # Section 4: Extra Exports & Backups
+                # Section 4: Optional Local & Archive Exports
                 ft.Card(
                     content=ft.Container(
                         content=ft.Column(
                             controls=[
                                 ft.Text(
-                                    "4. Optional Extra Exports",
+                                    "4. Local Backup & Optional Exports",
                                     weight=ft.FontWeight.BOLD,
                                     size=14,
                                 ),
@@ -1209,50 +1507,47 @@ class CompactNotebookView:
                                         self.export_obsidian_checkbox,
                                         self.cloud_storage_backup_checkbox,
                                     ],
-                                    spacing=16,
+                                    wrap=True,
+                                    spacing=SPACING_M,
+                                    run_spacing=SPACING_S,
                                 ),
                                 self.obsidian_vault_field,
                             ],
-                            spacing=8,
+                            spacing=SPACING_S,
                         ),
                         padding=12,
                     ),
                 ),
-                # Section 5: Execution & Preview Controls
+                # Section 5: Preview & Confirm
                 ft.Card(
                     content=ft.Container(
                         content=ft.Column(
                             controls=[
-                                ft.Text(
-                                    "5. Execute or Preview Compaction",
-                                    weight=ft.FontWeight.BOLD,
-                                    size=14,
-                                ),
-                                self.dry_run_checkbox,
                                 ft.Row(
                                     controls=[
-                                        self.preview_button,
                                         self.execute_button,
                                     ],
-                                    spacing=10,
+                                    wrap=True,
+                                    spacing=SPACING_S,
+                                    run_spacing=SPACING_S,
                                 ),
+                                self.progress_bar,
+                                self.preview_confirm_container,
                                 self.status_text,
                                 self.metrics_container,
                             ],
-                            spacing=10,
+                            spacing=SPACING_S,
                         ),
                         padding=12,
                     ),
                 ),
             ],
             scroll=ft.ScrollMode.AUTO,
-            spacing=16,
-            expand=True,
+            spacing=SPACING_M,
         )
 
 
 def build_compact_notebook_view(app: Any) -> ft.Control:  # noqa: ANN401
-    """Factory creating and mounting UC-2 Compact a Notebook view."""
+    """Factory helper constructing and mounting CompactNotebookView."""
     view = CompactNotebookView(app)
-    setattr(app, "_compact_notebook_view", view)  # noqa: B010
     return view.build()

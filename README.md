@@ -6,14 +6,15 @@
 
 **Turn scattered files, links, podcasts, emails, and bookmarks into clean, AI-ready knowledge—without copy-paste chaos or `$` API bills.**
 
-NotebookBridge **complements—and never duplicates or proxies—**[Google NotebookLM](https://notebooklm.google.com), **[Obsidian](https://obsidian.md) / [Logseq](https://logseq.com)**, **[AnythingLLM](https://anythingllm.com)**, and **LocalRAG**. Those tools shine once your sources are clean and inside them; NotebookBridge bridges the messy gap *before* and *around* them at **$0.00 LLM token cost**.
+NotebookBridge **complements—and never duplicates or proxies—**[Google NotebookLM](https://notebooklm.google.com), **[Obsidian](https://obsidian.md) / [Logseq](https://logseq.com)**, **[AnythingLLM](https://anythingllm.com)**, and **Local RAG**. Those tools shine once your sources are clean and inside them; NotebookBridge bridges the messy gap *before* and *around* them at **$0.00 LLM token cost**.
 
 **Run it your way:** Standalone Desktop GUI (**Windows**, **macOS**, **Linux**), **Web/Browser UI** (`--web` & `WebDashboard`), **Headless Browser** automation, and full **CLI**.
 
 > **🚀 Get Started in 2 Minutes:**
 >
-> - **Desktop App Users:** [GUI Quick Start Guide](docs/QUICKSTART_GUI.md)
+> - **Desktop App Users:** [GUI Quick Start Guide](docs/QUICKSTART_GUI.md) · [Desktop GUI Use-Case Guide](docs/USE_CASES_GUI.md)
 > - **CLI & Automation Users:** [CLI Quick Start Guide](docs/QUICKSTART_CLI.md)
+> - **Target Push & Pull Workflows:** [Target Import & Export Guide](docs/TARGET_IMPORT_EXPORT_GUIDE.md) (Google NotebookLM, Obsidian, AnythingLLM, Local RAG)
 > - **Full Architecture & Use-Case Map:** [User Guide](docs/USER_GUIDE.md) · [Use-Case Traceability](docs/USE_CASE_TRACEABILITY.md) · [ADR 16](docs/adr/0016-use-case-driven-desktop-gui-and-cli-parity.md)
 
 ---
@@ -39,13 +40,13 @@ NotebookBridge streamlines ingestion into 3 core capabilities, backed by OS-nati
 
 NotebookBridge workflows are structured around **5 Primary Destinations** and consolidated settings.
 
-- **Update Notebook**: Gather from local/cloud/web, deduplicate, and export.
-- **Source Library**: Search, filter, and organize local Markdown sources across notebooks.
-- **Compact a Notebook**: Shrink oversized notebooks in-place or via a new target.
-- **Merge Notebooks**: Deduplicate and unify multiple notebooks.
-- **Settings & Tools**: Minimal configuration, Activity Logs, and Diagnostics.
+- **Add & Sync Sources**: 3-screen standalone wizard (**Choose Sources** -> **Clean, Compact & Inspect** with lossless round-trip verification -> **Choose Destinations & Sync** to target-agnostic Source Library folders and 0, 1, or N targets).
+- **Source Library**: Search, filter, pull from targets (`notebookbridge pull`), and organize local uncompacted Markdown sources tracked in `sync_ledger.json`.
+- **Compact a Notebook**: Shrink oversized notebooks in-place or via a new target with **Preview & Confirm** and lossless verification.
+- **Merge Notebooks**: Deduplicate and unify multiple notebooks with **Preview & Confirm** collision guards and optional export.
+- **Settings & Tools**: Zero-PII **Setup & Preferences**, unified **Connections & Auth**, **Activity Log & Metrics**, and **Diagnostics & Bug Report** (including 1-click **`Create GitHub Issue`**).
 
-**CLI Subcommands (`notebookbridge <cmd>`):** `auth`, `backup`, `bug-report`, `compact`, `consolidate`, `extract-notebook`, `gui`, `merge`, `recommend`, `setup`, `sync-state`, `test-health`, `watch`, `web-dashboard` (see [CLI Use-Case Guide](docs/USE_CASES_CLI.md)).
+**CLI Subcommands (`notebookbridge <cmd>`):** `auth`, `backup`, `bug-report`, `compact`, `consolidate`, `extract-notebook`, `gui`, `library`, `merge`, `pull`, `recommend`, `setup`, `sync-state`, `test-health`, `watch`, `web-dashboard` (see [CLI Use-Case Guide](docs/USE_CASES_CLI.md) and [Target Import & Export Guide](docs/TARGET_IMPORT_EXPORT_GUIDE.md)).
 
 For full workflow diagrams and step-by-step details, see:
 - [docs/USE_CASES_GUI.md](docs/USE_CASES_GUI.md) (Desktop GUI)

@@ -93,19 +93,18 @@ def when_user_uses_keyboard_browse_and_help(ergonomics_context: dict[str, Any]) 
     settings_view.build()
 
     # 1. on_submit wired on single-line inputs
-    assert compact_view.notebook_field.on_submit is not None
     assert compact_view.new_notebook_name_field.on_submit is not None
     assert merge_view._dest_name_field.on_submit is not None  # noqa: SLF001
 
     # Simulate keyboard Enter event
     enter_event = MagicMock()
-    enter_event.control = compact_view.notebook_field
+    enter_event.control = compact_view.new_notebook_name_field
     enter_event.data = "enter"
-    compact_view.notebook_field.on_submit(enter_event)
+    compact_view.new_notebook_name_field.on_submit(enter_event)
 
-    # 2. JIT Browse buttons on Merge view
-    assert hasattr(merge_view, "_obsidian_browse_button")
-    assert hasattr(merge_view, "_cloud_browse_button")
+    # 2. Destination controls & Create New helper on Merge view
+    assert hasattr(merge_view, "_create_new_dest_button")
+    assert hasattr(merge_view, "_use_suggested_button")
 
     ergonomics_context["keyboard_submitted"] = True
 
@@ -121,27 +120,26 @@ def then_form_action_executes_on_enter(ergonomics_context: dict[str, Any]) -> No
     "contextual explanations"
 )
 def then_path_selectors_and_help_dialogs(ergonomics_context: dict[str, Any]) -> None:
-    """Verify file pickers and accessible contextual dialogs."""
+    """Verify destination controls and accessible contextual dialogs."""
     merge_view: MergeNotebooksView = ergonomics_context["merge_view"]
-    assert merge_view._obsidian_browse_button is not None  # noqa: SLF001
-    assert merge_view._cloud_browse_button is not None  # noqa: SLF001
+    assert merge_view._create_new_dest_button is not None  # noqa: SLF001
+    assert merge_view._use_suggested_button is not None  # noqa: SLF001
 
 
 @then("compaction controls present a streamlined preview and execute interface")
 def then_compaction_controls_streamlined(ergonomics_context: dict[str, Any]) -> None:
-    """Verify single Preview Compaction and Compact Notebook button controls."""
+    """Verify Compact Notebook (Preview & Confirm trigger) and Confirm & Compact button controls."""
     compact_view: CompactNotebookView = ergonomics_context["compact_view"]
 
-    # Must be single Preview Compaction (OutlinedButton) and Compact Notebook (FilledButton)
-    assert isinstance(compact_view.preview_button, ft.OutlinedButton)
-    assert (
-        compact_view.preview_button.content == "Preview Compaction"
-        or getattr(compact_view.preview_button, "text", None) == "Preview Compaction"
-    )
     assert isinstance(compact_view.execute_button, ft.FilledButton)
     assert (
         compact_view.execute_button.content == "Compact Notebook"
         or getattr(compact_view.execute_button, "text", None) == "Compact Notebook"
+    )
+    assert isinstance(compact_view.confirm_compact_button, ft.FilledButton)
+    assert (
+        compact_view.confirm_compact_button.content == "Confirm & Compact"
+        or getattr(compact_view.confirm_compact_button, "text", None) == "Confirm & Compact"
     )
 
 

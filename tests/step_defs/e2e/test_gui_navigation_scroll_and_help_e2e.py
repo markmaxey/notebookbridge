@@ -145,14 +145,23 @@ def then_main_content_column_scrolls(context: dict[str, Any]) -> None:
     assert built is not None
 
     scroll_modes = (ft.ScrollMode.AUTO, ft.ScrollMode.ADAPTIVE, ft.ScrollMode.ALWAYS)
-    has_scroll = (
-        getattr(built, "scroll", None) in scroll_modes
-        or (
-            isinstance(built, ft.Container)
-            and getattr(built.content, "scroll", None) in scroll_modes
-        )
-        or (isinstance(built, ft.Column) and getattr(built, "scroll", None) in scroll_modes)
-    )
+    stack: list[Any] = [built]
+    seen: set[int] = set()
+    has_scroll = False
+    while stack:
+        node = stack.pop()
+        if node is None or id(node) in seen:
+            continue
+        seen.add(id(node))
+        if getattr(node, "scroll", None) in scroll_modes:
+            has_scroll = True
+            break
+        content = getattr(node, "content", None)
+        if content is not None:
+            stack.append(content)
+        controls = getattr(node, "controls", None)
+        if controls:
+            stack.extend(controls)
 
     assert has_scroll is True, f"Control {built} does not have vertical scrolling enabled"
 

@@ -119,6 +119,18 @@ class FakeTargetProvider:
                 return True
         return False
 
+    def pull_sources(self, destination_id: str) -> list[SourceDocument]:
+        """Pull extractable sources for the specified notebook."""
+        return [
+            SourceDocument(
+                id=s["id"],
+                title=s["title"],
+                content=s["content"],
+            )
+            for s in self.list_sources(destination_id)
+            if s.get("extractable") != "false" and s.get("content", "").strip()
+        ]
+
 
 @scenario(
     _FEATURE,
@@ -394,14 +406,19 @@ def when_run_merge_with_overwrite_confirmation(merge_context: dict[str, Any]) ->
     assert blocked_result is None
     assert "Destination collision" in view.status_message
 
-    # Confirm overwrite prompt via UI event handler
-    view._allow_overwrite_checkbox.value = True  # noqa: SLF001
-    view._on_allow_overwrite_changed()  # noqa: SLF001
+    # Open Preview & Confirm and confirm JIT overwrite prompt
+    preview_res = view.preview_merge()
+    assert preview_res is not None
+    assert view._jit_collision_container.visible is True  # noqa: SLF001
+
+    view._jit_overwrite_confirm_checkbox.value = True  # noqa: SLF001
+    view._on_jit_overwrite_changed()  # noqa: SLF001
     is_valid, _ = view.check_destination_collision()
     assert is_valid is True
     assert view._collision_banner.visible is False  # noqa: SLF001
 
-    result = view.execute_merge()
+    view._on_confirm_merge_clicked()  # noqa: SLF001
+    result = view.last_result
     assert result is not None
     assert result.status == "success"
 
@@ -519,17 +536,11 @@ def when_run_merge_with_all_export_targets(merge_context: dict[str, Any]) -> Non
     view._dest_name_field.value = dest_name  # noqa: SLF001
     view._on_dest_name_changed()  # noqa: SLF001
 
-    view._target_export_checkbox.value = True  # noqa: SLF001
-    view._on_export_target_changed()  # noqa: SLF001
-    view._obsidian_export_checkbox.value = True  # noqa: SLF001
-    view._on_export_obsidian_changed()  # noqa: SLF001
-    view._backup_export_checkbox.value = True  # noqa: SLF001
-    view._on_export_backup_changed()  # noqa: SLF001
     view._on_checkbox_toggle(None, next(iter(view.selected_source_ids)))  # noqa: SLF001
     for nb_id in list(merge_context["provider"].id_map.values()):
         view.select_source_notebook(nb_id, selected=True)
 
-    # Exercise setter helpers cleanly
+    # Exercise programmatic export configuration (TD-036 delegated to NotebookSyncCoordinator)
     view.set_export_target(True)
     view.set_export_obsidian(True)
     view.set_export_cloud_backup(True)
@@ -537,7 +548,10 @@ def when_run_merge_with_all_export_targets(merge_context: dict[str, Any]) -> Non
     assert view.export_obsidian_enabled is True
     assert view.export_cloud_backup_enabled is True
 
-    result = view.execute_merge()
+    view.preview_merge()
+    assert view._preview_confirm_container.visible is True  # noqa: SLF001
+    view._on_confirm_merge_clicked()  # noqa: SLF001
+    result = view.last_result
     assert result is not None
     assert result.status == "success"
 

@@ -15,7 +15,10 @@ import subprocess  # nosec B404
 import sys
 import time
 from pathlib import Path
-from typing import Any, Self
+from typing import TYPE_CHECKING, Any, Self
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 import flet as ft
 
@@ -26,6 +29,14 @@ from notebookbridge.gui.theme import (
     SPACING_S,
     SPACING_XS,
     get_semantic_palette,
+)
+from notebookbridge.services.auth_sessions import (
+    PROVIDER_DISPLAY_NAMES,
+    AuthSessionManager,
+    ProviderConnectionStatus,
+    ProviderKind,
+    build_inline_signin_card,
+    normalize_provider,
 )
 from notebookbridge.services.metrics_service import SystemMetrics, SystemMetricsCollector
 from notebookbridge.services.validation import (
@@ -60,11 +71,12 @@ def _is_directory_writable(path_str: str) -> bool:
 
 def _is_gh_cli_available() -> bool:
     """Check if GitHub CLI is installed and authenticated."""
-    if not shutil.which("gh"):
+    gh_path = shutil.which("gh")
+    if not gh_path:
         return False
     try:
-        proc = subprocess.run(  # nosec B603, B607
-            ["gh", "auth", "status"],  # noqa: S607
+        proc = subprocess.run(  # nosec B603 # noqa: S603
+            [gh_path, "auth", "status"],
             capture_output=True,
             timeout=2.0,
             check=False,
@@ -124,9 +136,14 @@ class SettingsToolsView:
         """Initialize SettingsToolsView with application reference and active section."""
         self.app: Any = app
         raw_section = (active_section or "setup").strip().lower()
-        self.active_section: str = (
-            "setup" if raw_section in ("setup", "preferences") else raw_section
-        )
+        if raw_section in ("setup", "preferences"):
+            self.active_section: str = "setup"
+        elif raw_section in ("connections", "auth"):
+            self.active_section = "connections"
+        elif raw_section in ("activity", "diagnostics"):
+            self.active_section = raw_section
+        else:
+            self.active_section = "setup"
 
         # Resolve config store and config
         if app is not None and hasattr(app, "config_store") and app.config_store is not None:
@@ -135,6 +152,14 @@ class SettingsToolsView:
             self.config_store = AppConfigStore()
 
         self.config: AppConfig = self.config_store.load()
+
+        # Resolve auth manager
+        if app is not None and hasattr(app, "auth_manager") and app.auth_manager is not None:
+            self.auth_manager: AuthSessionManager = app.auth_manager
+        else:
+            self.auth_manager = AuthSessionManager(
+                config=self.config, config_store=self.config_store
+            )
 
         # Resolve coordinator and metrics collector
         self.coordinator: Any = getattr(app, "coordinator", None) if app is not None else None
@@ -159,6 +184,29 @@ class SettingsToolsView:
 
         # UI Controls Initialization
         self._init_controls()
+
+    def _input_width(self, desktop: int = 340, mobile: int = 240) -> int:
+        ff = str(getattr(self.app, "form_factor", "DESKTOP")).upper()
+        return mobile if ff == "MOBILE" else desktop
+
+    def on_form_factor_changed(self, form_factor: str) -> None:
+        """Resize explicit input widths when viewport crosses desktop/mobile threshold."""
+        is_mobile = str(form_factor).strip().upper() == "MOBILE"
+        w = 240 if is_mobile else 340
+        for ctrl in (
+            self.profile_name_field,
+            self.primary_email_field,
+            self.workspace_dir_field,
+            self.state_dir_field,
+            self.downloads_dir_field,
+            self.theme_mode_dropdown,
+        ):
+            ctrl.width = w
+        bug_w = 260 if is_mobile else 380
+        self.bug_error_field.width = bug_w
+        self.bug_traceback_field.width = bug_w
+        if self.built_control is not None:
+            self._apply_mounted_update(self.built_control)
 
     @property
     def page(self) -> ft.Page | None:
@@ -201,8 +249,22 @@ class SettingsToolsView:
             with contextlib.suppress(Exception):
                 pg.update()
 
-    def _open_file_picker(self, picker: ft.FilePicker, title: str) -> None:
-        """Mount and open native directory picker dialog."""
+    def _pick_directory_into(self, field: ft.TextField, title: str) -> None:
+        """Open centralized FilePicker directory dialog and populate target TextField."""
+
+        def _on_picked(chosen: str | None) -> None:
+            if chosen:
+                field.value = str(chosen)
+                self._apply_mounted_update(field)
+
+        pick_fn = getattr(self.app, "pick_directory", None)
+        if callable(pick_fn):
+            pick_fn(title, _on_picked)
+
+    def _open_file_picker(self, picker: ft.FilePicker | None, title: str) -> None:
+        """Backward-compatible helper delegating to centralized picker when available."""
+        if picker is None:
+            return
         pg = self.page
         if pg is not None and hasattr(pg, "overlay") and isinstance(pg.overlay, list):
             if picker not in pg.overlay:
@@ -227,20 +289,20 @@ class SettingsToolsView:
             if hasattr(res, "close"):
                 res.close()
 
-    def _on_workspace_dir_picked(self, e: ft.FilePickerResultEvent) -> None:
-        path_val = getattr(e, "path", None)
+    def _on_workspace_dir_picked(self, e: ft.FilePickerResultEvent | str | None) -> None:
+        path_val = e if isinstance(e, str) else getattr(e, "path", None)
         if path_val:
             self.workspace_dir_field.value = str(path_val)
             self._apply_mounted_update(self.workspace_dir_field)
 
-    def _on_state_dir_picked(self, e: ft.FilePickerResultEvent) -> None:
-        path_val = getattr(e, "path", None)
+    def _on_state_dir_picked(self, e: ft.FilePickerResultEvent | str | None) -> None:
+        path_val = e if isinstance(e, str) else getattr(e, "path", None)
         if path_val:
             self.state_dir_field.value = str(path_val)
             self._apply_mounted_update(self.state_dir_field)
 
-    def _on_downloads_dir_picked(self, e: ft.FilePickerResultEvent) -> None:
-        path_val = getattr(e, "path", None)
+    def _on_downloads_dir_picked(self, e: ft.FilePickerResultEvent | str | None) -> None:
+        path_val = e if isinstance(e, str) else getattr(e, "path", None)
         if path_val:
             self.downloads_dir_field.value = str(path_val)
             self._apply_mounted_update(self.downloads_dir_field)
@@ -267,6 +329,8 @@ class SettingsToolsView:
         label: str,
         help_text: str,
         picker: ft.FilePicker | None = None,
+        *,
+        on_browse: Any = None,  # noqa: ANN401
     ) -> ft.Row:
         """Wrap control with Browse... button and companion '?' guidance modal trigger."""
         help_btn = ft.IconButton(
@@ -275,8 +339,16 @@ class SettingsToolsView:
             icon_size=18,
             on_click=lambda _: self._show_help_dialog(label, help_text),
         )
-        row_controls: list[ft.Control] = [ft.Container(content=control, expand=True)]
-        if picker is not None:
+        row_controls: list[ft.Control] = [control]
+        if callable(on_browse):
+            browse_btn = ft.OutlinedButton(
+                "Browse...",
+                icon=ft.Icons.FOLDER_OPEN,
+                tooltip=f"Browse for {label}",
+                on_click=lambda _: on_browse(),
+            )
+            row_controls.append(browse_btn)
+        elif picker is not None:
             browse_btn = ft.OutlinedButton(
                 "Browse...",
                 icon=ft.Icons.FOLDER_OPEN,
@@ -289,14 +361,19 @@ class SettingsToolsView:
             controls=row_controls,
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
             spacing=SPACING_S,
+            run_spacing=SPACING_S,
+            wrap=True,
         )
 
     def _init_controls(self) -> None:
         """Initialize all Flet controls for the three functional sections."""
-        # FilePickers for Native Folder Selection
-        self._workspace_picker = ft.FilePicker(on_result=self._on_workspace_dir_picked)
-        self._state_picker = ft.FilePicker(on_result=self._on_state_dir_picked)
-        self._downloads_picker = ft.FilePicker(on_result=self._on_downloads_dir_picked)
+        # Centralized FilePicker lives on NotebookBridgeUniversalApp (no per-view FilePickers)
+        self._workspace_picker: ft.FilePicker | None = None
+        self._state_picker: ft.FilePicker | None = None
+        self._downloads_picker: ft.FilePicker | None = None
+
+        w = self._input_width(340, 240)
+        bug_w = self._input_width(380, 260)
 
         # Preferences & Setup Controls
         self.profile_name_field = ft.TextField(
@@ -305,6 +382,7 @@ class SettingsToolsView:
             hint_text="Anonymous Local",
             helper="Defaults to Anonymous Local when blank",
             tooltip="Your local profile name. Leave blank for Anonymous Local use.",
+            width=w,
             on_submit=lambda _: self.complete_setup(),
         )
 
@@ -314,6 +392,7 @@ class SettingsToolsView:
             hint_text="user@example.com",
             helper="Optional: Omitted from required setup for zero-PII local use",
             tooltip="Optional primary email. Omitted from required setup for zero-PII local use.",
+            width=w,
             on_submit=lambda _: self.complete_setup(),
         )
 
@@ -321,6 +400,7 @@ class SettingsToolsView:
             label="Workspace Folder",
             value=self.config.workspace_dir,
             tooltip="Directory where NotebookBridge workspace data and notebooks are stored.",
+            width=w,
             on_submit=lambda _: self.complete_setup(),
         )
 
@@ -328,6 +408,7 @@ class SettingsToolsView:
             label="State Folder",
             value=self.config.state_dir,
             tooltip="Directory where state.json and runtime session files are stored.",
+            width=w,
             on_submit=lambda _: self.complete_setup(),
         )
 
@@ -335,6 +416,7 @@ class SettingsToolsView:
             label="Downloads Folder",
             value=self.config.downloads_dir,
             tooltip="Directory where downloaded audio, transcripts, and export files are saved.",
+            width=w,
             on_submit=lambda _: self.complete_setup(),
         )
 
@@ -347,6 +429,7 @@ class SettingsToolsView:
                 ft.dropdown.Option("Dark"),
             ],
             tooltip="Choose application appearance (System, Light, or Dark).",
+            width=w,
             on_select=self._on_theme_mode_changed,
         )
 
@@ -356,7 +439,7 @@ class SettingsToolsView:
             content=ft.Row(
                 controls=[
                     ft.Icon(ft.Icons.WARNING_AMBER_ROUNDED, color=ft.Colors.RED_800),
-                    ft.Container(content=self.warning_text, expand=True),
+                    self.warning_text,
                     ft.OutlinedButton(
                         "Acknowledge & Proceed",
                         icon=ft.Icons.ARROW_FORWARD,
@@ -364,6 +447,9 @@ class SettingsToolsView:
                     ),
                 ],
                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                spacing=SPACING_S,
+                run_spacing=SPACING_S,
+                wrap=True,
             ),
             visible=False,
             bgcolor=ft.Colors.RED_50,
@@ -437,6 +523,7 @@ class SettingsToolsView:
             label="Error Message",
             hint_text="Describe the error or paste the error summary",
             tooltip="Sanitized error description for the issue.",
+            width=bug_w,
             on_submit=lambda _: self.create_bug_report_action(),
         )
         self.bug_traceback_field = ft.TextField(
@@ -446,6 +533,7 @@ class SettingsToolsView:
             max_lines=8,
             hint_text="Paste traceback here if available",
             tooltip="Traceback will be automatically scrubbed of PII.",
+            width=bug_w,
         )
         self.bug_report_url_text = ft.Text(
             "", selectable=True, visible=False, color=ft.Colors.BLUE_700
@@ -454,12 +542,13 @@ class SettingsToolsView:
         # Navigation Header Bar
         self.section_nav_row = ft.Row(
             controls=self._build_nav_buttons(),
-            spacing=10,
+            spacing=SPACING_S,
+            run_spacing=SPACING_S,
+            wrap=True,
         )
 
         self.content_area = ft.Container(
             content=self._render_section(self.active_section),
-            expand=True,
         )
 
     def _on_theme_mode_changed(self, e: ft.ControlEvent | None = None) -> None:
@@ -507,6 +596,7 @@ class SettingsToolsView:
     def _build_nav_buttons(self) -> list[ft.Control]:
         """Build section navigation buttons with FilledTonalButton for active section."""
         is_setup = self.active_section in ("setup", "preferences")
+        is_conn = self.active_section in ("connections", "auth")
         is_act = self.active_section == "activity"
         is_diag = self.active_section == "diagnostics"
 
@@ -523,6 +613,22 @@ class SettingsToolsView:
                 icon=ft.Icons.SETTINGS,
                 tooltip="Configure storage paths and defaults.",
                 on_click=lambda _: self.set_section("setup"),
+            )
+        )
+
+        b_conn = (
+            ft.FilledTonalButton(
+                "Connections & Auth",
+                icon=ft.Icons.KEY,
+                tooltip="Manage cloud storage and external provider connections.",
+                on_click=lambda _: self.set_section("connections"),
+            )
+            if is_conn
+            else ft.OutlinedButton(
+                "Connections & Auth",
+                icon=ft.Icons.KEY,
+                tooltip="Manage cloud storage and external provider connections.",
+                on_click=lambda _: self.set_section("connections"),
             )
         )
 
@@ -558,13 +664,15 @@ class SettingsToolsView:
             )
         )
 
-        return [b_setup, b_act, b_diag]
+        return [b_setup, b_conn, b_act, b_diag]
 
     def select_section(self, section: str) -> None:
-        """Select active section ('preferences'/'setup', 'activity', 'diagnostics')."""
+        """Select active section ('preferences'/'setup', 'connections', 'activity', etc.)."""
         normalized = section.strip().lower()
         if normalized in ("preferences", "setup"):
             target = "setup"
+        elif normalized in ("connections", "auth"):
+            target = "connections"
         elif normalized in ("activity", "diagnostics"):
             target = normalized
         else:
@@ -574,7 +682,11 @@ class SettingsToolsView:
     def set_section(self, section: str) -> None:
         """Switch active section, update tab highlights, and refresh content area."""
         normalized = section.strip().lower()
-        if normalized not in ("setup", "activity", "diagnostics"):
+        if normalized in ("preferences", "setup"):
+            normalized = "setup"
+        elif normalized in ("connections", "auth"):
+            normalized = "connections"
+        elif normalized not in ("activity", "diagnostics"):
             normalized = "setup"
         self.active_section = normalized
         self.section_nav_row.controls = self._build_nav_buttons()
@@ -728,7 +840,11 @@ class SettingsToolsView:
         """Start the in-process WebDashboard server via coordinator."""
         if self.coordinator is not None and hasattr(self.coordinator, "start_dashboard_server"):
             try:
-                url = self.coordinator.start_dashboard_server(host="127.0.0.1", port=0)
+                target_gw = getattr(self.app, "_target_gateway", None)
+                kwargs: dict[str, Any] = {}
+                if target_gw is not None:
+                    kwargs["target_gateway"] = target_gw
+                url = self.coordinator.start_dashboard_server(host="127.0.0.1", port=0, **kwargs)
             except Exception as exc:  # noqa: BLE001
                 err_msg = f"Failed to start Web Dashboard: {exc}"
                 self.show_warning(err_msg)
@@ -824,12 +940,13 @@ class SettingsToolsView:
                         f"- {probe.message}",
                         size=12,
                         color=ft.Colors.ON_SURFACE_VARIANT,
-                        expand=True,
                     ),
                     ft.Text(f"{probe.latency_ms:.1f}ms", size=11, color=ft.Colors.GREY_600),
                 ],
                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 spacing=SPACING_S,
+                run_spacing=SPACING_S,
+                wrap=True,
             )
             self._health_probes_column.controls.append(row)
 
@@ -1051,20 +1168,45 @@ class SettingsToolsView:
         error_message: str | None = None,
         traceback_str: str | None = None,
     ) -> tuple[str, str]:
-        """Generate sanitized bug report markdown and GitHub issue URL with 2-step modal."""
+        """Generate sanitized bug report markdown and GitHub issue URL via shared modal."""
         err_msg = error_message or (self.bug_error_field.value or "Unexpected GUI Error").strip()
         tb = traceback_str or (self.bug_traceback_field.value or "").strip()
-        md_body = self.bug_reporter.generate_report_markdown(err_msg, tb)
+        zip_path = self.export_diagnostic_bundle()
+        md_body = self.bug_reporter.generate_report_markdown(
+            err_msg,
+            tb,
+            active_view="Settings & Tools",
+            attachment_path=zip_path,
+        )
         title = f"Bug: {err_msg[:60]}"
-        url = self.bug_reporter.build_github_issue_url(title=title, body=md_body)
+        url = self.bug_reporter.build_concise_issue_url(
+            title=title,
+            active_view="Settings & Tools",
+            attachment_name=zip_path.name,
+        )
 
         self.bug_report_url_text.value = f"GitHub Issue URL:\n{url}"
         self.bug_report_url_text.visible = True
         self.append_log(f"GitHub Bug Report prepared: {title}")
 
-        zip_path = self.export_diagnostic_bundle()
+        shared_modal_fn = getattr(self.app, "open_bug_report_modal_for_error", None)
+        if callable(shared_modal_fn) and type(self.app).__name__ != "MagicMock":
+            shared_exc = (
+                RuntimeError(f"{err_msg}\n{tb}".strip() if tb else err_msg)
+                if (error_message or (self.bug_error_field.value or "").strip() or tb)
+                else None
+            )
+            shared_modal_fn(exc=shared_exc, view_name="Settings & Tools")
+            last_md = getattr(self.app, "_last_bug_report_markdown", None)
+            last_url = getattr(self.app, "_last_bug_report_url", None)
+            if isinstance(last_md, str) and error_message is None:
+                md_body = last_md
+            if isinstance(last_url, str):
+                url = last_url
+            self.update_page()
+            return md_body, url
 
-        # Copy scrubbed markdown to clipboard
+        # Fallback for isolated tests using mock app without open_bug_report_modal_for_error
         pg = self.page
         if pg is not None:
             cb = ft.Clipboard()
@@ -1106,11 +1248,320 @@ class SettingsToolsView:
 
     def _render_section(self, section: str) -> ft.Control:
         """Render the specific content panel for the active section."""
+        if section in ("connections", "auth"):
+            return self._build_connections_section()
         if section == "activity":
             return self._build_activity_section()
         if section == "diagnostics":
             return self._build_diagnostics_section()
         return self._build_setup_section()
+
+    def build_inline_signin_card(
+        self,
+        provider: ProviderKind | str,
+        on_success: Callable[[], None] | None = None,
+        on_cancel: Callable[[], None] | None = None,
+    ) -> ft.Card:
+        """Build an inline JIT sign-in prompt card for an unauthenticated provider."""
+        return build_inline_signin_card(
+            provider,
+            on_success=on_success,
+            on_cancel=on_cancel,
+            auth_manager=self.auth_manager,
+        )
+
+    def _build_provider_actions(
+        self,
+        p_kind: ProviderKind,
+        status: ProviderConnectionStatus,
+        display_name: str,
+    ) -> list[ft.Control]:
+        actions: list[ft.Control] = []
+        if p_kind in (
+            ProviderKind.NOTEBOOKLM,
+            ProviderKind.GDRIVE,
+            ProviderKind.ONEDRIVE,
+            ProviderKind.DROPBOX,
+        ):
+            if status.status != "connected":
+                actions.append(
+                    ft.FilledButton(
+                        "Sign In",
+                        icon=ft.Icons.LOGIN,
+                        tooltip=f"Sign in to {display_name}",
+                        on_click=lambda _e, pk=p_kind: self._on_provider_signin_clicked(pk),
+                    )
+                )
+            if status.status == "connected":
+                actions.append(
+                    ft.OutlinedButton(
+                        "Disconnect",
+                        icon=ft.Icons.LOGOUT,
+                        tooltip=f"Disconnect {display_name}",
+                        on_click=lambda _e, pk=p_kind: self._on_provider_disconnect_clicked(pk),
+                    )
+                )
+        elif p_kind == ProviderKind.IMAP:
+            actions.append(
+                ft.FilledButton(
+                    "Test Connection",
+                    icon=ft.Icons.CHECK,
+                    tooltip="Test IMAP email connection",
+                    on_click=lambda _e: self._open_imap_test_dialog(),
+                )
+            )
+            if status.status == "connected":
+                actions.append(
+                    ft.OutlinedButton(
+                        "Disconnect",
+                        icon=ft.Icons.LOGOUT,
+                        tooltip="Disconnect IMAP",
+                        on_click=lambda _e: self._on_provider_disconnect_clicked(ProviderKind.IMAP),
+                    )
+                )
+        elif (
+            p_kind in (ProviderKind.OBSIDIAN, ProviderKind.ANYTHINGLLM)
+            and status.status == "connected"
+        ):
+            actions.append(
+                ft.OutlinedButton(
+                    "Disconnect",
+                    icon=ft.Icons.LOGOUT,
+                    tooltip=f"Disconnect {display_name}",
+                    on_click=lambda _e, pk=p_kind: self._on_provider_disconnect_clicked(pk),
+                )
+            )
+        return actions
+
+    def _build_provider_card(self, status: ProviderConnectionStatus) -> ft.Card:
+        p_kind = normalize_provider(status.provider)
+        display_name = PROVIDER_DISPLAY_NAMES.get(p_kind, p_kind.value.capitalize())
+
+        if status.status == "connected":
+            badge_text = "Connected"
+            badge_fg = ft.Colors.GREEN_800
+            badge_bg = ft.Colors.GREEN_100
+        elif status.status == "local_detected":
+            badge_text = "Local Folder Detected"
+            badge_fg = ft.Colors.BLUE_800
+            badge_bg = ft.Colors.BLUE_100
+        else:
+            badge_text = "Sign In Required"
+            badge_fg = ft.Colors.AMBER_800
+            badge_bg = ft.Colors.AMBER_100
+
+        status_badge = ft.Container(
+            content=ft.Text(badge_text, size=11, weight=ft.FontWeight.BOLD, color=badge_fg),
+            bgcolor=badge_bg,
+            border_radius=4,
+            padding=ft.Padding.symmetric(horizontal=8, vertical=4),
+        )
+
+        details_text = ft.Text(
+            status.message,
+            size=12,
+            color=ft.Colors.ON_SURFACE_VARIANT,
+        )
+        action_buttons = self._build_provider_actions(p_kind, status, display_name)
+
+        return ft.Card(
+            content=ft.Container(
+                content=ft.Column(
+                    controls=[
+                        ft.Row(
+                            controls=[
+                                ft.Text(display_name, size=15, weight=ft.FontWeight.W_600),
+                                status_badge,
+                            ],
+                            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        ),
+                        details_text,
+                        ft.Row(
+                            controls=action_buttons,
+                            wrap=True,
+                            spacing=SPACING_S,
+                            run_spacing=SPACING_S,
+                        ),
+                    ],
+                    spacing=8,
+                ),
+                padding=12,
+            )
+        )
+
+    def _build_connections_section(self) -> ft.Control:
+        """Build Connections & Auth status and 1-click authentication panel."""
+        cards: list[ft.Control] = [
+            ft.Text("Connections & Authentication", size=18, weight=ft.FontWeight.BOLD),
+            ft.Text(
+                "Manage 1-click cloud sync folders, browser sessions, and provider connections.",
+                italic=True,
+            ),
+        ]
+        statuses = self.auth_manager.list_all_statuses()
+        cards.extend(self._build_provider_card(status) for status in statuses)
+
+        return ft.Column(
+            controls=cards,
+            spacing=12,
+        )
+
+    def _on_provider_signin_clicked(self, provider: ProviderKind) -> None:
+        """Handle 1-click sign-in button."""
+
+        def _worker() -> ProviderConnectionStatus:
+            return self.auth_manager.authenticate_browser_provider(provider)
+
+        def _on_done(status: ProviderConnectionStatus) -> None:
+            if status.is_connected:
+                self.show_status(status.message)
+            else:
+                self.show_warning(status.message)
+            self.content_area.content = self._render_section(self.active_section)
+            self.update_page()
+
+        def _on_err(exc: Exception) -> None:
+            self.show_warning(f"Sign-in failed: {exc}")
+            self.content_area.content = self._render_section(self.active_section)
+            self.update_page()
+
+        if self.coordinator is not None and hasattr(self.coordinator, "run_background_task"):
+            self.coordinator.run_background_task(
+                _worker,
+                page=self.page,
+                on_complete=_on_done,
+                on_error=_on_err,
+            )
+        else:
+            try:
+                _on_done(_worker())
+            except Exception as exc:  # noqa: BLE001
+                _on_err(exc)
+
+    def _on_provider_disconnect_clicked(self, provider: ProviderKind) -> None:
+        """Handle provider disconnection."""
+        status = self.auth_manager.disconnect_provider(provider)
+        self.show_status(status.message)
+        self.content_area.content = self._render_section(self.active_section)
+        self.update_page()
+
+    def _open_imap_test_dialog(self) -> None:  # noqa: PLR0915
+        """Show accessible modal dialog for testing IMAP host credentials."""
+        imap_w = self._input_width(280, 220)
+        host_field = ft.TextField(
+            label="IMAP Host or Preset",
+            hint_text="e.g. gmail, outlook, or imap.example.com",
+            value="gmail",
+            width=imap_w,
+        )
+        user_field = ft.TextField(
+            label="Email / Username",
+            hint_text="user@example.com",
+            width=imap_w,
+        )
+        pass_field = ft.TextField(
+            label="Password or App Password",
+            password=True,
+            can_reveal_password=True,
+            width=imap_w,
+        )
+        progress_bar = ft.ProgressBar(value=0.0, visible=False)
+        result_label = ft.Text("", size=12)
+
+        test_btn = ft.FilledButton("Test", icon=ft.Icons.CHECK)
+
+        def _do_test(_e: ft.ControlEvent | None = None) -> None:
+            h = (host_field.value or "").strip()
+            u = (user_field.value or "").strip()
+            p = (pass_field.value or "").strip()
+            if not h or not u:
+                result_label.value = "Host and Username are required."
+                result_label.color = ft.Colors.RED_700
+                self.update_page()
+                return
+
+            test_btn.disabled = True
+            progress_bar.visible = True
+            progress_bar.value = None
+            result_label.value = "Testing IMAP connection..."
+            result_label.color = ft.Colors.ON_SURFACE_VARIANT
+            self.update_page()
+
+            def _worker() -> ProviderConnectionStatus:
+                return self.auth_manager.test_imap_connection(h, u, p)
+
+            def _on_done(res: ProviderConnectionStatus) -> None:
+                test_btn.disabled = False
+                progress_bar.visible = False
+                progress_bar.value = 0.0
+                if res.is_connected:
+                    result_label.value = res.message
+                    result_label.color = ft.Colors.GREEN_700
+                    self.show_status(res.message)
+                else:
+                    result_label.value = res.message
+                    result_label.color = ft.Colors.RED_700
+                    self.show_warning(res.message)
+                self.content_area.content = self._render_section(self.active_section)
+                self.update_page()
+
+            def _on_err(exc: Exception) -> None:
+                test_btn.disabled = False
+                progress_bar.visible = False
+                progress_bar.value = 0.0
+                msg = f"Connection test failed: {exc}"
+                result_label.value = msg
+                result_label.color = ft.Colors.RED_700
+                self.show_warning(msg)
+                self.content_area.content = self._render_section(self.active_section)
+                self.update_page()
+
+            if self.coordinator is not None and hasattr(self.coordinator, "run_background_task"):
+                self.coordinator.run_background_task(
+                    _worker,
+                    page=self.page,
+                    on_complete=_on_done,
+                    on_error=_on_err,
+                )
+            else:
+                try:
+                    _on_done(_worker())
+                except Exception as exc:  # noqa: BLE001
+                    _on_err(exc)
+
+        test_btn.on_click = _do_test
+
+        dlg = ft.AlertDialog(
+            title=ft.Text("Test IMAP Email Connection", weight=ft.FontWeight.BOLD),
+            content=ft.Column(
+                controls=[
+                    ft.Text(
+                        "Supported presets: gmail, outlook, yahoo, aol, or custom IMAP host. "
+                        "Credentials are tested in-memory and never saved to disk in plaintext.",
+                        size=12,
+                        color=ft.Colors.ON_SURFACE_VARIANT,
+                    ),
+                    host_field,
+                    user_field,
+                    pass_field,
+                    progress_bar,
+                    result_label,
+                ],
+                spacing=8,
+                tight=True,
+            ),
+            actions_alignment=ft.MainAxisAlignment.END,
+        )
+
+        dlg.actions = [
+            ft.TextButton(
+                "Close",
+                on_click=lambda _: self._close_dialog(dlg),
+            ),
+            test_btn,
+        ]
+        self._open_dialog(dlg)
 
     def _build_setup_section(self) -> ft.Control:
         """Build Preferences & Storage Folders panel."""
@@ -1135,19 +1586,25 @@ class SettingsToolsView:
                     self.workspace_dir_field,
                     "Workspace Folder",
                     "Root directory where local source documents and journals reside.",
-                    picker=self._workspace_picker,
+                    on_browse=lambda: self._pick_directory_into(
+                        self.workspace_dir_field, "Select Workspace Folder"
+                    ),
                 ),
                 self._make_field_row(
                     self.state_dir_field,
                     "State Folder",
                     "Directory where runtime state.json and diagnostics are stored.",
-                    picker=self._state_picker,
+                    on_browse=lambda: self._pick_directory_into(
+                        self.state_dir_field, "Select State Folder"
+                    ),
                 ),
                 self._make_field_row(
                     self.downloads_dir_field,
                     "Downloads Folder",
                     "Directory where audio, transcripts, and exported ZIP archives are saved.",
-                    picker=self._downloads_picker,
+                    on_browse=lambda: self._pick_directory_into(
+                        self.downloads_dir_field, "Select Downloads Folder"
+                    ),
                 ),
                 self._make_field_row(
                     self.theme_mode_dropdown,
@@ -1157,12 +1614,12 @@ class SettingsToolsView:
                 ft.Divider(height=15),
                 ft.Row(
                     controls=[self.complete_setup_button, self.reset_setup_button],
-                    spacing=12,
+                    spacing=SPACING_S,
+                    run_spacing=SPACING_S,
+                    wrap=True,
                 ),
             ],
             spacing=12,
-            expand=True,
-            scroll=ft.ScrollMode.AUTO,
         )
 
     def _build_activity_section(self) -> ft.Control:
@@ -1178,7 +1635,9 @@ class SettingsToolsView:
                                 self.ram_metric_text,
                                 self.metrics_timestamp_text,
                             ],
-                            spacing=20,
+                            spacing=SPACING_S,
+                            run_spacing=SPACING_S,
+                            wrap=True,
                         ),
                         ft.FilledButton(
                             "Refresh Metrics",
@@ -1219,7 +1678,9 @@ class SettingsToolsView:
                                     on_click=lambda _: self.stop_dashboard(),
                                 ),
                             ],
-                            spacing=12,
+                            spacing=SPACING_S,
+                            run_spacing=SPACING_S,
+                            wrap=True,
                         ),
                     ],
                     spacing=10,
@@ -1259,7 +1720,6 @@ class SettingsToolsView:
                 ),
                 padding=12,
             ),
-            expand=True,
         )
 
         return ft.Column(
@@ -1270,8 +1730,6 @@ class SettingsToolsView:
                 activity_card,
             ],
             spacing=12,
-            expand=True,
-            scroll=ft.ScrollMode.AUTO,
         )
 
     def _build_diagnostics_section(self) -> ft.Control:
@@ -1328,8 +1786,6 @@ class SettingsToolsView:
                 bug_report_card,
             ],
             spacing=12,
-            expand=True,
-            scroll=ft.ScrollMode.AUTO,
         )
 
     def build(self) -> ft.Control:

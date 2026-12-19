@@ -27,6 +27,14 @@ class ConsolidationError(DomainError):
     """Raised when document consolidation operations encounter errors."""
 
 
+class CompactionIntegrityError(ConsolidationError):
+    """Raised when compaction verification detects content loss or metadata distortion."""
+
+
+class MetadataAuditError(DomainError):
+    """Raised when metadata audit fails or critical metadata fields are missing."""
+
+
 class StateError(DomainError):
     """Raised when domain state tracking or state transitions fail."""
 

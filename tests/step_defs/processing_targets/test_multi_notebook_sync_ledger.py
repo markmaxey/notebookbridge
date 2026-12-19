@@ -400,7 +400,7 @@ def then_ledger_and_audit_recorded(ledger_context: dict[str, Any]) -> None:
     ledger_file = state_dir / "sync_ledger.json"
     assert ledger_file.exists()
     data = json.loads(ledger_file.read_text(encoding="utf-8"))
-    assert data["schema_version"] == 1
+    assert data["schema_version"] in (1, 2)
     assert len(data["entries"]) >= 4
     assert len(data["bundles"]) >= 4
 
@@ -414,3 +414,47 @@ def then_ledger_and_audit_recorded(ledger_context: dict[str, Any]) -> None:
     assert len(lines) >= 2
     actions = {line["action"] for line in lines}
     assert "commit_export" in actions
+
+
+@given("documents whose titles sanitize to the same cloud backup filename")
+def given_colliding_cloud_backup_titles(ledger_context: dict[str, Any], tmp_path: Path) -> None:
+    state_dir = tmp_path / "cloud_collision_state"
+    ws_dir = tmp_path / "cloud_collision_ws"
+    backup_dir = tmp_path / "cloud_backup_out"
+    state_dir.mkdir(parents=True, exist_ok=True)
+    ws_dir.mkdir(parents=True, exist_ok=True)
+
+    ledger_context["cloud_coordinator"] = NotebookSyncCoordinator(
+        library_service=SourceLibraryService(),
+        ledger_service=SyncLedgerService(state_dir),
+    )
+    ledger_context["cloud_backup_root"] = backup_dir
+    ledger_context["colliding_docs"] = [
+        SourceDocument(id="doc_alpha", title="Weekly Summary", content="Body alpha unique"),
+        SourceDocument(id="doc_beta", title="Weekly Summary!", content="Body beta unique"),
+        SourceDocument(id="doc_alpha", title="Weekly Summary", content="Body gamma unique"),
+    ]
+
+
+@when("NotebookSyncCoordinator exports those documents to a cloud backup directory")
+def when_export_colliding_docs_to_cloud_backup(ledger_context: dict[str, Any]) -> None:
+    coordinator: NotebookSyncCoordinator = ledger_context["cloud_coordinator"]
+    docs: list[SourceDocument] = ledger_context["colliding_docs"]
+    backup_root: Path = ledger_context["cloud_backup_root"]
+    ledger_context["cloud_target_dir"] = coordinator.export_to_cloud_backup(
+        documents=docs,
+        backup_dir=backup_root,
+        notebook_name="Collision Test",
+        timestamped=False,
+    )
+
+
+@then("every document is written to a distinct Markdown file without overwriting earlier documents")
+def then_all_colliding_cloud_backup_files_preserved(ledger_context: dict[str, Any]) -> None:
+    target_dir: Path = ledger_context["cloud_target_dir"]
+    md_files = sorted(target_dir.glob("*.md"))
+    assert len(md_files) == 3
+    contents = [p.read_text(encoding="utf-8") for p in md_files]
+    assert any("Body alpha unique" in c for c in contents)
+    assert any("Body beta unique" in c for c in contents)
+    assert any("Body gamma unique" in c for c in contents)

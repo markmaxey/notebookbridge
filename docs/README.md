@@ -30,8 +30,9 @@ flowchart TB
 | :--- | :--- |
 | [QUICKSTART_GUI.md](QUICKSTART_GUI.md) | 5-minute visual walkthrough for desktop executables (.exe, .dmg, .deb, .rpm) and WSL |
 | [QUICKSTART_CLI.md](QUICKSTART_CLI.md) | Quick start guide for developers, [uv](https://docs.astral.sh/uv/) environment setup, and CLI automation subcommands |
-| [USE_CASES_GUI.md](USE_CASES_GUI.md) | Standalone Desktop GUI use-case flows (`UC-1`–`UC-3`, `Settings & Tools`) with [Mermaid](https://mermaid.js.org) diagrams |
-| [USE_CASES_CLI.md](USE_CASES_CLI.md) | CLI subcommands, chained `consolidate` flags, and call-sequence Mermaid diagrams |
+| [USE_CASES_GUI.md](USE_CASES_GUI.md) | Standalone Desktop GUI use-case flows (`Add & Sync Sources`, `Source Library`, `Compact a Notebook`, `Merge Notebooks`, `Settings & Tools`) with [Mermaid](https://mermaid.js.org) diagrams |
+| [USE_CASES_CLI.md](USE_CASES_CLI.md) | CLI subcommands, chained `consolidate` flags, `pull` workflows, and call-sequence Mermaid diagrams |
+| [TARGET_IMPORT_EXPORT_GUIDE.md](TARGET_IMPORT_EXPORT_GUIDE.md) | Step-by-step push & pull workflows for [Google NotebookLM](https://notebooklm.google.com), [Obsidian](https://obsidian.md), [AnythingLLM](https://anythingllm.com), and Local RAG |
 | [USER_GUIDE.md](USER_GUIDE.md) | End-user installation, CLI subcommands, and GUI setup manual |
 | [USE_CASE_TRACEABILITY.md](USE_CASE_TRACEABILITY.md) | Master Capability & Feature (`0`–`32`) to Use-Case (`UC-1`–`UC-3`, `Settings & Tools`) traceability matrix and diagram |
 | [ACCEPTANCE_TESTING.md](ACCEPTANCE_TESTING.md) | Zero-PII acceptance testing scope, hybrid smoke suite, and execution guide |

@@ -15,10 +15,12 @@ from tests.e2e.gui.flet_helpers import (
     _SAMPLE_SOURCES_DIR,
     _UI_ACTION_TIMEOUT_MS,
     _WORKSPACE_SIGNATURES,
+    _assert_bounding_box_in_viewport,
     _click_flet_button,
     _click_nav_destination,
     _enable_flet_accessibility,
     _fill_flet_textfield,
+    _scroll_into_flutter_view,
     _semantic_by_text,
 )
 
@@ -153,7 +155,7 @@ def when_mobile_browser_taps_nav_and_toggles_checklist(context: dict[str, Any]) 
 
     # Tap Import, Process & Export destination on the bottom NavigationBar
     _click_nav_destination(page, "Import, Process & Export")
-    _semantic_by_text(page, "Update Notebook").first.wait_for(
+    _semantic_by_text(page, "Add & Sync Sources").first.wait_for(
         state="visible", timeout=_UI_ACTION_TIMEOUT_MS
     )
     # Scan deterministic real sample fixtures and toggle a candidate checkbox
@@ -164,12 +166,9 @@ def when_mobile_browser_taps_nav_and_toggles_checklist(context: dict[str, Any]) 
     )
     first_checkbox = page.locator("flt-semantics[role='checkbox']").first
     first_checkbox.wait_for(state="attached", timeout=_UI_ACTION_TIMEOUT_MS)
-    with contextlib.suppress(Exception):
-        first_checkbox.scroll_into_view_if_needed(timeout=5_000)
-    try:
-        first_checkbox.click(timeout=5_000)
-    except Exception:  # noqa: BLE001
-        first_checkbox.evaluate("el => el.click()")
+    _scroll_into_flutter_view(page, first_checkbox)
+    _assert_bounding_box_in_viewport(page, first_checkbox, label="first candidate checkbox")
+    first_checkbox.click(timeout=_UI_ACTION_TIMEOUT_MS)
     context["checklist_updated"] = True
 
     # Tap Settings & Tools to verify multi-destination switching

@@ -110,7 +110,7 @@ def then_check_nav_style(context: dict[str, Any], expected_style: str) -> None:
 def then_check_views(context: dict[str, Any], v1: str, v2: str, v3: str) -> None:
     app: NotebookBridgeUniversalApp = context["app"]
     view_names = app.get_view_names()
-    assert any(name in view_names for name in (v1, UseCaseDestination.UPDATE_NOTEBOOK.value))
+    assert any(name in view_names for name in (v1, UseCaseDestination.ADD_SYNC_SOURCES.value))
     assert v2 in view_names
     assert v3 in view_names
 
@@ -231,7 +231,7 @@ def when_iterating_view_aliases(context: dict[str, Any]) -> None:
 @then("every legacy view name should route to its canonical UseCaseDestination")
 def then_verify_all_view_aliases(context: dict[str, Any]) -> None:
     valid_titles = {
-        UseCaseDestination.UPDATE_NOTEBOOK.value,
+        UseCaseDestination.ADD_SYNC_SOURCES.value,
         UseCaseDestination.SOURCE_LIBRARY.value,
         UseCaseDestination.SETTINGS_TOOLS.value,
         UseCaseDestination.COMPACT_NOTEBOOK.value,
@@ -323,7 +323,7 @@ def then_verify_desktop_callbacks(context: dict[str, Any]) -> None:
             val = getattr(ctrl, attr, None)
             if isinstance(val, str):
                 assert "View:" not in val
-    assert context["title_after_invalid"] == UseCaseDestination.UPDATE_NOTEBOOK.value
+    assert context["title_after_invalid"] == UseCaseDestination.ADD_SYNC_SOURCES.value
     assert context["url_before_disconnect"] is not None
     assert context["url_after_disconnect"] is None
 
@@ -375,7 +375,7 @@ def when_exercising_mobile_callbacks(context: dict[str, Any]) -> None:
 def then_verify_mobile_callbacks(context: dict[str, Any]) -> None:
     assert context["dest_count"] == 5
     assert context["title_after_idx1"] == UseCaseDestination.COMPACT_NOTEBOOK.value
-    assert context["title_after_invalid"] == UseCaseDestination.UPDATE_NOTEBOOK.value
+    assert context["title_after_invalid"] == UseCaseDestination.ADD_SYNC_SOURCES.value
 
 
 # --- Scenario 9 ---
@@ -468,7 +468,7 @@ def when_navigating_view_transitions(context: dict[str, Any]) -> None:
 @then("active view transitions should update layout containers and active view titles accurately")
 def then_verify_view_transitions(context: dict[str, Any]) -> None:
     assert context["transitions"] == [
-        ("Update Notebook", None),
+        ("Add & Sync Sources", None),
         ("Compact a Notebook", None),
         ("Merge Notebooks", None),
         ("Settings & Tools", "setup"),

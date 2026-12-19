@@ -74,7 +74,7 @@ def when_two_sequential_client_pages(context: dict[str, Any]) -> None:
     assert isinstance(app1, NotebookBridgeUniversalApp)
     initial_default_view = app1.active_view
     assert initial_default_view in (
-        UseCaseDestination.IMPORT_PROCESS_EXPORT.value,
+        UseCaseDestination.ADD_SYNC_SOURCES.value,
         UseCaseDestination.SETTINGS_TOOLS.value,
     )
 

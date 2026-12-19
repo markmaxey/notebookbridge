@@ -1,4 +1,4 @@
-"""Tier 2 Playwright rendered-UI E2E tests for Use-Case GUI and Settings & Tools."""
+"""Tier 2 Playwright rendered-UI E2E tests for Use-Case GUI, Wizard & Settings & Tools."""
 
 from __future__ import annotations
 
@@ -12,11 +12,16 @@ from pytest_bdd import given, scenario, then, when
 
 from tests.e2e.gui.flet_helpers import (
     _FLET_BOOT_TIMEOUT_MS,
+    _SAMPLE_SOURCES_DIR,
     _UI_ACTION_TIMEOUT_MS,
+    _assert_bounding_box_in_viewport,
+    _capture_viewport_screenshot,
     _click_flet_button,
+    _click_nav_destination,
     _enable_flet_accessibility,
-    _fill_flet_textfield,
+    _scroll_into_flutter_view,
     _semantic_by_text,
+    _type_flet_textfield,
 )
 
 if TYPE_CHECKING:
@@ -42,30 +47,83 @@ def _isolate_app_config(_e2e_config_path: Path) -> Any:
                 config_path.unlink()
 
 
-def _click_nav_destination(page: Page, label: str) -> None:
-    """Click a NavigationRail or NavigationBar destination in Flutter Web semantics."""
-    target_label = "Update Notebook" if label == "Import, Process & Export" else label
-    pattern = re.compile(rf"({re.escape(label)}|{re.escape(target_label)})")
-    btn = (
-        page.get_by_role("button", name=pattern).or_(page.get_by_role("tab", name=pattern))
-    ).first
-    btn.wait_for(state="attached", timeout=_UI_ACTION_TIMEOUT_MS)
-    with contextlib.suppress(Exception):
-        btn.scroll_into_view_if_needed(timeout=2_000)
-    try:
-        btn.click(timeout=2_000)
-    except Exception:  # noqa: BLE001
-        try:
-            btn.click(force=True, timeout=2_000)
-        except Exception:  # noqa: BLE001
-            btn.evaluate("el => el.click()")
-    page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
-
-
 @pytest.fixture
 def context() -> dict[str, Any]:
     """Shared scenario context dictionary."""
     return {}
+
+
+def _exercise_real_wizard_inputs_and_screens(page: Page, *, viewport_tag: str) -> None:
+    """Type real inputs in Screen 1, navigate Back/Next, and capture screenshots."""
+    _semantic_by_text(page, "Step 1 of 3: Choose Sources").first.wait_for(
+        state="visible", timeout=_UI_ACTION_TIMEOUT_MS
+    )
+
+    # Toggle Web URLs & Crawls, YouTube & Podcasts, and IMAP Email panels and type real inputs
+    for chip_label in ("Web URLs & Crawls", "YouTube & Podcasts", "IMAP Email"):
+        chip = _semantic_by_text(page, chip_label).first
+        _assert_bounding_box_in_viewport(page, chip, label=chip_label)
+        chip.click(timeout=_UI_ACTION_TIMEOUT_MS)
+
+    _type_flet_textfield(page, "Seed Web URL", "https://docs.python.org/3/")
+    _type_flet_textfield(
+        page,
+        "Media URL (YouTube, Vimeo, Podcast RSS)",
+        "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    )
+    _type_flet_textfield(page, "Subject Filter Query", "Quarterly Research Brief")
+
+    # Scan deterministic local sample sources on Screen 1
+    _type_flet_textfield(page, "Directory or File Path to Ingest", _SAMPLE_SOURCES_DIR)
+    _click_flet_button(page, "Scan Path")
+    _semantic_by_text(page, "Scanned sources").first.wait_for(
+        state="visible", timeout=_UI_ACTION_TIMEOUT_MS
+    )
+
+    _capture_viewport_screenshot(page, f"wizard_screen1_{viewport_tag}.png")
+
+    # Advance to Screen 2: Clean, Compact & Inspect
+    _click_flet_button(page, "Next: Clean & Inspect")
+    _semantic_by_text(page, "Step 2 of 3: Clean, Compact & Inspect").first.wait_for(
+        state="visible", timeout=_UI_ACTION_TIMEOUT_MS
+    )
+    _click_flet_button(page, "Build & Verify Bundles")
+    _semantic_by_text(page, "Lossless verification passed").first.wait_for(
+        state="visible", timeout=_UI_ACTION_TIMEOUT_MS
+    )
+    _click_flet_button(page, "Inspect Compacted Content")
+    _capture_viewport_screenshot(page, f"wizard_screen2_{viewport_tag}.png")
+
+    # Verify Back -> Screen 1 retains typed values and Next -> Screen 3 works
+    _click_flet_button(page, "Back: Choose Sources")
+    _semantic_by_text(page, "Step 1 of 3: Choose Sources").first.wait_for(
+        state="visible", timeout=_UI_ACTION_TIMEOUT_MS
+    )
+    seed_field = page.get_by_label(re.compile(re.escape("Seed Web URL"))).first
+    seed_field.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
+    _scroll_into_flutter_view(page, seed_field)
+    seed_field.click(timeout=_UI_ACTION_TIMEOUT_MS)
+    expect(seed_field).to_have_value("https://docs.python.org/3/", timeout=_UI_ACTION_TIMEOUT_MS)
+    _click_flet_button(page, "Next: Clean & Inspect")
+    _semantic_by_text(page, "Step 2 of 3: Clean, Compact & Inspect").first.wait_for(
+        state="visible", timeout=_UI_ACTION_TIMEOUT_MS
+    )
+    _click_flet_button(page, "Next: Choose Destinations & Sync")
+    _semantic_by_text(page, "Step 3 of 3: Choose Destinations & Sync").first.wait_for(
+        state="visible", timeout=_UI_ACTION_TIMEOUT_MS
+    )
+    _capture_viewport_screenshot(page, f"wizard_screen3_{viewport_tag}.png")
+
+    # Check Source Library search input persistence
+    _click_nav_destination(page, "Source Library")
+    _semantic_by_text(page, "Source Library").first.wait_for(
+        state="visible", timeout=_UI_ACTION_TIMEOUT_MS
+    )
+    _type_flet_textfield(page, "Search Sources", "Architecture")
+    expect(page.get_by_label(re.compile(re.escape("Search Sources"))).first).to_have_value(
+        "Architecture"
+    )
+    _capture_viewport_screenshot(page, f"source_library_{viewport_tag}.png")
 
 
 # -------------------------------------------------------------------------
@@ -120,7 +178,7 @@ def then_desktop_window_opens_on_setup_and_preferences(context: dict[str, Any]) 
         expect(_semantic_by_text(page, sig)).to_have_count(0)
 
     # 3. Persistent NavigationRail with primary destinations is present
-    for name in ["Update Notebook", "Compact a Notebook", "Merge Notebooks"]:
+    for name in ["Add & Sync Sources", "Source Library", "Compact a Notebook", "Merge Notebooks"]:
         _semantic_by_text(page, name).first.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
 
     # 4. Unified bottom status bar with [? Guide] is present
@@ -174,8 +232,8 @@ def when_complete_minimal_setup_and_navigate(context: dict[str, Any]) -> None:
     email_field = page.get_by_label(re.compile(re.escape("Primary Email"))).first
     expect(email_field).to_have_value("")
 
-    # 2. Fill profile name with Anonymous Local profile
-    _fill_flet_textfield(page, "Profile Name", "Anonymous Local")
+    # 2. Fill profile name with Anonymous Local profile via real keyboard typing
+    _type_flet_textfield(page, "Profile Name", "Anonymous Local")
 
     # 3. Click "Complete Setup"
     _click_flet_button(page, "Complete Setup")
@@ -183,8 +241,9 @@ def when_complete_minimal_setup_and_navigate(context: dict[str, Any]) -> None:
     # 4. Confirm setup completion status banner
     status = _semantic_by_text(page, "Setup completed successfully").first
     status.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
+    _capture_viewport_screenshot(page, "desktop_1280x800_settings.png")
 
-    # 5. Navigate across primary use cases on desktop viewport (1280x800)
+    # 5. Navigate across primary use cases on desktop viewport (1280x800) & exercise wizard
     _click_nav_destination(page, "Compact a Notebook")
     _semantic_by_text(page, "Compact a Notebook").first.wait_for(
         state="visible", timeout=_UI_ACTION_TIMEOUT_MS
@@ -195,22 +254,24 @@ def when_complete_minimal_setup_and_navigate(context: dict[str, Any]) -> None:
         state="visible", timeout=_UI_ACTION_TIMEOUT_MS
     )
 
-    _click_nav_destination(page, "Import, Process & Export")
-    _semantic_by_text(page, "Update Notebook").first.wait_for(
+    _click_nav_destination(page, "Add & Sync Sources")
+    _semantic_by_text(page, "Add & Sync Sources").first.wait_for(
         state="visible", timeout=_UI_ACTION_TIMEOUT_MS
     )
+    _exercise_real_wizard_inputs_and_screens(page, viewport_tag="desktop_1280x800")
 
-    # 6. Verify mobile viewport (390x844) navigation on flet_mobile_server_url
+    # 6. Verify mobile viewport (375x667) navigation & real inputs on flet_mobile_server_url
     browser: Browser = context["browser"]
-    mobile_ctx = browser.new_context(viewport={"width": 390, "height": 844})
+    mobile_ctx = browser.new_context(viewport={"width": 375, "height": 667})
     try:
         mobile_page = mobile_ctx.new_page()
-        _enable_flet_accessibility(mobile_page, context["mobile_url"], width=390, height=844)
+        _enable_flet_accessibility(mobile_page, context["mobile_url"], width=375, height=667)
 
-        # On mobile, verify landing on Update Notebook or navigating across primary destinations
-        _semantic_by_text(mobile_page, "Update Notebook").first.wait_for(
+        _semantic_by_text(mobile_page, "Add & Sync Sources").first.wait_for(
             state="visible", timeout=_UI_ACTION_TIMEOUT_MS
         )
+        _capture_viewport_screenshot(mobile_page, "mobile_375x667_wizard.png")
+        _exercise_real_wizard_inputs_and_screens(mobile_page, viewport_tag="mobile_375x667")
 
         _click_nav_destination(mobile_page, "Compact a Notebook")
         _semantic_by_text(mobile_page, "Compact a Notebook").first.wait_for(
@@ -222,8 +283,8 @@ def when_complete_minimal_setup_and_navigate(context: dict[str, Any]) -> None:
             state="visible", timeout=_UI_ACTION_TIMEOUT_MS
         )
 
-        _click_nav_destination(mobile_page, "Import, Process & Export")
-        _semantic_by_text(mobile_page, "Update Notebook").first.wait_for(
+        _click_nav_destination(mobile_page, "Add & Sync Sources")
+        _semantic_by_text(mobile_page, "Add & Sync Sources").first.wait_for(
             state="visible", timeout=_UI_ACTION_TIMEOUT_MS
         )
     finally:
@@ -238,14 +299,14 @@ def then_subsequent_launches_open_on_import_process_export(context: dict[str, An
     page: Page = context["page"]
     desktop_url: str = context["desktop_url"]
 
-    # Revisit desktop URL to verify subsequent launch opens straight onto Update Notebook
+    # Revisit desktop URL to verify subsequent launch opens straight onto Add & Sync Sources
     _enable_flet_accessibility(page, desktop_url, width=1280, height=800)
 
-    _semantic_by_text(page, "Update Notebook").first.wait_for(
+    _semantic_by_text(page, "Add & Sync Sources").first.wait_for(
         state="visible", timeout=_FLET_BOOT_TIMEOUT_MS
     )
 
-    for name in ["Update Notebook", "Compact a Notebook", "Merge Notebooks"]:
+    for name in ["Add & Sync Sources", "Source Library", "Compact a Notebook", "Merge Notebooks"]:
         _semantic_by_text(page, name).first.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
 
     _semantic_by_text(page, "[? Guide]").first.wait_for(

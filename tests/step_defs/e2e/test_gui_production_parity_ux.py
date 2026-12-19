@@ -1445,8 +1445,9 @@ def then_verify_inspect_and_error_banner(ux_context: dict[str, Any]) -> None:
         for c in _walk_controls(app._error_banner_container)  # noqa: SLF001
         if isinstance(c, ft.FilledButton | ft.OutlinedButton | ft.TextButton)
     ]
-    assert "Clear Error" in banner_buttons
-    assert "Dismiss" not in banner_buttons
+    assert "Create GitHub Issue" in banner_buttons
+    assert "Technical Details" in banner_buttons
+    assert "Dismiss" in banner_buttons
 
     # Minimal stub without _sync_error_banner succeeded cleanly
     assert ux_context["stub_last_error"] is not None

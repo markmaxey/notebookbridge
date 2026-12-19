@@ -332,8 +332,16 @@ _Avoid_: `Primary Use Case`, `UC-1`, `UC-2`, `UC-3`, `Import, Process & Export`,
 
 #### Settings & Tools (GUI Navigation Unit)
 
-The fifth primary GUI destination consolidating optional **Preferences**, **Activity Log & Metrics**, **System Health Check**, and **Create a GitHub Bug Report** with active-tab orientation, never blocking application use on startup.
-_Avoid_: `ST-1`, `ST-2`, `ST-3`, `Hidden Settings Popup Menu`
+The fifth primary GUI destination consolidating optional **Setup & Preferences**, **Connections & Auth**, **Activity Log & Metrics**, and **Diagnostics & Bug Report** (including the global error banner's `Dismiss`, `Technical Details`, and 1-click **`Create GitHub Issue`** actions) with active-tab orientation, never blocking application use on startup.
+_Avoid_: `ST-1`, `ST-2`, `ST-3`, `Hidden Settings Popup Menu`, `Clear Error`
+
+#### Add & Sync Sources (3-Screen Wizard)
+
+The primary three-screen ingestion and sync wizard ([add_sync_wizard.py](src/notebookbridge/gui/views/add_sync_wizard.py)) replacing single-page stacked cards: Screen 1 (**Choose Sources** via wrapped multi-select source chips and interactive **Cloud Drive Browser**), Screen 2 (**Clean, Compact & Inspect** with lossless round-trip verification `uncompact(compact(docs)) == docs`), and Screen 3 (**Choose Destinations & Sync** into target-agnostic **Source Library** folders and 0, 1, or multiple external targets).
+
+#### Preview & Confirm (Compaction & Merge Modal)
+
+A pre-commit confirmation dialog surfaced by **Compact a Notebook** and **Merge Notebooks** before writing bundles or deleting/replacing destinations, presenting projected word counts, unextractable items warnings, and an explicit overwrite checkbox when a destination already exists.
 
 #### Theme Mode (Value Object / UX Preference)
 

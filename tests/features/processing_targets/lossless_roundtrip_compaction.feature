@@ -13,3 +13,8 @@ Feature: 36.2 Lossless Compaction Framing and Round-Trip Verification
     Given SourceDocuments including an oversized document exceeding MAX_BUNDLE_WORD_LIMIT
     When ConsolidationService compacts the documents into LosslessBundleCodec bundles and calls uncompact
     Then uncompact restores every SourceDocument's content and YAML metadata verbatim ordered by part_index
+
+  Scenario: Lossless export of oversized document preserves whitespace and round-trips to a single source
+    Given an oversized SourceDocument with indented code blocks exceeding the configured max_words
+    When NotebookSyncCoordinator exports the document with lossless enabled
+    Then uploaded lossless bundles preserve indentation verbatim and uncompact back to a single SourceDocument

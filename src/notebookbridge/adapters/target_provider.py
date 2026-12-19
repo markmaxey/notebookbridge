@@ -1,18 +1,223 @@
 """NotebookLM, AnythingLLM, and LocalRAG target provider adapter implementations."""
 
+from __future__ import annotations
+
 import dataclasses
+import html
+import logging
 import re
+from contextlib import suppress
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
+import yaml
 
-from notebookbridge.domain.exceptions import ValidationError
-from notebookbridge.domain.models import SourceDocument
-from notebookbridge.domain.protocols import NotebookLMGateway
+from notebookbridge.domain.exceptions import CompactionIntegrityError, ValidationError
+from notebookbridge.domain.models import (
+    ContentHash,
+    ContextMetadata,
+    SourceDocument,
+    sanitize_notebook_slug,
+)
 from notebookbridge.domain.target import TargetProvider
+from notebookbridge.services.consolidation import ConsolidationService, LosslessBundleCodec
+
+if TYPE_CHECKING:
+    from notebookbridge.domain.protocols import NotebookLMGateway
+
+logger = logging.getLogger(__name__)
 
 _HTTP_NOT_FOUND = 404
+_FRONTMATTER_RE = re.compile(r"^---\r?\n(.*?)\r?\n(?:---|\.\.\.)\r?\n?(.*)$", re.DOTALL)
+
+_KIND_TO_MIME: dict[str, str] = {
+    "pdf": "application/pdf",
+    "web": "text/html",
+    "url": "text/html",
+    "website": "text/html",
+    "youtube": "video/youtube",
+    "gdoc": "application/vnd.google-apps.document",
+    "google_doc": "application/vnd.google-apps.document",
+    "google_docs": "application/vnd.google-apps.document",
+    "google-doc": "application/vnd.google-apps.document",
+    "audio": "audio/mpeg",
+    "markdown": "text/markdown",
+    "md": "text/markdown",
+}
+
+
+def _map_kind_to_mime(kind: str) -> str:
+    """Map NotebookLM/target source kind string to MIME content type."""
+    return _KIND_TO_MIME.get(kind.strip().lower(), "text/plain")
+
+
+def _is_valid_iso_timestamp(val: str) -> bool:
+    """Return True if val is a valid ISO-8601 timestamp string."""
+    if not val or not val.strip():
+        return False
+    clean = val.strip().replace("Z", "+00:00")
+    try:
+        datetime.fromisoformat(clean)
+    except ValueError:
+        return False
+    else:
+        return True
+
+
+def _split_yaml_frontmatter(raw_text: str) -> tuple[dict[str, Any], str]:
+    """Split raw Markdown text into YAML frontmatter dict and body text."""
+    match = _FRONTMATTER_RE.match(raw_text)
+    if not match:
+        return {}, raw_text
+    fm_raw = match.group(1)
+    body = match.group(2)
+    with suppress(yaml.YAMLError, ValueError, TypeError):
+        data = yaml.safe_load(fm_raw)
+        if isinstance(data, dict):
+            return data, body
+    return {}, body
+
+
+def _synthesize_notebooklm_source_document(
+    notebook_id: str,
+    remote: dict[str, str],
+    utc_now: str,
+) -> SourceDocument:
+    """Synthesize a full SourceDocument with ContextMetadata from unframed NotebookLM metadata."""
+    remote_source_id = str(remote.get("id") or "").strip() or "source"
+    title = str(remote.get("title") or "").strip() or remote_source_id
+    kind = str(remote.get("kind") or "text").strip().lower() or "text"
+    content = str(remote.get("content") or "")
+    author = str(remote.get("author") or "").strip()
+    raw_source_url = str(remote.get("source_url") or "").strip()
+    source_url = (
+        raw_source_url
+        or f"https://notebooklm.google.com/notebook/{notebook_id}#source={remote_source_id}"
+    )
+    remote_updated_at = str(remote.get("remote_updated_at") or "").strip()
+    orig_ts = remote_updated_at if _is_valid_iso_timestamp(remote_updated_at) else utc_now
+    mime_type = _map_kind_to_mime(kind)
+    source_id = f"nlm_{notebook_id}_{remote_source_id}"
+    tags = (f"notebooklm:{notebook_id}", f"kind:{kind}")
+    filename = f"{sanitize_notebook_slug(source_id)}.md"
+
+    meta = ContextMetadata(
+        source_url=source_url,
+        title=title,
+        author=author,
+        created_at=orig_ts,
+        filename=filename,
+        content_type=mime_type,
+        file_size=len(content.encode("utf-8")),
+        resource_location=source_url,
+        scraped_at=utc_now,
+        creation_date=orig_ts,
+        modification_date=utc_now,
+        file_format=mime_type,
+        origin_provider="notebooklm",
+        origin_uri=source_url,
+        tags=tags,
+    )
+    return SourceDocument(
+        id=source_id,
+        title=title,
+        content=content,
+        metadata=meta,
+        content_hash=ContentHash.from_payload(content),
+        url=source_url,
+    )
+
+
+def _uncompact_framed_payloads(
+    framed_entries: list[tuple[str, dict[str, str], str]],
+    warnings: list[str],
+) -> list[SourceDocument]:
+    """Uncompact framed NotebookBridge bundles, falling back per-bundle on corruption."""
+    if not framed_entries:
+        return []
+    consolidation = ConsolidationService()
+    payloads = [c for _, _, c in framed_entries]
+    try:
+        return consolidation.uncompact(payloads)
+    except CompactionIntegrityError as exc:
+        logger.warning("Batch bundle uncompaction fallback triggered: %s", exc)
+
+    restored: list[SourceDocument] = []
+    for remote_id, meta, payload in framed_entries:
+        try:
+            restored.extend(consolidation.uncompact(payload))
+        except CompactionIntegrityError as exc:
+            title = str(meta.get("title") or remote_id)
+            warn = f"Failed to uncompact framed source '{title}' (id={remote_id}): {exc}"
+            logger.warning(warn)
+            warnings.append(warn)
+    return restored
+
+
+def _build_external_source_document(
+    item: dict[str, str],
+    *,
+    default_provider: str,
+    default_uri: str,
+    utc_now: str,
+) -> SourceDocument:
+    """Construct a SourceDocument from an AnythingLLM or LocalRAG source payload."""
+    remote_id = str(item.get("id") or "").strip() or "source"
+    raw_content = str(item.get("content") or "")
+    fm, body = _split_yaml_frontmatter(raw_content)
+    doc_content = body if fm else raw_content
+
+    doc_id = str(fm.get("source_id") or remote_id)
+    title = str(fm.get("title") or item.get("title") or doc_id)
+    kind = str(item.get("kind") or "text").strip().lower()
+    origin_provider = str(fm.get("origin_provider") or default_provider)
+    origin_uri = str(
+        fm.get("origin_uri") or fm.get("source_url") or item.get("source_url") or default_uri
+    )
+    author = str(fm.get("author") or item.get("author") or "")
+    raw_orig_ts = str(
+        fm.get("original_timestamp") or fm.get("created_at") or item.get("remote_updated_at") or ""
+    )
+    orig_ts = raw_orig_ts if _is_valid_iso_timestamp(raw_orig_ts) else utc_now
+    raw_proc_ts = str(fm.get("processed_timestamp") or fm.get("scraped_at") or "")
+    proc_ts = raw_proc_ts if _is_valid_iso_timestamp(raw_proc_ts) else utc_now
+    mime_type = str(
+        fm.get("original_content_type")
+        or fm.get("content_type")
+        or ("text/markdown" if kind in {"markdown", "md", "text"} else _map_kind_to_mime(kind))
+    )
+    raw_tags = fm.get("tags") or ()
+    tags = tuple(str(t) for t in raw_tags) if isinstance(raw_tags, list | tuple) else ()
+    filename = str(fm.get("filename") or f"{sanitize_notebook_slug(doc_id)}.md")
+    source_url = str(fm.get("source_url") or item.get("source_url") or origin_uri)
+
+    meta = ContextMetadata(
+        source_url=source_url,
+        title=title,
+        author=author,
+        created_at=orig_ts,
+        filename=filename,
+        content_type=mime_type,
+        file_size=len(doc_content.encode("utf-8")),
+        resource_location=str(fm.get("original_source_location") or origin_uri),
+        scraped_at=proc_ts,
+        creation_date=orig_ts,
+        modification_date=proc_ts,
+        file_format=str(fm.get("file_format") or mime_type),
+        origin_provider=origin_provider,
+        origin_uri=origin_uri,
+        tags=tags,
+    )
+    return SourceDocument(
+        id=doc_id,
+        title=title,
+        content=doc_content,
+        metadata=meta,
+        content_hash=ContentHash.from_payload(doc_content),
+        url=source_url,
+    )
 
 
 def validate_destination_name(title: str) -> str:
@@ -38,6 +243,8 @@ class NotebookLMTargetProvider(TargetProvider):
 
     def __init__(self, gateway: NotebookLMGateway) -> None:
         self.gateway = gateway
+        self.last_pull_warnings: list[str] = []
+        self.last_pull_metadata: dict[str, dict[str, str]] = {}
 
     def target_name(self) -> str:
         """Return the target backend identifier."""
@@ -47,6 +254,15 @@ class NotebookLMTargetProvider(TargetProvider):
         """Ensure notebook with title exists on Google NotebookLM and return remote ID."""
         valid_title = validate_destination_name(title)
         return self.gateway.select_notebook(valid_title)
+
+    def create_notebook(self, title: str) -> str:
+        """Create a new notebook with the given title via gateway."""
+        valid_title = validate_destination_name(title)
+        create_fn = getattr(self.gateway, "create_notebook", None)
+        if callable(create_fn):
+            res: str = create_fn(valid_title)
+            return res
+        return self.ensure_notebook_exists(valid_title)
 
     def upload_document(self, notebook_id: str, document: SourceDocument) -> str:
         """Upload source document to designated Google NotebookLM notebook."""
@@ -68,6 +284,14 @@ class NotebookLMTargetProvider(TargetProvider):
             return res
         return []
 
+    def fetch_source_content(self, notebook_id: str, remote_source_id: str) -> dict[str, str]:
+        """Fetch remote source content and metadata via gateway."""
+        fetch_fn = getattr(self.gateway, "fetch_source_content", None)
+        if callable(fetch_fn):
+            res: dict[str, str] = fetch_fn(notebook_id, remote_source_id)
+            return res
+        return {}
+
     def delete_source(self, notebook_id: str, remote_source_id: str) -> bool:
         """Delete a remote source from Google NotebookLM via gateway."""
         delete_fn = getattr(self.gateway, "delete_source", None)
@@ -75,6 +299,62 @@ class NotebookLMTargetProvider(TargetProvider):
             res: bool = bool(delete_fn(notebook_id, remote_source_id))
             return res
         return False
+
+    def pull_sources(self, destination_id: str) -> list[SourceDocument]:
+        """Pull extractable remote sources from a Google NotebookLM notebook."""
+        self.last_pull_warnings = []
+        self.last_pull_metadata = {}
+        utc_now = datetime.now(UTC).isoformat()
+
+        framed_entries: list[tuple[str, dict[str, str], str]] = []
+        unframed_docs: list[SourceDocument] = []
+
+        for item in self.list_sources(destination_id):
+            remote_id = str(item.get("id") or "").strip()
+            title = str(item.get("title") or remote_id)
+            kind = str(item.get("kind") or "text").strip().lower()
+            if str(item.get("extractable", "true")).strip().lower() == "false":
+                warn = (
+                    f"Skipped unextractable NotebookLM source '{title}' "
+                    f"(id={remote_id}, kind={kind})."
+                )
+                logger.warning(warn)
+                self.last_pull_warnings.append(warn)
+                continue
+
+            fetched = self.fetch_source_content(destination_id, remote_id) if remote_id else {}
+            merged: dict[str, str] = {**item, **{k: str(v) for k, v in fetched.items() if v}}
+            extractable = str(merged.get("extractable", "true")).strip().lower()
+            content = str(merged.get("content") or "")
+            if extractable == "false" or not content.strip():
+                m_title = str(merged.get("title") or title)
+                m_kind = str(merged.get("kind") or kind).strip().lower()
+                warn = (
+                    f"Skipped unextractable NotebookLM source '{m_title}' "
+                    f"(id={remote_id}, kind={m_kind})."
+                )
+                logger.warning(warn)
+                self.last_pull_warnings.append(warn)
+                continue
+
+            if LosslessBundleCodec.START_MARKER_PATTERN.search(content):
+                framed_entries.append((remote_id, merged, content))
+                for match in LosslessBundleCodec.START_MARKER_PATTERN.finditer(content):
+                    member_id = html.unescape(match.group("id"))
+                    self.last_pull_metadata[member_id] = {
+                        "remote_source_id": remote_id,
+                        "remote_updated_at": str(merged.get("remote_updated_at") or ""),
+                    }
+            else:
+                doc = _synthesize_notebooklm_source_document(destination_id, merged, utc_now)
+                unframed_docs.append(doc)
+                self.last_pull_metadata[doc.id] = {
+                    "remote_source_id": remote_id,
+                    "remote_updated_at": str(merged.get("remote_updated_at") or utc_now),
+                }
+
+        uncompacted_docs = _uncompact_framed_payloads(framed_entries, self.last_pull_warnings)
+        return [*uncompacted_docs, *unframed_docs]
 
 
 class AnythingLLMProvider(TargetProvider):
@@ -89,6 +369,8 @@ class AnythingLLMProvider(TargetProvider):
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.client: httpx.Client = client or httpx.Client(base_url=self.base_url)
+        self.last_pull_warnings: list[str] = []
+        self.last_pull_metadata: dict[str, dict[str, str]] = {}
 
     def target_name(self) -> str:
         """Return the target backend identifier."""
@@ -174,6 +456,14 @@ class AnythingLLMProvider(TargetProvider):
                 "kind": str(doc.get("kind") or "text"),
                 "extractable": str(doc.get("extractable", "true")).lower(),
                 "content": str(doc.get("content") or ""),
+                "author": str(doc.get("author") or ""),
+                "source_url": str(doc.get("source_url") or doc.get("url") or ""),
+                "remote_updated_at": str(
+                    doc.get("remote_updated_at")
+                    or doc.get("updatedAt")
+                    or doc.get("createdAt")
+                    or ""
+                ),
             }
             for doc in documents
         ]
@@ -188,6 +478,54 @@ class AnythingLLMProvider(TargetProvider):
         )
         return res.is_success
 
+    def pull_sources(self, destination_id: str) -> list[SourceDocument]:
+        """Pull extractable documents from an AnythingLLM workspace."""
+        self.last_pull_warnings = []
+        self.last_pull_metadata = {}
+        utc_now = datetime.now(UTC).isoformat()
+
+        framed_entries: list[tuple[str, dict[str, str], str]] = []
+        plain_docs: list[SourceDocument] = []
+
+        for item in self.list_sources(destination_id):
+            remote_id = str(item.get("id") or "").strip()
+            title = str(item.get("title") or remote_id)
+            kind = str(item.get("kind") or "text").strip().lower()
+            extractable = str(item.get("extractable", "true")).strip().lower()
+            content = str(item.get("content") or "")
+            if extractable == "false" or not content.strip():
+                warn = (
+                    f"Skipped unextractable AnythingLLM document '{title}' "
+                    f"(id={remote_id}, kind={kind})."
+                )
+                logger.warning(warn)
+                self.last_pull_warnings.append(warn)
+                continue
+
+            if LosslessBundleCodec.START_MARKER_PATTERN.search(content):
+                framed_entries.append((remote_id, item, content))
+                for match in LosslessBundleCodec.START_MARKER_PATTERN.finditer(content):
+                    member_id = html.unescape(match.group("id"))
+                    self.last_pull_metadata[member_id] = {
+                        "remote_source_id": remote_id,
+                        "remote_updated_at": str(item.get("remote_updated_at") or ""),
+                    }
+            else:
+                doc = _build_external_source_document(
+                    item,
+                    default_provider="anythingllm",
+                    default_uri=f"{self.base_url}/api/v1/workspace/{destination_id}/{remote_id}",
+                    utc_now=utc_now,
+                )
+                plain_docs.append(doc)
+                self.last_pull_metadata[doc.id] = {
+                    "remote_source_id": remote_id,
+                    "remote_updated_at": str(item.get("remote_updated_at") or ""),
+                }
+
+        uncompacted_docs = _uncompact_framed_payloads(framed_entries, self.last_pull_warnings)
+        return [*uncompacted_docs, *plain_docs]
+
 
 class LocalRAGProvider(TargetProvider):
     """TargetProvider implementation for Local RAG vector DB REST API."""
@@ -199,6 +537,8 @@ class LocalRAGProvider(TargetProvider):
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.client: httpx.Client = client or httpx.Client(base_url=self.base_url)
+        self.last_pull_warnings: list[str] = []
+        self.last_pull_metadata: dict[str, dict[str, str]] = {}
 
     def target_name(self) -> str:
         """Return the target backend identifier."""
@@ -261,6 +601,11 @@ class LocalRAGProvider(TargetProvider):
                 "kind": str(d.get("kind") or "text"),
                 "extractable": str(d.get("extractable", "true")).lower(),
                 "content": str(d.get("content") or ""),
+                "author": str(d.get("author") or ""),
+                "source_url": str(d.get("source_url") or d.get("url") or ""),
+                "remote_updated_at": str(
+                    d.get("remote_updated_at") or d.get("updatedAt") or d.get("createdAt") or ""
+                ),
             }
             for d in docs
         ]
@@ -271,3 +616,54 @@ class LocalRAGProvider(TargetProvider):
             f"/api/v1/rag/collections/{notebook_id}/documents/{remote_source_id}"
         )
         return res.is_success
+
+    def pull_sources(self, destination_id: str) -> list[SourceDocument]:
+        """Pull extractable documents from a Local RAG vector collection."""
+        self.last_pull_warnings = []
+        self.last_pull_metadata = {}
+        utc_now = datetime.now(UTC).isoformat()
+
+        framed_entries: list[tuple[str, dict[str, str], str]] = []
+        plain_docs: list[SourceDocument] = []
+
+        for item in self.list_sources(destination_id):
+            remote_id = str(item.get("id") or "").strip()
+            title = str(item.get("title") or remote_id)
+            kind = str(item.get("kind") or "text").strip().lower()
+            extractable = str(item.get("extractable", "true")).strip().lower()
+            content = str(item.get("content") or "")
+            if extractable == "false" or not content.strip():
+                warn = (
+                    f"Skipped unextractable Local RAG document '{title}' "
+                    f"(id={remote_id}, kind={kind})."
+                )
+                logger.warning(warn)
+                self.last_pull_warnings.append(warn)
+                continue
+
+            if LosslessBundleCodec.START_MARKER_PATTERN.search(content):
+                framed_entries.append((remote_id, item, content))
+                for match in LosslessBundleCodec.START_MARKER_PATTERN.finditer(content):
+                    member_id = html.unescape(match.group("id"))
+                    self.last_pull_metadata[member_id] = {
+                        "remote_source_id": remote_id,
+                        "remote_updated_at": str(item.get("remote_updated_at") or ""),
+                    }
+            else:
+                doc = _build_external_source_document(
+                    item,
+                    default_provider="local_rag",
+                    default_uri=(
+                        f"{self.base_url}/api/v1/rag/collections/{destination_id}"
+                        f"/documents/{remote_id}"
+                    ),
+                    utc_now=utc_now,
+                )
+                plain_docs.append(doc)
+                self.last_pull_metadata[doc.id] = {
+                    "remote_source_id": remote_id,
+                    "remote_updated_at": str(item.get("remote_updated_at") or ""),
+                }
+
+        uncompacted_docs = _uncompact_framed_payloads(framed_entries, self.last_pull_warnings)
+        return [*uncompacted_docs, *plain_docs]

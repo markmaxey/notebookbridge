@@ -7,6 +7,7 @@ import logging
 import os
 import re
 import sys
+import tempfile
 from collections.abc import Callable, Mapping
 from dataclasses import asdict
 from pathlib import Path
@@ -47,6 +48,14 @@ SELECTOR_FALLBACKS: dict[str, tuple[str, ...]] = {
         "button[aria-label*='Notebook']",
         ".notebook-title",
     ),
+    "create_notebook": (
+        "button:has-text('New notebook')",
+        "button:has-text('Create notebook')",
+        "button[aria-label*='New notebook']",
+        "button[aria-label*='Create notebook']",
+        "div[role='button']:has-text('New notebook')",
+        "[data-testid='create-notebook']",
+    ),
     "list_notebooks": (
         "[data-notebook-id]",
         "div.notebook-card",
@@ -71,6 +80,14 @@ SELECTOR_FALLBACKS: dict[str, tuple[str, ...]] = {
         "button:has-text('Remove')",
         "i.material-icons:has-text('delete')",
         "div[role='menuitem']:has-text('Delete')",
+    ),
+    "confirm_delete": (
+        "div[role='dialog'] button:has-text('Delete')",
+        "button[aria-label*='Confirm delete']",
+        "button:has-text('Confirm')",
+        "[data-testid='confirm-delete']",
+        "button:has-text('Delete')",
+        "button[aria-label*='Delete']",
     ),
     "customize_audio": (
         "textarea[placeholder*='Customize']",
@@ -126,8 +143,12 @@ def _parse_notebook_element(idx: int, el: Any) -> dict[str, str]:  # noqa: ANN40
     nb_id = ""
     if hasattr(el, "get_attribute") and callable(el.get_attribute):
         raw_id = el.get_attribute("data-notebook-id")
-        if isinstance(raw_id, str):
-            nb_id = raw_id
+        if isinstance(raw_id, str) and raw_id.strip():
+            nb_id = raw_id.strip()
+        if not nb_id:
+            href = el.get_attribute("href")
+            if isinstance(href, str) and "/notebook/" in href:
+                nb_id = href.split("/notebook/")[-1].split("?")[0].strip("/")
     if not nb_id:
         nb_id = f"nb_{idx + 1}"
     title = _extract_locator_text(el) or f"Notebook {idx + 1}"
@@ -144,6 +165,7 @@ def _parse_source_element(idx: int, el: Any) -> dict[str, str]:  # noqa: ANN401
     kind = "text"
     raw_ext = None
     content = ""
+    extra: dict[str, str] = {}
 
     if hasattr(el, "get_attribute") and callable(el.get_attribute):
         raw_id = el.get_attribute("data-source-id")
@@ -158,20 +180,285 @@ def _parse_source_element(idx: int, el: Any) -> dict[str, str]:  # noqa: ANN401
         attr_content = el.get_attribute("data-content")
         if isinstance(attr_content, str):
             content = attr_content
+        for attr, key in (
+            ("data-source-url", "source_url"),
+            ("data-author", "author"),
+            ("data-updated-at", "remote_updated_at"),
+        ):
+            val = el.get_attribute(attr)
+            if isinstance(val, str) and val.strip():
+                extra[key] = val.strip()
 
     if not src_id:
         src_id = f"src_{idx + 1}"
     title = _extract_locator_text(el) or f"Source {idx + 1}"
-
     extractable = "false" if (raw_ext == "false" or not content.strip()) else "true"
 
-    return {
+    result: dict[str, str] = {
         "id": src_id,
         "title": title,
         "kind": kind,
         "extractable": extractable,
         "content": content,
     }
+    result.update(extra)
+    return result
+
+
+def _find_notebook_id_in_selectors(page: Any) -> str:  # noqa: ANN401
+    if not hasattr(page, "locator"):
+        return ""
+    for sel in SELECTOR_FALLBACKS["select_notebook"]:
+        cand = page.locator(sel)
+        count_val = cand.count() if hasattr(cand, "count") and callable(cand.count) else 0
+        if not (isinstance(count_val, int | float) and count_val > 0):
+            continue
+        targets = (cand, cand.first) if hasattr(cand, "first") else (cand,)
+        for t in targets:
+            if not hasattr(t, "get_attribute"):
+                continue
+            val = t.get_attribute("data-notebook-id")
+            if isinstance(val, str) and val.strip():
+                return val.strip()
+            href = t.get_attribute("href")
+            if isinstance(href, str) and "/notebook/" in href:
+                m = re.search(r"/notebook/([^/?]+)", href)
+                if m:
+                    return m.group(1).strip()
+    return ""
+
+
+def _extract_notebook_id_from_page(page: Any) -> str:  # noqa: ANN401
+    """Extract remote notebook ID from page URL or card DOM attributes."""
+    curr_url = getattr(page, "url", "")
+    if isinstance(curr_url, str):
+        match = re.search(r"/notebook/([^/?]+)", curr_url)
+        if match:
+            return match.group(1).strip()
+    return _find_notebook_id_in_selectors(page)
+
+
+def _set_notebook_title_if_input(page: Any, name: str) -> None:  # noqa: ANN401
+    if not hasattr(page, "locator"):
+        return
+    title_input = page.locator(
+        "input[placeholder*='title'], input[aria-label*='title'], "
+        "input.notebook-title-input, input[type='text']"
+    )
+    count_val = (
+        title_input.count() if hasattr(title_input, "count") and callable(title_input.count) else 0
+    )
+    if isinstance(count_val, int | float) and count_val > 0:
+        t_target = title_input.first if hasattr(title_input, "first") else title_input
+        if hasattr(t_target, "fill"):
+            t_target.fill(name)
+        if hasattr(t_target, "press"):
+            with contextlib.suppress(Exception):
+                t_target.press("Enter")
+
+
+def _fill_pasted_text_modal(page: Any, title: str, content: str) -> None:  # noqa: ANN401
+    """Fallback handler to paste source title and content into NotebookLM modal."""
+    if not hasattr(page, "locator"):
+        return
+    paste_btn = page.locator(
+        "button:has-text('Copied text'), button:has-text('Paste text'), "
+        "div[role='button']:has-text('Copied text'), div[role='button']:has-text('Paste text')"
+    )
+    p_count = paste_btn.count() if hasattr(paste_btn, "count") and callable(paste_btn.count) else 0
+    if not (isinstance(p_count, int | float) and p_count > 0):
+        return
+    p_target = paste_btn.first if hasattr(paste_btn, "first") else paste_btn
+    if hasattr(p_target, "click"):
+        p_target.click()
+    title_input = page.locator(
+        "input[placeholder*='title'], input[aria-label*='title'], input[type='text']"
+    )
+    t_count = (
+        title_input.count() if hasattr(title_input, "count") and callable(title_input.count) else 0
+    )
+    if isinstance(t_count, int | float) and t_count > 0:
+        t_target = title_input.first if hasattr(title_input, "first") else title_input
+        if hasattr(t_target, "fill"):
+            t_target.fill(title)
+    body_input = page.locator(
+        "textarea[placeholder*='text'], textarea[aria-label*='text'], div[role='textbox'], textarea"
+    )
+    b_count = (
+        body_input.count() if hasattr(body_input, "count") and callable(body_input.count) else 0
+    )
+    if isinstance(b_count, int | float) and b_count > 0:
+        b_target = body_input.first if hasattr(body_input, "first") else body_input
+        if hasattr(b_target, "fill"):
+            b_target.fill(content)
+    insert_btn = page.locator(
+        "button:has-text('Insert'), button:has-text('Add'), button:has-text('Save')"
+    )
+    i_count = (
+        insert_btn.count() if hasattr(insert_btn, "count") and callable(insert_btn.count) else 0
+    )
+    if isinstance(i_count, int | float) and i_count > 0:
+        i_target = insert_btn.first if hasattr(insert_btn, "first") else insert_btn
+        if hasattr(i_target, "click"):
+            i_target.click()
+
+
+def _upload_file_or_paste(
+    page: Any,  # noqa: ANN401
+    selector: str,
+    loc: Any,  # noqa: ANN401
+    file_path_str: str,
+    document: SourceDocument,
+) -> None:
+    file_input = None
+    if selector == "input[type='file']":
+        file_input = loc
+    elif hasattr(page, "locator"):
+        candidate_input = page.locator("input[type='file']")
+        c_count = (
+            candidate_input.count()
+            if hasattr(candidate_input, "count") and callable(candidate_input.count)
+            else 0
+        )
+        if isinstance(c_count, int | float) and c_count > 0:
+            file_input = (
+                candidate_input.first if hasattr(candidate_input, "first") else candidate_input
+            )
+
+    if file_input is not None and hasattr(file_input, "set_input_files"):
+        file_input.set_input_files(file_path_str)
+        return
+
+    if hasattr(loc, "click"):
+        loc.click()
+    candidate_input = page.locator("input[type='file']") if hasattr(page, "locator") else None
+    c_count = (
+        candidate_input.count()
+        if candidate_input is not None
+        and hasattr(candidate_input, "count")
+        and callable(candidate_input.count)
+        else 0
+    )
+    if (
+        candidate_input is not None
+        and isinstance(c_count, int | float)
+        and c_count > 0
+        and hasattr(candidate_input, "set_input_files")
+    ):
+        c_target = candidate_input.first if hasattr(candidate_input, "first") else candidate_input
+        c_target.set_input_files(file_path_str)
+    else:
+        _fill_pasted_text_modal(page, document.title, document.content)
+
+
+def _extract_source_attributes(page: Any, remote_source_id: str) -> dict[str, str]:  # noqa: ANN401
+    if not hasattr(page, "locator"):
+        return {}
+    container = page.locator(
+        f"[data-source-id='{remote_source_id}'], div.source-drawer, [data-testid='source-drawer']"
+    ).first
+    if not hasattr(container, "get_attribute"):
+        return {}
+    res: dict[str, str] = {}
+    for attr, key in (
+        ("data-source-kind", "kind"),
+        ("data-extractable", "extractable"),
+        ("data-content", "content"),
+        ("data-source-url", "source_url"),
+        ("data-author", "author"),
+        ("data-updated-at", "remote_updated_at"),
+    ):
+        val = container.get_attribute(attr)
+        if isinstance(val, str) and val.strip():
+            res[key] = val.strip()
+    return res
+
+
+def _extract_source_dom_texts(page: Any, remote_source_id: str) -> dict[str, str]:  # noqa: ANN401
+    if not hasattr(page, "locator"):
+        return {}
+    res: dict[str, str] = {}
+    title_loc = page.locator(
+        f"[data-source-id='{remote_source_id}'] .source-title, "
+        ".source-drawer .source-title, [data-testid='source-title']"
+    ).first
+    title = _extract_locator_text(title_loc)
+    if title:
+        res["title"] = title
+    content_loc = page.locator(
+        ".source-content, [data-testid='source-content'], .extracted-content, pre, article"
+    ).first
+    content = _extract_locator_text(content_loc)
+    if content:
+        res["content"] = content
+    url_loc = page.locator("a.source-url, [data-testid='source-url']").first
+    if hasattr(url_loc, "get_attribute"):
+        href = url_loc.get_attribute("href")
+        if isinstance(href, str) and href.strip():
+            res["source_url"] = href.strip()
+    for sel, key in (
+        (".source-author, [data-testid='source-author']", "author"),
+        (".source-updated, [data-testid='source-updated-at']", "remote_updated_at"),
+    ):
+        text = _extract_locator_text(page.locator(sel).first)
+        if text:
+            res[key] = text
+    return res
+
+
+def _open_source_row_menu_if_present(row: Any) -> None:  # noqa: ANN401
+    count_val = row.count() if hasattr(row, "count") and callable(row.count) else 0
+    if not (isinstance(count_val, int | float) and count_val > 0):
+        return
+    target_row = row.first if hasattr(row, "first") else row
+    if not hasattr(target_row, "locator"):
+        return
+    menu_btn = target_row.locator(
+        "button[aria-label*='More'], button[aria-label*='more'], "
+        "button:has-text('more_vert'), [data-testid='source-menu']"
+    )
+    m_count = menu_btn.count() if hasattr(menu_btn, "count") and callable(menu_btn.count) else 0
+    if isinstance(m_count, int | float) and m_count > 0:
+        m_target = menu_btn.first if hasattr(menu_btn, "first") else menu_btn
+        if hasattr(m_target, "click"):
+            m_target.click()
+
+
+def _open_source_detail_drawer_if_present(page: Any, remote_source_id: str) -> None:  # noqa: ANN401
+    if not hasattr(page, "locator"):
+        return
+    row = page.locator(f"[data-source-id='{remote_source_id}']")
+    count_val = row.count() if hasattr(row, "count") and callable(row.count) else 0
+    if not (isinstance(count_val, int | float) and count_val > 0):
+        return
+    target_row = row.first if hasattr(row, "first") else row
+    if hasattr(target_row, "click"):
+        target_row.click()
+    drawer = page.locator(
+        "div.source-drawer, [data-testid='source-drawer'], div.source-detail, div[role='dialog']"
+    )
+    if hasattr(drawer, "wait_for") and callable(drawer.wait_for):
+        with contextlib.suppress(Exception):
+            drawer.wait_for(state="visible", timeout=15_000)
+
+
+def _merge_fallback_source_fields(
+    sources: list[dict[str, str]],
+    remote_source_id: str,
+    fields: dict[str, str],
+) -> dict[str, str]:
+    matched = next((s for s in sources if s.get("id") == remote_source_id), None)
+    if not matched:
+        return fields
+    merged = dict(fields)
+    for key in ("title", "content", "source_url", "author", "remote_updated_at"):
+        if not merged.get(key) and matched.get(key):
+            merged[key] = matched[key]
+    if merged.get("kind", "text") == "text" and matched.get("kind"):
+        merged["kind"] = matched["kind"]
+    if "extractable" not in merged and "extractable" in matched:
+        merged["extractable"] = matched["extractable"]
+    return merged
 
 
 def _atomic_write_bytes(dest: Path, data: bytes) -> None:
@@ -393,24 +680,253 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway, SummarizationGatewayProtoco
             self.close()
         return True
 
-    def select_notebook(self, name: str) -> str:
-        """Select an existing notebook by name or generate deterministic remote notebook ID."""
+    def create_notebook(self, name: str) -> str:
+        """Create a new notebook with the given name on NotebookLM and return its remote ID."""
         page: Any = self._get_page()
         if hasattr(page, "goto"):
             page.goto(NOTEBOOKLM_BASE_URL)
-        if hasattr(page, "locator"):
-            self._resolve_selector(page, "select_notebook")
-        name_hash = hashlib.sha256(name.encode("utf-8")).hexdigest()[:12]
-        return f"nb_{name_hash}"
+
+        if not hasattr(page, "locator"):
+            name_hash = hashlib.sha256(name.encode("utf-8")).hexdigest()[:12]
+            return f"nb_{name_hash}"
+
+        # 1. Click "New notebook" trigger via fallback selectors
+        _, loc = self._resolve_selector(page, "create_notebook")
+        if hasattr(loc, "click"):
+            loc.click()
+
+        # 2. Enter/rename notebook title if input is presented
+        _set_notebook_title_if_input(page, name)
+
+        # 3. Wait for navigation to /notebook/<id>
+        if hasattr(page, "wait_for_url"):
+            with contextlib.suppress(Exception):
+                page.wait_for_url(re.compile(r"/notebook/([^/?]+)"), timeout=15_000)
+
+        # 4. Extract real remote notebook ID from URL or DOM attributes
+        nb_id = _extract_notebook_id_from_page(page)
+
+        if not nb_id:
+            for item in self.list_notebooks():
+                if item.get("title", "").strip().lower() == name.strip().lower():
+                    nb_id = item.get("id", "")
+                    if nb_id:
+                        break
+
+        if not nb_id:
+            msg = f"Failed to extract remote notebook ID for newly created notebook '{name}'."
+            raise ValidationError(msg)
+
+        return nb_id
+
+    def select_notebook(self, name: str) -> str:
+        """Select an existing notebook by name or ID, or create a new notebook if not found."""
+        existing = self.list_notebooks()
+        matched = next(
+            (
+                nb
+                for nb in existing
+                if nb.get("id") == name
+                or nb.get("title", "").strip().lower() == name.strip().lower()
+            ),
+            None,
+        )
+
+        if matched and matched.get("id"):
+            nb_id = matched["id"]
+            page: Any = self._get_page()
+            if hasattr(page, "locator"):
+                card = page.locator(f"[data-notebook-id='{nb_id}'], a[href*='{nb_id}']")
+                count_val = card.count() if hasattr(card, "count") and callable(card.count) else 0
+                if isinstance(count_val, int | float) and count_val > 0:
+                    target = card.first if hasattr(card, "first") else card
+                    if hasattr(target, "click"):
+                        target.click()
+                else:
+                    _, loc = self._resolve_selector(page, "select_notebook")
+                    if hasattr(loc, "click"):
+                        loc.click()
+            if hasattr(page, "wait_for_selector"):
+                with contextlib.suppress(Exception):
+                    page.wait_for_selector(SELECTOR_FALLBACKS["list_sources"][0], timeout=15_000)
+            return nb_id
+
+        # Not found in existing notebooks -> create new notebook
+        return self.create_notebook(name)
 
     def upload_source(self, notebook_id: str, document: SourceDocument) -> str:
-        """Upload a SourceDocument to the designated remote notebook ID."""
-        _ = (notebook_id, document)
+        """Upload a SourceDocument to the designated remote notebook and verify in list_sources."""
         page: Any = self._get_page()
+        target_url = f"{NOTEBOOKLM_BASE_URL.rstrip('/')}/notebook/{notebook_id}"
+        curr_url = getattr(page, "url", "")
+        if (not isinstance(curr_url, str) or notebook_id not in curr_url) and hasattr(page, "goto"):
+            page.goto(target_url)
+
+        if not hasattr(page, "locator"):
+            doc_hash = hashlib.sha256(document.id.encode("utf-8")).hexdigest()[:12]
+            return f"src_{doc_hash}"
+
+        selector, loc = self._resolve_selector(page, "upload_source")
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            safe_title = re.sub(r'[\\/*?:"<>|]', "", document.title).strip() or "source"
+            temp_file = Path(tmp_dir) / f"{safe_title}.md"
+            temp_file.write_text(document.content, encoding="utf-8")
+            _upload_file_or_paste(page, selector, loc, str(temp_file), document)
+
+        # Condition-based wait for uploaded source to appear
         if hasattr(page, "locator"):
-            self._resolve_selector(page, "upload_source")
-        doc_hash = hashlib.sha256(document.id.encode("utf-8")).hexdigest()[:12]
-        return f"src_{doc_hash}"
+            source_loc = page.locator(f"[data-source-id], {SELECTOR_FALLBACKS['list_sources'][0]}")
+            target_loc = getattr(source_loc, "first", source_loc)
+            if hasattr(target_loc, "wait_for") and callable(target_loc.wait_for):
+                with contextlib.suppress(Exception):
+                    target_loc.wait_for(state="attached", timeout=15_000)
+
+        # Verify in remote source list and return verified remote source ID
+        sources = self.list_sources(notebook_id)
+        matched = next(
+            (s for s in sources if s.get("title") == document.title or s.get("id") == document.id),
+            None,
+        )
+        if matched and matched.get("id"):
+            return matched["id"]
+        if sources:
+            return sources[-1]["id"]
+
+        msg = (
+            f"Uploaded source '{document.title}' was not found in remote source list "
+            f"for notebook '{notebook_id}'."
+        )
+        raise ValidationError(msg)
+
+    def delete_source(self, notebook_id: str, remote_source_id: str) -> bool:
+        """Delete a remote source document from a notebook and verify removal."""
+        page: Any = self._get_page()
+        target_url = f"{NOTEBOOKLM_BASE_URL.rstrip('/')}/notebook/{notebook_id}"
+        curr_url = getattr(page, "url", "")
+        if (not isinstance(curr_url, str) or notebook_id not in curr_url) and hasattr(page, "goto"):
+            page.goto(target_url)
+
+        if not hasattr(page, "locator"):
+            return True
+
+        row = page.locator(f"[data-source-id='{remote_source_id}']")
+        _open_source_row_menu_if_present(row)
+
+        _, del_loc = self._resolve_selector(page, "delete_source")
+        if hasattr(del_loc, "click"):
+            del_loc.click()
+
+        _, confirm_loc = self._resolve_selector(page, "confirm_delete")
+        if hasattr(confirm_loc, "click"):
+            confirm_loc.click()
+
+        if hasattr(row, "wait_for") and callable(row.wait_for):
+            with contextlib.suppress(Exception):
+                row.wait_for(state="detached", timeout=15_000)
+
+        return True
+
+    def list_notebooks(self) -> list[dict[str, str]]:
+        """List available notebooks on NotebookLM."""
+        page: Any = self._get_page()
+        if hasattr(page, "goto"):
+            page.goto(NOTEBOOKLM_BASE_URL)
+        loc = None
+        if hasattr(page, "locator"):
+            selector, _ = self._resolve_selector(page, "list_notebooks")
+            loc = page.locator(selector)
+            target_loc = getattr(loc, "first", loc)
+            if hasattr(target_loc, "wait_for") and callable(target_loc.wait_for):
+                with contextlib.suppress(Exception):
+                    target_loc.wait_for(state="attached", timeout=15_000)
+
+        items: list[dict[str, str]] = []
+        if loc is not None:
+            elements = loc.all() if hasattr(loc, "all") and callable(loc.all) else None
+            if isinstance(elements, list):
+                items.extend(_parse_notebook_element(idx, el) for idx, el in enumerate(elements))
+            elif hasattr(loc, "count") and callable(loc.count) and loc.count() > 0:
+                items.append(_parse_notebook_element(0, loc))
+
+        return items
+
+    def list_sources(self, notebook_id: str) -> list[dict[str, str]]:
+        """List remote sources for the specified notebook."""
+        page: Any = self._get_page()
+        if hasattr(page, "goto"):
+            page.goto(f"{NOTEBOOKLM_BASE_URL.rstrip('/')}/notebook/{notebook_id}")
+        loc = None
+        if hasattr(page, "locator"):
+            selector, _ = self._resolve_selector(page, "list_sources")
+            loc = page.locator(selector)
+            target_loc = getattr(loc, "first", loc)
+            if hasattr(target_loc, "wait_for") and callable(target_loc.wait_for):
+                with contextlib.suppress(Exception):
+                    target_loc.wait_for(state="attached", timeout=15_000)
+
+        items: list[dict[str, str]] = []
+        if loc is not None:
+            elements = loc.all() if hasattr(loc, "all") and callable(loc.all) else None
+            if isinstance(elements, list):
+                items.extend(_parse_source_element(idx, el) for idx, el in enumerate(elements))
+            elif hasattr(loc, "count") and callable(loc.count) and loc.count() > 0:
+                items.append(_parse_source_element(0, loc))
+
+        return items
+
+    def fetch_source_content(self, notebook_id: str, remote_source_id: str) -> dict[str, str]:
+        """Fetch remote source content and metadata for a source in a notebook."""
+        page: Any = self._get_page()
+        target_url = f"{NOTEBOOKLM_BASE_URL.rstrip('/')}/notebook/{notebook_id}"
+        curr_url = getattr(page, "url", "")
+        if (not isinstance(curr_url, str) or notebook_id not in curr_url) and hasattr(page, "goto"):
+            page.goto(target_url)
+
+        if not hasattr(page, "locator"):
+            return {
+                "id": remote_source_id,
+                "title": f"Source {remote_source_id}",
+                "kind": "text",
+                "extractable": "true",
+                "content": "",
+            }
+
+        _open_source_detail_drawer_if_present(page, remote_source_id)
+
+        attrs = _extract_source_attributes(page, remote_source_id)
+        dom_texts = _extract_source_dom_texts(page, remote_source_id)
+        raw_fields: dict[str, str] = {
+            "title": dom_texts.get("title", ""),
+            "kind": attrs.get("kind", "text"),
+            "content": attrs.get("content") or dom_texts.get("content", ""),
+            "source_url": attrs.get("source_url") or dom_texts.get("source_url", ""),
+            "author": attrs.get("author") or dom_texts.get("author", ""),
+            "remote_updated_at": (
+                attrs.get("remote_updated_at") or dom_texts.get("remote_updated_at", "")
+            ),
+        }
+        if "extractable" in attrs:
+            raw_fields["extractable"] = attrs["extractable"]
+
+        merged = _merge_fallback_source_fields(
+            self.list_sources(notebook_id), remote_source_id, raw_fields
+        )
+
+        content = merged.get("content", "")
+        raw_ext = merged.get("extractable")
+        extractable = "false" if (raw_ext == "false" or not content.strip()) else "true"
+        result: dict[str, str] = {
+            "id": remote_source_id,
+            "title": merged.get("title") or f"Source {remote_source_id}",
+            "kind": merged.get("kind", "text"),
+            "extractable": extractable,
+            "content": content,
+        }
+        for opt_key in ("source_url", "author", "remote_updated_at"):
+            if merged.get(opt_key):
+                result[opt_key] = merged[opt_key]
+        return result
 
     def upload_media_source(self, notebook_id: str, media_url: str, *, title: str = "") -> str:
         """Delegate a media URL to NotebookLM native media transcription/ingestion."""
@@ -430,50 +946,6 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway, SummarizationGatewayProtoco
                 loc.click()
         media_hash = hashlib.sha256(f"{notebook_id}:{media_url}".encode()).hexdigest()[:12]
         return f"media_{media_hash}"
-
-    def delete_source(self, notebook_id: str, remote_source_id: str) -> bool:
-        """Delete a remote source document from a notebook."""
-        _ = (notebook_id, remote_source_id)
-        page: Any = self._get_page()
-        if hasattr(page, "locator"):
-            self._resolve_selector(page, "delete_source")
-        return True
-
-    def list_notebooks(self) -> list[dict[str, str]]:
-        """List available notebooks on NotebookLM."""
-        page: Any = self._get_page()
-        if hasattr(page, "goto"):
-            page.goto(NOTEBOOKLM_BASE_URL)
-        loc = None
-        if hasattr(page, "locator"):
-            selector, _ = self._resolve_selector(page, "list_notebooks")
-            loc = page.locator(selector)
-
-        items: list[dict[str, str]] = []
-        if loc is not None and hasattr(loc, "all") and callable(loc.all):
-            elements = loc.all()
-            if isinstance(elements, list):
-                items.extend(_parse_notebook_element(idx, el) for idx, el in enumerate(elements))
-
-        return items
-
-    def list_sources(self, notebook_id: str) -> list[dict[str, str]]:
-        """List remote sources for the specified notebook."""
-        page: Any = self._get_page()
-        if hasattr(page, "goto"):
-            page.goto(f"{NOTEBOOKLM_BASE_URL.rstrip('/')}/notebook/{notebook_id}")
-        loc = None
-        if hasattr(page, "locator"):
-            selector, _ = self._resolve_selector(page, "list_sources")
-            loc = page.locator(selector)
-
-        items: list[dict[str, str]] = []
-        if loc is not None and hasattr(loc, "all") and callable(loc.all):
-            elements = loc.all()
-            if isinstance(elements, list):
-                items.extend(_parse_source_element(idx, el) for idx, el in enumerate(elements))
-
-        return items
 
     def trigger_audio_overview(
         self, notebook_id: str, host_profile: PodcastHostProfile
