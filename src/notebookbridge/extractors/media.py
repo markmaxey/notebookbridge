@@ -1,6 +1,8 @@
 """Extractor for YouTube transcripts, podcast RSS feeds, Apple Podcasts, and Vimeo captions."""
 
 import email.utils
+import html
+import json
 import re
 import urllib.error
 import urllib.parse
@@ -215,10 +217,85 @@ class MediaTranscriptExtractor:
 
         return None
 
+    @staticmethod
+    def _extract_caption_tracks(html_body: str) -> list[dict[str, Any]]:
+        """Extract captionTracks JSON array from YouTube watch page HTML."""
+        for marker in ('"captionTracks":', '\\"captionTracks\\":'):
+            idx = html_body.find(marker)
+            if idx == -1:
+                continue
+            bracket_idx = html_body.find("[", idx + len(marker))
+            if bracket_idx == -1:
+                continue
+            candidate = html_body[bracket_idx:]
+            if marker.startswith("\\"):
+                candidate = candidate.replace('\\"', '"').replace("\\\\", "\\")
+            try:
+                tracks, _ = json.JSONDecoder().raw_decode(candidate)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(tracks, list):
+                return [t for t in tracks if isinstance(t, dict)]
+        return []
+
+    @staticmethod
+    def _select_caption_track_url(tracks: list[dict[str, Any]]) -> str:
+        """Select the best caption track baseUrl (preferring non-ASR English)."""
+        english_manual: list[str] = []
+        english_any: list[str] = []
+        fallback: list[str] = []
+        for track in tracks:
+            raw_url = str(track.get("baseUrl") or "").strip()
+            if not raw_url:
+                continue
+            clean_url = html.unescape(raw_url)
+            lang = str(track.get("languageCode") or "").lower()
+            kind = str(track.get("kind") or "").lower()
+            if lang == "en" or lang.startswith("en-"):
+                if kind != "asr":
+                    english_manual.append(clean_url)
+                else:
+                    english_any.append(clean_url)
+            else:
+                fallback.append(clean_url)
+        for pool in (english_manual, english_any, fallback):
+            if pool:
+                return pool[0]
+        return ""
+
+    @staticmethod
+    def _parse_timedtext_xml(xml_text: str) -> str:
+        """Parse YouTube timedtext XML (<transcript><text> or <timedtext><body><p>) into text."""
+        try:
+            root = ET.fromstring(xml_text)  # noqa: S314
+        except ET.ParseError:
+            return ""
+        parts: list[str] = []
+        for elem in root.iter():
+            tag_name = elem.tag.split("}")[-1].lower()
+            if tag_name in ("text", "p"):
+                raw_text = "".join(elem.itertext())
+                cleaned = " ".join(html.unescape(raw_text).split())
+                if cleaned:
+                    parts.append(cleaned)
+        return " ".join(parts)
+
+    def _parse_caption_payload(self, caption_body: str) -> str:
+        """Parse YouTube caption payload (WebVTT or timedtext XML) into plain text."""
+        stripped = caption_body.lstrip()
+        if not stripped:
+            return ""
+        if stripped.startswith("WEBVTT"):
+            return self._parse_vtt(caption_body)
+        if stripped.startswith("<"):
+            return self._parse_timedtext_xml(caption_body)
+        return stripped
+
     def extract_youtube_transcript(
         self,
         url: str,
         caption_data: dict[str, str] | None = None,
+        fetcher: Callable[[str], str] | None = None,
     ) -> str:
         """Extract transcript for a YouTube video URL.
 
@@ -226,6 +303,7 @@ class MediaTranscriptExtractor:
             url: YouTube video URL.
             caption_data: Optional dictionary mapping video IDs or URLs to mock transcript strings
                 for testing or cached lookup.
+            fetcher: Optional URL fetcher callable returning response body text.
 
         Returns:
             Transcript string if available, or a clear fallback message when missing/failed.
@@ -243,10 +321,23 @@ class MediaTranscriptExtractor:
 
         target_url = f"https://www.youtube.com/watch?v={video_id}"
         try:
-            with urllib.request.urlopen(target_url, timeout=5) as response:
-                html_body = response.read().decode("utf-8", errors="ignore")
-                if '"captionTracks":' in html_body:
-                    pass
+            if fetcher is not None:
+                html_body = fetcher(target_url)
+            else:
+                with urllib.request.urlopen(target_url, timeout=5) as response:
+                    html_body = response.read().decode("utf-8", errors="ignore")
+
+            tracks = self._extract_caption_tracks(html_body)
+            track_url = self._select_caption_track_url(tracks)
+            if track_url:
+                if fetcher is not None:
+                    caption_body = fetcher(track_url)
+                else:
+                    with urllib.request.urlopen(track_url, timeout=5) as cap_response:
+                        caption_body = cap_response.read().decode("utf-8", errors="ignore")
+                parsed = self._parse_caption_payload(caption_body)
+                if parsed:
+                    return parsed
         except (urllib.error.URLError, OSError, ValueError):
             pass
 
