@@ -46,7 +46,7 @@ from notebookbridge.gui.state import (
 )
 from notebookbridge.gui.targets import validate_destination_name
 from notebookbridge.gui.theme import SPACING_M, SPACING_S, SPACING_XS
-from notebookbridge.services.auth_sessions import AuthSessionManager
+from notebookbridge.services.auth_sessions import AuthSessionManager, build_inline_signin_card
 from notebookbridge.services.consolidation import ConsolidationMode, ConsolidationService
 from notebookbridge.services.media_discovery import MediaDiscoveryService
 from notebookbridge.services.metadata_audit import (
@@ -99,6 +99,8 @@ _DESKTOP_INPUT_WIDTH: Final[int] = 340
 _BOOKMARK_SNACK_DURATION_MS: Final[int] = 5000
 _MAX_SCAN_FILES: Final[int] = 200
 _COLLAPSE_GROUP_THRESHOLD: Final[int] = 20
+_NOTEBOOKLM_SOURCE_LIMIT: Final[int] = 50
+
 _STEP_MIN: Final[int] = 1
 _STEP_MAX: Final[int] = 3
 
@@ -439,27 +441,12 @@ class AddSyncWizardView:
             value=self.enable_boilerplate,
             on_change=self._on_boilerplate_changed,
         )
-        self._source_lib_always_chk = ft.Checkbox(
-            label="Source Library (Always Saved Uncompacted)",
-            value=True,
-            disabled=True,
-        )
         self._max_words_field = ft.TextField(
             label="Max words per bundle",
             value=str(self.max_words),
             width=180,
             on_change=self._on_max_words_changed,
             on_submit=lambda _e: self.build_and_verify_bundles(),
-        )
-        self._sync_mode_dropdown = ft.Dropdown(
-            label="Consolidation Mode",
-            value=self.sync_mode,
-            options=[
-                ft.dropdown.Option("FULL_SYNC", "Full Sync"),
-                ft.dropdown.Option("INCREMENTAL", "Incremental"),
-                ft.dropdown.Option("DRY_RUN", "Dry Run Only"),
-            ],
-            width=200,
         )
         self._step2_progress = ft.ProgressBar(value=0.0, visible=False, width=280)
         self._verification_status_text = ft.Text(
@@ -468,7 +455,65 @@ class AddSyncWizardView:
             weight=ft.FontWeight.W_600,
             color=ft.Colors.ON_SURFACE_VARIANT,
         )
+        self._step2_bundle_limit_text = ft.Text(
+            "",
+            size=12,
+            color=ft.Colors.AMBER_900,
+        )
+        self._step2_bundle_limit_advisory = ft.Container(
+            content=ft.Row(
+                controls=[
+                    ft.Icon(ft.Icons.WARNING_AMBER_ROUNDED, color=ft.Colors.AMBER_900, size=18),
+                    self._step2_bundle_limit_text,
+                ],
+                spacing=SPACING_S,
+                wrap=True,
+            ),
+            bgcolor=ft.Colors.AMBER_50,
+            border=ft.Border.all(1, ft.Colors.AMBER_300),
+            border_radius=8,
+            padding=10,
+            visible=False,
+        )
         self._diff_details_column = ft.Column(spacing=SPACING_XS)
+        self._verification_metrics_tile = ft.ExpansionTile(
+            title=ft.Text("Verification & Bundle Metrics", weight=ft.FontWeight.W_600, size=13),
+            expanded=False,
+            controls=[self._diff_details_column],
+        )
+        self._selected_bundle_idx: int = 0
+        self._bundle_selector_dd = ft.Dropdown(
+            label="Select Bundle (1..N)",
+            options=[],
+            width=240,
+            on_select=self._on_bundle_selector_changed,
+        )
+        self._bundle_prev_btn = ft.OutlinedButton(
+            "Prev",
+            icon=ft.Icons.ARROW_BACK,
+            tooltip="View previous bundle",
+            on_click=lambda _e: self._select_inspected_bundle(self._selected_bundle_idx - 1),
+        )
+        self._bundle_next_btn = ft.OutlinedButton(
+            "Next",
+            icon=ft.Icons.ARROW_FORWARD,
+            tooltip="View next bundle",
+            on_click=lambda _e: self._select_inspected_bundle(self._selected_bundle_idx + 1),
+        )
+        self._bundle_reader_meta_text = ft.Text(
+            "",
+            size=12,
+            color=ft.Colors.ON_SURFACE_VARIANT,
+        )
+        self._bundle_reader_text = ft.TextField(
+            label="Bundle Content Reader",
+            value="",
+            multiline=True,
+            read_only=True,
+            min_lines=6,
+            max_lines=14,
+            width=self._input_width(640, 280),
+        )
         self._inspector_column = ft.Column(spacing=SPACING_S)
         self._inspector_container = ft.Container(visible=False)
         self._build_verify_btn = ft.FilledButton(
@@ -564,6 +609,21 @@ class AddSyncWizardView:
             label="Cloud Storage Backup",
             value=self.dest_cloud_backup,
             on_change=self._on_dest_cloud_changed,
+        )
+        self._ingestion_mode_dropdown = ft.Dropdown(
+            label="Ingestion Mode",
+            value=self.sync_mode,
+            options=[
+                ft.dropdown.Option("FULL_SYNC", "Full Sync"),
+                ft.dropdown.Option("INCREMENTAL", "Incremental"),
+                ft.dropdown.Option("DRY_RUN", "Dry Run Only"),
+            ],
+            width=200,
+            on_select=self._on_ingestion_mode_changed,
+        )
+        self._nlm_over_50_confirm_chk = ft.Checkbox(
+            label="Confirm pushing >50 bundles to Google NotebookLM (50-source limit per notebook)",
+            value=False,
         )
 
         loaded_cfg = self.config_store.load()
@@ -711,6 +771,13 @@ class AddSyncWizardView:
         self._inspected_markdown_cache = ""
         self._inspector_open = False
         self._inspector_container.visible = False
+        self._step2_bundle_limit_advisory.visible = False
+        self._selected_bundle_idx = 0
+        self._bundle_selector_dd.options = []
+        self._bundle_selector_dd.value = None
+        self._bundle_reader_meta_text.value = ""
+        self._bundle_reader_text.value = ""
+        self._nlm_over_50_confirm_chk.value = False
         self._verification_status_text.value = (
             "Verification required: click 'Build & Verify Bundles'."
         )
@@ -2546,8 +2613,29 @@ class AddSyncWizardView:
         ]
         self._diff_details_column.controls = rows
         self._inspected_markdown_cache = self._format_bundles_markdown(bundles)
+
+        over_50 = len(bundles) > _NOTEBOOKLM_SOURCE_LIMIT
+        self._step2_bundle_limit_advisory.visible = over_50
+        if over_50:
+            self._step2_bundle_limit_text.value = (
+                f"Advisory: {len(bundles)} bundles exceed Google NotebookLM's 50-source-per-"
+                "notebook limit. Increase 'Max words per bundle' (up to 500,000) or split across "
+                "notebooks."
+            )
+        else:
+            self._step2_bundle_limit_text.value = ""
+
+        self._bundle_selector_dd.options = [
+            ft.dropdown.Option(str(i), f"Bundle {i + 1} of {len(bundles)}: {b.title}")
+            for i, b in enumerate(bundles)
+        ]
+        if bundles:
+            self._select_inspected_bundle(0)
+
         self._apply_mounted_update(self._verification_status_text)
+        self._apply_mounted_update(self._step2_bundle_limit_advisory)
         self._apply_mounted_update(self._diff_details_column)
+        self._apply_mounted_update(self._bundle_selector_dd)
         self._apply_mounted_update(self._next_to_step3_btn)
         self.update_page()
 
@@ -2566,8 +2654,49 @@ class AddSyncWizardView:
             return self._inspected_markdown_cache
         return self._format_bundles_markdown(self.wizard_state.compacted_bundles)
 
+    def _on_bundle_selector_changed(self, e: Any = None) -> None:  # noqa: ANN401
+        raw = getattr(getattr(e, "control", None), "value", None)
+        if raw is None:
+            raw = self._bundle_selector_dd.value
+        if raw is not None:
+            with contextlib.suppress(ValueError):
+                self._select_inspected_bundle(int(str(raw)))
+
+    def _select_inspected_bundle(self, idx: int) -> None:
+        bundles = self.wizard_state.compacted_bundles
+        if not bundles:
+            self._selected_bundle_idx = 0
+            self._bundle_reader_meta_text.value = ""
+            self._bundle_reader_text.value = ""
+            self._bundle_prev_btn.disabled = True
+            self._bundle_next_btn.disabled = True
+            return
+        clamped = max(0, min(len(bundles) - 1, idx))
+        self._selected_bundle_idx = clamped
+        self._bundle_selector_dd.value = str(clamped)
+        bundle = bundles[clamped]
+        members = ", ".join(bundle.source_ids) if bundle.source_ids else "none"
+        words = len(bundle.content.split())
+        self._bundle_reader_meta_text.value = (
+            f"Bundle {clamped + 1} of {len(bundles)}: {bundle.title} "
+            f"({words} words | ID: {bundle.id} | Members: {members})"
+        )
+        self._bundle_reader_text.value = (
+            f"### Bundle {clamped + 1}: {bundle.title}\nMembers: {members}\n\n{bundle.content}"
+        )
+        self._bundle_prev_btn.disabled = clamped <= 0
+        self._bundle_next_btn.disabled = clamped >= len(bundles) - 1
+        for ctrl in (
+            self._bundle_selector_dd,
+            self._bundle_prev_btn,
+            self._bundle_next_btn,
+            self._bundle_reader_meta_text,
+            self._bundle_reader_text,
+        ):
+            self._apply_mounted_update(ctrl)
+
     def open_bundle_inspector(self) -> None:
-        """Populate and reveal the full compacted bundle Markdown + metadata inspector."""
+        """Populate and reveal the full compacted bundle Markdown + Bundle 1..N reader."""
         bundles = self.wizard_state.compacted_bundles
         if not bundles:
             self._inspector_column.controls = [
@@ -2580,44 +2709,26 @@ class AddSyncWizardView:
         else:
             full_md = self._format_bundles_markdown(bundles)
             self._inspected_markdown_cache = full_md
-            cards: list[ft.Control] = []
-            for idx, bundle in enumerate(bundles, 1):
-                members = ", ".join(bundle.source_ids) if bundle.source_ids else "none"
-                words = len(bundle.content.split())
-                cards.append(
-                    ft.Container(
-                        content=ft.Column(
-                            controls=[
-                                ft.Text(
-                                    f"Bundle {idx}: {bundle.title} ({words} words)",
-                                    weight=ft.FontWeight.BOLD,
-                                    size=13,
-                                ),
-                                ft.Text(
-                                    f"Bundle ID: {bundle.id} | Members: {members}",
-                                    size=12,
-                                    color=ft.Colors.ON_SURFACE_VARIANT,
-                                ),
-                                ft.Container(
-                                    content=ft.Text(
-                                        bundle.content,
-                                        selectable=True,
-                                        size=12,
-                                        font_family="monospace",
-                                    ),
-                                    padding=SPACING_S,
-                                    bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
-                                    border_radius=4,
-                                ),
-                            ],
-                            spacing=SPACING_XS,
-                        ),
-                        padding=SPACING_S,
-                        border=ft.Border.all(1, ft.Colors.OUTLINE_VARIANT),
-                        border_radius=6,
-                    )
-                )
-            self._inspector_column.controls = cards
+            self._bundle_selector_dd.options = [
+                ft.dropdown.Option(str(i), f"Bundle {i + 1} of {len(bundles)}: {b.title}")
+                for i, b in enumerate(bundles)
+            ]
+            self._select_inspected_bundle(self._selected_bundle_idx)
+            self._inspector_column.controls = [
+                ft.Row(
+                    controls=[
+                        self._bundle_selector_dd,
+                        self._bundle_prev_btn,
+                        self._bundle_next_btn,
+                    ],
+                    spacing=SPACING_S,
+                    run_spacing=SPACING_S,
+                    wrap=True,
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                ),
+                self._bundle_reader_meta_text,
+                self._bundle_reader_text,
+            ]
 
         self._inspector_open = True
         self._inspector_container.content = ft.Column(
@@ -3071,6 +3182,13 @@ class AddSyncWizardView:
     def _on_inline_create_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
         self._inline_create_destination()
 
+    def _on_ingestion_mode_changed(self, e: Any = None) -> None:  # noqa: ANN401
+        val = getattr(getattr(e, "control", None), "value", None)
+        if val is None:
+            val = self._ingestion_mode_dropdown.value
+        if val:
+            self.sync_mode = str(val)
+
     def _on_dest_disk_changed(self, e: Any) -> None:  # noqa: ANN401
         self.dest_disk_only = bool(getattr(getattr(e, "control", e), "value", True))
         self.update_page()
@@ -3205,15 +3323,34 @@ class AddSyncWizardView:
                 return f"{resolved_target} [OK]"
             return f"{resolved_target} (Staged/Mocked) [OK]"
 
-    def execute_export(self) -> list[str]:
+    def _blocks_over_notebooklm_limit(self) -> bool:
+        return (
+            self.dest_notebooklm
+            and len(self.wizard_state.compacted_bundles) > _NOTEBOOKLM_SOURCE_LIMIT
+            and not bool(self._nlm_over_50_confirm_chk.value)
+        )
+
+    def _set_export_warning(self, msg: str, color: str = ft.Colors.AMBER_800) -> None:
+        self._export_feedback_text.value = msg
+        self._export_feedback_text.color = color
+        self._set_status(msg, is_error=True)
+        self.update_page()
+
+    def execute_export(self) -> list[str]:  # noqa: C901
         """Execute simultaneous exports to all selected destinations."""
         docs = self.collect_documents()
         if not docs:
-            msg = "[WARN] No sources available to export. Stage sources on Screen 1 first."
-            self._export_feedback_text.value = msg
-            self._export_feedback_text.color = ft.Colors.AMBER_800
-            self._set_status(msg, is_error=True)
-            self.update_page()
+            self._set_export_warning(
+                "[WARN] No sources available to export. Stage sources on Screen 1 first."
+            )
+            return []
+
+        if self._blocks_over_notebooklm_limit():
+            self._set_export_warning(
+                f"[WARN] {len(self.wizard_state.compacted_bundles)} bundles exceed Google "
+                "NotebookLM's 50-source limit. Confirm the >50 bundle warning before syncing.",
+                color=ft.Colors.AMBER_900,
+            )
             return []
 
         cfg = self.config_store.load()
@@ -3226,20 +3363,14 @@ class AddSyncWizardView:
             res = self._export_to_obsidian(docs, cfg)
             results.append(res)
             if res.startswith("[WARN]"):
-                self._export_feedback_text.value = res
-                self._export_feedback_text.color = ft.Colors.AMBER_800
-                self._set_status(res, is_error=True)
-                self.update_page()
+                self._set_export_warning(res)
                 return results
 
         if self.dest_cloud_backup:
             res = self._export_to_cloud_backup(docs, cfg)
             results.append(res)
             if res.startswith("[WARN]"):
-                self._export_feedback_text.value = res
-                self._export_feedback_text.color = ft.Colors.AMBER_800
-                self._set_status(res, is_error=True)
-                self.update_page()
+                self._set_export_warning(res)
                 return results
 
         if self.dest_local_rag:
@@ -3778,33 +3909,87 @@ class AddSyncWizardView:
             if is_connected
             else "[WARN] Sign in to Google NotebookLM before pushing."
         )
+        nlm_controls: list[ft.Control] = [
+            ft.Text(
+                auth_note,
+                size=12,
+                color=ft.Colors.GREEN_700 if is_connected else ft.Colors.AMBER_900,
+            ),
+        ]
+        if not is_connected:
+            nlm_controls.append(
+                build_inline_signin_card(
+                    "notebooklm",
+                    on_success=self._on_notebooklm_jit_signin_success,
+                    auth_manager=auth_mgr,
+                    coordinator=self.coordinator,
+                    page=self.page,
+                )
+            )
+        bundle_count = len(self.wizard_state.compacted_bundles)
+        if bundle_count > _NOTEBOOKLM_SOURCE_LIMIT:
+            nlm_controls.append(
+                ft.Container(
+                    content=ft.Column(
+                        controls=[
+                            ft.Row(
+                                controls=[
+                                    ft.Icon(
+                                        ft.Icons.WARNING_AMBER_ROUNDED,
+                                        color=ft.Colors.AMBER_900,
+                                        size=18,
+                                    ),
+                                    ft.Text(
+                                        f"NotebookLM 50-Source Limit Warning: {bundle_count} "
+                                        "bundles exceed the 50-source limit per notebook.",
+                                        size=12,
+                                        weight=ft.FontWeight.W_600,
+                                        color=ft.Colors.AMBER_900,
+                                    ),
+                                ],
+                                spacing=SPACING_S,
+                                wrap=True,
+                            ),
+                            self._nlm_over_50_confirm_chk,
+                        ],
+                        spacing=SPACING_XS,
+                    ),
+                    bgcolor=ft.Colors.AMBER_50,
+                    border=ft.Border.all(1, ft.Colors.AMBER_300),
+                    border_radius=6,
+                    padding=8,
+                )
+            )
+        nlm_controls.extend(
+            [
+                ft.Text("Select Target Notebook(s):", size=13, weight=ft.FontWeight.W_500),
+                self._export_notebooks_checklist,
+                ft.Row(
+                    controls=[
+                        self._inline_create_name_field,
+                        self._inline_create_btn,
+                    ],
+                    spacing=SPACING_S,
+                    run_spacing=SPACING_S,
+                    wrap=True,
+                ),
+                self._inline_create_error_text,
+            ]
+        )
         self._notebooklm_note_container.content = ft.Container(
             content=ft.Column(
-                controls=[
-                    ft.Text(
-                        auth_note,
-                        size=12,
-                        color=ft.Colors.GREEN_700 if is_connected else ft.Colors.AMBER_900,
-                    ),
-                    ft.Text("Select Target Notebook(s):", size=13, weight=ft.FontWeight.W_500),
-                    self._export_notebooks_checklist,
-                    ft.Row(
-                        controls=[
-                            self._inline_create_name_field,
-                            self._inline_create_btn,
-                        ],
-                        spacing=SPACING_S,
-                        run_spacing=SPACING_S,
-                        wrap=True,
-                    ),
-                    self._inline_create_error_text,
-                ],
+                controls=nlm_controls,
                 spacing=SPACING_S,
             ),
             padding=SPACING_S,
             border=ft.Border.all(1, ft.Colors.OUTLINE_VARIANT),
             border_radius=4,
         )
+
+    def _on_notebooklm_jit_signin_success(self) -> None:
+        self.state.auth_required = False
+        self._refresh_jit_panels()
+        self.update_page()
 
     # --- 3 Wizard Screen Builders ---
 
@@ -3861,22 +4046,37 @@ class AddSyncWizardView:
     def _build_screen2(self) -> ft.Control:
         self._next_to_step3_btn.disabled = not self.can_proceed_from_step2()
 
+        info_fn = getattr(self.app, "build_help_info_icon", None)
+        step2_title_row: list[ft.Control] = [
+            ft.Text(
+                "Cleaning & Bundle Options",
+                weight=ft.FontWeight.BOLD,
+                size=15,
+            )
+        ]
+        if callable(info_fn):
+            step2_title_row.append(
+                info_fn(
+                    "step-2-clean-compact-inspect",
+                    tooltip="Learn about Step 2 cleaning and bundles",
+                )
+            )
+
         scroll_body = ft.Column(
             controls=[
                 ft.Card(
                     content=ft.Container(
                         content=ft.Column(
                             controls=[
-                                ft.Text(
-                                    "Cleaning & Bundle Options",
-                                    weight=ft.FontWeight.BOLD,
-                                    size=15,
+                                ft.Row(
+                                    controls=step2_title_row,
+                                    spacing=SPACING_XS,
+                                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
                                 ),
                                 ft.Row(
                                     controls=[
                                         self._dedup_chk,
                                         self._boilerplate_chk,
-                                        self._source_lib_always_chk,
                                     ],
                                     spacing=SPACING_M,
                                     wrap=True,
@@ -3884,7 +4084,6 @@ class AddSyncWizardView:
                                 ft.Row(
                                     controls=[
                                         self._max_words_field,
-                                        self._sync_mode_dropdown,
                                     ],
                                     spacing=SPACING_M,
                                     wrap=True,
@@ -3899,7 +4098,8 @@ class AddSyncWizardView:
                                 ),
                                 self._step2_progress,
                                 self._verification_status_text,
-                                self._diff_details_column,
+                                self._step2_bundle_limit_advisory,
+                                self._verification_metrics_tile,
                                 self._process_feedback_text,
                             ],
                             spacing=SPACING_S,
@@ -3967,10 +4167,18 @@ class AddSyncWizardView:
                     content=ft.Container(
                         content=ft.Column(
                             controls=[
-                                ft.Text(
-                                    "Destination Targets",
-                                    weight=ft.FontWeight.BOLD,
-                                    size=15,
+                                ft.Row(
+                                    controls=[
+                                        ft.Text(
+                                            "Destination Targets",
+                                            weight=ft.FontWeight.BOLD,
+                                            size=15,
+                                        ),
+                                        self._ingestion_mode_dropdown,
+                                    ],
+                                    spacing=SPACING_M,
+                                    wrap=True,
+                                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
                                 ),
                                 ft.Row(
                                     controls=[

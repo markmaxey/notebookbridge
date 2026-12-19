@@ -227,7 +227,7 @@ class MergeNotebooksView:
 
         # --- 3. Primary CTA & Preview & Confirm Panel ---
         self._execute_merge_button = ft.FilledButton(
-            "Merge Notebooks",
+            "Preview Merge Plan (No Changes Saved)",
             icon=ft.Icons.CALL_MERGE,
             tooltip="Select at least 2 notebooks to merge",
             disabled=True,
@@ -974,7 +974,7 @@ class MergeNotebooksView:
                 status_section,
             ],
             spacing=SPACING_M,
-            scroll=ft.ScrollMode.AUTO,
+            scroll=ft.ScrollMode.ALWAYS,
         )
         return self._root_control
 

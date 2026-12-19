@@ -602,16 +602,29 @@ def _execute_signin_flow(  # noqa: PLR0913
     status_label: ft.Text,
     on_success: Callable[[], None] | None,
     on_cancel: Callable[[], None] | None,
+    coordinator: Any = None,  # noqa: ANN401
+    page: Any = None,  # noqa: ANN401
 ) -> None:
+    if getattr(sign_in_btn, "disabled", False):
+        return
     sign_in_btn.disabled = True
     progress_bar.value = None
     progress_bar.visible = True
     status_label.value = "Launching browser login..."
     _safe_update_controls(sign_in_btn, progress_bar, status_label)
 
-    try:
-        status = mgr.authenticate_browser_provider(p_kind)
-    except Exception as exc:  # noqa: BLE001
+    def _on_complete(status: ProviderConnectionStatus) -> None:
+        sign_in_btn.disabled = False
+        progress_bar.value = 0.0
+        progress_bar.visible = False
+        status_label.value = status.message
+        _safe_update_controls(sign_in_btn, progress_bar, status_label)
+        if status.is_connected and on_success is not None:
+            on_success()
+        elif not status.is_connected and on_cancel is not None:
+            on_cancel()
+
+    def _on_error(exc: BaseException) -> None:
         sign_in_btn.disabled = False
         progress_bar.value = 0.0
         progress_bar.visible = False
@@ -619,25 +632,32 @@ def _execute_signin_flow(  # noqa: PLR0913
         _safe_update_controls(sign_in_btn, progress_bar, status_label)
         if on_cancel is not None:
             on_cancel()
+
+    if coordinator is not None and hasattr(coordinator, "run_background_task"):
+        target_page = page if page is not None else getattr(sign_in_btn, "page", None)
+        coordinator.run_background_task(
+            lambda: mgr.authenticate_browser_provider(p_kind),
+            page=target_page,
+            on_complete=_on_complete,
+            on_error=_on_error,
+        )
         return
 
-    sign_in_btn.disabled = False
-    progress_bar.value = 0.0
-    progress_bar.visible = False
-    status_label.value = status.message
-    _safe_update_controls(sign_in_btn, progress_bar, status_label)
-
-    if status.is_connected and on_success is not None:
-        on_success()
-    elif not status.is_connected and on_cancel is not None:
-        on_cancel()
+    try:
+        status = mgr.authenticate_browser_provider(p_kind)
+    except Exception as exc:  # noqa: BLE001
+        _on_error(exc)
+        return
+    _on_complete(status)
 
 
-def build_inline_signin_card(
+def build_inline_signin_card(  # noqa: PLR0913
     provider: ProviderKind | str,
     on_success: Callable[[], None] | None = None,
     on_cancel: Callable[[], None] | None = None,
     auth_manager: AuthSessionManager | None = None,
+    coordinator: Any = None,  # noqa: ANN401
+    page: Any = None,  # noqa: ANN401
 ) -> ft.Card:
     """Build an inline JIT sign-in prompt card with 1-click headed authentication."""
     p_kind = normalize_provider(provider)
@@ -664,6 +684,8 @@ def build_inline_signin_card(
             status_label,
             on_success,
             on_cancel,
+            coordinator=coordinator,
+            page=page,
         ),
     )
 

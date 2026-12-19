@@ -16,7 +16,11 @@ import yaml
 
 from notebookbridge.domain.exceptions import ValidationError
 from notebookbridge.domain.models import ContextMetadata, SourceDocument
-from notebookbridge.gui.state import SourceLibraryFilterState, UseCaseDestination
+from notebookbridge.gui.state import (
+    FriendlyErrorTranslator,
+    SourceLibraryFilterState,
+    UseCaseDestination,
+)
 from notebookbridge.gui.targets import build_target_provider
 from notebookbridge.gui.theme import (
     SPACING_L,
@@ -66,6 +70,7 @@ class SourceLibraryView:
         self._selected_entry_ids: set[str] = set()
         self._built_control: ft.Control | None = None
         self._is_refreshing: bool = False
+        self._is_mutating: bool = False
 
         self.filter_state = SourceLibraryFilterState()
 
@@ -199,21 +204,24 @@ class SourceLibraryView:
             weight=ft.FontWeight.W_500,
         )
         self._add_to_notebooks_btn = ft.FilledButton(
-            "Add to Wizard",
+            "Stage Selected Sources",
             icon=ft.Icons.ADD_TO_PHOTOS,
             on_click=self._on_add_to_notebooks_clicked,
+            disabled=True,
             tooltip="Stage selected sources into Add & Sync Sources wizard",
         )
         self._remove_from_notebook_btn = ft.OutlinedButton(
             "Remove from Notebook",
             icon=ft.Icons.REMOVE_CIRCLE_OUTLINE,
             on_click=self._on_remove_from_notebook_clicked,
+            disabled=True,
             tooltip="Remove selected sources from linked remote notebook",
         )
         self._delete_locally_btn = ft.OutlinedButton(
             "Delete Locally",
             icon=ft.Icons.DELETE_OUTLINE,
             on_click=self._on_delete_locally_clicked,
+            disabled=True,
             tooltip="Delete selected files from local disk",
         )
         self._also_remove_remote_chk = ft.Checkbox(
@@ -222,9 +230,9 @@ class SourceLibraryView:
             tooltip="Also remove from linked NotebookLM notebooks",
         )
         self._delete_full_bundle_chk = ft.Checkbox(
-            label="Missing Sibling Sources — Delete Entire Bundle Instead?",
+            label="Also delete the entire compacted bundle if other sources in it are missing",
             value=False,
-            tooltip="Delete entire bundle instead if siblings missing",
+            tooltip="Delete entire compacted bundle if other sources in it are missing",
         )
 
     def _init_table_controls(self) -> None:
@@ -265,13 +273,56 @@ class SourceLibraryView:
             alignment=ft.Alignment(0, 0),
             visible=False,
         )
-        self._table_column = ft.Column(spacing=SPACING_XS)
+        self._table_column = ft.ListView(
+            height=360, spacing=SPACING_XS, scroll=ft.ScrollMode.ALWAYS
+        )
 
     def _apply_mounted_update(self, control: ft.Control) -> None:
         """Safely update a Flet control only if attached to an active page."""
         with contextlib.suppress(RuntimeError, AttributeError):
             if getattr(control, "page", None) is not None:
                 control.update()
+
+    def _open_dialog(self, dlg: ft.AlertDialog) -> None:
+        app_open = getattr(self.app, "open_dialog", None)
+        if callable(app_open):
+            app_open(dlg)
+            return
+        pg = self.page
+        if pg is not None:
+            if hasattr(pg, "overlay") and isinstance(pg.overlay, list) and dlg not in pg.overlay:
+                pg.overlay.append(dlg)
+            dlg.open = True
+            with contextlib.suppress(Exception):
+                pg.update()
+
+    def _close_dialog(self, dlg: ft.AlertDialog) -> None:
+        app_close = getattr(self.app, "close_dialog", None)
+        if callable(app_close):
+            app_close(dlg)
+            return
+        dlg.open = False
+        pg = self.page
+        if pg is not None:
+            with contextlib.suppress(Exception):
+                pg.update()
+
+    def record_error(self, exc: BaseException, feedback_control: ft.Text | None = None) -> None:
+        """Translate exception via FriendlyErrorTranslator and update feedback control."""
+        report = FriendlyErrorTranslator.translate(exc)
+        ws_state = getattr(self.app, "workspace_state", None)
+        if ws_state is not None and hasattr(ws_state, "last_error"):
+            ws_state.last_error = report
+        if hasattr(self.app, "_last_error_exc"):
+            with contextlib.suppress(Exception):
+                self.app._last_error_exc = exc  # noqa: SLF001
+        sync_fn = getattr(self.app, "_sync_error_banner", None)
+        if callable(sync_fn):
+            with contextlib.suppress(Exception):
+                sync_fn()
+        target = feedback_control or self._status_text
+        target.value = f"{report.title}: {report.user_guidance}"
+        self._apply_mounted_update(target)
 
     def build(self) -> ft.Control:
         """Construct Flet control tree for Source Library."""
@@ -407,7 +458,7 @@ class SourceLibraryView:
                     table_container,
                 ],
                 spacing=SPACING_M,
-                scroll=ft.ScrollMode.AUTO,
+                scroll=ft.ScrollMode.ALWAYS,
                 expand=True,
             ),
             padding=SPACING_M,
@@ -585,10 +636,7 @@ class SourceLibraryView:
 
         def _on_close(_e: Any = None) -> None:  # noqa: ANN401
             if dlg_ref:
-                dlg_ref[0].open = False
-                if self.page is not None:
-                    with contextlib.suppress(Exception):
-                        self.page.update()
+                self._close_dialog(dlg_ref[0])
 
         def _on_add_to_wizard(_e: Any = None) -> None:  # noqa: ANN401
             _on_close()
@@ -626,13 +674,7 @@ class SourceLibraryView:
     def open_reader_dialog(self, entry: SourceLibraryEntry) -> ft.AlertDialog:
         """Open full-content Markdown reader dialog for an entry."""
         dlg = self.create_reader_dialog(entry)
-        pg = self.page
-        if pg is not None:
-            if hasattr(pg, "overlay") and isinstance(pg.overlay, list) and dlg not in pg.overlay:
-                pg.overlay.append(dlg)
-            dlg.open = True
-            with contextlib.suppress(Exception):
-                pg.update()
+        self._open_dialog(dlg)
         return dlg
 
     def _render_table_rows(self) -> None:
@@ -734,12 +776,26 @@ class SourceLibraryView:
 
         self._table_column.controls = rows
 
+    def _sync_action_buttons(self) -> None:
+        has_selection = bool([e for e in self._entries if e.source_id in self._selected_entry_ids])
+        locked = self._is_mutating or not has_selection
+        self._add_to_notebooks_btn.disabled = locked
+        self._remove_from_notebook_btn.disabled = locked
+        self._delete_locally_btn.disabled = locked
+        for btn in (
+            self._add_to_notebooks_btn,
+            self._remove_from_notebook_btn,
+            self._delete_locally_btn,
+        ):
+            self._apply_mounted_update(btn)
+
     def _update_selection_totals(self) -> None:
         selected_entries = [e for e in self._entries if e.source_id in self._selected_entry_ids]
         count = len(selected_entries)
         words = sum(e.word_count for e in selected_entries)
         self._selection_totals_text.value = f"Selected: {count} sources ({words} words)"
         self._apply_mounted_update(self._selection_totals_text)
+        self._sync_action_buttons()
 
     # --- Event Handlers ---
 
@@ -824,9 +880,8 @@ class SourceLibraryView:
             self._is_refreshing = False
             self._progress_bar.value = 0.0
             self._progress_bar.visible = False
-            self._status_text.value = f"[ERROR] Indexing failed: {exc}"
-            for ctrl in (self._progress_bar, self._status_text):
-                self._apply_mounted_update(ctrl)
+            self.record_error(exc, self._status_text)
+            self._apply_mounted_update(self._progress_bar)
 
         coord = getattr(self.app, "coordinator", None)
         if coord is not None:
@@ -941,15 +996,11 @@ class SourceLibraryView:
         )
 
         def _on_confirm(_e: Any = None) -> None:  # noqa: ANN401
-            dlg.open = False
-            if self.page is not None:
-                self.page.update()
+            self._close_dialog(dlg)
             self._execute_local_deletion(selected, bool(self._also_remove_remote_chk.value))
 
         def _on_cancel(_e: Any = None) -> None:  # noqa: ANN401
-            dlg.open = False
-            if self.page is not None:
-                self.page.update()
+            self._close_dialog(dlg)
 
         dlg.actions = [
             ft.TextButton("Cancel", on_click=_on_cancel, tooltip="Cancel deletion"),
@@ -962,6 +1013,8 @@ class SourceLibraryView:
         return dlg
 
     def _on_delete_locally_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
+        if self._is_mutating:
+            return
         selected = [e for e in self._entries if e.source_id in self._selected_entry_ids]
         if not selected:
             self._status_text.value = "[WARN] Select at least one source to delete."
@@ -969,10 +1022,7 @@ class SourceLibraryView:
             return
 
         dlg = self.create_delete_locally_dialog()
-        if self.page is not None:
-            self.page.overlay.append(dlg)
-            dlg.open = True
-            self.page.update()
+        self._open_dialog(dlg)
 
     def _resolve_target_provider(self) -> TargetProvider:
         provider: TargetProvider | None = getattr(self.app, "_target_provider", None)
@@ -994,6 +1044,13 @@ class SourceLibraryView:
         selected: list[SourceLibraryEntry],
         remove_remote: bool,  # noqa: FBT001
     ) -> None:
+        if self._is_mutating:
+            return
+        self._is_mutating = True
+        self._sync_action_buttons()
+        self._progress_bar.value = None
+        self._progress_bar.visible = True
+        self._apply_mounted_update(self._progress_bar)
         cfg_store = getattr(self.app, "config_store", None)
         ws_dir = Path(cfg_store.load().workspace_dir) if cfg_store else Path("workspace")
         st_dir = Path(cfg_store.load().state_dir) if cfg_store else Path("state")
@@ -1005,16 +1062,21 @@ class SourceLibraryView:
             return len(res.deleted_paths)
 
         def _on_done(deleted_count: int) -> None:
+            self._is_mutating = False
+            self._progress_bar.value = 0.0
+            self._progress_bar.visible = False
             self._selected_entry_ids.clear()
             self._status_text.value = f"[OK] Deleted {deleted_count} source(s) locally."
+            self._sync_action_buttons()
             self._on_refresh_clicked()
 
         def _on_error(exc: BaseException) -> None:
-            self._status_text.value = f"[ERROR] Local deletion failed: {exc}"
+            self._is_mutating = False
             self._progress_bar.value = 0.0
             self._progress_bar.visible = False
-            for ctrl in (self._progress_bar, self._status_text):
-                self._apply_mounted_update(ctrl)
+            self._sync_action_buttons()
+            self.record_error(exc, self._status_text)
+            self._apply_mounted_update(self._progress_bar)
 
         pipe_coord = getattr(self.app, "coordinator", None)
         if pipe_coord is not None:
@@ -1066,6 +1128,13 @@ class SourceLibraryView:
         ws_dir: Path,
         st_dir: Path,
     ) -> None:
+        if self._is_mutating:
+            return
+        self._is_mutating = True
+        self._sync_action_buttons()
+        self._progress_bar.value = None
+        self._progress_bar.visible = True
+        self._apply_mounted_update(self._progress_bar)
         delete_full_bundle = bool(self._delete_full_bundle_chk.value)
         sync_coord = self._resolve_sync_coordinator(st_dir)
         provider = self._resolve_target_provider()
@@ -1080,14 +1149,19 @@ class SourceLibraryView:
             )
 
         def _on_done(_res: object = None) -> None:
+            self._is_mutating = False
+            self._progress_bar.value = 0.0
+            self._progress_bar.visible = False
+            self._sync_action_buttons()
             self._on_refresh_clicked()
 
         def _on_error(exc: BaseException) -> None:
-            self._status_text.value = f"[ERROR] Notebook removal failed: {exc}"
+            self._is_mutating = False
             self._progress_bar.value = 0.0
             self._progress_bar.visible = False
-            for ctrl in (self._progress_bar, self._status_text):
-                self._apply_mounted_update(ctrl)
+            self._sync_action_buttons()
+            self.record_error(exc, self._status_text)
+            self._apply_mounted_update(self._progress_bar)
 
         coord = getattr(self.app, "coordinator", None)
         if coord is not None:
@@ -1158,15 +1232,11 @@ class SourceLibraryView:
         )
 
         def _on_confirm(_e: Any = None) -> None:  # noqa: ANN401
-            dlg.open = False
-            if self.page is not None:
-                self.page.update()
+            self._close_dialog(dlg)
             self._execute_batch_notebook_removal(notebook_map, ws_dir, st_dir)
 
         def _on_cancel(_e: Any = None) -> None:  # noqa: ANN401
-            dlg.open = False
-            if self.page is not None:
-                self.page.update()
+            self._close_dialog(dlg)
 
         dlg.actions = [
             ft.TextButton("Cancel", on_click=_on_cancel, tooltip="Cancel removal"),
@@ -1181,6 +1251,8 @@ class SourceLibraryView:
     _create_remove_dialog = create_remove_dialog
 
     def _on_remove_from_notebook_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
+        if self._is_mutating:
+            return
         selected = [e for e in self._entries if e.source_id in self._selected_entry_ids]
         if not selected:
             self._status_text.value = "[WARN] Select at least one source to remove from notebook."
@@ -1206,10 +1278,7 @@ class SourceLibraryView:
         st_dir = Path(loaded_cfg.state_dir) if loaded_cfg else Path("state")
 
         dlg = self.create_remove_dialog(notebook_to_sources, selected, ws_dir=ws_dir, st_dir=st_dir)
-        if self.page is not None:
-            self.page.overlay.append(dlg)
-            dlg.open = True
-            self.page.update()
+        self._open_dialog(dlg)
 
 
 def build_source_library_view(app: Any) -> ft.Control:  # noqa: ANN401

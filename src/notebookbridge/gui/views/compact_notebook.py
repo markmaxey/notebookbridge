@@ -321,6 +321,7 @@ class CompactNotebookView:
             "Compact Notebook",
             icon=ft.Icons.COMPRESS,
             tooltip="Audit metadata and preview lossless compaction before modifying NotebookLM",
+            disabled=not bool(self._selected_notebook_name.strip()),
             on_click=self._on_compact_clicked,
         )
         self.progress_bar = ft.ProgressBar(value=0.0, visible=False)
@@ -554,6 +555,12 @@ class CompactNotebookView:
             self.notebook_browser_group.value = titles[0]
         elif not titles:
             self.notebook_browser_group.value = None
+        if hasattr(self, "execute_button"):
+            self.execute_button.disabled = (
+                not bool(self.get_selected_notebook_name())
+                or self.is_compacting
+                or self.is_refreshing
+            )
 
     def get_selected_notebook_name(self) -> str:
         """Return currently selected notebook title."""
@@ -569,6 +576,9 @@ class CompactNotebookView:
         cleaned = name.strip()
         self._selected_notebook_name = cleaned
         self.notebook_browser_group.value = cleaned or None
+        self.execute_button.disabled = (
+            not bool(self.get_selected_notebook_name()) or self.is_compacting or self.is_refreshing
+        )
         self._clear_preview()
         self._on_notebook_name_changed(cleaned)
 
@@ -1150,6 +1160,11 @@ class CompactNotebookView:
             val = self.notebook_browser_group.value
         if val:
             self._selected_notebook_name = str(val).strip()
+            self.execute_button.disabled = (
+                not bool(self.get_selected_notebook_name())
+                or self.is_compacting
+                or self.is_refreshing
+            )
             self._clear_preview()
             self._on_notebook_name_changed(self._selected_notebook_name)
 
@@ -1304,7 +1319,7 @@ class CompactNotebookView:
 
         def _on_complete(_res: CompactionResult) -> None:
             self.is_compacting = False
-            self.execute_button.disabled = False
+            self.execute_button.disabled = not bool(self.get_selected_notebook_name())
             self.refresh_button.disabled = False
             self.progress_bar.value = 0.0
             self.progress_bar.visible = False
@@ -1312,7 +1327,7 @@ class CompactNotebookView:
 
         def _on_error(exc: BaseException) -> None:
             self.is_compacting = False
-            self.execute_button.disabled = False
+            self.execute_button.disabled = not bool(self.get_selected_notebook_name())
             self.refresh_button.disabled = False
             self.progress_bar.value = 0.0
             self.progress_bar.visible = False
@@ -1347,7 +1362,7 @@ class CompactNotebookView:
 
         def _on_complete(res: CompactionResult) -> None:
             self.is_compacting = False
-            self.execute_button.disabled = False
+            self.execute_button.disabled = not bool(self.get_selected_notebook_name())
             self.confirm_compact_button.disabled = False
             self.refresh_button.disabled = False
             self.progress_bar.value = 0.0
@@ -1363,7 +1378,7 @@ class CompactNotebookView:
 
         def _on_error(exc: BaseException) -> None:
             self.is_compacting = False
-            self.execute_button.disabled = False
+            self.execute_button.disabled = not bool(self.get_selected_notebook_name())
             self.confirm_compact_button.disabled = False
             self.refresh_button.disabled = False
             self.progress_bar.value = 0.0
@@ -1542,7 +1557,7 @@ class CompactNotebookView:
                     ),
                 ),
             ],
-            scroll=ft.ScrollMode.AUTO,
+            scroll=ft.ScrollMode.ALWAYS,
             spacing=SPACING_M,
         )
 
