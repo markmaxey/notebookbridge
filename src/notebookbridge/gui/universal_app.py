@@ -18,16 +18,15 @@ import flet.app as ft_app
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
-from notebookbridge.adapters.ocr_engine import OCREngineAdapter, OCRError
-from notebookbridge.adapters.playwright_gateway import PlaywrightNotebookLMGateway
-from notebookbridge.cli.bug_reporter import GitHubBugReporter
+    from notebookbridge.adapters.ocr_engine import OCREngineAdapter
+    from notebookbridge.extractors.parsers import CompositeDocumentParser
+
 from notebookbridge.domain.exceptions import ValidationError
 from notebookbridge.domain.models import (
     ContextMetadata,
     SourceDocument,
     SourceLibraryEntry,
 )
-from notebookbridge.extractors.parsers import CompositeDocumentParser, ParserError
 from notebookbridge.gui.config import AppConfigStore
 from notebookbridge.gui.diagnostics import export_diagnostics_gui_action
 from notebookbridge.gui.help_linker import HelpLinker, HelpTopic
@@ -42,15 +41,7 @@ from notebookbridge.gui.theme import (
     build_light_theme,
     resolve_flet_theme_mode,
 )
-from notebookbridge.gui.views.add_sync_wizard import AddSyncWizardView
-from notebookbridge.gui.views.compact_notebook import (
-    CompactNotebookView,
-)
-from notebookbridge.gui.views.merge_notebooks import MergeNotebooksView
-from notebookbridge.gui.views.settings_tools import SettingsToolsView
-from notebookbridge.gui.views.source_library import SourceLibraryView
 from notebookbridge.utils.diagnostics import sanitize_pii
-from notebookbridge.utils.metadata import extract_file_metadata
 
 logger = logging.getLogger(__name__)
 
@@ -149,8 +140,12 @@ class NotebookBridgeUniversalApp:
             workspace_state=self.workspace_state
         )
 
-        default_gateway: PlaywrightNotebookLMGateway | None = None
+        default_gateway: Any = None
         if any(gw is _UNSET for gw in (target_gateway, audio_gateway, audio_download_gateway)):
+            from notebookbridge.adapters.playwright_gateway import (
+                PlaywrightNotebookLMGateway,
+            )
+
             default_gateway = PlaywrightNotebookLMGateway()
 
         self._audio_gateway: Any = default_gateway if audio_gateway is _UNSET else audio_gateway
@@ -200,6 +195,8 @@ class NotebookBridgeUniversalApp:
         self._desktop_rail: ft.NavigationRail | None = None
         self._file_picker: ft.FilePicker | None = None
         self._picker_in_flight: bool = False
+        self._closing_dialogs: set[int] = set()
+        self._dialog_dismiss_handlers: dict[int, tuple[Any, Any]] = {}
 
     def set_active_notebook(
         self,
@@ -438,6 +435,8 @@ class NotebookBridgeUniversalApp:
         parser: CompositeDocumentParser,
         ocr_adapter: OCREngineAdapter,
     ) -> SourceDocument:
+        from notebookbridge.utils.metadata import extract_file_metadata
+
         ext = file_path.suffix.lower()
         file_meta = extract_file_metadata(file_path)
         if ext in _IMAGE_EXTENSIONS:
@@ -546,6 +545,15 @@ class NotebookBridgeUniversalApp:
             if update_ui:
                 self._update_ui()
             return
+
+        from notebookbridge.adapters.ocr_engine import (
+            OCREngineAdapter,
+            OCRError,
+        )
+        from notebookbridge.extractors.parsers import (
+            CompositeDocumentParser,
+            ParserError,
+        )
 
         parser = CompositeDocumentParser()
         ocr_adapter = getattr(self, "_ocr_adapter", None) or OCREngineAdapter()
@@ -1054,6 +1062,91 @@ class NotebookBridgeUniversalApp:
             expand=True,
         )
 
+    def open_dialog(
+        self,
+        dlg: ft.AlertDialog,
+        *,
+        modal: bool = False,
+        on_dismiss: Callable[[Any], None] | None = None,
+    ) -> None:
+        """Open a Flet AlertDialog centrally via page.show_dialog with chained on_dismiss."""
+        dlg.modal = modal
+        existing_on_dismiss = getattr(dlg, "on_dismiss", None)
+        dlg_id = id(dlg)
+        self._dialog_dismiss_handlers[dlg_id] = (existing_on_dismiss, on_dismiss)
+
+        def _chained_on_dismiss(e: Any = None) -> None:  # noqa: ANN401
+            if dlg_id in self._closing_dialogs:
+                return
+            handlers = self._dialog_dismiss_handlers.get(dlg_id)
+            self.close_dialog(dlg, _from_dismiss=True)
+            if handlers is not None:
+                existing_cb, user_cb = handlers
+                if callable(existing_cb) and existing_cb is not _chained_on_dismiss:
+                    existing_cb(e)
+                if callable(user_cb) and user_cb is not existing_cb:
+                    user_cb(e)
+
+        dlg.on_dismiss = _chained_on_dismiss
+        pg = self._page
+        if pg is not None:
+            if hasattr(pg, "show_dialog") and callable(pg.show_dialog):
+                try:
+                    pg.show_dialog(dlg)
+                except Exception:  # noqa: BLE001
+                    dlg.on_dismiss = _chained_on_dismiss
+                    dlg.open = True
+                    with contextlib.suppress(Exception):
+                        pg.update()
+            else:
+                dlg.open = True
+                pg.update()
+        else:
+            dlg.open = True
+
+    def _invoke_dialog_dismiss_handlers(self, dlg_id: int, *, invoke: bool) -> None:
+        handlers = self._dialog_dismiss_handlers.pop(dlg_id, None)
+        if not invoke or handlers is None:
+            return
+        existing_cb, user_cb = handlers
+        if callable(existing_cb):
+            existing_cb(None)
+        if callable(user_cb) and user_cb is not existing_cb:
+            user_cb(None)
+
+    def close_dialog(
+        self,
+        dlg: ft.AlertDialog | None = None,
+        *,
+        _from_dismiss: bool = False,
+    ) -> None:
+        """Close a Flet AlertDialog centrally via page.pop_dialog with re-entrancy guard."""
+        if dlg is None:
+            if self._page is not None and hasattr(self._page, "pop_dialog"):
+                with contextlib.suppress(Exception):
+                    self._page.pop_dialog()
+            return
+        dlg_id = id(dlg)
+        if dlg_id in self._closing_dialogs:
+            return
+        self._closing_dialogs.add(dlg_id)
+        try:
+            dlg.open = False
+            pg = self._page
+            if pg is not None:
+                if hasattr(pg, "pop_dialog") and callable(pg.pop_dialog):
+                    with contextlib.suppress(Exception):
+                        pg.pop_dialog()
+                overlay = getattr(pg, "overlay", None)
+                if isinstance(overlay, list) and dlg in overlay:
+                    with contextlib.suppress(ValueError):
+                        overlay.remove(dlg)
+                with contextlib.suppress(Exception):
+                    pg.update()
+            self._invoke_dialog_dismiss_handlers(dlg_id, invoke=not _from_dismiss)
+        finally:
+            self._closing_dialogs.discard(dlg_id)
+
     def _show_preview_dialog(self, item: dict[str, Any]) -> None:
         """Show content preview modal dialog for a source item via Flet 1.1.4 API."""
         if self._page is None:
@@ -1066,19 +1159,13 @@ class NotebookBridgeUniversalApp:
             title=ft.Text(title),
             content=ft.Text(preview_text),
             actions=[
-                ft.TextButton("Close", on_click=lambda _e: self._close_dialog(dialog)),
+                ft.TextButton("Close", on_click=lambda _e: self.close_dialog(dialog)),
             ],
         )
-        self._page.show_dialog(dialog)
+        self.open_dialog(dialog)
 
     def _close_dialog(self, dialog: ft.AlertDialog | None = None) -> None:
-        if self._page is not None:
-            popped = self._page.pop_dialog()
-            if popped is None and dialog is not None:
-                dialog.open = False
-                self._page.update()
-        elif dialog is not None:
-            dialog.open = False
+        self.close_dialog(dialog)
 
     def _shutdown_session(self, _e: Any = None) -> None:  # noqa: ANN401
         """Shut down coordinator resources and close any active gateway instances."""
@@ -1118,6 +1205,27 @@ class NotebookBridgeUniversalApp:
         if self._page is not None:
             self._page.update()
 
+    def open_help_topic(self, topic: HelpTopic | str) -> None:
+        """Open the contextual Help guide for a specific topic."""
+        if hasattr(self, "_browser_opener") and callable(self._browser_opener):
+            opener = self._browser_opener
+            self._help_linker._browser_opener = lambda url: bool(opener(url))  # noqa: SLF001
+        self._help_linker.open_help_in_browser(topic)
+
+    def build_help_info_icon(
+        self,
+        topic: HelpTopic | str,
+        *,
+        tooltip: str = "Learn more",
+    ) -> ft.IconButton:
+        """Build a standardized (i) contextual help IconButton."""
+        return ft.IconButton(
+            icon=ft.Icons.INFO_OUTLINE,
+            icon_size=18,
+            tooltip=tooltip,
+            on_click=lambda _e, target=topic: self.open_help_topic(target),
+        )
+
     def open_contextual_guide(self, _e: Any = None) -> None:  # noqa: ANN401
         """Open the contextual guide for the current view/section."""
         view_topics: dict[str, HelpTopic] = {
@@ -1137,10 +1245,7 @@ class NotebookBridgeUniversalApp:
         else:
             topic = view_topics.get(self._active_view, self._active_view)
 
-        if hasattr(self, "_browser_opener") and callable(self._browser_opener):
-            opener = self._browser_opener
-            self._help_linker._browser_opener = lambda url: bool(opener(url))  # noqa: SLF001
-        self._help_linker.open_help_in_browser(topic)
+        self.open_help_topic(topic)
 
     def _build_unified_status_bar(self) -> ft.Container:
         is_mobile = self.form_factor == "MOBILE"
@@ -1154,11 +1259,12 @@ class NotebookBridgeUniversalApp:
         self._bottom_progress_bar = ft.ProgressBar(value=0, width=70 if is_mobile else 150)
 
         guide_btn = ft.TextButton(
-            "[? Guide]",
-            tooltip="Open contextual user guide (Help / User Guide)",
+            "Help",
+            icon=ft.Icons.HELP_OUTLINE,
+            tooltip="Open contextual Help guide",
             on_click=self.open_contextual_guide,
         )
-        setattr(guide_btn, "semantics_label", "[? Guide] Help / User Guide")  # noqa: B010
+        setattr(guide_btn, "semantics_label", "Help")  # noqa: B010
 
         content = ft.Row(
             controls=[
@@ -1458,14 +1564,34 @@ class NotebookBridgeUniversalApp:
     def _get_or_create_view_controller(self, view_name: str) -> Any:  # noqa: ANN401
         if view_name not in self._cached_views:
             if view_name == UseCaseDestination.ADD_SYNC_SOURCES.value:
+                from notebookbridge.gui.views.add_sync_wizard import (
+                    AddSyncWizardView,
+                )
+
                 ctrl = AddSyncWizardView(self)
             elif view_name == UseCaseDestination.SOURCE_LIBRARY.value:
+                from notebookbridge.gui.views.source_library import (
+                    SourceLibraryView,
+                )
+
                 ctrl = SourceLibraryView(self)
             elif view_name == UseCaseDestination.COMPACT_NOTEBOOK.value:
+                from notebookbridge.gui.views.compact_notebook import (
+                    CompactNotebookView,
+                )
+
                 ctrl = CompactNotebookView(self)
             elif view_name == UseCaseDestination.MERGE_NOTEBOOKS.value:
+                from notebookbridge.gui.views.merge_notebooks import (
+                    MergeNotebooksView,
+                )
+
                 ctrl = MergeNotebooksView(self)
             elif view_name == UseCaseDestination.SETTINGS_TOOLS.value:
+                from notebookbridge.gui.views.settings_tools import (
+                    SettingsToolsView,
+                )
+
                 ctrl = SettingsToolsView(
                     self, active_section=getattr(self, "_active_section", "setup")
                 )
@@ -1572,6 +1698,8 @@ class NotebookBridgeUniversalApp:
         dl_dir.mkdir(parents=True, exist_ok=True)
         zip_path = export_diagnostics_gui_action(destination_dir=dl_dir)
 
+        from notebookbridge.cli.bug_reporter import GitHubBugReporter
+
         reporter = GitHubBugReporter()
         report_md = reporter.generate_report_markdown(
             err_msg,
@@ -1653,14 +1781,12 @@ class NotebookBridgeUniversalApp:
                     icon=ft.Icons.OPEN_IN_BROWSER,
                     on_click=_launch_issue,
                 ),
-                ft.TextButton("Close", on_click=lambda _e: self._close_dialog(dlg)),
+                ft.TextButton("Close", on_click=lambda _e: self.close_dialog(dlg)),
             ],
             actions_alignment=ft.MainAxisAlignment.END,
         )
         self._last_bug_report_dialog = dlg
-        if pg is not None:
-            with contextlib.suppress(Exception):
-                pg.show_dialog(dlg)
+        self.open_dialog(dlg)
 
     def _sync_error_banner(self) -> None:
         """Update the persistent global error banner without rebuilding _content_container."""
