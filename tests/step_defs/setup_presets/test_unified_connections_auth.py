@@ -79,6 +79,10 @@ def given_auth_session_manager(
         lambda *_args, **_kwargs: str(fake_user_data),
     )
 
+    fake_browsers = tmp_path / "ms-playwright"
+    (fake_browsers / "chromium-0").mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(fake_browsers))
+
     config_store = AppConfigStore(tmp_path / "config.json")
     config = config_store.load()
     auth_mgr = AuthSessionManager(base_dir=fake_user_data, config=config, config_store=config_store)

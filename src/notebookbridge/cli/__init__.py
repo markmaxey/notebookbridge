@@ -14,15 +14,8 @@ import webbrowser
 from collections.abc import Callable, Sequence  # noqa: TC003
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import httpx
-
-from notebookbridge.adapters.json_state import JsonStateRepository
-from notebookbridge.adapters.os_scheduler import OSSchedulerAdapter, ScheduleFrequency
-from notebookbridge.adapters.watchlist_store import AtomicWatchlistRepository
-from notebookbridge.adapters.webhook_relay import WebhookRelayHub
-from notebookbridge.cli.bug_reporter import GitHubBugReporter, create_bug_report
 from notebookbridge.domain.exceptions import (
     ConsolidationError,
     DomainError,
@@ -39,28 +32,27 @@ from notebookbridge.domain.models import (
     sanitize_notebook_slug,
 )
 from notebookbridge.domain.watchlist import WatchlistSourceKind
-from notebookbridge.extractors.obsidian import ObsidianExporter
-from notebookbridge.services.consolidation import ConsolidationService
-from notebookbridge.services.metadata_audit import MetadataAuditService
-from notebookbridge.services.notebook_compaction import (
-    CompactionResult,
-    CompactionTargetMode,
-    LocalNotebookExporter,
-    SingleNotebookCompactionEngine,
-)
-from notebookbridge.services.notebook_consolidation import MultiNotebookConsolidationEngine
-from notebookbridge.services.notebook_sync_coordinator import NotebookSyncCoordinator
-from notebookbridge.services.resource_recommender import ResourceRecommendationEngine
-from notebookbridge.services.source_library import SourceFilterCriteria, SourceLibraryService
-from notebookbridge.services.subprocess_guard import SubprocessGuardError
-from notebookbridge.services.sync_ledger import SyncLedgerService
-from notebookbridge.services.target_pull import PullConflictPolicy, TargetPullService
-from notebookbridge.services.validation import PreflightValidator
-from notebookbridge.services.watchlist_monitor import WatchlistMonitorService
-from notebookbridge.services.web_discovery import WebResourceDiscoveryService
-from notebookbridge.utils.diagnostics import DiagnosticExporter
+
+if TYPE_CHECKING:
+    from notebookbridge.adapters.webhook_relay import WebhookRelayHub
+    from notebookbridge.cli.bug_reporter import GitHubBugReporter, create_bug_report
+    from notebookbridge.services.notebook_compaction import CompactionResult
+    from notebookbridge.services.notebook_sync_coordinator import NotebookSyncCoordinator
+    from notebookbridge.services.source_library import SourceLibraryService
+    from notebookbridge.services.sync_ledger import SyncLedgerService
+    from notebookbridge.services.target_pull import PullConflictPolicy
+    from notebookbridge.services.watchlist_monitor import WatchlistMonitorService
 
 __all__ = ["GitHubBugReporter", "create_bug_report", "main"]
+
+
+def __getattr__(name: str) -> Any:  # noqa: ANN401
+    """Lazily expose bug_reporter symbols without eager top-level imports."""
+    if name in ("GitHubBugReporter", "create_bug_report"):
+        mod = importlib.import_module("notebookbridge.cli.bug_reporter")
+        return getattr(mod, name)
+    msg = f"module {__name__!r} has no attribute {name!r}"
+    raise AttributeError(msg)
 
 
 class AppendOrExtendAction(argparse.Action):
@@ -589,6 +581,14 @@ def _add_consolidate_subparser(
         action="store_true",
         help="Automatically repair fixable metadata discrepancies before consolidating",
     )
+    consolidate_parser.add_argument(
+        "--ingestion-mode",
+        "--sync-mode",
+        dest="ingestion_mode",
+        choices=["full_sync", "incremental", "dry_run", "full-sync", "dry-run"],
+        default="full_sync",
+        help="Ingestion mode (full_sync, incremental, or dry_run)",
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -753,7 +753,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 def handle_test_health(args: argparse.Namespace) -> int:
     """Handle test-health subcommand execution."""
-    validator = PreflightValidator(min_disk_gb=args.min_disk_gb)
+    validation_mod = importlib.import_module("notebookbridge.services.validation")
+    validator = validation_mod.PreflightValidator(min_disk_gb=args.min_disk_gb)
     result = validator.check_environment_health(path=args.path, min_disk_gb=args.min_disk_gb)
     if result.is_valid:
         print(f"Health check passed: {result.metrics}")
@@ -943,7 +944,8 @@ def _export_chained_targets(
     ws_root = options.workspace_dir or cfg.workspace_dir
     target_nb_dir = resolve_notebook_dir(ws_root, notebook_name)
     bundle_docs = _bundles_to_source_documents(bundles)
-    exporter = LocalNotebookExporter()
+    compaction_mod = importlib.import_module("notebookbridge.services.notebook_compaction")
+    exporter = compaction_mod.LocalNotebookExporter()
 
     if options.to_disk and bundle_docs:
         disk_files = exporter.extract_notebook_sources(
@@ -960,7 +962,8 @@ def _export_chained_targets(
             options.vault_dir or cfg.obsidian_vault_dir or str(Path(ws_root) / "obsidian_vault")
         )
         slug = sanitize_notebook_slug(notebook_name)
-        obsidian_files = ObsidianExporter().export_vault(
+        obsidian_mod = importlib.import_module("notebookbridge.extractors.obsidian")
+        obsidian_files = obsidian_mod.ObsidianExporter().export_vault(
             list(bundles),
             vault_dir=vault_root,
             notebook_name=notebook_name,
@@ -1037,14 +1040,15 @@ def _run_compact_consolidate_cli(
         print(f"[ERROR] {exc}", file=sys.stderr)
         return None, "", 1
 
+    compaction_mod = importlib.import_module("notebookbridge.services.notebook_compaction")
     target_mode = (
-        CompactionTargetMode.REPLACE_IN_PLACE
+        compaction_mod.CompactionTargetMode.REPLACE_IN_PLACE
         if replace_in_place
-        else CompactionTargetMode.CREATE_NEW_NOTEBOOK
+        else compaction_mod.CompactionTargetMode.CREATE_NEW_NOTEBOOK
     )
     archive_root = backup_dir or str(Path(ws_root) / "archives")
     try:
-        result = SingleNotebookCompactionEngine().compact_notebook(
+        result = compaction_mod.SingleNotebookCompactionEngine().compact_notebook(
             notebook_name=args.notebook_name,
             sources=documents,
             max_words=args.max_words,
@@ -1078,8 +1082,10 @@ def _audit_cli_documents(
     """Audit CLI input docs, optionally auto-fix, and raise on remaining blocking issues."""
     if not docs:
         return docs
-    ledger_svc = SyncLedgerService(state_dir)
-    audit_svc = MetadataAuditService()
+    ledger_mod = importlib.import_module("notebookbridge.services.sync_ledger")
+    audit_mod = importlib.import_module("notebookbridge.services.metadata_audit")
+    ledger_svc = ledger_mod.SyncLedgerService(state_dir)
+    audit_svc = audit_mod.MetadataAuditService()
     dest_slug = sanitize_notebook_slug(destination_id)
     report = audit_svc.audit(
         docs=docs,
@@ -1121,46 +1127,93 @@ def _auto_fix_cli_documents(
     return _audit_cli_documents(docs, destination_id, state_dir, auto_fix=True)
 
 
+def _audit_consolidate_docs_if_needed(
+    args: argparse.Namespace,
+    documents: list[SourceDocument],
+) -> tuple[list[SourceDocument], int]:
+    """Run metadata audit/auto-fix on consolidate documents when requested or syncing."""
+    if not documents:
+        return documents, 0
+    auto_fix = bool(getattr(args, "auto_fix_metadata", False))
+    has_target_sync = bool(
+        getattr(args, "compact", False)
+        or getattr(args, "to_disk", False)
+        or getattr(args, "to_obsidian", False)
+        or getattr(args, "backup_dir", None)
+    )
+    if not (auto_fix or has_target_sync):
+        return documents, 0
+    try:
+        cfg_safe = _get_config_store().load()
+        st_dir: str | Path = cfg_safe.state_dir
+    except (StateError, OSError):
+        st_dir = "."
+    try:
+        audited = _audit_cli_documents(
+            documents,
+            args.notebook_name,
+            st_dir,
+            auto_fix=auto_fix,
+        )
+    except MetadataAuditError as exc:
+        print(f"[ERROR] {exc}", file=sys.stderr)
+        return [], 1
+    return audited, 0
+
+
+def _build_standard_consolidate_result(
+    documents: list[SourceDocument],
+    effective_notebook: str,
+    max_words: int,
+) -> CompactionResult:
+    """Consolidate documents into bundles and build a CompactionResult summary."""
+    consolidation_mod = importlib.import_module("notebookbridge.services.consolidation")
+    compaction_mod = importlib.import_module("notebookbridge.services.notebook_compaction")
+    service = consolidation_mod.ConsolidationService(default_max_words=max_words)
+    bundles = service.consolidate(
+        documents=documents,
+        notebook_name=effective_notebook,
+        max_words=max_words,
+    )
+    before_metrics = [SourceCapacityMetric.from_document(d, max_words) for d in documents]
+    after_metrics = [SourceCapacityMetric.from_document(b, max_words) for b in bundles]
+    orig_words = sum(m.word_count for m in before_metrics)
+    comp_words = sum(m.word_count for m in after_metrics)
+    savings = max(0, orig_words - comp_words)
+    bundle_red = max(0, len(documents) - len(bundles))
+    result = compaction_mod.CompactionResult(
+        notebook_name=effective_notebook,
+        original_word_count=orig_words,
+        compacted_word_count=comp_words,
+        word_count_savings=savings,
+        original_source_count=len(documents),
+        compacted_bundle_count=len(bundles),
+        bundle_count_reduction=bundle_red,
+        changes_needed=bool(savings or bundle_red),
+        is_optimal=not bool(savings or bundle_red),
+        consolidated_sources=bundles,
+        before_source_metrics=before_metrics,
+        after_bundle_metrics=after_metrics,
+        mutation_metrics=MutationMetrics(added_count=len(documents)),
+        target_notebook_name=effective_notebook,
+    )
+    print(f"Consolidated {len(documents)} document(s) into {len(bundles)} bundle(s).")
+    print(result.format_metrics_summary())
+    return result
+
+
 def handle_consolidate(args: argparse.Namespace) -> int:
     """Handle consolidate subcommand execution with optional chaining and compaction modes."""
     documents, input_err = _load_consolidate_inputs(args)
     if input_err != 0:
         return input_err
 
-    if documents:
-        auto_fix = bool(getattr(args, "auto_fix_metadata", False))
-        has_target_sync = bool(
-            getattr(args, "compact", False)
-            or getattr(args, "to_disk", False)
-            or getattr(args, "to_obsidian", False)
-            or getattr(args, "backup_dir", None)
-        )
-        if auto_fix or has_target_sync:
-            try:
-                cfg_safe = _get_config_store().load()
-                st_dir: str | Path = cfg_safe.state_dir
-            except (StateError, OSError):
-                st_dir = "."
-            try:
-                documents = _audit_cli_documents(
-                    documents,
-                    args.notebook_name,
-                    st_dir,
-                    auto_fix=auto_fix,
-                )
-            except MetadataAuditError as exc:
-                print(f"[ERROR] {exc}", file=sys.stderr)
-                return 1
+    documents, audit_err = _audit_consolidate_docs_if_needed(args, documents)
+    if audit_err != 0:
+        return audit_err
 
     replace_in_place = bool(getattr(args, "replace_in_place", False))
     confirm = bool(getattr(args, "confirm", False))
-    new_notebook = getattr(args, "new_notebook", None)
-    backup_dir = getattr(args, "backup_dir", None)
-    workspace_dir = getattr(args, "workspace_dir", None)
-    vault_dir = getattr(args, "vault_dir", None)
-    to_disk = bool(getattr(args, "to_disk", False))
-    to_obsidian = bool(getattr(args, "to_obsidian", False))
-
     if replace_in_place and not confirm:
         print(
             "[ERROR] Confirmation required (--confirm) to replace existing notebook in-place.",
@@ -1168,65 +1221,50 @@ def handle_consolidate(args: argparse.Namespace) -> int:
         )
         return 1
 
+    new_notebook = getattr(args, "new_notebook", None)
     if bool(getattr(args, "compact", False)):
         result, effective_notebook, compact_err = _run_compact_consolidate_cli(args, documents)
         if compact_err != 0 or result is None:
             return compact_err
     else:
         effective_notebook = (new_notebook or "").strip() or args.notebook_name
-        service = ConsolidationService(default_max_words=args.max_words)
-        bundles = service.consolidate(
-            documents=documents,
-            notebook_name=effective_notebook,
-            max_words=args.max_words,
-        )
-        before_metrics = [SourceCapacityMetric.from_document(d, args.max_words) for d in documents]
-        after_metrics = [SourceCapacityMetric.from_document(b, args.max_words) for b in bundles]
-        orig_words = sum(m.word_count for m in before_metrics)
-        comp_words = sum(m.word_count for m in after_metrics)
-        savings = max(0, orig_words - comp_words)
-        bundle_red = max(0, len(documents) - len(bundles))
-        result = CompactionResult(
-            notebook_name=effective_notebook,
-            original_word_count=orig_words,
-            compacted_word_count=comp_words,
-            word_count_savings=savings,
-            original_source_count=len(documents),
-            compacted_bundle_count=len(bundles),
-            bundle_count_reduction=bundle_red,
-            changes_needed=bool(savings or bundle_red),
-            is_optimal=not bool(savings or bundle_red),
-            consolidated_sources=bundles,
-            before_source_metrics=before_metrics,
-            after_bundle_metrics=after_metrics,
-            mutation_metrics=MutationMetrics(added_count=len(documents)),
-            target_notebook_name=effective_notebook,
-        )
-        print(f"Consolidated {len(documents)} document(s) into {len(bundles)} bundle(s).")
-        print(result.format_metrics_summary())
+        result = _build_standard_consolidate_result(documents, effective_notebook, args.max_words)
+
+    raw_mode = (
+        str(getattr(args, "ingestion_mode", "full_sync") or "full_sync")
+        .strip()
+        .lower()
+        .replace("-", "_")
+    )
+    if raw_mode == "dry_run":
+        print(f"[OK] Dry run complete for notebook '{effective_notebook}' (no files exported).")
+        return 0
 
     try:
         _export_chained_targets(
             notebook_name=effective_notebook,
             bundles=result.consolidated_sources,
             options=_ChainedExportOptions(
-                to_disk=to_disk,
-                to_obsidian=to_obsidian,
-                backup_dir=backup_dir,
-                workspace_dir=workspace_dir,
-                vault_dir=vault_dir,
+                to_disk=bool(getattr(args, "to_disk", False)),
+                to_obsidian=bool(getattr(args, "to_obsidian", False)),
+                backup_dir=getattr(args, "backup_dir", None),
+                workspace_dir=getattr(args, "workspace_dir", None),
+                vault_dir=getattr(args, "vault_dir", None),
             ),
         )
     except ValidationError as exc:
         print(f"[ERROR] {exc}", file=sys.stderr)
-        return 1
+        exit_code = 1
+    else:
+        exit_code = 0
 
-    return 0
+    return exit_code
 
 
 def handle_sync_state(args: argparse.Namespace) -> int:
     """Handle sync-state subcommand execution."""
-    repo = JsonStateRepository(file_path=args.state_file)
+    json_state_mod = importlib.import_module("notebookbridge.adapters.json_state")
+    repo = json_state_mod.JsonStateRepository(file_path=args.state_file)
     state = repo.load()
 
     if args.source_id:
@@ -1251,11 +1289,13 @@ def handle_bug_report(args: argparse.Namespace) -> int:
 
     if getattr(args, "output_zip", None):
         zip_path = Path(args.output_zip)
-        exporter = DiagnosticExporter()
+        diag_mod = importlib.import_module("notebookbridge.utils.diagnostics")
+        exporter = diag_mod.DiagnosticExporter()
         exporter.export_bundle(zip_path)
         print(f"[OK] Exported diagnostic bundle to {zip_path}")
 
-    markdown_body, github_url = create_bug_report(
+    bug_mod = importlib.import_module("notebookbridge.cli.bug_reporter")
+    markdown_body, github_url = bug_mod.create_bug_report(
         error_message=error_msg,
         traceback_str=traceback_str,
         output_path=out_path,
@@ -1282,7 +1322,8 @@ def handle_health(args: argparse.Namespace) -> int:
     user_data_dir = getattr(args, "user_data_dir", None)
     net_timeout = getattr(args, "network_timeout", 1.0)
 
-    validator = PreflightValidator()
+    validation_mod = importlib.import_module("notebookbridge.services.validation")
+    validator = validation_mod.PreflightValidator()
     run_health_fn = getattr(validator, "run_health_check", None)
     if callable(run_health_fn):
         report = run_health_fn(
@@ -1335,7 +1376,8 @@ def _handle_library_list(
     """Handle library list subcommand."""
     ledger = ledger_service.load_ledger()
     entries = lib_service.index_workspace(workspace_dir=ws_dir, ledger=ledger)
-    criteria = SourceFilterCriteria(
+    src_lib_mod = importlib.import_module("notebookbridge.services.source_library")
+    criteria = src_lib_mod.SourceFilterCriteria(
         query=getattr(args, "query", "") or "",
         location_prefix=getattr(args, "location", "") or "",
         content_type=getattr(args, "type", "") or "",
@@ -1491,13 +1533,16 @@ def handle_library(args: argparse.Namespace) -> int:
     ws_dir = Path(getattr(args, "workspace_dir", None) or default_ws).resolve()
     st_dir = Path(getattr(args, "state_dir", None) or default_st).resolve()
 
-    lib_service = SourceLibraryService()
-    ledger_service = SyncLedgerService(st_dir)
+    src_lib_mod = importlib.import_module("notebookbridge.services.source_library")
+    ledger_mod = importlib.import_module("notebookbridge.services.sync_ledger")
+    lib_service = src_lib_mod.SourceLibraryService()
+    ledger_service = ledger_mod.SyncLedgerService(st_dir)
 
     if subcmd == "list":
         return _handle_library_list(args, ws_dir, lib_service, ledger_service)
 
-    coordinator = NotebookSyncCoordinator(lib_service, ledger_service)
+    coord_mod = importlib.import_module("notebookbridge.services.notebook_sync_coordinator")
+    coordinator = coord_mod.NotebookSyncCoordinator(lib_service, ledger_service)
     if subcmd == "prune":
         return _handle_library_prune(args, ws_dir, coordinator)
     if subcmd == "delete":
@@ -1511,7 +1556,8 @@ def handle_library(args: argparse.Namespace) -> int:
 
 def handle_extract_notebook(args: argparse.Namespace) -> int:
     """Handle extract-notebook subcommand execution."""
-    exporter = LocalNotebookExporter()
+    compaction_mod = importlib.import_module("notebookbridge.services.notebook_compaction")
+    exporter = compaction_mod.LocalNotebookExporter()
     try:
         written_files = exporter.extract_notebook_sources(
             notebook_name_or_id=args.notebook,
@@ -1633,10 +1679,12 @@ def _handle_watch_schedule_ops(args: argparse.Namespace) -> int | None:
     ):
         return None
 
+    sched_mod = importlib.import_module("notebookbridge.adapters.os_scheduler")
+    guard_mod = importlib.import_module("notebookbridge.services.subprocess_guard")
     try:
         if getattr(args, "install_schedule", False):
-            adapter = OSSchedulerAdapter()
-            freq = ScheduleFrequency(args.schedule_frequency)
+            adapter = sched_mod.OSSchedulerAdapter()
+            freq = sched_mod.ScheduleFrequency(args.schedule_frequency)
             status = adapter.install_schedule(frequency=freq, notebook=args.notebook)
             print(
                 f"Installed OS schedule (backend: {status.backend}, frequency: {status.frequency})."
@@ -1646,13 +1694,13 @@ def _handle_watch_schedule_ops(args: argparse.Namespace) -> int | None:
             return 0
 
         if getattr(args, "uninstall_schedule", False):
-            adapter = OSSchedulerAdapter()
+            adapter = sched_mod.OSSchedulerAdapter()
             status = adapter.uninstall_schedule()
             print(f"Uninstalled OS schedule (backend: {status.backend}).")
             return 0
 
         if getattr(args, "schedule_status", False):
-            adapter = OSSchedulerAdapter()
+            adapter = sched_mod.OSSchedulerAdapter()
             status = adapter.get_status()
             if status.installed:
                 print(
@@ -1664,7 +1712,7 @@ def _handle_watch_schedule_ops(args: argparse.Namespace) -> int | None:
             if status.warning:
                 print(f"Warning: {status.warning}")
             return 0
-    except (SubprocessGuardError, OSError, ValueError) as exc:
+    except (guard_mod.SubprocessGuardError, OSError, ValueError) as exc:
         print(f"Schedule operation failed: {exc}", file=sys.stderr)
         return 1
 
@@ -1679,16 +1727,19 @@ def handle_watch(args: argparse.Namespace) -> int:  # noqa: C901, PLR0912
 
     try:
         watchlist_file = Path(args.watchlist_file)
-        repo = AtomicWatchlistRepository(file_path=watchlist_file)
+        wl_store_mod = importlib.import_module("notebookbridge.adapters.watchlist_store")
+        repo = wl_store_mod.AtomicWatchlistRepository(file_path=watchlist_file)
 
         webhook_hub: WebhookRelayHub | None = None
         if args.webhook_url:
-            webhook_hub = WebhookRelayHub(
+            webhook_mod = importlib.import_module("notebookbridge.adapters.webhook_relay")
+            webhook_hub = webhook_mod.WebhookRelayHub(
                 endpoints=[args.webhook_url],
                 secret=args.webhook_secret or "default_secret",
             )
 
-        service = WatchlistMonitorService(
+        wl_mon_mod = importlib.import_module("notebookbridge.services.watchlist_monitor")
+        service = wl_mon_mod.WatchlistMonitorService(
             repository=repo,
             archive_dir=args.archive_dir if args.summarize else None,
             webhook_hub=webhook_hub,
@@ -1876,7 +1927,8 @@ def handle_recommend(args: argparse.Namespace) -> int:
         )
         return 1
 
-    recs = ResourceRecommendationEngine().recommend_resources(
+    rec_mod = importlib.import_module("notebookbridge.services.resource_recommender")
+    recs = rec_mod.ResourceRecommendationEngine().recommend_resources(
         target_notebook={"name": topic or "CLI Context", "sources": documents},
         user_description=topic,
         max_results=max_results,
@@ -1884,7 +1936,8 @@ def handle_recommend(args: argparse.Namespace) -> int:
     discovery_docs = documents or [
         SourceDocument(id="topic", title=topic or "topic", content=topic or "topic")
     ]
-    discovered = WebResourceDiscoveryService().discover_candidates(
+    disc_mod = importlib.import_module("notebookbridge.services.web_discovery")
+    discovered = disc_mod.WebResourceDiscoveryService().discover_candidates(
         documents=discovery_docs,
         external_urls=seed_urls or None,
         min_relevance=0.0 if seed_urls else 0.60,
@@ -1981,7 +2034,8 @@ def handle_merge(args: argparse.Namespace) -> int:  # noqa: C901
                     payload["documents"] = audited_docs[offset : offset + count]
                     offset += count
 
-        result = MultiNotebookConsolidationEngine().consolidate_multi_notebooks(
+        multi_mod = importlib.import_module("notebookbridge.services.notebook_consolidation")
+        result = multi_mod.MultiNotebookConsolidationEngine().consolidate_multi_notebooks(
             source_notebooks=source_payloads,
             target_notebook_name=dest_name,
             dry_run=bool(args.dry_run),
@@ -2079,7 +2133,8 @@ def handle_backup(args: argparse.Namespace) -> int:
 
     try:
         target_dir = resolve_notebook_dir(backup_root, notebook_name)
-        written = LocalNotebookExporter().extract_notebook_sources(
+        compaction_mod = importlib.import_module("notebookbridge.services.notebook_compaction")
+        written = compaction_mod.LocalNotebookExporter().extract_notebook_sources(
             notebook_name_or_id=notebook_name,
             output_dir=backup_root,
             compact=False,
@@ -2101,7 +2156,8 @@ def handle_backup(args: argparse.Namespace) -> int:
             or str(Path(backup_root) / "obsidian_vault")
         )
         slug = sanitize_notebook_slug(notebook_name)
-        obs_files = ObsidianExporter().export_vault(
+        obsidian_mod = importlib.import_module("notebookbridge.extractors.obsidian")
+        obs_files = obsidian_mod.ObsidianExporter().export_vault(
             list(documents),
             vault_dir=vault_root,
             notebook_name=notebook_name,
@@ -2113,10 +2169,44 @@ def handle_backup(args: argparse.Namespace) -> int:
 
 def _resolve_pull_conflict_policy(raw_policy: str) -> PullConflictPolicy:
     """Map CLI --conflict-policy argument to PullConflictPolicy."""
+    pull_mod = importlib.import_module("notebookbridge.services.target_pull")
     normalized = raw_policy.strip().lower()
     if normalized == "overwrite":
-        return PullConflictPolicy.OVERWRITE_LOCAL
-    return PullConflictPolicy(normalized)
+        return pull_mod.PullConflictPolicy.OVERWRITE_LOCAL
+    return pull_mod.PullConflictPolicy(normalized)
+
+
+def _prompt_jit_notebooklm_auth(user_data_dir: Path | str) -> bool:
+    """Prompt for JIT NotebookLM sign-in in TTY mode, or fail fast in non-TTY mode."""
+    if not sys.stdin.isatty():
+        print(
+            "[ERROR] Google NotebookLM session not authenticated.\n"
+            "[NEXT STEP] Run 'notebookbridge auth' to sign in.",
+            file=sys.stderr,
+        )
+        return False
+
+    answer = (
+        input("Google NotebookLM session not authenticated. Sign in now? [y/N]: ").strip().lower()
+    )
+    if answer not in ("y", "yes"):
+        print(
+            "[ERROR] Google NotebookLM session not authenticated.\n"
+            "[NEXT STEP] Run 'notebookbridge auth' to sign in.",
+            file=sys.stderr,
+        )
+        return False
+
+    auth_mod = importlib.import_module("notebookbridge.services.auth_sessions")
+    mgr = auth_mod.AuthSessionManager(base_dir=Path(user_data_dir).parent)
+    status = mgr.authenticate_browser_provider(auth_mod.ProviderKind.NOTEBOOKLM)
+    if not status.is_connected:
+        print(
+            f"[ERROR] {status.message}\n[NEXT STEP] Run 'notebookbridge auth' to sign in.",
+            file=sys.stderr,
+        )
+        return False
+    return True
 
 
 def _resolve_pull_workspace_and_state(
@@ -2138,117 +2228,61 @@ def _resolve_pull_workspace_and_state(
     return ws_dir, st_dir, cfg
 
 
-def handle_pull(args: argparse.Namespace) -> int:
-    """Handle pull subcommand for bidirectional target synchronization into Source Library."""
-    ws_dir, st_dir, cfg = _resolve_pull_workspace_and_state(args)
-    target_backend = str(getattr(args, "target", "notebooklm")).strip()
-    source_dest = str(getattr(args, "source", "")).strip()
-    folder = str(getattr(args, "folder", "") or "")
-    dry_run = bool(getattr(args, "dry_run", False))
-    auto_fix = bool(getattr(args, "auto_fix_metadata", False))
-    as_json = bool(getattr(args, "json", False))
-
-    try:
-        policy = _resolve_pull_conflict_policy(str(getattr(args, "conflict_policy", "keep_both")))
-    except ValueError as exc:
-        print(f"[ERROR] Invalid conflict policy: {exc}", file=sys.stderr)
-        return 1
-
-    normalized_target = target_backend.lower().replace("_", "").replace("-", "").replace(" ", "")
-    gateway: Any = None
-    pw_error: type[BaseException] = OSError
-    if normalized_target == "notebooklm":
-        gateway_module = importlib.import_module("notebookbridge.adapters.playwright_gateway")
-        gateway = gateway_module.PlaywrightNotebookLMGateway(
-            user_data_dir=getattr(args, "user_data_dir", "~/.config/notebooklm/playwright"),
-            headless=True,
-        )
-        pw_sync_mod = importlib.import_module("playwright.sync_api")
-        pw_error = getattr(pw_sync_mod, "Error", OSError)
-
-    vault_raw = getattr(args, "vault_dir", None) or (
-        getattr(cfg, "obsidian_vault_dir", None) if cfg is not None else None
+def _prepare_pull_gateway(
+    args: argparse.Namespace,
+    normalized_target: str,
+) -> tuple[Any, type[BaseException], int]:
+    """Initialize NotebookLM gateway and verify/prompt auth when targeting notebooklm."""
+    if normalized_target != "notebooklm":
+        return None, OSError, 0
+    gateway_module = importlib.import_module("notebookbridge.adapters.playwright_gateway")
+    gateway = gateway_module.PlaywrightNotebookLMGateway(
+        user_data_dir=getattr(args, "user_data_dir", "~/.config/notebooklm/playwright"),
+        headless=True,
     )
-    vault_path = Path(vault_raw) if vault_raw else None
+    if not gateway.has_saved_session() and not _prompt_jit_notebooklm_auth(gateway.user_data_dir):
+        gateway.close()
+        return None, OSError, 1
+    pw_sync_mod = importlib.import_module("playwright.sync_api")
+    pw_error = getattr(pw_sync_mod, "Error", OSError)
+    return gateway, pw_error, 0
 
-    try:
-        provider = _build_target_provider_lazy(
-            target_backend,
-            base_url=str(getattr(args, "endpoint", "") or ""),
-            api_key=str(getattr(args, "api_key", "") or ""),
-            vault_dir=vault_path,
-            gateway=gateway,
-        )
-        service = TargetPullService(
-            library_service=SourceLibraryService(),
-            ledger_service=SyncLedgerService(st_dir),
-            audit_service=MetadataAuditService(),
-        )
-        if dry_run:
-            preview = service.preview_pull(
-                provider=provider,
-                destination_id=source_dest,
-                destination_name=source_dest,
-                workspace_dir=ws_dir,
-                relative_subdir=folder,
+
+def _emit_pull_preview(preview: Any, *, as_json: bool) -> None:  # noqa: ANN401
+    if as_json:
+        print(
+            json.dumps(
+                {
+                    "dry_run": True,
+                    "target": preview.target_type,
+                    "source": preview.destination_id,
+                    "pulled": len(preview.pulled_documents),
+                    "new": len(preview.new_documents),
+                    "identical": len(preview.identical_source_ids),
+                    "fast_forward": len(preview.fast_forward_documents),
+                    "local_ahead": [c.source_id for c in preview.local_ahead_items],
+                    "conflicts": [c.source_id for c in preview.conflicts],
+                    "warnings": preview.warnings,
+                },
+                indent=2,
+                ensure_ascii=True,
             )
-            if as_json:
-                print(
-                    json.dumps(
-                        {
-                            "dry_run": True,
-                            "target": preview.target_type,
-                            "source": preview.destination_id,
-                            "pulled": len(preview.pulled_documents),
-                            "new": len(preview.new_documents),
-                            "identical": len(preview.identical_source_ids),
-                            "fast_forward": len(preview.fast_forward_documents),
-                            "local_ahead": [c.source_id for c in preview.local_ahead_items],
-                            "conflicts": [c.source_id for c in preview.conflicts],
-                            "warnings": preview.warnings,
-                        },
-                        indent=2,
-                        ensure_ascii=True,
-                    )
-                )
-            else:
-                print(
-                    f"[OK] Pull preview for {preview.target_type}:{preview.destination_id} "
-                    f"(new={len(preview.new_documents)}, "
-                    f"identical={len(preview.identical_source_ids)}, "
-                    f"fast_forward={len(preview.fast_forward_documents)}, "
-                    f"local_ahead={len(preview.local_ahead_items)}, "
-                    f"conflicts={len(preview.conflicts)})."
-                )
-                for w in preview.warnings:
-                    safe_w = w.encode("ascii", errors="replace").decode("ascii")
-                    print(f"[WARN] {safe_w}")
-            return 0
-
-        res = service.execute_pull(
-            provider=provider,
-            destination_id=source_dest,
-            destination_name=source_dest,
-            workspace_dir=ws_dir,
-            relative_subdir=folder,
-            conflict_policy=policy,
-            auto_fix_metadata=auto_fix,
         )
-    except (
-        ValidationError,
-        StateError,
-        MetadataAuditError,
-        DomainError,
-        OSError,
-        httpx.HTTPError,
-        pw_error,
-    ) as exc:
-        print(f"[ERROR] Pull failed: {exc}", file=sys.stderr)
-        return 1
-    finally:
-        if gateway is not None and hasattr(gateway, "close"):
-            gateway.close()
+        return
+    print(
+        f"[OK] Pull preview for {preview.target_type}:{preview.destination_id} "
+        f"(new={len(preview.new_documents)}, "
+        f"identical={len(preview.identical_source_ids)}, "
+        f"fast_forward={len(preview.fast_forward_documents)}, "
+        f"local_ahead={len(preview.local_ahead_items)}, "
+        f"conflicts={len(preview.conflicts)})."
+    )
+    for w in preview.warnings:
+        safe_w = w.encode("ascii", errors="replace").decode("ascii")
+        print(f"[WARN] {safe_w}")
 
+
+def _emit_pull_result(res: Any, *, as_json: bool) -> None:  # noqa: ANN401
     if as_json:
         print(
             json.dumps(
@@ -2268,18 +2302,101 @@ def handle_pull(args: argparse.Namespace) -> int:
                 ensure_ascii=True,
             )
         )
-    else:
-        print(
-            f"[OK] Pulled {len(res.written_paths)} file(s) from "
-            f"{res.target_type}:{res.destination_id} "
-            f"(linked={len(res.linked_source_ids)}, "
-            f"fast_forwarded={len(res.fast_forwarded_source_ids)}, "
-            f"local_ahead={len(res.local_ahead_source_ids)}, "
-            f"skipped={len(res.skipped_source_ids)})."
+        return
+    print(
+        f"[OK] Pulled {len(res.written_paths)} file(s) from "
+        f"{res.target_type}:{res.destination_id} "
+        f"(linked={len(res.linked_source_ids)}, "
+        f"fast_forwarded={len(res.fast_forwarded_source_ids)}, "
+        f"local_ahead={len(res.local_ahead_source_ids)}, "
+        f"skipped={len(res.skipped_source_ids)})."
+    )
+    for w in res.warnings:
+        safe_w = w.encode("ascii", errors="replace").decode("ascii")
+        print(f"[WARN] {safe_w}")
+
+
+def handle_pull(args: argparse.Namespace) -> int:
+    """Handle pull subcommand for bidirectional target synchronization into Source Library."""
+    ws_dir, st_dir, cfg = _resolve_pull_workspace_and_state(args)
+    target_backend = str(getattr(args, "target", "notebooklm")).strip()
+    source_dest = str(getattr(args, "source", "")).strip()
+    folder = str(getattr(args, "folder", "") or "")
+    dry_run = bool(getattr(args, "dry_run", False))
+    auto_fix = bool(getattr(args, "auto_fix_metadata", False))
+    as_json = bool(getattr(args, "json", False))
+
+    try:
+        policy = _resolve_pull_conflict_policy(str(getattr(args, "conflict_policy", "keep_both")))
+    except ValueError as exc:
+        print(f"[ERROR] Invalid conflict policy: {exc}", file=sys.stderr)
+        return 1
+
+    normalized_target = target_backend.lower().replace("_", "").replace("-", "").replace(" ", "")
+    gateway, pw_error, gw_err = _prepare_pull_gateway(args, normalized_target)
+    if gw_err != 0:
+        return gw_err
+
+    vault_raw = getattr(args, "vault_dir", None) or (
+        getattr(cfg, "obsidian_vault_dir", None) if cfg is not None else None
+    )
+    vault_path = Path(vault_raw) if vault_raw else None
+
+    httpx_mod = importlib.import_module("httpx")
+    src_lib_mod = importlib.import_module("notebookbridge.services.source_library")
+    ledger_mod = importlib.import_module("notebookbridge.services.sync_ledger")
+    audit_mod = importlib.import_module("notebookbridge.services.metadata_audit")
+    pull_mod = importlib.import_module("notebookbridge.services.target_pull")
+
+    try:
+        provider = _build_target_provider_lazy(
+            target_backend,
+            base_url=str(getattr(args, "endpoint", "") or ""),
+            api_key=str(getattr(args, "api_key", "") or ""),
+            vault_dir=vault_path,
+            gateway=gateway,
         )
-        for w in res.warnings:
-            safe_w = w.encode("ascii", errors="replace").decode("ascii")
-            print(f"[WARN] {safe_w}")
+        service = pull_mod.TargetPullService(
+            library_service=src_lib_mod.SourceLibraryService(),
+            ledger_service=ledger_mod.SyncLedgerService(st_dir),
+            audit_service=audit_mod.MetadataAuditService(),
+        )
+        if dry_run:
+            preview = service.preview_pull(
+                provider=provider,
+                destination_id=source_dest,
+                destination_name=source_dest,
+                workspace_dir=ws_dir,
+                relative_subdir=folder,
+            )
+            _emit_pull_preview(preview, as_json=as_json)
+            return 0
+
+        res = service.execute_pull(
+            provider=provider,
+            destination_id=source_dest,
+            destination_name=source_dest,
+            workspace_dir=ws_dir,
+            relative_subdir=folder,
+            conflict_policy=policy,
+            auto_fix_metadata=auto_fix,
+        )
+    except (
+        ValidationError,
+        StateError,
+        MetadataAuditError,
+        DomainError,
+        OSError,
+        httpx_mod.HTTPError,
+        pw_error,
+    ) as exc:
+        print(f"[ERROR] Pull failed: {exc}", file=sys.stderr)
+        return 1
+    finally:
+        if gateway is not None and hasattr(gateway, "close"):
+            gateway.close()
+
+    _emit_pull_result(res, as_json=as_json)
     return 0
 
 
