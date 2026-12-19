@@ -1,11 +1,12 @@
 """Document parsing strategy hierarchy and base implementations."""
 
+import dataclasses
 import hashlib
 import io
 import re
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import docx.document
 import openpyxl
@@ -15,6 +16,7 @@ from docx.table import Table
 from docx.text.paragraph import Paragraph
 from pptx import Presentation
 
+from notebookbridge.adapters.ocr_engine import OCREngineAdapter, OCRError
 from notebookbridge.domain.models import ContextMetadata, SourceDocument
 from notebookbridge.extractors.html_cleaner import clean_html_to_markdown
 
@@ -582,11 +584,84 @@ class PDFParser(BaseParser):
         "application/pdf",
     }
 
+    def __init__(
+        self,
+        ocr_adapter: OCREngineAdapter | None = None,
+        enable_ocr_fallback: bool = True,  # noqa: FBT001, FBT002
+    ) -> None:
+        self.ocr_adapter = ocr_adapter
+        self.enable_ocr_fallback = enable_ocr_fallback
+
     def supports(self, fmt: str) -> bool:
         if not fmt:
             return False
         cleaned_fmt = fmt.lstrip(".").lower().strip()
         return cleaned_fmt in self.SUPPORTED_FORMATS
+
+    def _extract_pages_via_ocr(self, pages: list[Any]) -> list[str]:
+        """Render PDF pages to PNG bytes and extract text via OCREngineAdapter."""
+        adapter = self.ocr_adapter if self.ocr_adapter is not None else OCREngineAdapter()
+        ocr_pages: list[str] = []
+        for idx, page in enumerate(pages, start=1):
+            to_image = getattr(page, "to_image", None)
+            if to_image is None:
+                continue
+            page_image = to_image(resolution=150)
+            pil_image = getattr(page_image, "original", None)
+            if pil_image is None:
+                continue
+            buf = io.BytesIO()
+            pil_image.save(buf, format="PNG")
+            ocr_text = adapter.extract_text(buf.getvalue())
+            stripped = ocr_text.strip() if ocr_text else ""
+            if stripped:
+                ocr_pages.append(f"## Page {idx}\n\n{stripped}")
+        return ocr_pages
+
+    def _build_pdf_metadata(
+        self,
+        metadata: ContextMetadata | None,
+        title: str,
+        *,
+        ocr_applied: bool,
+    ) -> ContextMetadata:
+        """Build or update ContextMetadata while preserving existing provenance fields."""
+        notice = "OCR ran locally via Tesseract." if ocr_applied else ""
+        if metadata is None:
+            return ContextMetadata(
+                title=title,
+                ocr_applied=ocr_applied,
+                jit_fallback_notice=notice,
+            )
+
+        replace_kwargs: dict[str, Any] = {}
+        if metadata.title != title:
+            replace_kwargs["title"] = title
+        if ocr_applied:
+            replace_kwargs["ocr_applied"] = True
+            if not metadata.jit_fallback_notice:
+                replace_kwargs["jit_fallback_notice"] = notice
+        if replace_kwargs:
+            return dataclasses.replace(metadata, **replace_kwargs)
+        return metadata
+
+    def _resolve_pdf_title(
+        self,
+        pdf: object,
+        metadata: ContextMetadata | None,
+        stem: str | None,
+    ) -> str:
+        """Resolve document title from metadata, PDF info dict, file stem, or default."""
+        pdf_meta_title = ""
+        pdf_metadata = getattr(pdf, "metadata", None)
+        if isinstance(pdf_metadata, dict):
+            pdf_meta_title = str(
+                pdf_metadata.get("Title") or pdf_metadata.get("title") or ""
+            ).strip()
+        title = metadata.title if metadata and metadata.title else pdf_meta_title
+        if not title and stem:
+            title = stem
+        return title or "Untitled PDF Document"
 
     def parse(
         self,
@@ -603,38 +678,32 @@ class PDFParser(BaseParser):
                     stripped = page_text.strip()
                     if stripped:
                         extracted_pages.append(f"## Page {idx}\n\n{stripped}")
+
+                ocr_applied = False
+                if not extracted_pages and self.enable_ocr_fallback and pdf.pages:
+                    try:
+                        ocr_pages = self._extract_pages_via_ocr(list(pdf.pages))
+                    except OCRError:
+                        ocr_pages = []
+                    if ocr_pages:
+                        extracted_pages = ocr_pages
+                        ocr_applied = True
+
                 raw_content = "\n\n".join(extracted_pages)
                 sanitized_content = _sanitize_extracted_text(raw_content)
-
-                pdf_meta_title = ""
-                if getattr(pdf, "metadata", None):
-                    pdf_meta_title = str(
-                        pdf.metadata.get("Title") or pdf.metadata.get("title") or ""
-                    ).strip()
-
-                title = metadata.title if metadata and metadata.title else pdf_meta_title
-                if not title and stem:
-                    title = stem
-                if not title:
-                    title = "Untitled PDF Document"
-
-                if metadata is None:
-                    metadata = ContextMetadata(title=title)
-                elif metadata.title != title:
-                    metadata = ContextMetadata(
-                        source_url=metadata.source_url,
-                        title=title,
-                        author=metadata.author,
-                        created_at=metadata.created_at,
-                        breadcrumbs=metadata.breadcrumbs,
-                    )
+                title = self._resolve_pdf_title(pdf, metadata, stem)
+                resolved_meta = self._build_pdf_metadata(
+                    metadata,
+                    title,
+                    ocr_applied=ocr_applied,
+                )
 
                 doc_id = f"doc_{hashlib.sha256(sanitized_content.encode('utf-8')).hexdigest()[:12]}"
                 return SourceDocument(
                     id=doc_id,
                     title=title,
                     content=sanitized_content,
-                    metadata=metadata,
+                    metadata=resolved_meta,
                 )
         except ParserError:
             raise
