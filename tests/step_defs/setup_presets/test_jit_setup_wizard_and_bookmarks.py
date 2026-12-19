@@ -403,7 +403,12 @@ def then_toggle_checklist(context: dict[str, Any]) -> None:
     items: list[BookmarkSelectionItem] = context["items"]
     assert len(items) == 3
 
-    # All initially selected
+    # All initially unselected by default
+    assert all(not item.selected for item in items)
+    assert len(get_selected_bookmarks(items)) == 0
+
+    # Select all
+    select_all_bookmarks(items)
     assert all(item.selected for item in items)
     assert len(get_selected_bookmarks(items)) == 3
 
@@ -412,7 +417,7 @@ def then_toggle_checklist(context: dict[str, Any]) -> None:
     assert all(not item.selected for item in items)
     assert len(get_selected_bookmarks(items)) == 0
 
-    # Select all
+    # Select all again before folder/item toggle checks
     select_all_bookmarks(items)
     assert all(item.selected for item in items)
     assert len(get_selected_bookmarks(items)) == 3

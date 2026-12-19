@@ -925,7 +925,11 @@ def _load_config_safe() -> tuple[Any, int]:
 def _load_selected_bookmarks(bm_path: Path) -> list[Any]:
     """Lazily load selected bookmarks without eager GUI package imports."""
     bm_mod = importlib.import_module("notebookbridge.gui.bookmark_wizard")
-    return list(bm_mod.get_selected_bookmarks(bm_mod.load_bookmark_checklist(bm_path)))
+    return list(
+        bm_mod.get_selected_bookmarks(
+            bm_mod.load_bookmark_checklist(bm_path, default_selected=True)
+        )
+    )
 
 
 def _export_chained_targets(
