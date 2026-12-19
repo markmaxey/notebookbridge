@@ -1,9 +1,15 @@
+from pathlib import Path
 from typing import Any
 
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from notebookbridge.domain.exceptions import DomainError, ValidationError
+from notebookbridge.domain.exceptions import (
+    BrowserRuntimeMissingError,
+    DomainError,
+    NetworkError,
+    ValidationError,
+)
 from notebookbridge.domain.models import (
     ConsolidatedSource,
     ContentHash,
@@ -160,3 +166,61 @@ def then_notebook_name(context: dict[str, Any], expected_name: str) -> None:
 def then_notebook_sources_count(context: dict[str, Any], count: int) -> None:
     nb: Notebook = context["notebook"]
     assert len(nb.sources) == count
+
+
+# Scenario 6: ContextMetadata provenance and fallback defaults
+@when("a default ContextMetadata is created")
+def when_default_context_metadata_created(context: dict[str, Any]) -> None:
+    context["meta"] = ContextMetadata()
+
+
+@then(parsers.parse('origin_group should be "{expected}"'))
+@then('origin_group should be ""')
+def then_origin_group_default(context: dict[str, Any], expected: str = "") -> None:
+    meta: ContextMetadata = context["meta"]
+    assert meta.origin_group == expected
+
+
+@then("ocr_applied should be False")
+def then_ocr_applied_default(context: dict[str, Any]) -> None:
+    meta: ContextMetadata = context["meta"]
+    assert meta.ocr_applied is False
+
+
+@then('transcription_tier should be ""')
+def then_transcription_tier_default(context: dict[str, Any]) -> None:
+    meta: ContextMetadata = context["meta"]
+    assert meta.transcription_tier == ""
+
+
+@then('jit_fallback_notice should be ""')
+def then_jit_fallback_notice_default(context: dict[str, Any]) -> None:
+    meta: ContextMetadata = context["meta"]
+    assert meta.jit_fallback_notice == ""
+
+
+# Scenario 7: BrowserRuntimeMissingError and NetworkError
+@given(parsers.parse('a missing browser runtime directory "{dir_path}"'))
+def given_missing_browsers_dir(context: dict[str, Any], dir_path: str) -> None:
+    context["browsers_dir"] = Path(dir_path)
+
+
+@when("BrowserRuntimeMissingError and NetworkError are instantiated")
+def when_instantiate_new_exceptions(context: dict[str, Any]) -> None:
+    context["browser_err"] = BrowserRuntimeMissingError(browsers_dir=context["browsers_dir"])
+    context["network_err"] = NetworkError("Connection timed out")
+
+
+@then("both exceptions should inherit from DomainError")
+def then_both_inherit_domain_error(context: dict[str, Any]) -> None:
+    assert isinstance(context["browser_err"], DomainError)
+    assert isinstance(context["network_err"], DomainError)
+
+
+@then(
+    parsers.parse('BrowserRuntimeMissingError should expose browsers_dir as Path "{expected_dir}"')
+)
+def then_browser_err_exposes_dir(context: dict[str, Any], expected_dir: str) -> None:
+    err: BrowserRuntimeMissingError = context["browser_err"]
+    assert isinstance(err.browsers_dir, Path)
+    assert err.browsers_dir == Path(expected_dir)

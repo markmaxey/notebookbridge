@@ -1,6 +1,7 @@
 """Domain-specific exception hierarchy for NotebookLM."""
 
 import re
+from pathlib import Path
 
 
 class DomainError(Exception):
@@ -75,3 +76,16 @@ class InterfaceDriftError(DomainError):
             scrubbed,
             flags=re.IGNORECASE,
         )
+
+
+class BrowserRuntimeMissingError(DomainError):
+    """Raised when the managed Playwright browser runtime is missing."""
+
+    def __init__(self, browsers_dir: Path, message: str | None = None) -> None:
+        self.browsers_dir = browsers_dir
+        msg = message or f"Managed browser runtime missing in {browsers_dir}"
+        super().__init__(msg)
+
+
+class NetworkError(DomainError):
+    """Raised when a network operation or external download fails."""

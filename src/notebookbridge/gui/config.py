@@ -7,7 +7,7 @@ import os
 from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from uuid import uuid4
 
 import platformdirs
@@ -84,6 +84,8 @@ class AppConfig:
     target_endpoint: str = ""
     primary_email: str = ""
     theme_mode: str = "system"
+    gemini_api_key: str = ""
+    whisper_model_size: Literal["base", "small", "medium"] = "base"
 
     def to_dict(self) -> dict[str, Any]:
         """Convert AppConfig to dictionary for JSON persistence."""
@@ -98,6 +100,8 @@ class AppConfig:
             "target_endpoint": self.target_endpoint,
             "primary_email": self.primary_email,
             "theme_mode": self.theme_mode,
+            "gemini_api_key": self.gemini_api_key,
+            "whisper_model_size": self.whisper_model_size,
         }
 
     @classmethod
@@ -105,6 +109,17 @@ class AppConfig:
         """Create AppConfig aggregate from dictionary, ignoring legacy keys."""
         theme_raw = str(data.get("theme_mode", "system")).strip().lower()
         theme_mode = theme_raw if theme_raw in {"system", "light", "dark"} else "system"
+        gemini_raw = data.get("gemini_api_key")
+        gemini_api_key = str(gemini_raw).strip() if gemini_raw is not None else ""
+        whisper_raw = data.get("whisper_model_size")
+        whisper_norm = str(whisper_raw).strip().lower() if whisper_raw is not None else "base"
+        whisper_model_size: Literal["base", "small", "medium"]
+        if whisper_norm == "small":
+            whisper_model_size = "small"
+        elif whisper_norm == "medium":
+            whisper_model_size = "medium"
+        else:
+            whisper_model_size = "base"
         return cls(
             schema_version=int(data.get("schema_version", 2)),
             profile_name=str(data.get("profile_name", "")),
@@ -116,6 +131,8 @@ class AppConfig:
             target_endpoint=str(data.get("target_endpoint", "")),
             primary_email=str(data.get("primary_email", "")),
             theme_mode=theme_mode,
+            gemini_api_key=gemini_api_key,
+            whisper_model_size=whisper_model_size,
         )
 
 

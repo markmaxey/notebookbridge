@@ -152,6 +152,10 @@ class ContextMetadata:
     origin_provider: str = ""
     origin_uri: str = ""
     tags: tuple[str, ...] = field(default_factory=tuple)
+    origin_group: str = ""
+    ocr_applied: bool = False
+    transcription_tier: str = ""
+    jit_fallback_notice: str = ""
 
     def __post_init__(self) -> None:
         if not self.created_at:
@@ -338,6 +342,10 @@ class SourceDocument:
                 origin_provider=self.metadata.origin_provider if self.metadata else "",
                 origin_uri=self.metadata.origin_uri if self.metadata else "",
                 tags=self.metadata.tags if self.metadata else (),
+                origin_group=self.metadata.origin_group if self.metadata else "",
+                ocr_applied=self.metadata.ocr_applied if self.metadata else False,
+                transcription_tier=self.metadata.transcription_tier if self.metadata else "",
+                jit_fallback_notice=self.metadata.jit_fallback_notice if self.metadata else "",
             )
             object.__setattr__(self, "metadata", new_meta)
 

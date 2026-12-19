@@ -28,3 +28,16 @@ Feature: Core Domain Models & Value Objects
     When the notebook is accessed
     Then the notebook name should be "Bible"
     And the notebook should contain 1 source
+
+  Scenario: ContextMetadata defaults for provenance and fallback fields
+    When a default ContextMetadata is created
+    Then origin_group should be ""
+    And ocr_applied should be False
+    And transcription_tier should be ""
+    And jit_fallback_notice should be ""
+
+  Scenario: BrowserRuntimeMissingError and NetworkError inherit from DomainError
+    Given a missing browser runtime directory "/tmp/pw-browsers"
+    When BrowserRuntimeMissingError and NetworkError are instantiated
+    Then both exceptions should inherit from DomainError
+    And BrowserRuntimeMissingError should expose browsers_dir as Path "/tmp/pw-browsers"
