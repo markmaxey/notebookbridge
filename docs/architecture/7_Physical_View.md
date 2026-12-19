@@ -32,7 +32,7 @@ flowchart LR
         end
 
         subgraph HeadlessBrowser ["Playwright / Chromium Subprocess"]
-            PLAYWRIGHT_PROC["Playwright Chromium<br/>(Auth, Upload & Media Gateway)"]
+            PLAYWRIGHT_PROC["Playwright Chromium / System Edge or Chrome<br/>([Planned Cap 39: BrowserRuntimeResolver + platformdirs cache])"]
         end
 
         subgraph DesktopUI ["Universal GUI & Live WebDashboard Subsystem"]
@@ -82,9 +82,9 @@ flowchart LR
 
 | Node / Runtime | Platform / Binary Requirements | Network / I-O Protocols | Security & Privacy Boundaries | Status |
 |---|---|---|---|---|
-| **Python CLI & GUI Engine** | Python 3.11+ / [PyInstaller](https://pyinstaller.org) on Linux, macOS, Windows | Standard I/O, Local File System, [Flet](https://flet.dev) (`flet-desktop` `FLET_APP`), `platformdirs>=4.3.0` | Zero elevated privileges; PII scrubbed from logs/reports; `xvfb-run` + Windows `--desktop-smoke-timeout`; auto-created standard paths | Implemented (`3-OS CI smoke`) |
+| **Python CLI & GUI Engine** | Python 3.11+ / [PyInstaller](https://pyinstaller.org) on Linux, macOS, Windows (`--onedir` planned in Cap 39.1 with bundled `docs/`) | Standard I/O, Local File System, [Flet](https://flet.dev) (`flet-desktop` `FLET_APP`), `platformdirs>=4.3.0` | Zero elevated privileges; PII scrubbed from logs/reports; `xvfb-run` + Windows `--desktop-smoke-timeout`; auto-created standard paths | Implemented (`3-OS CI smoke`; `--onedir` Planned Cap 39.1) |
 | **State Repository & CAS Store** | Local File System (`sync_ledger.json` v2, `ledger_audit.jsonl`, `config.json` v2, and `.library/blobs/<sha256>`) | Atomic File Replacement (`replace`) with retry | Single-writer atomic replace; hashes/IDs/provenance only (no passwords); CAS body preservation | Implemented (Cap 33 & Cap 36 v2) |
-| **Playwright Subprocess** | Headless/Headed Chromium (`[Playwright](https://playwright.dev) install chromium`) | CDP / HTTPS | Per-provider isolated profiles (`profiles/notebooklm`, `gdrive`, `onedrive`, `dropbox`); stale `SingletonLock` cleanup | Implemented (`notebooklm`, Multi-Provider & Real DOM Cap 36–37) |
+| **Playwright Subprocess** | Headless/Headed Chromium (`[Playwright](https://playwright.dev) install chromium` to `platformdirs` cache or system Edge/Chrome `channel=` `[Planned Cap 39.1]`) | CDP / HTTPS | Per-provider isolated profiles (`profiles/notebooklm`, `gdrive`, `onedrive`, `dropbox`); stale `SingletonLock` cleanup | Implemented (`notebooklm`, Multi-Provider & Real DOM Cap 36–37) |
 | **WebDashboard Server** | [FastAPI](https://fastapi.tiangolo.com) + Uvicorn ASGI (`127.0.0.1` default) | HTTP REST + WebSockets (`/ws/status`, `/ws/metrics`) | Localhost origin regex CORS; injectable `job_executor` | Implemented (`/api/v1/jobs/ingest`) |
 | **Universal IMAP Adapter** | Python `imaplib` + SSL/TLS | Outbound IMAPS Port 993 | Read-only verification/attachment extraction | Implemented |
 | **Tesseract OCR + Pillow** | Binary `tesseract` + `Pillow` (`PIL`) | Local subprocess stream (`SubprocessGuard`) | In-memory image preprocessing via [Tesseract](https://github.com/tesseract-ocr/tesseract) and [Pillow](https://python-pillow.org) (`PIL`) | Implemented |

@@ -256,6 +256,10 @@ def given_e2e_helpers_helplinker_and_docs(ctx: dict[str, Any]) -> None:
     ctx["adr_0009"] = (
         REPO_ROOT / "docs" / "adr" / "0009-wsjf-feature-prioritization-matrix.md"
     ).read_text(encoding="utf-8")
+    archive_wsjf_path = REPO_ROOT / "docs" / "archive" / "wsjf" / "completed-capabilities.md"
+    ctx["wsjf_archive"] = (
+        archive_wsjf_path.read_text(encoding="utf-8") if archive_wsjf_path.is_file() else ""
+    )
 
 
 @when(
@@ -437,10 +441,27 @@ def then_docs_cover_wizard_and_four_targets(ctx: dict[str, Any]) -> None:
             f"{doc_name} missing Local RAG target"
         )
 
-    # ADR 0009 reflects implemented Capabilities 36-38 while staying < 100 lines
+    # ADR 0009 stays < 100 lines and Capabilities 36-38 are marked Completed (active or archived)
     adr_lines = ctx["adr_0009"].splitlines()
     assert len(adr_lines) < 100, f"ADR 0009 must stay < 100 lines (got {len(adr_lines)})"
-    assert "Planned" not in ctx["adr_0009"], "ADR 0009 must mark Features 36.1-38.4 Implemented"
+    wsjf_combined = f"{ctx['adr_0009']}\n{ctx.get('wsjf_archive', '')}"
+    for feat_id in (
+        "36.1",
+        "36.2",
+        "36.3",
+        "36.4",
+        "37.1",
+        "37.2",
+        "37.3",
+        "38.1",
+        "38.2",
+        "38.3",
+        "38.4",
+    ):
+        assert f"**{feat_id}**" in wsjf_combined, f"WSJF records missing Feature {feat_id}"
+    assert "Capabilities `0`\u2013`38` **Completed**" in ctx["adr_0009"] or (
+        "Planned" not in ctx["adr_0009"]
+    ), "ADR 0009 / WSJF archive must mark Features 36.1-38.4 Completed"
 
 
 @then("HelpLinker resolves Add & Sync Sources topics and legacy aliases without broken links")

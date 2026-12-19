@@ -18,6 +18,7 @@ flowchart LR
     Dom --> F3["citation_lineage.feature"]
     Dom --> F4["media_stt_google_passthrough.feature"]
     Dom --> F5["media_transcripts.feature"]
+    Dom --> F6["media_browse_and_transcription_waterfall.feature"]
 ```
 
 ## Feature & Step Binding Matrix
@@ -30,3 +31,4 @@ flowchart LR
 | [citation_lineage.feature](citation_lineage.feature) | Feature 14.3 Source Lineage & Citation Verification Graph | 1 | Capability 14 (14.3), Capability 14 (14.3) | [test_citation_lineage.py](../../step_defs/audio_studio/test_citation_lineage.py) |
 | [media_stt_google_passthrough.feature](media_stt_google_passthrough.feature) | 26.6 Real $0.00 Audio/Video STT Fallback & NotebookLM Native Media Passthrough | 3 | Capability 26 (26.6), Capability 26 (26.6) | [test_media_stt_google_passthrough.py](../../step_defs/audio_studio/test_media_stt_google_passthrough.py) |
 | [media_transcripts.feature](media_transcripts.feature) | Media Transcript Extraction | 4 | Capability 6 (6.x) | [test_media_transcripts.py](../../step_defs/audio_studio/test_media_transcripts.py) |
+| [media_browse_and_transcription_waterfall.feature](media_browse_and_transcription_waterfall.feature) | Zero-Key Media Browse, Playlist Expansion & Google-Preferred Transcription Waterfall | 2 | Capability 39 (39.3) — Planned | *Planned (Stage D)* |

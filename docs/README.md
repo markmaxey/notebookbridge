@@ -17,10 +17,10 @@ flowchart TB
 
 | Subdirectory | Description |
 | :--- | :--- |
-| [adr/README.md](adr/README.md) | Architectural Decision Records (`0001`–`0016`) and WSJF Capability/Feature matrix |
+| [adr/README.md](adr/README.md) | Architectural Decision Records (`0001`–`0017`) and WSJF Capability/Feature matrix |
 | [agents/README.md](agents/README.md) | Repository-local agent conventions for issue tracking, triage labels, and domain docs |
 | [architecture/README.md](architecture/README.md) | C4 (`1`–`3`) and Kruchten 4+1 (`4`–`8`) architecture documentation and [Mermaid](https://mermaid.js.org) views |
-| [archive/README.md](archive/README.md) | Archived WSJF Capabilities (`0`–`32`), completed specs, and completed plans |
+| [archive/README.md](archive/README.md) | Archived WSJF Capabilities (`0`–`38`), completed specs, and completed plans |
 | [backlog/README.md](backlog/README.md) | Deferred non-blocking technical debt register (`TD-xxx`) |
 | [superpowers/README.md](superpowers/README.md) | Active pre-code design specs and implementation plans |
 
@@ -28,7 +28,8 @@ flowchart TB
 
 | File | Description |
 | :--- | :--- |
-| [QUICKSTART_GUI.md](QUICKSTART_GUI.md) | 5-minute visual walkthrough for desktop executables (.exe, .dmg, .deb, .rpm) and WSL |
+| [QUICKSTART_GUI.md](QUICKSTART_GUI.md) | 5-minute visual walkthrough for desktop packages (`.msi`, `.dmg`, `.deb`, `.rpm`, `.tar.gz`/`.zip`) and WSL |
+| [HELP_GUI.md](HELP_GUI.md) | Plain-English in-app desktop Help Guide referenced by `Help` and `(i)` tooltips |
 | [QUICKSTART_CLI.md](QUICKSTART_CLI.md) | Quick start guide for developers, [uv](https://docs.astral.sh/uv/) environment setup, and CLI automation subcommands |
 | [USE_CASES_GUI.md](USE_CASES_GUI.md) | Standalone Desktop GUI use-case flows (`Add & Sync Sources`, `Source Library`, `Compact a Notebook`, `Merge Notebooks`, `Settings & Tools`) with [Mermaid](https://mermaid.js.org) diagrams |
 | [USE_CASES_CLI.md](USE_CASES_CLI.md) | CLI subcommands, chained `consolidate` flags, `pull` workflows, and call-sequence Mermaid diagrams |

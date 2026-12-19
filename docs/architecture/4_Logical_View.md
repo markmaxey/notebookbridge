@@ -9,6 +9,7 @@ The Logical View describes the object-oriented and functional structure of the [
   - [2.1 Capability 32 Desktop & Isolation Contracts](#21-capability-32-desktop--isolation-contracts)
   - [2.2 Capability 33-35 Shared Source Library, Bipartite Sync Ledger & Material 3 Contracts](#22-capability-33-35-shared-source-library-bipartite-sync-ledger--material-3-contracts)
   - [2.3 Capability 36–38 Target-Agnostic Library, Audit, Pull & Wizard Contracts](#23-capability-3638-target-agnostic-library-audit-pull--wizard-contracts)
+  - [2.4 Capability 39 Packaging, Discovery, Waterfall & Polish Contracts [Planned]](#24-capability-39-packaging-discovery-waterfall--polish-contracts-planned)
 - [3. State Entity Relationship (ER) Model](#3-state-entity-relationship-er-model)
 - [4. Exception Hierarchy](#4-exception-hierarchy)
 - [5. Architectural Component Summary](#5-architectural-component-summary)
@@ -473,6 +474,52 @@ classDiagram
     CloudDriveBrowserService ..> AuthSessionManager : sessions
 ```
 
+### 2.4 Capability 39 Packaging, Discovery, Waterfall & Polish Contracts [Planned]
+
+Capability 39 extends `ContextMetadata` (`origin_group`, `ocr_applied`, `transcription_tier`, `jit_fallback_notice`), `AppConfig` (`gemini_api_key`, `whisper_model_size`), and `DomainError` (`BrowserRuntimeMissingError`, `NetworkError`), while introducing `BrowserRuntimeResolver`, `MediaDiscoveryService`, `MediaTranscriptionWaterfall`, `CrawlOutcome`/`CrawlErrorRecord`, and `FolderScanResult`:
+
+```mermaid
+classDiagram
+    class BrowserRuntimeResolver {
+        +resolve_browsers_dir() Path
+        +detect_available_runtime() BrowserChannelCandidate
+        +install_playwright_chromium(progress_callback) Path
+        +launch_persistent_context(playwright_obj, user_data_dir) BrowserContext
+    }
+
+    class MediaDiscoveryService {
+        +search_public_media(query, platform, max_results) list
+        +expand_playlist_or_feed(url, max_items) list
+    }
+
+    class MediaTranscriptionWaterfall {
+        +transcribe(url, title, description, allow_jit_auth) TranscriptionWaterfallResult
+    }
+
+    class TranscriptionWaterfallResult {
+        +title: str
+        +description: str
+        +transcript: str
+        +tier_used: TranscriptionTier
+        +jit_fallback_notice: str
+        +markdown_body: str
+    }
+
+    class CrawlOutcome {
+        +documents: list
+        +failures: list
+        +cancelled: bool
+    }
+
+    class FolderScanResult {
+        +candidates: list
+        +skipped_placeholders: list
+    }
+
+    MediaTranscriptionWaterfall ..> TranscriptionWaterfallResult : returns
+    BrowserRuntimeResolver ..> BrowserChannelCandidate : resolves
+```
+
 ---
 
 ## 3. State Entity Relationship (ER) Model
@@ -612,4 +659,7 @@ classDiagram
 | `LosslessBundleCodec`, `MetadataAuditService` | Services (Cap 36) | `notebookbridge.services.consolidation`, `metadata_audit` | Implemented | Lossless `nb-source` bundle framing, round-trip verification & pre-update metadata audit |
 | `AuthSessionManager`, `CloudDriveBrowserService`, `TargetPullService` | Services & Adapters (Cap 37) | `notebookbridge.services.auth_sessions`, `target_pull`, `adapters.cloud_storage` | Implemented | 1-click multi-provider auth, recursive cloud browsing & 3-way target pull |
 | `AddSyncWizardView`, `WizardState` | GUI (Cap 38) | `notebookbridge.gui.views.add_sync_wizard`, `gui.state` | Implemented | 3-screen wizard (`Choose Sources` -> `Clean, Compact & Inspect` -> `Choose Destinations & Sync`) |
+| `BrowserRuntimeResolver` | Services (Cap 39.1) | `notebookbridge.services.browser_runtime` | `[Planned]` | System Edge/Chrome `channel=` + persistent `platformdirs` Chromium fallback |
+| `MediaDiscoveryService`, `MediaTranscriptionWaterfall` | Services (Cap 39.3) | `notebookbridge.services.media_discovery`, `transcription_waterfall` | `[Planned]` | Zero-key media search, playlist expansion & 4-tier Google-preferred waterfall |
+| `cloud_placeholders` | Utils (Cap 39.2) | `notebookbridge.utils.cloud_placeholders` | `[Planned]` | OneDrive cloud-only placeholder detection & bounded hydration retry |
 | `Synthetic Corpus Builders` | Testing (Cap 34) | `tests.fixtures.corpus.builders` | Implemented | Deterministic cross-OS PDF, OCR image, DOCX, XLSX, and WAV binary corpus generators |

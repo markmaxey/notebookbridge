@@ -16,6 +16,7 @@ The Process View captures the dynamic runtime behavior of the [src/notebookbridg
 - [10. Two-Phase Selective Pruning, Quota Preflight & Crash Reconciliation (Cap 30, 31 & 33)](#10-two-phase-selective-pruning-quota-preflight--crash-reconciliation-cap-30-31--33)
 - [11. Standalone Desktop Launch, Zero-Blocker Defaults and 5-Destination Shell (Cap 32–35)](#11-standalone-desktop-launch-zero-blocker-defaults-and-5-destination-shell-cap-3235)
 - [12. 3-Screen Wizard State Invalidation, Metadata Audit & 3-Way Pull State Machine (Cap 36–38)](#12-3-screen-wizard-state-invalidation-metadata-audit--3-way-pull-state-machine-cap-3638)
+- [13. Centralized Modal Lifecycle, Background URL Crawl & OneDrive Hydration Flow (Cap 39) [Planned]](#13-centralized-modal-lifecycle-background-url-crawl--onedrive-hydration-flow-cap-39-planned)
 
 ## 1. Document Ingestion & Synchronization State Transitions
 
@@ -407,4 +408,27 @@ stateDiagram-v2
     SyncBlocked --> MetadataAuditGate : Fix and Continue approved
     MetadataAuditGate --> ExecutingTargets : Passed or warning-only Sync Anyway
     ExecutingTargets --> [*] : Sync complete and ProgressBar reset
+```
+
+---
+
+## 13. Centralized Modal Lifecycle, Background URL Crawl & OneDrive Hydration Flow (Cap 39) [Planned]
+
+In Capability `39` (`[Planned]`), every dialog opens and closes exclusively through `NotebookBridgeUniversalApp.open_dialog` / `close_dialog` (chained `on_dismiss` cleanup on `ESC`/scrim/button close with zero leaked `page.overlay` layers), while `URL` crawls and `Local Files & Folders` scans run asynchronously via `PipelineCoordinator.run_background_task` with cancellation, OneDrive cloud placeholder detection (`Download & Retry`), and structured plain-English error reporting:
+
+```mermaid
+stateDiagram-v2
+    [*] --> DialogClosed
+    DialogClosed --> DialogOpen : app.open_dialog(dlg, modal, on_dismiss)
+    DialogOpen --> DialogClosing : Done or Cancel clicked or ESC pressed
+    DialogClosing --> DialogClosed : Re-entrancy guard pops dialog & prunes overlay
+
+    [*] --> BackgroundCrawlIdle
+    BackgroundCrawlIdle --> CrawlingInFlight : Start URL crawl (action button locked)
+    CrawlingInFlight --> CrawlingCancelled : Cancel clicked (cancel_event.set)
+    CrawlingInFlight --> CrawlSucceeded : documents > 0 (stage under origin_group)
+    CrawlingInFlight --> CrawlFailed : 0 pages & DNS/HTTP/robots error
+    CrawlingCancelled --> BackgroundCrawlIdle : Partial cleanup + ProgressBar(0.0)
+    CrawlSucceeded --> BackgroundCrawlIdle : ProgressBar(0.0, visible=False)
+    CrawlFailed --> BackgroundCrawlIdle : FriendlyErrorTranslator banner + ProgressBar(0.0)
 ```

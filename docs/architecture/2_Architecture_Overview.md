@@ -97,6 +97,8 @@ graph TB
         SingleComp["consolidation.py & notebook_compaction.py<br/>(LosslessBundleCodec)"]
         Validation["validation.py<br/>(PreflightValidator 6-Probe Health)"]
         AudioSTT["audio_downloader.py<br/>(FasterWhisperSTTEngine)"]
+        BrowserRT["browser_runtime.py [Planned]<br/>(BrowserRuntimeResolver)"]
+        MediaWF["media_discovery.py & transcription_waterfall.py [Planned]<br/>(MediaDiscoveryService & MediaTranscriptionWaterfall)"]
     end
 
     subgraph AdapterGuiLayer ["Infrastructure Adapters, Packaging & GUI Layer"]
@@ -125,9 +127,14 @@ graph TB
     JsonState -.->|implements| State
     PWGateway -.->|implements| Protocols
     AuthMgr --> CloudStorage
+    AuthMgr --> BrowserRT
     Validation --> Models
     PWGateway --> Models
+    PWGateway --> BrowserRT
+    CloudStorage --> BrowserRT
     AudioSTT --> PWGateway
+    MediaWF --> AudioSTT
+    MediaWF --> AuthMgr
     GuiShell --> ThemeMod
     GuiShell --> SyncCoord
     GuiShell --> PullSvc
@@ -148,3 +155,4 @@ graph TB
 5. **Standalone Desktop & Use-Case Architecture ([ADR 0016](../adr/0016-use-case-driven-desktop-gui-and-cli-parity.md)):** Transitions to native `flet-desktop` (`ft.AppView.FLET_APP`), retiring GUI `Audio Studio` while keeping media ingestion inside unified flows, with minimal `config.json` + JIT prompts.
 6. **Shared Source Library, Streamlined Workflows & Material 3 Ergonomics ([ADR 0009](../adr/0009-wsjf-feature-prioritization-matrix.md), Capabilities 33–35):** Headless services (`SourceLibraryService`, `SyncLedgerService`, `NotebookSyncCoordinator`) decouple state and CAS blob storage from UI. Material 3 visual system (`theme.py`) ensures WCAG AA contrast, and zero-blocker `platformdirs` storage defaults allow immediate launch into the 5-destination shell.
 7. **Target-Agnostic Library, Bidirectional Pull & 3-Screen Wizard ([ADR 0017](../adr/0017-target-agnostic-source-library-bidirectional-sync-and-wizard-gui.md), Capabilities 36–38):** Retires `<workspace_dir>/notebooks/<slug>/` disk coupling and `"Active Notebook"` / `"NotebookBridge Sync"` defaults, introduces `LosslessBundleCodec` + `MetadataAuditService` + real [Playwright](https://playwright.dev) DOM operations, adds `AuthSessionManager` + `CloudDriveBrowserService` + `TargetPullService`, and splits ingestion into a 3-screen `Add & Sync Sources` wizard with live NotebookLM Preview & Confirm and 1-click error-to-issue reporting.
+8. **Fast `--onedir` Packaging, Single-Select Wizard, Waterfall & Behavioral QA ([ADR 0009](../adr/0009-wsjf-feature-prioritization-matrix.md), Capability 39 `[Planned]`):** Replaces `--onefile` extraction with `--onedir` bundles + lazy imports, introduces `BrowserRuntimeResolver` (system `msedge`/`chrome` + `platformdirs` cache), upgrades Screen 1 to single-select panels with OneDrive placeholder detection, auto-OCR PDFs, background `URL` crawls, and unselected Depth-0 bookmarks, adds `MediaDiscoveryService` + `MediaTranscriptionWaterfall`, centralizes `open_dialog`/`close_dialog` + `ListView` origin-tree virtualization, and adds AST UX/import gates + cold-start/fault Playwright E2E coverage.

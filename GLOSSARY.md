@@ -122,8 +122,8 @@ An externalized configuration file (`config.json`) auto-initialized with OS-stan
 
 #### Just-In-Time (JIT) Setup (UX Policy)
 
-A zero-blocker configuration pattern where the application starts with auto-initialized OS storage defaults and prompts **only** for the specific missing credential, email, target location, or destination creation input at the exact moment a workflow action requires it.
-_Avoid_: `Upfront Mandatory Setup Gate`, `Default Export Target`
+A zero-blocker configuration pattern where the application starts with auto-initialized OS storage defaults and prompts **only** for the specific missing credential, sign-in session, email, target location, or destination creation input at the exact moment a workflow action requires it—and displays a **JIT Fallback Notice** whenever skipping authentication activates a lower-fidelity or local-only fallback.
+_Avoid_: `Upfront Mandatory Setup Gate`, `Default Export Target`, `Settings-Only Auth`
 
 #### Dynamic Web Scraper (Infrastructure Adapter)
 
@@ -155,7 +155,8 @@ The unified product brand and application suite (formerly `notebooklm-ingest`) b
 
 #### Ingestion Mode (Value Object)
 
-An execution mode setting (`full_sync`, `consolidate_only`, `fill_capacity`) controlling whether new remote content is fetched and how existing NotebookLM source capacities are filled.
+An execution mode setting (`full_sync`, `consolidate_only`, `fill_capacity`) controlling on export/sync whether new remote content is fetched and how existing destination capacities are filled.
+_Avoid_: `Consolidation Mode`
 
 #### Cloud Storage Adapter (Infrastructure Adapter)
 
@@ -228,7 +229,8 @@ A compliance component that enforces `robots.txt` directive checking, polite req
 
 #### Help & Documentation Linker (GUI Component)
 
-A Desktop GUI component (e.g., Help menu item or clickable link button) that opens local or web user documentation ([docs/USER_GUIDE.md](docs/USER_GUIDE.md)) directly in the user's default web browser.
+A Desktop GUI component (`Help` button and per-control contextual `(i)` help popovers/tooltips) that opens plain-language GUI user documentation ([docs/USER_GUIDE.md](docs/USER_GUIDE.md)) directly in the user's default web browser or inline without exposing internal use-case codes.
+_Avoid_: `? Guide`, `UC-1`, `ST-1`
 
 #### Permissive Open-Source License (Governance)
 
@@ -236,7 +238,7 @@ The MIT License governing the repository ([LICENSE](LICENSE), `https://github.co
 
 #### Automated CI/CD Release Pipeline (Infrastructure / Release)
 
-A GitHub Actions matrix workflow ([.github/workflows/ci.yml](.github/workflows/ci.yml) and [.github/workflows/release.yml](.github/workflows/release.yml)) executing multi-OS builds (Windows, macOS, Linux), running unit tests (`pytest`), packaging single-file PyInstaller executables, and publishing GitHub Release assets automatically on tag push.
+A GitHub Actions matrix workflow ([.github/workflows/ci.yml](.github/workflows/ci.yml) and [.github/workflows/release.yml](.github/workflows/release.yml)) executing multi-OS builds (Windows, macOS, Linux), running unit and behavioral GUI tests (`pytest`), packaging standalone desktop installers (`--onedir`) and OS packages, and publishing GitHub Release assets automatically on tag push.
 
 #### Pre-Flight Validator (Domain Service / Diagnostics)
 
@@ -472,6 +474,21 @@ A unified authentication and destination status registry supporting 1-click brow
 #### Target Pull / Reverse Sync (Workflow / Domain Service)
 
 A non-destructive ingestion workflow that populates the local **Source Library** from existing external destinations (**Google NotebookLM** notebooks with automatic bundle uncompaction, **Obsidian** vault folders, **AnythingLLM** workspaces, and **Local RAG** collections), deduplicating by `Content Hash` and prompting on modified-content collisions.
+
+#### Staged Source (Transient Entity / Wizard State)
+
+An uncleaned, unpersisted input item held in **Add & Sync Sources** (grouped by ingestion origin—root folder, bookmark folder, seed URL, or media playlist) with hover metadata and content preview prior to cleaning, verification, and persistence as a **Source Document** in the **Source Library**.
+_Avoid_: `Active Notebook Blob`, `Unverified Library Entry`
+
+#### Transcription Waterfall (Domain Policy)
+
+An automatic extraction precedence chain for scanned PDFs, images, and captionless audio/video—native text or creator captions first, then optional free Google AI Studio (Gemini) or **Google NotebookLM** browser transcription when authenticated via **Just-In-Time (JIT) Setup**, falling back to local Python OCR/STT (`Tesseract` / `faster-whisper`) with a visible attribution badge and **JIT Fallback Notice**.
+_Avoid_: `Manual STT Toggle`, `Enable STT Fallback`
+
+#### JIT Fallback Notice (UX Policy)
+
+An explicit user-facing notification shown whenever skipping or canceling **Just-In-Time (JIT) Setup** causes NotebookBridge to switch to a lower-accuracy local fallback (such as local OCR/STT or local-only sync folders), explaining the quality trade-off and offering 1-click sign-in anytime.
+_Avoid_: `Silent Fallback`
 
 ---
 

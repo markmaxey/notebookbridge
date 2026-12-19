@@ -1,7 +1,10 @@
 # Active Technical Design Specifications
 
-Goldfish-reviewed EGM design specifications ready for Stage C human PR review and Stage D execution.
+Goldfish-reviewed EGM design specifications ready for Stage C human PR review and Stage D execution:
 
-*No active specifications pending Stage D execution.*
+- **Capability 39 (`v3.11.0`):**
+  - [2026-12-19-cap39-pre-mortem-audit.md](2026-12-19-cap39-pre-mortem-audit.md) — Stage B Pre-Mortem Fragility Audit (`PM-39-01`–`PM-39-09`)
+  - [2026-12-19-cap39-gui-polish-packaging-spec.md](2026-12-19-cap39-gui-polish-packaging-spec.md) — EGM Technical Design Specification (`Features 39.1`–`39.5`)
+  - [2026-12-19-cap39-goldfish-review-report.md](2026-12-19-cap39-goldfish-review-report.md) — Consolidated Goldfish Review & Resolution Report (`APPROVED / READY FOR STAGE C ARTIFACTS`)
 
 Completed technical design specifications (Capabilities 0–38) have been archived under [docs/archive/specs/](../../archive/specs/README.md).

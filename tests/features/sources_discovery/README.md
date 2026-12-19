@@ -35,6 +35,7 @@ flowchart LR
     Dom --> F20["source_library_metadata.feature"]
     Dom --> F21["cloud_drive_browser.feature"]
     Dom --> F22["bidirectional_target_pull.feature"]
+    Dom --> F23["wizard_source_gathering_and_crawls.feature"]
 ```
 
 ## Feature & Step Binding Matrix
@@ -64,3 +65,4 @@ flowchart LR
 | [web_discovery_pruning.feature](web_discovery_pruning.feature) | Layer 13 Web Resource Discovery & Logical Redundancy Pruning | 3 | Capability 13 (13.1), Capability 13 (13.1), Capability 13 (13.2), Capability 13 (13.2) | [test_web_discovery_pruning.py](../../step_defs/sources_discovery/test_web_discovery_pruning.py) |
 | [cloud_drive_browser.feature](cloud_drive_browser.feature) | 37.2 Interactive Cloud Drive Browser | 2 | Capability 37 (37.2) — Implemented | [test_cloud_drive_browser.py](../../step_defs/sources_discovery/test_cloud_drive_browser.py) |
 | [bidirectional_target_pull.feature](bidirectional_target_pull.feature) | 37.3 Bidirectional Target Pull | 3 | Capability 37 (37.3) — Implemented | [test_bidirectional_target_pull.py](../../step_defs/sources_discovery/test_bidirectional_target_pull.py) |
+| [wizard_source_gathering_and_crawls.feature](wizard_source_gathering_and_crawls.feature) | Single-Select Source Gathering, OneDrive/OCR Parsing, Bookmarks & Background URL Crawls | 3 | Capability 39 (39.2) — Planned | *Planned (Stage D)* |
