@@ -441,11 +441,23 @@ def when_transcription_waterfall_runs(waterfall_ctx: dict[str, Any]) -> None:
         fetcher=captionless_fetcher,
     )
 
-    # Tier 4: LOCAL_FASTER_WHISPER (JIT skipped)
+    # Tier 4: LOCAL_FASTER_WHISPER (JIT skipped; also verifies Tier 2 transient fallthrough)
+    downloaded_paths: list[Path] = []
+
+    def _fake_audio_downloader(_url: str, dest: Path) -> None:
+        dest.write_bytes(b"FAKE_MP3")
+        downloaded_paths.append(dest)
+
+    def _failing_gemini(_url: str, _key: str) -> str:
+        msg = "Transient Gemini 503"
+        raise RuntimeError(msg)
+
     wf_tier4 = MediaTranscriptionWaterfall(
-        config=AppConfig(whisper_model_size="base"),
+        config=AppConfig(gemini_api_key="temp-key", whisper_model_size="base"),
         auth_manager=_FakeAuthManager(connected=False),  # type: ignore[arg-type]
         stt_engine=FasterWhisperSTTEngine(model_factory=_FakeWhisperModel),
+        gemini_client=_failing_gemini,
+        audio_downloader=_fake_audio_downloader,
     )
     tier4_res: TranscriptionWaterfallResult = wf_tier4.transcribe(
         url,
@@ -455,6 +467,7 @@ def when_transcription_waterfall_runs(waterfall_ctx: dict[str, Any]) -> None:
         fetcher=captionless_fetcher,
     )
     waterfall_ctx["tier4_result"] = tier4_res
+    waterfall_ctx["downloaded_paths"] = downloaded_paths
     waterfall_ctx["source_doc"] = SourceDocument(
         id="media-abc12345678",
         title=tier4_res.title,
@@ -514,6 +527,10 @@ def then_verify_unified_source_document_and_tiers(waterfall_ctx: dict[str, Any])
     assert "Episode overview covering local RAG pipelines." in doc.content
     assert "## Transcript" in doc.content
     assert "Local whisper transcript" in doc.content
+    downloaded_paths: list[Path] = waterfall_ctx["downloaded_paths"]
+    assert len(downloaded_paths) == 1
+    assert str(downloaded_paths[0]) in tier4.transcript
+    assert not downloaded_paths[0].exists()
     assert doc.metadata.transcription_tier == TranscriptionTier.LOCAL_FASTER_WHISPER.value
 
 

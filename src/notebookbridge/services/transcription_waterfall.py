@@ -2,18 +2,27 @@
 
 from __future__ import annotations
 
+import logging
 import os
+import tempfile
 from dataclasses import dataclass
 from enum import StrEnum
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from notebookbridge.extractors.media import MediaTranscriptExtractor
 from notebookbridge.gui.config import AppConfig
-from notebookbridge.services.audio_downloader import FasterWhisperSTTEngine, MediaExtractionError
+from notebookbridge.services.audio_downloader import (
+    AudioSTTFallbackPipeline,
+    FasterWhisperSTTEngine,
+    MediaExtractionError,
+)
 from notebookbridge.services.auth_sessions import AuthSessionManager, ProviderKind
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+logger = logging.getLogger(__name__)
 
 
 class TranscriptionTier(StrEnum):
@@ -64,6 +73,7 @@ class MediaTranscriptionWaterfall:
         transcript_extractor: MediaTranscriptExtractor | None = None,
         gemini_client: Callable[[str, str], str] | None = None,
         notebooklm_passthrough: Callable[[str], str] | None = None,
+        audio_downloader: Callable[[str, Path], None] | None = None,
     ) -> None:
         self._config = config or AppConfig()
         self._auth_manager = auth_manager
@@ -71,6 +81,7 @@ class MediaTranscriptionWaterfall:
         self._extractor = transcript_extractor or MediaTranscriptExtractor()
         self._gemini_client = gemini_client
         self._notebooklm_passthrough = notebooklm_passthrough
+        self._audio_downloader = audio_downloader
 
     def _try_native_captions(
         self,
@@ -132,6 +143,23 @@ class MediaTranscriptionWaterfall:
             markdown_body=format_media_markdown(description, transcript),
         )
 
+    def _transcribe_local_whisper(self, url: str, engine: FasterWhisperSTTEngine) -> str:
+        if Path(url).is_file():
+            return engine.transcribe(url)
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            audio_path = Path(tmp_dir) / "media_audio.mp3"
+            if self._audio_downloader is not None:
+                try:
+                    self._audio_downloader(url, audio_path)
+                except MediaExtractionError:
+                    raise
+                except Exception as exc:
+                    msg = f"Audio download failed for URL '{url}': {exc}"
+                    raise MediaExtractionError(msg) from exc
+            else:
+                AudioSTTFallbackPipeline()._download_audio(url, audio_path)  # noqa: SLF001
+            return engine.transcribe(str(audio_path))
+
     def transcribe(
         self,
         url: str,
@@ -142,7 +170,11 @@ class MediaTranscriptionWaterfall:
         fetcher: Callable[[str], str] | None = None,
     ) -> TranscriptionWaterfallResult:
         """Execute the 4-tier Google-preferred transcription waterfall for a media URL."""
-        native_text = self._try_native_captions(url, fetcher)
+        try:
+            native_text = self._try_native_captions(url, fetcher)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Tier 1 (NATIVE_CAPTIONS) failed, falling through: %s", exc)
+            native_text = ""
         if native_text:
             return self._build_result(
                 title=title,
@@ -151,7 +183,11 @@ class MediaTranscriptionWaterfall:
                 tier_used=TranscriptionTier.NATIVE_CAPTIONS,
             )
 
-        gemini_text = self._try_gemini_api(url)
+        try:
+            gemini_text = self._try_gemini_api(url)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Tier 2 (GEMINI_API) failed, falling through: %s", exc)
+            gemini_text = ""
         if gemini_text:
             return self._build_result(
                 title=title,
@@ -160,7 +196,11 @@ class MediaTranscriptionWaterfall:
                 tier_used=TranscriptionTier.GEMINI_API,
             )
 
-        notebooklm_text = self._try_jit_notebooklm(url, allow_jit_auth=allow_jit_auth)
+        try:
+            notebooklm_text = self._try_jit_notebooklm(url, allow_jit_auth=allow_jit_auth)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Tier 3 (JIT_NOTEBOOKLM) failed, falling through: %s", exc)
+            notebooklm_text = ""
         if notebooklm_text:
             return self._build_result(
                 title=title,
@@ -173,7 +213,7 @@ class MediaTranscriptionWaterfall:
             model_size=self._config.whisper_model_size
         )
         if engine.is_available():
-            local_text = engine.transcribe(url)
+            local_text = self._transcribe_local_whisper(url, engine)
             if local_text and local_text.strip():
                 notice = (
                     f"Using local faster-whisper ({engine.model_size}) because Google sign-in "
