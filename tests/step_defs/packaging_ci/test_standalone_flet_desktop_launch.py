@@ -130,12 +130,15 @@ def check_pyinstaller_spec_and_ci(context: dict[str, Any]) -> None:
         and "flet_desktop_datas" in spec_text
     )
     context["ci_has_xvfb_smoke"] = (
-        "xvfb-run -a ./dist/notebookbridge gui --desktop-smoke-timeout 2.0" in ci_text
+        "xvfb-run -a ./dist/notebookbridge/notebookbridge gui --desktop-smoke-timeout 2.0"
+        in ci_text
     )
     context["ci_has_win_smoke"] = (
-        "./dist/notebookbridge.exe gui --desktop-smoke-timeout 2.0" in ci_text
+        "./dist/notebookbridge/notebookbridge.exe gui --desktop-smoke-timeout 2.0" in ci_text
     )
-    context["ci_has_macos_smoke"] = "./dist/notebookbridge gui --smoke-check" in ci_text
+    context["ci_has_macos_smoke"] = (
+        "./dist/notebookbridge/notebookbridge gui --smoke-check" in ci_text
+    )
     context["pyproject_has_flet_desktop"] = "flet-desktop>=" in pyproject_text
 
 
