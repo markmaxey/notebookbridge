@@ -447,6 +447,35 @@ DEFAULT_SUPPORTED_CLOUD_EXTENSIONS: frozenset[str] = frozenset(
     }
 )
 
+_FALLBACK_MIME_TYPES: dict[str, str] = {
+    ".md": "text/markdown",
+    ".markdown": "text/markdown",
+    ".txt": "text/plain",
+    ".csv": "text/csv",
+    ".json": "application/json",
+    ".html": "text/html",
+    ".htm": "text/html",
+    ".pdf": "application/pdf",
+    ".rtf": "application/rtf",
+    ".doc": "application/msword",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".ppt": "application/vnd.ms-powerpoint",
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ".xls": "application/vnd.ms-excel",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".odt": "application/vnd.oasis.opendocument.text",
+    ".mp3": "audio/mpeg",
+    ".wav": "audio/wav",
+    ".m4a": "audio/mp4",
+}
+
+
+def _guess_mime_type(filename: str) -> str:
+    """Resolve MIME type deterministically even when host OS registry omits extensions."""
+    suffix = Path(filename).suffix.lower()
+    mime, _ = mimetypes.guess_type(filename)
+    return mime or _FALLBACK_MIME_TYPES.get(suffix, "application/octet-stream")
+
 
 @dataclass(frozen=True)
 class CloudDriveItem:
@@ -624,7 +653,6 @@ class CloudDriveBrowserService:
                 download_url=resolved_entry.as_uri(),
             )
         if entry.is_file():
-            mime, _ = mimetypes.guess_type(entry.name)
             return CloudDriveItem(
                 item_id=rel_str,
                 name=entry.name,
@@ -632,7 +660,7 @@ class CloudDriveBrowserService:
                 path=f"/{rel_str}",
                 size_bytes=stat.st_size,
                 modified_at=mtime_iso,
-                mime_type=mime or "application/octet-stream",
+                mime_type=_guess_mime_type(entry.name),
                 download_url=resolved_entry.as_uri(),
             )
         return None
@@ -944,7 +972,7 @@ class CloudDriveBrowserService:
         mtime = str(raw_it.get("modified_at", raw_it.get("modified", "")))
         mime = str(raw_it.get("mime_type", ""))
         if not mime and item_type == "file":
-            mime = mimetypes.guess_type(name)[0] or "application/octet-stream"
+            mime = _guess_mime_type(name)
         download_url = str(raw_it.get("download_url", raw_it.get("url", "")))
 
         return CloudDriveItem(

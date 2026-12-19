@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import mimetypes
 import threading
 from typing import TYPE_CHECKING, Any
 
@@ -755,3 +756,77 @@ def then_empty_folders_display_message(service_context: dict[str, Any]) -> None:
 
     assert "empty_remote" in errors
     assert "No supported files found in 'empty_remote'" in errors["empty_remote"]
+
+
+@pytest.fixture
+def mime_fallback_context(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """Fixture simulating Windows CI where OS mimetypes lacks .md/.markdown registry entries."""
+    gdrive_mount = tmp_path / "GoogleDriveMime"
+    gdrive_mount.mkdir()
+    (gdrive_mount / "architecture.md").write_text("# Architecture", encoding="utf-8")
+    (gdrive_mount / "design.markdown").write_text("# Design", encoding="utf-8")
+    (gdrive_mount / "notes.txt").write_text("Notes", encoding="utf-8")
+
+    monkeypatch.setenv("GOOGLE_DRIVE_PATH", str(gdrive_mount))
+    monkeypatch.delenv("DROPBOX_PATH", raising=False)
+    for env_key in ("OneDrive", "OneDriveConsumer", "OneDriveCommercial", "ONEDRIVE_PATH"):
+        monkeypatch.delenv(env_key, raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path / "empty_home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "empty_home"))
+
+    def _no_mime(*args: Any, **kwargs: Any) -> tuple[None, None]:
+        del args, kwargs
+        return (None, None)
+
+    monkeypatch.setattr(mimetypes, "guess_type", _no_mime)
+
+    def _remote_fetcher(provider: str, folder_id: str, cursor: str | None = None) -> dict[str, Any]:
+        del folder_id, cursor
+        if provider == "dropbox":
+            return {
+                "folder_path": "/",
+                "items": [
+                    {
+                        "id": "remote_md_1",
+                        "name": "remote_spec.md",
+                        "item_type": "file",
+                        "path": "/remote_spec.md",
+                        "size_bytes": 42,
+                    }
+                ],
+            }
+        return {"folder_path": "/", "items": []}
+
+    auth = AuthSessionManager(base_dir=tmp_path / "auth_base")
+    service = CloudDriveBrowserService(auth_manager=auth, fetcher=_remote_fetcher)
+    return {"service": service}
+
+
+@given(
+    "a local cloud folder and remote payload containing Markdown files when OS mimetypes "
+    "returns None"
+)
+def given_cloud_folder_without_os_mime_mapping(mime_fallback_context: dict[str, Any]) -> None:
+    """Confirm OS mimetypes returns None for .md under simulated Windows registry absence."""
+    assert mimetypes.guess_type("architecture.md") == (None, None)
+    assert "service" in mime_fallback_context
+
+
+@when("CloudDriveBrowserService lists the local and remote folders")
+def when_list_local_and_remote_mime(mime_fallback_context: dict[str, Any]) -> None:
+    """List both local Google Drive mount and remote Dropbox folder."""
+    service: CloudDriveBrowserService = mime_fallback_context["service"]
+    mime_fallback_context["local_page"] = service.list_folder("gdrive", "root")
+    mime_fallback_context["remote_page"] = service.list_folder("dropbox", "root")
+
+
+@then("Markdown items resolve to text/markdown instead of application/octet-stream")
+def then_markdown_items_resolve_to_text_markdown(mime_fallback_context: dict[str, Any]) -> None:
+    """Verify deterministic text/markdown and text/plain MIME resolution without OS registry."""
+    local_items = {it.name: it for it in mime_fallback_context["local_page"].items}
+    remote_items = {it.name: it for it in mime_fallback_context["remote_page"].items}
+
+    assert local_items["architecture.md"].mime_type == "text/markdown"
+    assert local_items["design.markdown"].mime_type == "text/markdown"
+    assert local_items["notes.txt"].mime_type == "text/plain"
+    assert remote_items["remote_spec.md"].mime_type == "text/markdown"
