@@ -39,7 +39,73 @@ class BookmarkSelectionItem:
     url: str
     title: str
     folder: str
-    selected: bool = True
+    selected: bool = False
+
+
+def _extract_html_folder_path(a_tag: object) -> str:
+    """Walk ancestor <dl> elements to build slash-delimited <H3> folder hierarchy."""
+    folder_parts: list[str] = []
+    parent = getattr(a_tag, "parent", None)
+    while parent is not None:
+        if getattr(parent, "name", None) == "dl":
+            h3_tag = parent.find_previous_sibling("h3")
+            if h3_tag is None:
+                prev_dt = parent.find_previous_sibling("dt")
+                if prev_dt is not None:
+                    h3_tag = prev_dt.find("h3", recursive=False) or prev_dt.find("h3")
+                elif parent.parent is not None and getattr(parent.parent, "name", None) == "dt":
+                    h3_tag = parent.parent.find("h3", recursive=False)
+            if h3_tag is not None:
+                text = h3_tag.get_text().strip()
+                if text:
+                    folder_parts.append(text)
+        parent = getattr(parent, "parent", None)
+    return "/".join(reversed(folder_parts)) if folder_parts else "Bookmarks"
+
+
+def _next_json_folder(node_type: str, name: str, current_folder: str) -> str:
+    """Compute next slash-delimited folder path for Chrome JSON traversal."""
+    if node_type != "folder" or not name:
+        return current_folder
+    if not current_folder:
+        return name
+    if current_folder == name or current_folder.endswith(f"/{name}"):
+        return current_folder
+    return f"{current_folder}/{name}"
+
+
+def _traverse_json_bookmarks(
+    node: object,
+    current_folder: str,
+    bookmarks: list[dict[str, str]],
+) -> None:
+    """Recursively collect Chrome JSON bookmarks with slash-delimited folder paths."""
+    if isinstance(node, dict):
+        node_type = str(node.get("type", ""))
+        name = str(node.get("name") or node.get("title") or "")
+        url = str(node.get("url") or "")
+
+        valid_type = node_type in ("url", "")
+        if url and valid_type and url.startswith(("http://", "https://", "ftp://")):
+            title = name or url
+            bookmarks.append({"url": url, "title": title, "folder": current_folder or "Bookmarks"})
+
+        roots = node.get("roots")
+        if isinstance(roots, dict):
+            for root_key, root_val in roots.items():
+                root_folder = (
+                    root_val.get("name", root_key) if isinstance(root_val, dict) else root_key
+                )
+                _traverse_json_bookmarks(root_val, str(root_folder), bookmarks)
+
+        children = node.get("children")
+        if isinstance(children, list):
+            next_folder = _next_json_folder(node_type, name, current_folder)
+            for child in children:
+                _traverse_json_bookmarks(child, next_folder, bookmarks)
+    elif isinstance(node, list):
+        for item in node:
+            _traverse_json_bookmarks(item, current_folder, bookmarks)
 
 
 class BookmarkImporter:
@@ -68,26 +134,12 @@ class BookmarkImporter:
                 continue
 
             title = a_tag.get_text().strip() or url
-            folder = "Bookmarks"
-
-            # Determine parent folder from preceding h3 tag in DOM tree
-            parent = a_tag.parent
-            while parent:
-                prev_h3 = parent.find_previous_sibling("h3")
-                if prev_h3:
-                    folder = prev_h3.get_text().strip() or "Bookmarks"
-                    break
-                parent_h3 = parent.find("h3")
-                if parent_h3 and parent_h3 != a_tag:
-                    folder = parent_h3.get_text().strip() or "Bookmarks"
-                    break
-                parent = parent.parent
-
+            folder = _extract_html_folder_path(a_tag)
             bookmarks.append({"url": url, "title": title, "folder": folder})
 
         return bookmarks
 
-    def parse_json_bookmarks(self, content: str) -> list[dict[str, str]]:  # noqa: C901
+    def parse_json_bookmarks(self, content: str) -> list[dict[str, str]]:
         """Parse Chrome JSON bookmark export files.
 
         Args:
@@ -105,39 +157,7 @@ class BookmarkImporter:
             return []
 
         bookmarks: list[dict[str, str]] = []
-
-        def _traverse(node: object, current_folder: str = "Bookmarks") -> None:
-            if isinstance(node, dict):
-                node_type = str(node.get("type", ""))
-                name = str(node.get("name") or node.get("title") or "")
-                url = str(node.get("url") or "")
-
-                valid_type = node_type in ("url", "")
-                if url and valid_type and url.startswith(("http://", "https://", "ftp://")):
-                    title = name or url
-                    bookmarks.append({"url": url, "title": title, "folder": current_folder})
-
-                roots = node.get("roots")
-                if isinstance(roots, dict):
-                    for root_key, root_val in roots.items():
-                        root_folder = (
-                            root_val.get("name", root_key)
-                            if isinstance(root_val, dict)
-                            else root_key
-                        )
-                        _traverse(root_val, str(root_folder))
-
-                children = node.get("children")
-                next_folder = name if node_type == "folder" and name else current_folder
-                if isinstance(children, list):
-                    for child in children:
-                        _traverse(child, next_folder)
-
-            elif isinstance(node, list):
-                for item in node:
-                    _traverse(item, current_folder)
-
-        _traverse(data)
+        _traverse_json_bookmarks(data, "", bookmarks)
         return bookmarks
 
 
@@ -356,6 +376,7 @@ def load_bookmark_checklist(
     source: str | Path,
     *,
     importer: BookmarkImporter | None = None,
+    default_selected: bool = False,
 ) -> list[BookmarkSelectionItem]:
     """Load bookmarks from a file path or raw HTML/JSON content into BookmarkSelectionItem list."""
     imp = importer or BookmarkImporter()
@@ -384,7 +405,7 @@ def load_bookmark_checklist(
                 url=item.get("url", ""),
                 title=item.get("title", "") or item.get("url", ""),
                 folder=item.get("folder", "Bookmarks") or "Bookmarks",
-                selected=True,
+                selected=default_selected,
             )
         )
     return checklist
@@ -410,8 +431,8 @@ def toggle_folder(
     *,
     selected: bool | None = None,
 ) -> list[BookmarkSelectionItem]:
-    """Toggle or set selection state for all bookmarks in a specified folder."""
-    folder_items = [i for i in items if i.folder == folder]
+    """Toggle or set selection state for all bookmarks in a folder and its descendants."""
+    folder_items = [i for i in items if i.folder == folder or i.folder.startswith(f"{folder}/")]
     if not folder_items:
         return items
 
