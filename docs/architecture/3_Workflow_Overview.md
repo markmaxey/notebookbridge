@@ -13,6 +13,7 @@
 - [Capability 34 6-Probe Health Check & Zero-gh 2-Step Bug Reporting Workflow](#capability-34-6-probe-health-check--zero-gh-2-step-bug-reporting-workflow)
 - [Capability 36–38 3-Screen Wizard, Lossless Verification & Metadata Audit Workflow](#capability-3638-3-screen-wizard-lossless-verification--metadata-audit-workflow)
 - [Capability 37 Unified Connections & Bidirectional Target Pull Workflow](#capability-37-unified-connections--bidirectional-target-pull-workflow)
+- [Capability 39 Transcription Waterfall, Background URL Crawl & JIT Browser Auth Workflow [Planned]](#capability-39-transcription-waterfall-background-url-crawl--jit-browser-auth-workflow-planned)
 - [Workflow Step Summary](#workflow-step-summary)
 
 ## Core Ingestion & Sync Workflow (Baseline)
@@ -387,6 +388,49 @@ sequenceDiagram
     User->>Pull: execute_pull with conflict_policy
     Pull->>Lib: write_source into chosen Library Folder
     Pull-->>User: PullExecutionResult and sync_direction pull recorded
+```
+
+---
+
+## Capability 39 Transcription Waterfall, Background URL Crawl & JIT Browser Auth Workflow [Planned]
+
+In Capability 39 (`[Planned]`), `MediaDiscoveryService` searches public YouTube/Vimeo/Podcast feeds without API keys and expands playlists 1:1 per video/episode, while `MediaTranscriptionWaterfall` executes a 4-tier Google-preferred waterfall (`NATIVE_CAPTIONS -> GEMINI_API -> JIT_NOTEBOOKLM -> LOCAL_FASTER_WHISPER`) and records explicit **JIT Fallback Notices** when Google sign-in is skipped. System-browser resolution runs via `BrowserRuntimeResolver`.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User as Wizard Screen 1 User
+    participant Wiz as AddSyncWizardView
+    participant Disc as MediaDiscoveryService
+    participant WF as MediaTranscriptionWaterfall
+    participant Auth as AuthSessionManager
+    participant RT as BrowserRuntimeResolver
+    participant STT as FasterWhisperSTTEngine
+
+    User->>Wiz: Search public media or paste playlist URL
+    Wiz->>Disc: search_public_media or expand_playlist_or_feed
+    Disc-->>Wiz: List of MediaDiscoveryItem
+    User->>Wiz: Click Stage Selected
+    Wiz->>WF: transcribe url with allow_jit_auth
+    alt Tier 1 Native Captions Found
+        WF-->>Wiz: TranscriptionWaterfallResult tier NATIVE_CAPTIONS
+    else Tier 2 Optional Gemini API Key Configured
+        WF-->>Wiz: TranscriptionWaterfallResult tier GEMINI_API
+    else Tier 3 JIT Google Sign In
+        WF->>Auth: ensure_authenticated(provider="notebooklm")
+        Auth->>RT: launch_persistent_context msedge chrome or cache
+        RT-->>Auth: BrowserContext
+        Auth-->>WF: Signed in or Skipped
+        alt Signed In
+            WF-->>Wiz: TranscriptionWaterfallResult tier JIT_NOTEBOOKLM
+        else Skipped and stt Extra Present
+            WF->>STT: transcribe audio_path
+            STT-->>WF: Transcript
+            WF-->>Wiz: Result tier LOCAL_FASTER_WHISPER + JIT Fallback Notice
+        else Skipped and stt Missing
+            WF-->>Wiz: Raise MediaExtractionError with Sign In or uv sync --extra stt
+        end
+    end
 ```
 
 ---

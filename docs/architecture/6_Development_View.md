@@ -32,6 +32,7 @@ flowchart TD
         RESILIENCE["services.resilience, checkpoint & session_recovery"]
         SECURITY["services.ci_security_gate, cve_audit & ast_security"]
         AUDIO["services.audio_studio & audio_downloader (faster-whisper & passthrough)"]
+        CAP39_SVC["[Planned - Cap 39] browser_runtime, media_discovery & transcription_waterfall"]
         WATCHLIST_SVC["services.watchlist_monitor & diff_analyzer"]
     end
 
@@ -127,6 +128,7 @@ flowchart LR
         RUFF_LINT["2. uv run ruff check . & ruff format --check ."]
         TY_CHECK["3. uv run ty check"]
         PYTEST["4. uv run pytest (Gherkin BDD + >=80% cov)"]
+        UX_AST["[Planned - Cap 39] audit_ux_patterns.py<br/>(AST UX, Modal & Lazy-Import Gate)"]
         SECURITY_GATE["5. CISecurityGate.run_project_security_scan"]
         MERMAID_VAL["6. validate-mermaid docs/architecture/*.md"]
         RELEASE_PROBE["7. Release Assets Probe (--mock / --live)"]
@@ -170,5 +172,5 @@ To monitor codebase size independently of whitespace, comments, docstrings, and 
 | Scope | Path | Logical Lines of Code (LLOC) | Notes |
 | :--- | :--- | :---: | :--- |
 | **Production Source** | [src/notebookbridge/](../../src/notebookbridge/) | 20,105 | Excludes blank lines, comments, formatting, and docstrings |
-| **Test Suites** | [tests/](../../tests/) | 29,758 | BDD step definitions, fixtures, and E2E suites |
+| **Test Suites** | [tests/](../../tests/) | 29,763 | BDD step definitions, fixtures, and E2E suites |
 | **Automation Scripts** | [scripts/](../../scripts/) | 924 | Build, docs integrity, and CI helper utilities |

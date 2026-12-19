@@ -485,6 +485,7 @@ def when_running_semver_and_changelog_checks(
         "docs/ACCEPTANCE_TESTING.md",
         "docs/QUICKSTART_GUI.md",
         "docs/QUICKSTART_CLI.md",
+        "docs/HELP_GUI.md",
     ):
         p = Path(mutable_rel)
         if p.exists():

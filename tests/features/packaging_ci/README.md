@@ -30,6 +30,7 @@ flowchart LR
     Dom --> F15["use_case_docs_and_diagrams.feature"]
     Dom --> F16["git_optimal_test_corpus.feature"]
     Dom --> F17["docs_guides_and_real_e2e.feature"]
+    Dom --> F18["fast_installer_and_system_browser_auth.feature"]
 ```
 
 ## Feature & Step Binding Matrix
@@ -54,3 +55,4 @@ flowchart LR
 | [use_case_docs_and_diagrams.feature](use_case_docs_and_diagrams.feature) | 32.5 High-Level README and Separate Diagrammed GUI and CLI Use-Case Guides | 2 | Capability 32 (32.5) — Implemented | [test_use_case_docs_and_diagrams.py](../../step_defs/packaging_ci/test_use_case_docs_and_diagrams.py) |
 | [git_optimal_test_corpus.feature](git_optimal_test_corpus.feature) | Git-Optimal Multi-Format Test Corpus | 1 | Capability 34 (34.5) — Completed | [test_git_optimal_test_corpus.py](../../step_defs/packaging_ci/test_git_optimal_test_corpus.py) |
 | [docs_guides_and_real_e2e.feature](docs_guides_and_real_e2e.feature) | 38.4 Real-Input [Playwright](https://playwright.dev) E2E Gates and Documentation Refresh | 1 | Capability 38 (38.4) — Implemented | [test_docs_guides_and_real_e2e.py](../../step_defs/packaging_ci/test_docs_guides_and_real_e2e.py) |
+| [fast_installer_and_system_browser_auth.feature](fast_installer_and_system_browser_auth.feature) | Fast --onedir Installers, Lazy Imports & System-Browser JIT Auth | 2 | Capability 39 (39.1) — Planned | *Planned (Stage D)* |

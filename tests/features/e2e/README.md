@@ -22,6 +22,8 @@ flowchart LR
     T2 --> WNS["wizard_navigation_and_scroll.feature"]
     T2 --> GIL["gui_inputs_and_layout_parity.feature"]
     T2 --> GNP["gui_notebooklm_preview_and_issues.feature"]
+    T2 --> GST["gui_staged_tree_and_all_view_polish.feature"]
+    T2 --> GBP["gui_behavioral_parity_and_visual_qa.feature"]
 ```
 
 ## Tier 1: Primary Use-Case E2E Suites
@@ -57,3 +59,5 @@ Non-functional quality, harness readiness, session determinism, scale/performanc
 | [wizard_navigation_and_scroll.feature](wizard_navigation_and_scroll.feature) | 38.1 3-Screen Add and Sync Sources Wizard and Removal of Active Notebook Default | 1 | Capability 38 (38.1) — Implemented | [test_wizard_navigation_and_scroll.py](../../step_defs/e2e/test_wizard_navigation_and_scroll.py) |
 | [gui_inputs_and_layout_parity.feature](gui_inputs_and_layout_parity.feature) | 38.2 Wrapped Multi-Select, Non-Collapsed Inputs, Scrollbars, and Centralized FilePicker | 1 | Capability 38 (38.2) — Implemented | [test_gui_inputs_and_layout_parity.py](../../step_defs/e2e/test_gui_inputs_and_layout_parity.py) |
 | [gui_notebooklm_preview_and_issues.feature](gui_notebooklm_preview_and_issues.feature) | 38.3 Live NotebookLM Browser, Preview & Confirm, Merge Cleanup, and 1-Click GitHub Issue | 1 | Capability 38 (38.3) — Implemented | [test_gui_notebooklm_preview_and_issues.py](../../step_defs/e2e/test_gui_notebooklm_preview_and_issues.py) |
+| [gui_staged_tree_and_all_view_polish.feature](gui_staged_tree_and_all_view_polish.feature) | Origin-Tree Preview, Unified Modal/State Polish, Step 2/All-View UX & Help | 2 | Capability 39 (39.4) — Planned | *Planned (Stage D)* |
+| [gui_behavioral_parity_and_visual_qa.feature](gui_behavioral_parity_and_visual_qa.feature) | Click-Every-Action GUI/CLI Parity, Frozen-Binary Probe & AI Visual QA Gate | 1 | Capability 39 (39.5) — Planned | *Planned (Stage D)* |

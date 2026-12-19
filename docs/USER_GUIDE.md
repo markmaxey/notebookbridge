@@ -47,7 +47,9 @@ Download the latest release assets from [GitHub Releases](https://github.com/mar
 - **RHEL / Fedora / Rocky (`.rpm`)**: `sudo dnf localinstall notebookbridge-3.10.0-1.x86_64.rpm`
 - **Python Wheel (`.whl`)**: `pip install notebookbridge-3.10.0-py3-none-any.whl`
 - **[Docker](https://www.docker.com) / Podman**: `docker run --rm -it ghcr.io/markmaxey/notebookbridge:latest --help`
-- **Windows / macOS / Linux Executables**: `notebookbridge-windows-x64.exe`, `notebookbridge-macos.dmg`, `notebookbridge-linux-x64`
+- **Windows / macOS / Linux Standalone Packages (`--onedir`):** `notebookbridge-windows-x86_64.msi` / `.zip`, `notebookbridge-macos-arm64.dmg`, `notebookbridge-linux-x86_64.tar.gz`
+  - **Windows SmartScreen:** Click **More info** -> **Run anyway** if an unsigned-app notice appears.
+  - **macOS Gatekeeper:** Open **System Settings -> Privacy & Security** -> **Open Anyway** if prompted on first launch.
 
 ### Python Source Installation (`uv`)
 For developers running from source, manage dependencies exclusively with `uv` ([../pyproject.toml](../pyproject.toml)):
@@ -151,7 +153,7 @@ When web discovery encounters a registration wall, `GatedAuthConfig` submits you
 
 **GUI Destination:** `Source Library` ([source_library.py](../src/notebookbridge/gui/views/source_library.py))
 
-The **Source Library** provides a target-agnostic catalog of all uncompacted local Markdown sources organized by Library Folder (tracked in `sync_ledger.json`), featuring real-time filtering, content previews, **Add to Wizard** staging, and safe deletion with CAS blob vacuuming. To pull remote updates from Google NotebookLM, Obsidian, AnythingLLM, or Local RAG into your Source Library, use **Pull from Connected Apps** (**Preview Pull** -> **Pull & Stage Sources**) on **Add & Sync Sources** Screen 1 or run `notebookbridge pull`.
+The **Source Library** provides a target-agnostic catalog of all uncompacted local Markdown sources organized by Library Folder (tracked in `sync_ledger.json`), featuring real-time filtering, content previews, **Stage Selected Sources** into **Add & Sync Sources**, and safe deletion with CAS blob vacuuming. To pull remote updates from Google NotebookLM, Obsidian, AnythingLLM, or Local RAG into your Source Library, use **Import from NotebookLM, Obsidian & Connected Apps** on **Add & Sync Sources** Screen 1 or run `notebookbridge pull`. For quick plain-English in-app documentation, see [HELP_GUI.md](HELP_GUI.md).
 
 <a id="obsidian-vault-export"></a>
 
@@ -214,6 +216,7 @@ Run headless document consolidation from any JSON array of source payloads (`[{"
 uv run notebookbridge consolidate \
   --notebook-name research_vault \
   --max-words 500000 \
+  --ingestion-mode full_sync \
   --source-file sources_batch.json \
   --bookmarks bookmarks.html \
   --to-disk \
@@ -366,7 +369,7 @@ uv run notebookbridge auth --user-data-dir ~/.config/notebooklm/playwright --tim
 | `cryptography` | Encrypted credential vault and HMAC webhook signing |
 | `tenacity` / `pyyaml` / `pysocks` | Resilient retries, Obsidian YAML front matter, and proxy support |
 | `platformdirs` | OS-standard configuration and data directory resolution |
-| `pyinstaller` | Native single-file executable packaging for Windows (`.exe`), macOS (`.dmg`), and Linux distributions |
+| `pyinstaller` | Native `--onedir` desktop packages for Windows (`.msi`/`.zip`), macOS (`.dmg`), and Linux distributions |
 | `faster-whisper` *(optional `[stt]` extra)* | `$0.00` local audio/video Speech-to-Text fallback |
 
 ### Consuming Target Platforms

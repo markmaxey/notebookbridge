@@ -5,7 +5,7 @@
 - [What is NotebookBridge?](#what-is-notebookbridge)
 - [Core Purpose](#core-purpose)
 - [Technology Stack](#technology-stack)
-- [5-Destination Workflow & Capabilities 33–38 Summary](#5-destination-workflow--capabilities-3338-summary)
+- [5-Destination Workflow & Capabilities 33–39 Summary](#5-destination-workflow--capabilities-3339-summary)
 - [Project Structure ([src/notebookbridge/](../../src/notebookbridge/))](#project-structure-srcnotebookbridgesrcnotebookbridge)
 - [Architecture Views Navigation (C4 + 4+1)](#architecture-views-navigation-c4--41)
 
@@ -32,9 +32,9 @@
 - **Testing & Coverage:** [pytest](https://docs.pytest.org), `pytest-cov` (>= 80% coverage requirement)
 - **Key External Runtime Libraries:** [Flet](https://flet.dev) + `flet-web` + `flet-desktop` (Standalone Desktop & Web Universal GUI), [FastAPI](https://fastapi.tiangolo.com) + `uvicorn` (Live WebDashboard), [Playwright](https://playwright.dev) (Web automation & `@pytest.mark.gui_e2e` browser E2E), `tenacity` (Retries), `trafilatura` (Boilerplate removal), `pdfplumber` / `python-docx` / `python-pptx` / `openpyxl` (Parsers), [Tesseract](https://github.com/tesseract-ocr/tesseract) / [Pillow](https://python-pillow.org) (OCR engine), `platformdirs>=4.3.0` (OS-standard directory resolution for workspace, state, and downloads with legacy `~/.notebookbridge/` detection).
 
-## 5-Destination Workflow & Capabilities 33–38 Summary
+## 5-Destination Workflow & Capabilities 33–39 Summary
 
-Under Capabilities 33–38, NotebookBridge transitions from the legacy per-notebook disk shell into a target-agnostic **5-Destination Material 3 Desktop Architecture** (`Add & Sync Sources` 3-screen wizard in Capability 38 replaces `Update Notebook` while preserving `UPDATE_NOTEBOOK` as a legacy alias):
+Under Capabilities 33–39, NotebookBridge transitions from the legacy per-notebook disk shell into a target-agnostic **5-Destination Material 3 Desktop Architecture** (`Add & Sync Sources` 3-screen wizard in Capability 38 replaces `Update Notebook` while preserving `UPDATE_NOTEBOOK` as a legacy alias):
 
 1. **`Add & Sync Sources` (replaces legacy `Update Notebook`):** 3-screen wizard (`Choose Sources` -> `Clean, Compact & Inspect` -> `Choose Destinations & Sync`) with wrapped multi-select source intake, connected-app pull, lossless bundle preview, Pre-Update Metadata Audit, and user-chosen Library Folders.
 2. **`Source Library`:** Rich metadata filtering, multi-column sorting, full-content markdown reader, offline content-addressed body recovery (`.library/blobs/<sha256>`), and selective remote/local pruning.
@@ -49,6 +49,7 @@ Under Capabilities 33–38, NotebookBridge transitions from the legacy per-noteb
 - **Capability 36 (`Target-Agnostic Source Library, Lossless Compaction, Metadata Audit & Real NotebookLM Gateway`):** Retires `<workspace_dir>/notebooks/<slug>/` disk isolation in favor of user-chosen Library Folders + `sync_ledger.json` (`schema_version = 2`), adds `LosslessBundleCodec` (`uncompact(compact(docs)) == docs`), `MetadataAuditService` pre-update gate, and real [Playwright](https://playwright.dev) DOM execution in `PlaywrightNotebookLMGateway`.
 - **Capability 37 (`Unified Connections, Interactive Cloud Drives & Bidirectional Target Pull`):** Adds `AuthSessionManager` (1-click isolated browser sessions + OS cloud mount detection), `CloudDriveBrowserService` (recursive browsing across [Google Drive](https://drive.google.com), [Dropbox](https://www.dropbox.com), and [Microsoft OneDrive](https://www.microsoft.com/microsoft-365/onedrive/online-cloud-storage)), and `TargetPullService` (3-way conflict resolution + bundle uncompaction from NotebookLM, [Obsidian](https://obsidian.md), [AnythingLLM](https://anythingllm.com), and Local RAG).
 - **Capability 38 (`3-Screen Wizard GUI, Layout/Scroll Fixes, Error-to-Issue & Documentation Refresh`):** Replaces `ImportExportView` with `AddSyncWizardView`, removes `"Active Notebook"` / `"NotebookBridge Sync"`, bans unbounded `expand=True` inside wrapped/scrollable containers, centralizes `ft.FilePicker`, adds 1-click **"Create GitHub Issue"** on error banners, enforces real-input Playwright + screenshot E2E gates, and refreshes all user/target guides.
+- **Capability 39 (`Fast Installer Packaging, Non-Technical Wizard UX, JIT Transcription Waterfall & Behavioral GUI QA` `[Planned]`):** Switches [PyInstaller](https://pyinstaller.org) to fast `--onedir` bundles with bundled `docs/`, lazy CLI/GUI imports (`--help < 1.5s`, `gui --smoke-check < 3.0s`), and `BrowserRuntimeResolver` (`msedge`/`chrome` + `platformdirs` Chromium); upgrades Screen 1 to a single-select source switcher with OneDrive placeholder detection, auto-OCR PDFs, background `URL` crawls, and unselected Depth-0 nested bookmarks; adds zero-key `MediaDiscoveryService` + 4-tier `MediaTranscriptionWaterfall` with JIT Fallback Notices; adds an origin-grouped virtualized staged tree (`1,000` items `< 1.0s`), centralized `open_dialog`/`close_dialog` (`ESC` cleanup), Step 2 multi-bundle `1..N` reader, and behavioral Playwright cold-start / fault-injection / AST UX gates.
 
 ## Project Structure ([src/notebookbridge/](../../src/notebookbridge/))
 
@@ -96,6 +97,9 @@ src/notebookbridge/
 │   ├── resource_recommender.py   # ResourceRecommendationEngine
 │   ├── audio_studio_service.py   # AudioStudioService
 │   ├── audio_downloader.py       # AudioDownloaderService, FasterWhisperSTTEngine & AudioSTTFallbackPipeline
+│   ├── browser_runtime.py        # [Planned - Cap 39] BrowserRuntimeResolver (system Edge/Chrome + platformdirs cache)
+│   ├── media_discovery.py        # [Planned - Cap 39] Zero-key YouTube/Vimeo/Podcast discovery & playlist expansion
+│   ├── transcription_waterfall.py# [Planned - Cap 39] 4-tier Google-preferred MediaTranscriptionWaterfall
 │   ├── citation_service.py       # CitationVerificationService
 │   ├── ci_security_gate.py       # CISecurityGate (pip-audit, AST, bandit)
 │   ├── cve_audit_service.py      # CVEAuditService (pip-audit)
@@ -146,6 +150,7 @@ src/notebookbridge/
 │   ├── dashboard.py           # Source Inspector & Sync History Dashboard
 │   └── help_linker.py         # Multi-Document Help Linker (Local HTML viewer + anchor jumping)
 └── utils/                     # Diagnostic & Packaging Utilities
+    ├── cloud_placeholders.py  # [Planned - Cap 39] OneDrive placeholder detection & bounded hydration
     ├── diagnostics.py         # Diagnostic Bundle Exporter & Extended PII Sanitizer (<DATA_DIR>, <USER>)
     ├── metadata.py            # ContextMetadata Extractor
     └── packaging.py           # PyInstaller Specification Generator

@@ -12,11 +12,12 @@ The +1 Scenarios View binds together the Logical, Process, Development, and Phys
 - [5. End-to-End Execution Trace: Scenario 3 — Delta State Tracking, Source Inspection & Diagnostics](#5-end-to-end-execution-trace-scenario-3--delta-state-tracking-source-inspection--diagnostics)
 - [6. End-to-End Execution Trace: Scenario 4 — Security Scan & Transitive SBOM Verification](#6-end-to-end-execution-trace-scenario-4--security-scan--transitive-sbom-verification)
 - [7. System Verification Targets & Quality Metrics](#7-system-verification-targets--quality-metrics)
-- [8. Active Capabilities 33-38 Gherkin Traceability Atlas](#8-active-capabilities-33-38-gherkin-traceability-atlas)
+- [8. Active Capabilities 33-39 Gherkin Traceability Atlas](#8-active-capabilities-33-39-gherkin-traceability-atlas)
   - [8.1 Capability 33: Shared Source Library, Metadata Selection & Multi-Notebook Sync Ledger](#81-capability-33-shared-source-library-metadata-selection--multi-notebook-sync-ledger)
   - [8.2 Capability 34: Streamlined Workflows, Zero-Blocker Defaults & Consolidated Diagnostics](#82-capability-34-streamlined-workflows-zero-blocker-defaults--consolidated-diagnostics)
   - [8.3 Capability 35: Material 3 Visual System, Form Ergonomics & Thread-Safe Views](#83-capability-35-material-3-visual-system-form-ergonomics--thread-safe-views)
   - [8.4 Capabilities 36–38: Target-Agnostic Library, Bidirectional Sync & 3-Screen Wizard](#84-capabilities-3638-target-agnostic-library-bidirectional-sync--3-screen-wizard)
+  - [8.5 Capability 39: Fast Installer Packaging, Non-Technical Wizard UX, JIT Transcription Waterfall & Behavioral GUI QA (Planned)](#85-capability-39-fast-installer-packaging-non-technical-wizard-ux-jit-transcription-waterfall--behavioral-gui-qa-planned)
 
 ## 1. Capability→Feature Affinity Atlas (Cap 0–35)
 
@@ -370,11 +371,11 @@ sequenceDiagram
 | **[Mermaid](https://mermaid.js.org) Diagram Syntax** | 0 parse errors | `validate-mermaid docs/architecture/*.md` |
 | **Folder READMEs, TOCs & 3rd-Party Links** | 100% tracked folders indexed; active docs `>= 80` lines / `>= 4` headings have TOC | `scripts/verify_docs_integrity.py` (Cap 29.1) |
 | **Gherkin 9-Domain Parity & Drift Guard** | 0 root `.feature` / `test_*.py` files; 1:1 domain parity (`Planned` exempted) | `scripts/verify_docs_integrity.py` (Cap 29.2) |
-| **Capability -> Feature -> Gherkin Traceability** | 100% Cap 0–38 mapping verified in `tests/features/README.md` | `scripts/verify_docs_integrity.py` (Cap 29.3 / Cap 35 / Cap 38) |
+| **Capability -> Feature -> Gherkin Traceability** | 100% Cap 0–39 mapping verified in `tests/features/README.md` | `scripts/verify_docs_integrity.py` (Cap 29.3 / Cap 35 / Cap 38 / Cap 39) |
 
 ---
 
-## 8. Active Capabilities 33-38 Gherkin Traceability Atlas
+## 8. Active Capabilities 33-39 Gherkin Traceability Atlas
 
 All implemented feature specifications (`Cap 33–38`) are organized across the canonical domain structure in [tests/features/README.md](../../tests/features/README.md) matching [ADR 0009](../adr/0009-wsjf-feature-prioritization-matrix.md):
 
@@ -463,3 +464,14 @@ Per [ADR 0017](../adr/0017-target-agnostic-source-library-bidirectional-sync-and
 | **38.2** Wrapped Multi-Select & Input Fixes | Fix collapsed inputs, wrap multi-select sources, unify FilePicker & reader | [gui_inputs_and_layout_parity.feature](../../tests/features/e2e/gui_inputs_and_layout_parity.feature) | Implemented |
 | **38.3** Live Browser, Preview & Error Issue | Live NotebookLM picker, Preview & Confirm, Merge cleanup & 1-click Bug Issue | [gui_notebooklm_preview_and_issues.feature](../../tests/features/e2e/gui_notebooklm_preview_and_issues.feature) | Implemented |
 | **38.4** Real Playwright E2E & User Guides | Real typing/screenshot Playwright gates + refreshed README, User & Target Guides | [docs_guides_and_real_e2e.feature](../../tests/features/packaging_ci/docs_guides_and_real_e2e.feature) | Implemented |
+
+### 8.5 Capability 39: Fast Installer Packaging, Non-Technical Wizard UX, JIT Transcription Waterfall & Behavioral GUI QA (Planned)
+Per the Goldfish-reviewed [Capability 39 Spec](../superpowers/specs/2026-12-19-cap39-gui-polish-packaging-spec.md) and [ADR 0009](../adr/0009-wsjf-feature-prioritization-matrix.md), all 5 features below are planned for `v3.11.0`:
+
+| Feature | Summary | `.feature` File | Status |
+| :--- | :--- | :--- | :--- |
+| **39.1** Fast Installer & System-Browser JIT Auth | `--onedir` installers, lazy imports, system Edge/Chrome `channel=` + persistent Chromium cache & unblock docs | [fast_installer_and_system_browser_auth.feature](../../tests/features/packaging_ci/fast_installer_and_system_browser_auth.feature) | Planned |
+| **39.2** Single-Select Sources, OneDrive & Crawls | Single-select panel, `Select Files`/auto-scan, OneDrive/OCR, hierarchical Depth-0 bookmarks & background `URL` crawls | [wizard_source_gathering_and_crawls.feature](../../tests/features/sources_discovery/wizard_source_gathering_and_crawls.feature) | Planned |
+| **39.3** Media Search, Playlists & Transcription Waterfall | Zero-key YouTube/Vimeo/Podcast browse, 1 source/video, description+transcript, Google-preferred waterfall & JIT notices | [media_browse_and_transcription_waterfall.feature](../../tests/features/audio_studio/media_browse_and_transcription_waterfall.feature) | Planned |
+| **39.4** Origin-Tree Preview, All-View Polish & Help | Collapsible origin tree + preview pane, unified modals, Step 2 cleanup, 5-view async locks, `(i)` tips & `Help` docs | [gui_staged_tree_and_all_view_polish.feature](../../tests/features/e2e/gui_staged_tree_and_all_view_polish.feature) | Planned |
+| **39.5** Behavioral GUI/CLI Parity & Visual QA Gate | Click-every-CTA [Playwright](https://playwright.dev) journeys, negative/modal invariants, frozen-binary probe & `1280x720` AI visual audit | [gui_behavioral_parity_and_visual_qa.feature](../../tests/features/e2e/gui_behavioral_parity_and_visual_qa.feature) | Planned |

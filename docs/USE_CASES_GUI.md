@@ -1,6 +1,6 @@
 # NotebookBridge Desktop GUI Use-Case Guide
 
-This guide walks through every workflow in the standalone [Flet](https://flet.dev) desktop application (`notebookbridge-gui` / `notebookbridge gui`), structured around **3 Primary Use Cases** (`UC-1`–`UC-3`) and the **`Settings & Tools`** menu (`ST-1`–`ST-3`) defined in [ADR 16](adr/0016-use-case-driven-desktop-gui-and-cli-parity.md).
+This guide walks through every workflow in the standalone [Flet](https://flet.dev) desktop application (`notebookbridge-gui` / `notebookbridge gui`), structured around the **5 Primary Workflows** defined in [ADR 16](adr/0016-use-case-driven-desktop-gui-and-cli-parity.md) and [ADR 17](adr/0017-target-agnostic-source-library-bidirectional-sync-and-wizard-gui.md). For quick plain-English help from the in-app **Help** button or `(i)` tooltips, see [HELP_GUI.md](HELP_GUI.md).
 
 ## Table of Contents
 
@@ -56,27 +56,27 @@ flowchart TB
 
 Every source gathering, lossless compaction, local Source Library archival, and multi-target sync journey flows through **3 standalone screens** with persistent `Back` / `Next` sticky footers (and no default `"Active Notebook"` or `"NotebookBridge Sync"` lock-in):
 
-1. **Screen 1 — Choose Sources:** Toggle one or more source types simultaneously via wrapped multi-select chips: **Local Files & Folders** (`PDF`, `DOCX`, `PPTX`, `XLSX`, `HTML`, `MD`, images via [Tesseract](https://github.com/tesseract-ocr/tesseract) + [Pillow](https://python-pillow.org)), **Web URLs & Crawls**, **Browser Bookmarks** (checklist with `Select All` / `Deselect All`), **Cloud Drives** (interactive folder browser & recursive scan for [Google Drive](https://drive.google.com), [Microsoft OneDrive](https://www.microsoft.com/microsoft-365/onedrive/online-cloud-storage), and [Dropbox](https://www.dropbox.com)), **YouTube & Podcasts** (local [faster-whisper](https://github.com/SYSTRAN/faster-whisper) STT or passthrough), **IMAP Email**, **Discover Similar**, and **From Connected Apps** (live [Google NotebookLM](https://notebooklm.google.com) / target picker). Inspect staged items via `Review Staged` before clicking **Next: Clean & Inspect**.
-2. **Screen 2 — Clean, Compact & Inspect:** Strip web boilerplate, deduplicate paragraphs, set `Max words per bundle` and `Consolidation Mode`, click **Build & Verify Bundles** to run deterministic lossless round-trip verification (`uncompact(compact(docs)) == docs`), inspect diffs and full compacted Markdown via **Inspect Compacted Content**, then advance via **Next: Choose Destinations & Sync**.
-3. **Screen 3 — Choose Destinations & Sync:** Choose a target-agnostic **Source Library Destination Folder** (`Library Folder` dropdown or custom subfolder — replacing legacy per-notebook `notebooks/<slug>/` folders), select **0**, **1**, or **multiple** targets simultaneously (**Source Library Only**, **Google NotebookLM** with live notebook picker & inline creation, [Obsidian](https://obsidian.md) / [Logseq](https://logseq.com), [AnythingLLM](https://anythingllm.com), **Local RAG**, or **Cloud Storage Backup** + OS schedule), run **Pre-Update Metadata Audit**, and execute **Sync to Targets**. See [Target Import & Export Guide](TARGET_IMPORT_EXPORT_GUIDE.md) for target-by-target push and pull workflows.
+1. **Screen 1 — Choose Sources:** Pick one source category at a time from a single-select wrapped pill bar (keeping staged items additive across switches): **Local Files & Folders** (`PDF`, `DOCX`, `PPTX`, `XLSX`, `HTML`, `MD`, images via [Tesseract](https://github.com/tesseract-ocr/tesseract) + [Pillow](https://python-pillow.org) with automatic OCR on scanned PDFs and [Microsoft OneDrive](https://www.microsoft.com/microsoft-365/onedrive/online-cloud-storage) cloud-placeholder awareness), **URL** (non-blocking background crawl with enforced `robots.txt` and live progress), **Browser Bookmarks** (nested folder hierarchy unselected by default, Depth-0 crawl), **Cloud Drives** (interactive folder browser & recursive scan for [Google Drive](https://drive.google.com), OneDrive, and [Dropbox](https://www.dropbox.com)), **YouTube & Podcasts** (zero-key public search, 1-source-per-video playlist expansion, unified Description + Transcript via Google-preferred Transcription Waterfall), **IMAP Email**, **Discover Similar** (preview-before-stage checklist), and **Import from NotebookLM, Obsidian & Connected Apps** (live [Google NotebookLM](https://notebooklm.google.com) / target picker). Inspect staged items in the collapsible origin-grouped **Staged Sources** tree and **Content Preview** pane before clicking **Next: Clean & Inspect**.
+2. **Screen 2 — Clean, Compact & Inspect:** Strip web boilerplate, deduplicate paragraphs, set `Max words per bundle`, click **Build & Verify Bundles** to run deterministic lossless round-trip verification (`uncompact(compact(docs)) == docs`), expand optional verification metrics, and read every compacted bundle (`Bundle 1 .. N`) in the **Multi-Bundle Markdown Reader** before advancing via **Next: Choose Destinations & Sync**.
+3. **Screen 3 — Choose Destinations & Sync:** Choose a target-agnostic **Source Library Destination Folder** (`Library Folder` dropdown or custom subfolder), select **Ingestion Mode** (`Full Sync`, `Incremental`, `Dry Run Only`), choose **0**, **1**, or **multiple** targets simultaneously (**Source Library Only**, **Google NotebookLM** with live JIT notebook picker & inline creation, [Obsidian](https://obsidian.md) / [Logseq](https://logseq.com), [AnythingLLM](https://anythingllm.com), **Local RAG**, or **Cloud Storage Backup** + OS schedule), run **Pre-Update Metadata Audit**, and execute **Sync to Targets**. See [Target Import & Export Guide](TARGET_IMPORT_EXPORT_GUIDE.md) for target-by-target push and pull workflows.
 
 ```mermaid
 flowchart LR
     subgraph Screen1["Screen 1: Choose Sources"]
-        S1A["Wrapped Multi-Select Chips"]
-        S1B["Cloud Drive Browser & Bookmarks"]
-        S1C["Local, Web, Media, IMAP, Apps"]
+        S1A["Single-Select Source Switcher"]
+        S1B["OneDrive, OCR, Bookmarks, Media & Cloud"]
+        S1C["Origin-Grouped Tree & Content Preview"]
     end
 
     subgraph Screen2["Screen 2: Clean, Compact & Inspect"]
         P1["Boilerplate Scrub + Dedup"]
         P2["Build & Verify Bundles<br/>(Lossless Round-Trip)"]
-        P3["Inspect Compacted Content"]
+        P3["Multi-Bundle Reader (1..N)"]
     end
 
     subgraph Screen3["Screen 3: Choose Destinations & Sync"]
-        E0["Source Library Destination Folder<br/>(Target-Agnostic + sync_ledger.json)"]
-        E1["Google NotebookLM (Live Picker + Auth)"]
+        E0["Library Folder + Ingestion Mode"]
+        E1["Google NotebookLM (JIT Picker + Auth)"]
         E2["Obsidian Vault / Local RAG / AnythingLLM"]
         E3["Cloud Backup + Metadata Audit"]
     end
@@ -89,7 +89,7 @@ flowchart LR
 <a id="source-library"></a>
 ## 3. Source Library
 
-The **Source Library** provides a target-agnostic catalog of all uncompacted local Markdown sources across Library Folders (tracked in `sync_ledger.json`), featuring real-time search, date/type/notebook filtering, **Add to Wizard**, and safe delete with CAS blob vacuuming (paired with **Pull from Connected Apps** / **Pull & Stage Sources** in **Add & Sync Sources** Screen 1 and bidirectional `notebookbridge pull` from Google NotebookLM, Obsidian, AnythingLLM, or Local RAG).
+The **Source Library** provides a target-agnostic catalog of all uncompacted local Markdown sources across Library Folders (tracked in `sync_ledger.json`), featuring real-time search, date/type/notebook filtering, **Stage Selected Sources**, and safe delete with CAS blob vacuuming (paired with **Import from NotebookLM, Obsidian & Connected Apps** in **Add & Sync Sources** Screen 1 and bidirectional `notebookbridge pull` from Google NotebookLM, Obsidian, AnythingLLM, or Local RAG).
 
 ---
 
@@ -110,7 +110,7 @@ Shrinks an oversized notebook safely without silent source deletion or lost unex
 sequenceDiagram
     autonumber
     actor User
-    participant GUI as UC-2 Compact a Notebook
+    participant GUI as Compact a Notebook View
     participant Eng as SingleNotebookCompactionEngine
     participant Target as TargetProvider
 
