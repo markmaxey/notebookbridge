@@ -231,8 +231,9 @@ def _verify_1000_item_scale_budget() -> tuple[float, float]:
 def _verify_cli_parity_and_timing() -> dict[str, float]:
     """Verify CLI --help < 1.5s, gui --smoke-check < 3.0s, and use-case subcommand parity."""
     t_help_0 = time.perf_counter()
+    help_cmd = [sys.executable, "-m", "notebookbridge.cli", "--help"]
     help_proc = subprocess.run(  # noqa: S603
-        [sys.executable, "-m", "notebookbridge.cli", "--help"],
+        help_cmd,
         capture_output=True,
         text=True,
         check=False,
@@ -244,8 +245,9 @@ def _verify_cli_parity_and_timing() -> dict[str, float]:
         assert cmd in help_proc.stdout, f"Missing CLI subcommand {cmd!r} in --help"
 
     t_smoke_0 = time.perf_counter()
+    smoke_cmd = [sys.executable, "-m", "notebookbridge.cli", "gui", "--smoke-check"]
     smoke_proc = subprocess.run(  # noqa: S603
-        [sys.executable, "-m", "notebookbridge.cli", "gui", "--smoke-check"],
+        smoke_cmd,
         capture_output=True,
         text=True,
         check=False,

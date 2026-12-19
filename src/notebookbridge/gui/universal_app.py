@@ -41,6 +41,7 @@ from notebookbridge.gui.theme import (
     build_light_theme,
     resolve_flet_theme_mode,
 )
+from notebookbridge.utils.cloud_placeholders import is_cloud_only_placeholder
 from notebookbridge.utils.diagnostics import sanitize_pii
 
 logger = logging.getLogger(__name__)
@@ -100,7 +101,7 @@ _UNSET: Final[Any] = object()
 class NotebookBridgeUniversalApp:
     """Adaptive cross-platform Flet UI application for NotebookBridge."""
 
-    def __init__(  # noqa: PLR0913
+    def __init__(  # noqa: PLR0913, PLR0915
         self,
         form_factor: str = "DESKTOP",
         headless: bool = False,  # noqa: FBT001, FBT002
@@ -198,6 +199,7 @@ class NotebookBridgeUniversalApp:
         self._closing_dialogs: set[int] = set()
         self._open_dialogs: set[int] = set()
         self._dialog_dismiss_handlers: dict[int, tuple[Any, Any]] = {}
+        self._skipped_placeholders: list[Path] = []
 
     def set_active_notebook(
         self,
@@ -530,6 +532,7 @@ class NotebookBridgeUniversalApp:
             source_path: Target directory or file path string.
             update_ui: Whether to refresh the mounted Flet UI upon completion.
         """
+        self._skipped_placeholders = []
         path = Path(source_path).expanduser()
         if not path.exists():
             self._report_error(ValidationError(f"Source path does not exist: {source_path}"))
@@ -561,6 +564,9 @@ class NotebookBridgeUniversalApp:
 
         found_sources: list[dict[str, Any]] = []
         for file_path in files:
+            if is_cloud_only_placeholder(file_path):
+                self._skipped_placeholders.append(file_path)
+                continue
             ext = file_path.suffix.lower()
             try:
                 enriched_doc = self._parse_local_source_file(file_path, parser, ocr_adapter)
@@ -989,7 +995,7 @@ class NotebookBridgeUniversalApp:
                 )
             )
 
-        category_row = ft.Row(controls=chip_controls, scroll=ft.ScrollMode.AUTO)
+        category_row = ft.Row(controls=chip_controls, scroll=ft.ScrollMode.ALWAYS)
 
         search_field = ft.TextField(
             label="Search sources...",
@@ -1049,7 +1055,11 @@ class NotebookBridgeUniversalApp:
                 )
                 checklist_rows.append(item_row)
 
-        list_container = ft.Column(controls=checklist_rows, scroll=ft.ScrollMode.AUTO, expand=True)
+        list_container = ft.Column(
+            controls=checklist_rows,
+            scroll=ft.ScrollMode.ALWAYS,
+            expand=True,
+        )
 
         return ft.Column(
             controls=[
@@ -1782,7 +1792,7 @@ class NotebookBridgeUniversalApp:
                 controls=dlg_controls,
                 spacing=8,
                 tight=True,
-                scroll=ft.ScrollMode.AUTO,
+                scroll=ft.ScrollMode.ALWAYS,
             ),
             actions=[
                 ft.FilledButton(

@@ -185,6 +185,16 @@ class BrowserRuntimeResolver:
             progress_callback(f"Installing Chromium browser runtime into {browsers_dir}...")
 
         cmd = [sys.executable, "-m", "playwright", "install", "chromium"]
+        if getattr(sys, "frozen", False):
+            try:
+                from playwright._impl._driver import (
+                    compute_driver_executable,
+                )
+
+                driver_exec, driver_cli = compute_driver_executable()
+                cmd = [str(driver_exec), str(driver_cli), "install", "chromium"]
+            except ImportError:
+                pass
         rc = self._command_runner(cmd, env)
         if rc != 0:
             msg = f"Failed to install Playwright Chromium runtime into {browsers_dir} (exit {rc})"

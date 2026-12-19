@@ -108,6 +108,21 @@ known-first-party = ["notebookbridge"]
     "INP001",   # implicit namespace package
     "S310",     # urllib open allowed in tests
 ]
+"src/notebookbridge/services/browser_runtime.py" = [
+    "PLC0415",  # conditional frozen Playwright driver import
+]
+"src/notebookbridge/gui/universal_app.py" = [
+    "PLC0415",  # intentional lazy view/adapter imports for fast GUI startup
+]
+"src/notebookbridge/gui/views/add_sync_wizard.py" = [
+    "PLC0415",  # intentional lazy dialog helper imports
+]
+"src/notebookbridge/gui/views/settings_tools.py" = [
+    "PLC0415",  # intentional lazy dialog helper imports
+]
+"src/notebookbridge/gui/views/source_library.py" = [
+    "PLC0415",  # intentional lazy dialog helper imports
+]
 "src/notebookbridge/services/ast_security_service.py" = [
     "N802",     # visit_Call and visit_Constant AST visitor method name overrides
     "S108",     # hardcoded temp directory check strings in AST analyzer

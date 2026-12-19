@@ -652,7 +652,7 @@ class SourceLibraryView:
                         ft.Markdown(value=body, selectable=True),
                     ],
                     spacing=SPACING_S,
-                    scroll=ft.ScrollMode.AUTO,
+                    scroll=ft.ScrollMode.ALWAYS,
                 ),
             ),
             actions=[

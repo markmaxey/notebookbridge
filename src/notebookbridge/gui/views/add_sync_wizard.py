@@ -1564,6 +1564,7 @@ class AddSyncWizardView:
         loader = getattr(self.app, "load_candidate_sources_from_path", None)
         if callable(loader):
             loader(str(target_path), update_ui=False)
+            self._skipped_placeholders = list(getattr(self.app, "_skipped_placeholders", []))
             self.invalidate_compaction()
             return len(self.state.candidate_sources)
 
@@ -1688,7 +1689,17 @@ class AddSyncWizardView:
             max_depth=depth,
             policy=EthicalCrawlingPolicy(respect_robotstxt=True),
         )
-        outcome = crawler.crawl_with_report(url, cancel_event=self._crawl_cancel_event)
+
+        def _on_progress(count: int, _current_url: str) -> None:
+            self._crawl_status.value = f"{count} pages fetched..."
+            self._apply_mounted_update(self._crawl_status)
+
+        outcome = crawler.crawl_with_report(
+            url,
+            cancel_event=self._crawl_cancel_event,
+            progress_callback=_on_progress,
+            raise_on_empty_failure=True,
+        )
         docs = outcome.documents
         candidates: list[dict[str, Any]] = []
         for doc in docs:
@@ -1979,7 +1990,7 @@ class AddSyncWizardView:
                         ),
                         status_txt,
                         ft.Container(
-                            content=ft.Column(controls=[items_col], scroll=ft.ScrollMode.AUTO),
+                            content=ft.Column(controls=[items_col], scroll=ft.ScrollMode.ALWAYS),
                             height=220,
                         ),
                     ],
@@ -2068,10 +2079,7 @@ class AddSyncWizardView:
                 wf_res = waterfall.transcribe(url)
                 transcript = wf_res.markdown_body or wf_res.transcript or ""
             except Exception:  # noqa: BLE001
-                try:
-                    transcript = extractor.extract_youtube_transcript(url) or ""
-                except Exception:  # noqa: BLE001
-                    transcript = f"Transcript extracted from {url}"
+                transcript = extractor.extract_youtube_transcript(url) or ""
             cid = f"media_{hashlib.sha256(url.encode('utf-8')).hexdigest()[:8]}"
             doc = SourceDocument(
                 id=cid,
@@ -3057,7 +3065,7 @@ class AddSyncWizardView:
                             content=ft.Column(
                                 controls=issue_controls,
                                 spacing=SPACING_XS,
-                                scroll=ft.ScrollMode.AUTO,
+                                scroll=ft.ScrollMode.ALWAYS,
                             ),
                             height=220,
                             padding=SPACING_S,

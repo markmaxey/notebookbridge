@@ -1092,7 +1092,7 @@ class SettingsToolsView:
                 ],
                 spacing=SPACING_XS,
                 tight=True,
-                scroll=ft.ScrollMode.AUTO,
+                scroll=ft.ScrollMode.ALWAYS,
             ),
             actions_alignment=ft.MainAxisAlignment.END,
         )

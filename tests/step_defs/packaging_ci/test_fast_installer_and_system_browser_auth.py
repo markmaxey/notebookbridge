@@ -96,8 +96,9 @@ def when_invoke_cli_help_and_smoke(context: dict[str, Any]) -> None:
     clean_cwd: Path = context["clean_cwd"]
 
     t0 = time.perf_counter()
+    help_cmd = [sys.executable, "-m", "notebookbridge.cli", "--help"]
     help_proc = subprocess.run(  # noqa: S603
-        [sys.executable, "-m", "notebookbridge.cli", "--help"],
+        help_cmd,
         cwd=str(clean_cwd),
         capture_output=True,
         text=True,
@@ -107,8 +108,9 @@ def when_invoke_cli_help_and_smoke(context: dict[str, Any]) -> None:
     help_elapsed = time.perf_counter() - t0
 
     t1 = time.perf_counter()
+    smoke_cmd = [sys.executable, "-m", "notebookbridge.cli", "gui", "--smoke-check"]
     smoke_proc = subprocess.run(  # noqa: S603
-        [sys.executable, "-m", "notebookbridge.cli", "gui", "--smoke-check"],
+        smoke_cmd,
         cwd=str(clean_cwd),
         capture_output=True,
         text=True,
@@ -288,6 +290,14 @@ def when_browser_runtime_resolver_detects_or_downloads(
     assert installed_cmds
     assert "chromium" in installed_cmds[0]
     assert progress_msgs
+
+    # 7. Verify frozen-mode install_playwright_chromium uses bundled Playwright driver
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    frozen_path = install_resolver.install_playwright_chromium()
+    assert frozen_path == empty_cache
+    assert len(installed_cmds) == 2
+    assert installed_cmds[1][0] != sys.executable
+    assert installed_cmds[1][-2:] == ["install", "chromium"]
 
     browser_ctx["resolver"] = win_resolver
     browser_ctx["browsers_dir"] = browsers_dir
