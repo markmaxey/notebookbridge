@@ -32,14 +32,40 @@ jobs:
         run: uv sync --all-groups
       - name: Build PyInstaller Binary
         run: uv run pyinstaller packaging/notebookbridge.spec --noconfirm --clean
-      - name: Rename Executable for Release Asset
+      - name: Sign Windows Binaries (Optional)
+        if: ${{ matrix.os == 'windows-latest' }}
+        shell: pwsh
+        env:
+          WINDOWS_SIGNING_CERT_B64: ${{ secrets.WINDOWS_SIGNING_CERT_B64 }}
+          WINDOWS_SIGNING_CERT_PASSWORD: ${{ secrets.WINDOWS_SIGNING_CERT_PASSWORD }}
+        run: |
+          if ([string]::IsNullOrEmpty($env:WINDOWS_SIGNING_CERT_B64)) {
+            Write-Host "WINDOWS_SIGNING_CERT_B64 not set; skipping Windows signing."
+            exit 0
+          }
+          Write-Host "Signing Windows --onedir binaries..."
+          $certPath = "$env:RUNNER_TEMP\codesign.pfx"
+          [IO.File]::WriteAllBytes($certPath, [Convert]::FromBase64String($env:WINDOWS_SIGNING_CERT_B64))
+          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+          if ($signtool) {
+            & $signtool sign /f $certPath /p $env:WINDOWS_SIGNING_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 "dist\notebookbridge\notebookbridge.exe"
+          }
+          Remove-Item -Force $certPath -ErrorAction SilentlyContinue
+      - name: Package --onedir Archives & Platform Installers
         shell: bash
         run: |
           mkdir -p release_assets
           if [ "${{ matrix.os }}" = "windows-latest" ]; then
-            cp dist/notebookbridge.exe release_assets/${{ matrix.asset_name }}
+            powershell.exe -NoProfile -Command "Compress-Archive -Path 'dist\notebookbridge' -DestinationPath 'release_assets\notebookbridge-windows-x86_64.zip' -Force"
+            uv run python -c "from notebookbridge.gui.desktop_installer import DesktopInstallerGenerator; gen = DesktopInstallerGenerator(); gen.write_installer_file('release_assets/notebookbridge-windows-x86_64.wxs', gen.generate_wix_msi_spec())"
           else
-            cp dist/notebookbridge release_assets/${{ matrix.asset_name }}
+            tar -czf release_assets/${{ matrix.asset_name }}.tar.gz -C dist notebookbridge
+            DEB_DIR="deb_pkg"
+            mkdir -p "${DEB_DIR}/DEBIAN" "${DEB_DIR}/opt/notebookbridge" "${DEB_DIR}/usr/local/bin"
+            cp -r dist/notebookbridge/* "${DEB_DIR}/opt/notebookbridge/"
+            ln -sf /opt/notebookbridge/notebookbridge "${DEB_DIR}/usr/local/bin/notebookbridge"
+            printf "Package: notebookbridge\nVersion: 0.1.0\nSection: utils\nPriority: optional\nArchitecture: amd64\nMaintainer: NotebookBridge Community\nDescription: NotebookBridge Universal Knowledge Ingestion\n" > "${DEB_DIR}/DEBIAN/control"
+            dpkg-deb --build "${DEB_DIR}" release_assets/notebookbridge-linux-x86_64.deb || true
           fi
       - name: Upload Executable Artifact
         uses: actions/upload-artifact@v4
@@ -71,11 +97,21 @@ jobs:
         run: uv sync --all-groups
       - name: Build PyInstaller Binary
         run: uv run pyinstaller packaging/notebookbridge.spec --noconfirm --clean
-      - name: Rename Executable for Release Asset
+      - name: Sign macOS Bundle (Optional)
+        env:
+          APPLE_DEVELOPER_ID: ${{ secrets.APPLE_DEVELOPER_ID }}
+        run: |
+          if [ -z "$APPLE_DEVELOPER_ID" ]; then
+            echo "APPLE_DEVELOPER_ID not set; skipping macOS signing."
+            exit 0
+          fi
+          codesign --force --deep --options runtime --sign "$APPLE_DEVELOPER_ID" dist/notebookbridge/notebookbridge || true
+      - name: Package --onedir Archive & DMG
         shell: bash
         run: |
           mkdir -p release_assets
-          cp dist/notebookbridge release_assets/${{ matrix.asset_name }}
+          tar -czf release_assets/${{ matrix.asset_name }}.tar.gz -C dist notebookbridge
+          hdiutil create -volname "NotebookBridge Desktop" -srcfolder dist/notebookbridge -ov -format UDZO release_assets/${{ matrix.asset_name }}.dmg || true
       - name: Upload Executable Artifact
         uses: actions/upload-artifact@v4
         with:
