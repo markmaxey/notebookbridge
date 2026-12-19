@@ -1,12 +1,23 @@
 """BDD step definitions for zero-key media discovery and playlist expansion (Story 39.3a)."""
 
 import json
+from pathlib import Path
 from typing import Any
 
 from pytest_bdd import given, scenario, then, when
 
+from notebookbridge.domain.exceptions import BrowserRuntimeMissingError, NetworkError
+from notebookbridge.domain.models import ContextMetadata, SourceDocument
 from notebookbridge.extractors.media import MediaTranscriptExtractor
+from notebookbridge.gui.config import AppConfig
+from notebookbridge.gui.state import FriendlyErrorTranslator
+from notebookbridge.services.audio_downloader import FasterWhisperSTTEngine, MediaExtractionError
 from notebookbridge.services.media_discovery import MediaDiscoveryItem, MediaDiscoveryService
+from notebookbridge.services.transcription_waterfall import (
+    MediaTranscriptionWaterfall,
+    TranscriptionTier,
+    TranscriptionWaterfallResult,
+)
 
 
 @scenario(
@@ -16,6 +27,15 @@ from notebookbridge.services.media_discovery import MediaDiscoveryItem, MediaDis
 )
 def test_zero_key_media_search_and_playlist_expansion() -> None:
     """Scenario 1: Zero-key public media search, playlist expansion, and captionTracks parsing."""
+
+
+@scenario(
+    "../../features/audio_studio/media_browse_and_transcription_waterfall.feature",
+    "Unify media description and transcript via Google-preferred waterfall "
+    "with explicit JIT fallback notice",
+)
+def test_google_preferred_transcription_waterfall_and_jit_fallback() -> None:
+    """Scenario 2: 4-tier transcription waterfall, Description+Transcript, and JIT fallback."""
 
 
 def _make_mock_fetcher() -> Any:
@@ -301,3 +321,228 @@ def then_verify_playlist_expansion_one_to_one(media_ctx: dict[str, Any]) -> None
     ]
     assert all(item.source_type == "podcast" for item in rss_items)
     assert rss_items[0].enclosure_url == "https://cdn.example.com/ep1.mp3"
+
+
+class _FakeAuthManager:
+    """Minimal AuthSessionManager stand-in for waterfall tests."""
+
+    def __init__(self, *, connected: bool) -> None:
+        self._connected = connected
+        self.auth_attempted = False
+
+    def get_status(self, _provider: Any) -> Any:
+        status_str = "connected" if self._connected else "sign_in_required"
+        return type("Status", (), {"status": status_str})()
+
+    def authenticate_browser_provider(self, _provider: Any) -> Any:
+        self.auth_attempted = True
+        return type("Status", (), {"status": "connected" if self._connected else "cancelled"})()
+
+
+class _FakeWhisperModel:
+    def transcribe(self, audio_path: str) -> tuple[list[Any], dict[str, Any]]:
+        return ([type("Seg", (), {"text": f"Local whisper transcript for {audio_path}."})()], {})
+
+
+class _UnavailableSTTEngine(FasterWhisperSTTEngine):
+    def is_available(self) -> bool:
+        return False
+
+
+@given(
+    "a captionless media item where the user skips JIT Google sign-in",
+    target_fixture="waterfall_ctx",
+)
+def given_captionless_media_item_skip_jit() -> dict[str, Any]:
+    captionless_html = "<html><body>No captions here</body></html>"
+    captioned_html = (
+        '<html><script>{"captionTracks":[{"baseUrl":'
+        '"https://www.youtube.com/api/timedtext?v=abc12345678&lang=en",'
+        '"languageCode":"en"}]}</script></html>'
+    )
+    timedtext_xml = (
+        '<?xml version="1.0" encoding="utf-8" ?>'
+        "<transcript><text start='0' dur='2'>Native caption text.</text></transcript>"
+    )
+
+    def _captionless_fetcher(_url: str) -> str:
+        return captionless_html
+
+    def _captioned_fetcher(url: str) -> str:
+        if "timedtext" in url:
+            return timedtext_xml
+        return captioned_html
+
+    return {
+        "url": "https://www.youtube.com/watch?v=abc12345678",
+        "title": "Captionless Deep Dive",
+        "description": "Episode overview covering local RAG pipelines.",
+        "captionless_fetcher": _captionless_fetcher,
+        "captioned_fetcher": _captioned_fetcher,
+        "tier1_result": None,
+        "tier2_result": None,
+        "tier3_result": None,
+        "tier4_result": None,
+        "missing_stt_error": None,
+        "source_doc": None,
+    }
+
+
+@when("the Transcription Waterfall resolves via local faster-whisper or finds the stt extra absent")
+def when_transcription_waterfall_runs(waterfall_ctx: dict[str, Any]) -> None:
+    url = waterfall_ctx["url"]
+    title = waterfall_ctx["title"]
+    description = waterfall_ctx["description"]
+    captionless_fetcher = waterfall_ctx["captionless_fetcher"]
+    captioned_fetcher = waterfall_ctx["captioned_fetcher"]
+
+    # Tier 1: NATIVE_CAPTIONS
+    wf_tier1 = MediaTranscriptionWaterfall(
+        config=AppConfig(),
+        auth_manager=_FakeAuthManager(connected=False),  # type: ignore[arg-type]
+        stt_engine=FasterWhisperSTTEngine(model_factory=_FakeWhisperModel),
+        gemini_client=lambda _u, _k: "Should not be called",
+    )
+    waterfall_ctx["tier1_result"] = wf_tier1.transcribe(
+        url,
+        title=title,
+        description=description,
+        allow_jit_auth=False,
+        fetcher=captioned_fetcher,
+    )
+
+    # Tier 2: GEMINI_API
+    wf_tier2 = MediaTranscriptionWaterfall(
+        config=AppConfig(gemini_api_key="test-gemini-key"),
+        auth_manager=_FakeAuthManager(connected=False),  # type: ignore[arg-type]
+        stt_engine=FasterWhisperSTTEngine(model_factory=_FakeWhisperModel),
+        gemini_client=lambda u, k: f"Gemini transcript for {u} with key {k}",
+    )
+    waterfall_ctx["tier2_result"] = wf_tier2.transcribe(
+        url,
+        title=title,
+        description=description,
+        allow_jit_auth=False,
+        fetcher=captionless_fetcher,
+    )
+
+    # Tier 3: JIT_NOTEBOOKLM
+    wf_tier3 = MediaTranscriptionWaterfall(
+        config=AppConfig(),
+        auth_manager=_FakeAuthManager(connected=True),  # type: ignore[arg-type]
+        stt_engine=FasterWhisperSTTEngine(model_factory=_FakeWhisperModel),
+        notebooklm_passthrough=lambda u: f"NotebookLM native transcript for {u}",
+    )
+    waterfall_ctx["tier3_result"] = wf_tier3.transcribe(
+        url,
+        title=title,
+        description=description,
+        allow_jit_auth=True,
+        fetcher=captionless_fetcher,
+    )
+
+    # Tier 4: LOCAL_FASTER_WHISPER (JIT skipped)
+    wf_tier4 = MediaTranscriptionWaterfall(
+        config=AppConfig(whisper_model_size="base"),
+        auth_manager=_FakeAuthManager(connected=False),  # type: ignore[arg-type]
+        stt_engine=FasterWhisperSTTEngine(model_factory=_FakeWhisperModel),
+    )
+    tier4_res: TranscriptionWaterfallResult = wf_tier4.transcribe(
+        url,
+        title=title,
+        description=description,
+        allow_jit_auth=False,
+        fetcher=captionless_fetcher,
+    )
+    waterfall_ctx["tier4_result"] = tier4_res
+    waterfall_ctx["source_doc"] = SourceDocument(
+        id="media-abc12345678",
+        title=tier4_res.title,
+        content=tier4_res.markdown_body,
+        url=url,
+        metadata=ContextMetadata(
+            source_url=url,
+            title=tier4_res.title,
+            transcription_tier=tier4_res.tier_used.value,
+            jit_fallback_notice=tier4_res.jit_fallback_notice,
+        ),
+    )
+
+    # Tier 5: UNAVAILABLE -> MediaExtractionError when stt extra absent
+    wf_missing = MediaTranscriptionWaterfall(
+        config=AppConfig(),
+        auth_manager=_FakeAuthManager(connected=False),  # type: ignore[arg-type]
+        stt_engine=_UnavailableSTTEngine(),
+    )
+    try:
+        wf_missing.transcribe(
+            url,
+            title=title,
+            description=description,
+            allow_jit_auth=False,
+            fetcher=captionless_fetcher,
+        )
+    except MediaExtractionError as exc:
+        waterfall_ctx["missing_stt_error"] = exc
+
+
+@then(
+    'the resulting SourceDocument unifies "## Description" and "## Transcript" '
+    "sections with the active tier recorded"
+)
+def then_verify_unified_source_document_and_tiers(waterfall_ctx: dict[str, Any]) -> None:
+    tier1: TranscriptionWaterfallResult = waterfall_ctx["tier1_result"]
+    tier2: TranscriptionWaterfallResult = waterfall_ctx["tier2_result"]
+    tier3: TranscriptionWaterfallResult = waterfall_ctx["tier3_result"]
+    tier4: TranscriptionWaterfallResult = waterfall_ctx["tier4_result"]
+    doc: SourceDocument = waterfall_ctx["source_doc"]
+
+    assert tier1.tier_used == TranscriptionTier.NATIVE_CAPTIONS
+    assert tier1.transcript == "Native caption text."
+    assert tier1.jit_fallback_notice == ""
+
+    assert tier2.tier_used == TranscriptionTier.GEMINI_API
+    assert "Gemini transcript" in tier2.transcript
+    assert tier2.jit_fallback_notice == ""
+
+    assert tier3.tier_used == TranscriptionTier.JIT_NOTEBOOKLM
+    assert "NotebookLM native transcript" in tier3.transcript
+    assert tier3.jit_fallback_notice == ""
+
+    assert tier4.tier_used == TranscriptionTier.LOCAL_FASTER_WHISPER
+    assert "## Description" in doc.content
+    assert "Episode overview covering local RAG pipelines." in doc.content
+    assert "## Transcript" in doc.content
+    assert "Local whisper transcript" in doc.content
+    assert doc.metadata.transcription_tier == TranscriptionTier.LOCAL_FASTER_WHISPER.value
+
+
+@then(
+    "the UI displays an explicit JIT Fallback Notice explaining accuracy trade-offs "
+    "or actionable recovery when stt is missing"
+)
+def then_verify_jit_fallback_notice_and_error_translation(waterfall_ctx: dict[str, Any]) -> None:
+    tier4: TranscriptionWaterfallResult = waterfall_ctx["tier4_result"]
+    doc: SourceDocument = waterfall_ctx["source_doc"]
+    missing_err: MediaExtractionError | None = waterfall_ctx["missing_stt_error"]
+
+    assert "faster-whisper (base)" in tier4.jit_fallback_notice
+    assert "Google sign-in was skipped" in tier4.jit_fallback_notice
+    assert doc.metadata.jit_fallback_notice == tier4.jit_fallback_notice
+
+    assert missing_err is not None
+    err_text = str(missing_err)
+    assert "Sign in to Google" in err_text
+    assert "uv sync --extra stt" in err_text
+
+    media_report = FriendlyErrorTranslator.translate(missing_err)
+    assert "Media" in media_report.title
+    assert "Sign in to Google" in media_report.user_guidance or "stt" in media_report.user_guidance
+
+    net_report = FriendlyErrorTranslator.translate(NetworkError("Connection reset"))
+    assert "Network" in net_report.title
+
+    browser_report = FriendlyErrorTranslator.translate(
+        BrowserRuntimeMissingError(Path.home() / ".notebookbridge" / "browsers")
+    )
+    assert "Browser" in browser_report.title

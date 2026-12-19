@@ -137,7 +137,21 @@ _ERROR_CATALOG: Final[dict[str, tuple[str, str]]] = {
     ),
     "MediaExtractionError": (
         "Media Transcript Extraction Failed",
-        "Check the media URL accessibility or enable local Audio STT fallback.",
+        (
+            "Click 'Sign in to Google' for NotebookLM transcription or install local STT with "
+            "`uv sync --extra stt`."
+        ),
+    ),
+    "NetworkError": (
+        "Network Connection Failed",
+        "Check your internet connection, proxy settings, or target URL and retry.",
+    ),
+    "BrowserRuntimeMissingError": (
+        "Browser Runtime Missing",
+        (
+            "Install Microsoft Edge or Google Chrome, or configure the managed browser runtime in "
+            "Settings & Tools."
+        ),
     ),
     "TimeoutError": (
         "Operation Timed Out",
