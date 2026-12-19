@@ -1,6 +1,6 @@
 # NotebookBridge: Universal Knowledge Ingestion Software Factory
 
-[![Release](https://img.shields.io/badge/version-3.10.0-blue.svg)](CHANGELOG.md)
+[![Release](https://img.shields.io/badge/version-3.11.0-blue.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Build Status](https://img.shields.io/github/actions/workflow/status/markmaxey/notebookbridge/ci.yml)](https://github.com/markmaxey/notebookbridge/actions)
 
@@ -21,16 +21,16 @@ NotebookBridge **complements—and never duplicates or proxies—**[Google Noteb
 
 ## Table of Contents
 
-- [Key Features (v3.10.0)](#-key-features-v3100)
+- [Key Features (v3.11.0)](#-key-features-v3110)
 - [Workflows by Functional Affinity (GUI & CLI)](#-workflows-by-functional-affinity-gui--cli)
 - [Repository Navigation](#-repository-navigation)
 - [Installation & Setup](#-installation--setup)
 - [3rd-Party Dependencies & Consuming Target Tools](#-3rd-party-dependencies--consuming-target-tools)
-- [Changelog (v3.10.0)](#-changelog-v3100)
+- [Changelog (v3.11.0)](#-changelog-v3110)
 
 ---
 
-## ⚡ Key Features (v3.10.0)
+## ⚡ Key Features (v3.11.0)
 
 NotebookBridge streamlines ingestion into 3 core capabilities, backed by OS-native schedulers, local Playwright headless scraping, and $0.00 cost inference via bundled tools.
 
@@ -73,10 +73,10 @@ For full workflow diagrams and step-by-step details, see:
 
 | OS | Format | Install Command | Verify Integrity |
 | :--- | :--- | :--- | :--- |
-| **Ubuntu / Debian** | `.deb` | `curl -L <url> -o notebookbridge_3.10.0-1_all.deb && sudo apt install ./notebookbridge_3.10.0-1_all.deb` | `dpkg -l | grep notebookbridge` |
-| **RHEL / Fedora** | `.rpm` | `curl -L <url> -o notebookbridge-3.10.0-1.x86_64.rpm && sudo yum install ./notebookbridge-3.10.0-1.x86_64.rpm` (or `dnf`) | `rpm -qa | grep notebookbridge` |
-| **macOS / Windows** | GUI App | Download latest v3.10.0 executable or --tag v3.10.0 and run. | See GUI Diagnostics. |
-| **Any (Python)** | `.whl` / `uv` | `pip install notebookbridge-3.10.0-py3-none-any.whl` (or `pipx`) | `notebookbridge --version` |
+| **Ubuntu / Debian** | `.deb` | `curl -L <url> -o notebookbridge_3.11.0-1_all.deb && sudo apt install ./notebookbridge_3.11.0-1_all.deb` | `dpkg -l | grep notebookbridge` |
+| **RHEL / Fedora** | `.rpm` | `curl -L <url> -o notebookbridge-3.11.0-1.x86_64.rpm && sudo yum install ./notebookbridge-3.11.0-1.x86_64.rpm` (or `dnf`) | `rpm -qa | grep notebookbridge` |
+| **macOS / Windows** | GUI App | Download latest v3.11.0 executable or --tag v3.11.0 and run. | See GUI Diagnostics. |
+| **Any (Python)** | `.whl` / `uv` | `pip install notebookbridge-3.11.0-py3-none-any.whl` (or `pipx`) | `notebookbridge --version` |
 | **Any (Container)** | [Docker](https://www.docker.com) | `docker run -p 8000:8000 ghcr.io/markmaxey/notebookbridge` (or `podman`) | Navigate to `http://localhost:8000` |
 
 > *Developers:* Use `verify_published_packages.py` or `test_published_packages_probe.py` to validate distribution artifacts locally.
@@ -91,6 +91,6 @@ For full workflow diagrams and step-by-step details, see:
 
 ---
 
-## 📝 Changelog (v3.10.0)
+## 📝 Changelog (v3.11.0)
 
 See [CHANGELOG.md](CHANGELOG.md) for full historical release notes.

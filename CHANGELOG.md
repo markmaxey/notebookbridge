@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Table of Contents
 
+- [[3.11.0] - 2026-12-19](#3110---2026-12-19)
 - [[3.10.0] - 2026-12-18](#3100---2026-12-18)
 - [[3.9.0] - 2026-12-17](#390---2026-12-17)
 - [[3.8.0] - 2026-12-16](#380---2026-12-16)
@@ -39,6 +40,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [[1.0.0] - 2026-12-09](#100---2026-12-09)
 
 ---
+
+## [3.11.0] - 2026-12-19
+
+### Added
+- **Fast `--onedir` Installers & System-Browser JIT Auth (Feature 39.1):** Switched PyInstaller bundle to `--onedir` (`COLLECT`) with bundled `docs/`, deferred heavy CLI/GUI imports (`--help < 1.5s`, `gui --smoke-check < 3.0s`), and added `BrowserRuntimeResolver` (system Edge/Chrome + persistent `platformdirs` Chromium cache outside `_MEIPASS`).
+- **Single-Select Source Gathering, OneDrive & OCR (Feature 39.2):** Single-select Screen 1 source switcher, OneDrive cloud-only placeholder detection & `Download & Retry`, automatic PDF OCR fallback, nested unselected Depth-0 bookmarks, and non-blocking background URL crawls with plain-English `NetworkError`/`ValidationError` banners.
+- **Zero-Key Media Browse & Google-Preferred Transcription Waterfall (Feature 39.3):** `MediaDiscoveryService` for YouTube/Vimeo/Podcasts with 1:1 playlist expansion, real YouTube `"captionTracks"` parsing, and 4-tier `MediaTranscriptionWaterfall` with JIT fallback notices.
+- **Origin-Tree Preview, Centralized Modals & 5-View Polish (Feature 39.4):** Virtualized origin-grouped staged tree (`1,000` items `< 1.0s`), centralized `open_dialog`/`close_dialog` (`0` leaked overlays), Step 2 `Bundle 1..N` reader, `>50` NotebookLM warnings, `FriendlyErrorTranslator` across all 5 views, and `Help` -> `docs/HELP_GUI.md`.
+- **Behavioral GUI QA & Static AST Gate (Feature 39.5):** Added `scripts/audit_ux_patterns.py` to `validate_all.sh`, cold-start & 8-boundary fault Playwright E2E suite, and `1280x720` Light/Dark visual QA.
 
 ## [3.10.0] - 2026-12-18
 

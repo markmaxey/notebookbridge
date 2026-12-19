@@ -1,6 +1,6 @@
 [project]
 name = "notebookbridge"
-version = "3.10.0"
+version = "3.11.0"
 description = "NotebookBridge CLI & Library"
 readme = "README.md"
 authors = [
