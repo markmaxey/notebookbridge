@@ -55,6 +55,11 @@ class HelpTopic(Enum):
     SOURCE_LIBRARY = auto()
     COMPACT_NOTEBOOK = auto()
     MERGE_NOTEBOOKS = auto()
+    GETTING_STARTED = auto()
+    STEP_1_SOURCES = auto()
+    STEP_2_COMPACT = auto()
+    STEP_3_DESTINATIONS = auto()
+    TRANSCRIPTION_NOTICES = auto()
     HEALTH_CHECK = auto()
     BUG_REPORT = auto()
     TARGET_IMPORT_EXPORT = auto()
@@ -76,12 +81,17 @@ class HelpLinker:
         HelpTopic.UC1_IMPORT_EXPORT: ("USE_CASES_GUI.md", "uc1-import-export"),
         HelpTopic.UC2_COMPACT: ("USE_CASES_GUI.md", "uc2-compact"),
         HelpTopic.UC3_MERGE: ("USE_CASES_GUI.md", "uc3-merge"),
-        HelpTopic.SETTINGS_TOOLS: ("USE_CASES_GUI.md", "settings-tools"),
-        HelpTopic.ADD_SYNC_SOURCES: ("USE_CASES_GUI.md", "add-sync-sources"),
+        HelpTopic.SETTINGS_TOOLS: ("HELP_GUI.md", "settings-tools"),
+        HelpTopic.ADD_SYNC_SOURCES: ("HELP_GUI.md", "add-sync-sources"),
         HelpTopic.UPDATE_NOTEBOOK: ("USE_CASES_GUI.md", "update-notebook"),
-        HelpTopic.SOURCE_LIBRARY: ("USE_CASES_GUI.md", "source-library"),
-        HelpTopic.COMPACT_NOTEBOOK: ("USE_CASES_GUI.md", "compact-notebook"),
-        HelpTopic.MERGE_NOTEBOOKS: ("USE_CASES_GUI.md", "merge-notebooks"),
+        HelpTopic.SOURCE_LIBRARY: ("HELP_GUI.md", "source-library"),
+        HelpTopic.COMPACT_NOTEBOOK: ("HELP_GUI.md", "compact-notebook"),
+        HelpTopic.MERGE_NOTEBOOKS: ("HELP_GUI.md", "merge-notebooks"),
+        HelpTopic.GETTING_STARTED: ("HELP_GUI.md", "getting-started"),
+        HelpTopic.STEP_1_SOURCES: ("HELP_GUI.md", "step-1-choose-sources"),
+        HelpTopic.STEP_2_COMPACT: ("HELP_GUI.md", "step-2-clean-compact-inspect"),
+        HelpTopic.STEP_3_DESTINATIONS: ("HELP_GUI.md", "step-3-choose-destinations-sync"),
+        HelpTopic.TRANSCRIPTION_NOTICES: ("HELP_GUI.md", "transcription-notices"),
         HelpTopic.HEALTH_CHECK: ("USER_GUIDE.md", "health-check"),
         HelpTopic.BUG_REPORT: ("USER_GUIDE.md", "bug-report"),
         HelpTopic.TARGET_IMPORT_EXPORT: ("TARGET_IMPORT_EXPORT_GUIDE.md", "target-import-export"),
@@ -97,12 +107,22 @@ class HelpLinker:
         "UC1_IMPORT_EXPORT": ("USE_CASES_GUI.md", "uc1-import-export"),
         "UC2_COMPACT": ("USE_CASES_GUI.md", "uc2-compact"),
         "UC3_MERGE": ("USE_CASES_GUI.md", "uc3-merge"),
-        "SETTINGS_TOOLS": ("USE_CASES_GUI.md", "settings-tools"),
-        "ADD_SYNC_SOURCES": ("USE_CASES_GUI.md", "add-sync-sources"),
+        "SETTINGS_TOOLS": ("HELP_GUI.md", "settings-tools"),
+        "ADD_SYNC_SOURCES": ("HELP_GUI.md", "add-sync-sources"),
         "UPDATE_NOTEBOOK": ("USE_CASES_GUI.md", "update-notebook"),
-        "SOURCE_LIBRARY": ("USE_CASES_GUI.md", "source-library"),
-        "COMPACT_NOTEBOOK": ("USE_CASES_GUI.md", "compact-notebook"),
-        "MERGE_NOTEBOOKS": ("USE_CASES_GUI.md", "merge-notebooks"),
+        "SOURCE_LIBRARY": ("HELP_GUI.md", "source-library"),
+        "COMPACT_NOTEBOOK": ("HELP_GUI.md", "compact-notebook"),
+        "MERGE_NOTEBOOKS": ("HELP_GUI.md", "merge-notebooks"),
+        "GETTING_STARTED": ("HELP_GUI.md", "getting-started"),
+        "STEP_1_SOURCES": ("HELP_GUI.md", "step-1-choose-sources"),
+        "STEP_2_COMPACT": ("HELP_GUI.md", "step-2-clean-compact-inspect"),
+        "STEP_3_DESTINATIONS": ("HELP_GUI.md", "step-3-choose-destinations-sync"),
+        "TRANSCRIPTION_NOTICES": ("HELP_GUI.md", "transcription-notices"),
+        "getting-started": ("HELP_GUI.md", "getting-started"),
+        "step-1-choose-sources": ("HELP_GUI.md", "step-1-choose-sources"),
+        "step-2-clean-compact-inspect": ("HELP_GUI.md", "step-2-clean-compact-inspect"),
+        "step-3-choose-destinations-sync": ("HELP_GUI.md", "step-3-choose-destinations-sync"),
+        "transcription-notices": ("HELP_GUI.md", "transcription-notices"),
         "HEALTH_CHECK": ("USER_GUIDE.md", "health-check"),
         "BUG_REPORT": ("USER_GUIDE.md", "bug-report"),
         "TARGET_IMPORT_EXPORT": ("TARGET_IMPORT_EXPORT_GUIDE.md", "target-import-export"),
@@ -112,12 +132,12 @@ class HelpLinker:
         "TARGET_LOCAL_RAG": ("TARGET_IMPORT_EXPORT_GUIDE.md", "local-rag"),
         "import-process-export": ("USE_CASES_GUI.md", "uc1-import-export"),
         "compact-a-notebook": ("USE_CASES_GUI.md", "uc2-compact"),
-        "merge-notebooks": ("USE_CASES_GUI.md", "merge-notebooks"),
-        "settings-tools": ("USE_CASES_GUI.md", "settings-tools"),
-        "add-sync-sources": ("USE_CASES_GUI.md", "add-sync-sources"),
+        "merge-notebooks": ("HELP_GUI.md", "merge-notebooks"),
+        "settings-tools": ("HELP_GUI.md", "settings-tools"),
+        "add-sync-sources": ("HELP_GUI.md", "add-sync-sources"),
         "update-notebook": ("USE_CASES_GUI.md", "update-notebook"),
-        "source-library": ("USE_CASES_GUI.md", "source-library"),
-        "compact-notebook": ("USE_CASES_GUI.md", "compact-notebook"),
+        "source-library": ("HELP_GUI.md", "source-library"),
+        "compact-notebook": ("HELP_GUI.md", "compact-notebook"),
         "health-check": ("USER_GUIDE.md", "health-check"),
         "bug-report": ("USER_GUIDE.md", "bug-report"),
         "target-import-export": ("TARGET_IMPORT_EXPORT_GUIDE.md", "target-import-export"),
@@ -126,12 +146,12 @@ class HelpLinker:
         "target-anythingllm": ("TARGET_IMPORT_EXPORT_GUIDE.md", "anythingllm"),
         "target-local-rag": ("TARGET_IMPORT_EXPORT_GUIDE.md", "local-rag"),
         "Import, Process & Export": ("USE_CASES_GUI.md", "uc1-import-export"),
-        "Compact a Notebook": ("USE_CASES_GUI.md", "uc2-compact"),
-        "Merge Notebooks": ("USE_CASES_GUI.md", "merge-notebooks"),
-        "Settings & Tools": ("USE_CASES_GUI.md", "settings-tools"),
-        "Add & Sync Sources": ("USE_CASES_GUI.md", "add-sync-sources"),
+        "Compact a Notebook": ("HELP_GUI.md", "compact-notebook"),
+        "Merge Notebooks": ("HELP_GUI.md", "merge-notebooks"),
+        "Settings & Tools": ("HELP_GUI.md", "settings-tools"),
+        "Add & Sync Sources": ("HELP_GUI.md", "add-sync-sources"),
         "Update Notebook": ("USE_CASES_GUI.md", "update-notebook"),
-        "Source Library": ("USE_CASES_GUI.md", "source-library"),
+        "Source Library": ("HELP_GUI.md", "source-library"),
         "Health Check": ("USER_GUIDE.md", "health-check"),
         "Bug Report": ("USER_GUIDE.md", "bug-report"),
         "Target Import & Export Guide": ("TARGET_IMPORT_EXPORT_GUIDE.md", "target-import-export"),
@@ -425,8 +445,15 @@ class HelpLinker:
 </body>
 </html>
 """
-                viewer_path = Path(tempfile.gettempdir()) / f"notebookbridge_help_{anchor}.html"
-                viewer_path.write_text(html_body, encoding="utf-8")
+                with tempfile.NamedTemporaryFile(
+                    mode="w",
+                    encoding="utf-8",
+                    suffix=".html",
+                    prefix=f"notebookbridge_help_{slug_anchor or 'topic'}_",
+                    delete=False,
+                ) as tmp_file:
+                    tmp_file.write(html_body)
+                    viewer_path = Path(tmp_file.name)
                 viewer_uri = viewer_path.resolve().as_uri()
                 result = self._browser_opener(viewer_uri)
                 return True if result is None else bool(result)

@@ -28,7 +28,9 @@ from notebookbridge.adapters.playwright_gateway import (
     resolve_default_playwright_profile_dir,
     validate_wsl_profile_path,
 )
+from notebookbridge.domain.exceptions import BrowserRuntimeMissingError
 from notebookbridge.gui.config import AppConfig, AppConfigStore
+from notebookbridge.services.browser_runtime import BrowserRuntimeResolver
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
@@ -202,10 +204,12 @@ class AuthSessionManager:
         base_dir: Path | None = None,
         config: AppConfig | None = None,
         config_store: AppConfigStore | None = None,
+        runtime_resolver: BrowserRuntimeResolver | None = None,
     ) -> None:
         self.base_dir = base_dir
         self._config = config
         self._config_store = config_store
+        self._runtime_resolver = runtime_resolver
         self._connected_providers: dict[ProviderKind, ProviderConnectionStatus] = {}
 
     @property
@@ -415,7 +419,10 @@ class AuthSessionManager:
             return ProviderConnectionStatus(
                 provider=p_kind,
                 status="cancelled",
-                message=f"Authentication for {self._display_name(p_kind)} cancelled by user.",
+                message=(
+                    f"Authentication for {self._display_name(p_kind)} cancelled by user "
+                    "(staged inputs retained; JIT fallback available)."
+                ),
                 profile_dir=profile_dir,
             )
         return ProviderConnectionStatus(
@@ -424,6 +431,29 @@ class AuthSessionManager:
             message=f"Authentication error: {exc}",
             profile_dir=profile_dir,
         )
+
+    def _start_auth_context(
+        self,
+        profile_dir: Path,
+        timeout_ms: int,
+        context_factory: Callable[..., Any] | None,
+    ) -> tuple[Any, Any]:
+        if context_factory is not None:
+            ctx = context_factory(
+                profile_dir=profile_dir,
+                headless=False,
+                timeout_ms=timeout_ms,
+            )
+            return None, ctx
+        playwright_obj = sync_playwright().start()
+        resolver = self._runtime_resolver or BrowserRuntimeResolver()
+        ctx = resolver.launch_persistent_context(
+            playwright_obj,
+            profile_dir,
+            headless=False,
+            timeout_ms=timeout_ms,
+        )
+        return playwright_obj, ctx
 
     def authenticate_browser_provider(
         self,
@@ -447,20 +477,9 @@ class AuthSessionManager:
         context: Any = None
 
         try:
-            if context_factory is not None:
-                context = context_factory(
-                    profile_dir=profile_dir,
-                    headless=False,
-                    timeout_ms=timeout_ms,
-                )
-            else:
-                playwright_obj = sync_playwright().start()
-                context = playwright_obj.chromium.launch_persistent_context(
-                    user_data_dir=str(profile_dir),
-                    headless=False,
-                    args=["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"],
-                    timeout=timeout_ms,
-                )
+            playwright_obj, context = self._start_auth_context(
+                profile_dir, timeout_ms, context_factory
+            )
 
             pages = getattr(context, "pages", None)
             page = pages[0] if (isinstance(pages, list) and pages) else context.new_page()
@@ -482,6 +501,8 @@ class AuthSessionManager:
             if hasattr(context, "storage_state") and callable(context.storage_state):
                 with contextlib.suppress(Exception):
                     context.storage_state(path=str(profile_dir / "storage_state.json"))
+        except BrowserRuntimeMissingError:
+            raise
         except Exception as exc:  # noqa: BLE001
             return self._handle_auth_exception(exc, p_kind, profile_dir)
         else:
@@ -581,16 +602,29 @@ def _execute_signin_flow(  # noqa: PLR0913
     status_label: ft.Text,
     on_success: Callable[[], None] | None,
     on_cancel: Callable[[], None] | None,
+    coordinator: Any = None,  # noqa: ANN401
+    page: Any = None,  # noqa: ANN401
 ) -> None:
+    if getattr(sign_in_btn, "disabled", False):
+        return
     sign_in_btn.disabled = True
     progress_bar.value = None
     progress_bar.visible = True
     status_label.value = "Launching browser login..."
     _safe_update_controls(sign_in_btn, progress_bar, status_label)
 
-    try:
-        status = mgr.authenticate_browser_provider(p_kind)
-    except Exception as exc:  # noqa: BLE001
+    def _on_complete(status: ProviderConnectionStatus) -> None:
+        sign_in_btn.disabled = False
+        progress_bar.value = 0.0
+        progress_bar.visible = False
+        status_label.value = status.message
+        _safe_update_controls(sign_in_btn, progress_bar, status_label)
+        if status.is_connected and on_success is not None:
+            on_success()
+        elif not status.is_connected and on_cancel is not None:
+            on_cancel()
+
+    def _on_error(exc: BaseException) -> None:
         sign_in_btn.disabled = False
         progress_bar.value = 0.0
         progress_bar.visible = False
@@ -598,25 +632,32 @@ def _execute_signin_flow(  # noqa: PLR0913
         _safe_update_controls(sign_in_btn, progress_bar, status_label)
         if on_cancel is not None:
             on_cancel()
+
+    if coordinator is not None and hasattr(coordinator, "run_background_task"):
+        target_page = page if page is not None else getattr(sign_in_btn, "page", None)
+        coordinator.run_background_task(
+            lambda: mgr.authenticate_browser_provider(p_kind),
+            page=target_page,
+            on_complete=_on_complete,
+            on_error=_on_error,
+        )
         return
 
-    sign_in_btn.disabled = False
-    progress_bar.value = 0.0
-    progress_bar.visible = False
-    status_label.value = status.message
-    _safe_update_controls(sign_in_btn, progress_bar, status_label)
-
-    if status.is_connected and on_success is not None:
-        on_success()
-    elif not status.is_connected and on_cancel is not None:
-        on_cancel()
+    try:
+        status = mgr.authenticate_browser_provider(p_kind)
+    except Exception as exc:  # noqa: BLE001
+        _on_error(exc)
+        return
+    _on_complete(status)
 
 
-def build_inline_signin_card(
+def build_inline_signin_card(  # noqa: PLR0913
     provider: ProviderKind | str,
     on_success: Callable[[], None] | None = None,
     on_cancel: Callable[[], None] | None = None,
     auth_manager: AuthSessionManager | None = None,
+    coordinator: Any = None,  # noqa: ANN401
+    page: Any = None,  # noqa: ANN401
 ) -> ft.Card:
     """Build an inline JIT sign-in prompt card with 1-click headed authentication."""
     p_kind = normalize_provider(provider)
@@ -643,6 +684,8 @@ def build_inline_signin_card(
             status_label,
             on_success,
             on_cancel,
+            coordinator=coordinator,
+            page=page,
         ),
     )
 

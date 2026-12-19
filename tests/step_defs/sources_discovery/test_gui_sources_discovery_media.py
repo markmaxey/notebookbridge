@@ -100,6 +100,14 @@ def _set_textfield(root: Any, label: str, value: str) -> ft.TextField:
     return field
 
 
+def _submit_textfield(root: Any, label: str, value: str) -> ft.TextField:
+    field = _set_textfield(root, label, value)
+    if callable(field.on_submit):
+        handler = cast("Callable[[ft.Event[ft.TextField]], Any]", field.on_submit)
+        handler(ft.Event(name="submit", control=field, data=value))
+    return field
+
+
 def _find_checkbox(root: Any, label: str) -> ft.Checkbox:
     return next(c for c in _walk_controls(root) if isinstance(c, ft.Checkbox) and c.label == label)
 
@@ -407,10 +415,9 @@ def when_scan_multiformat_folder(context: dict[str, Any]) -> None:
     page: ft.Page = context["page"]
     scan_dir: Path = context["scan_dir"]
     _click_button(page, "Files & Folders")
-    _set_textfield(page, "Directory or File Path to Ingest", str(scan_dir))
 
     if OCREngineAdapter().is_available():
-        _click_button(page, "Scan Path")
+        _submit_textfield(page, "Directory or File Path to Ingest", str(scan_dir))
     else:
         with (
             patch("notebookbridge.adapters.ocr_engine.PYTESSERACT_AVAILABLE", new=True),
@@ -420,7 +427,7 @@ def when_scan_multiformat_folder(context: dict[str, Any]) -> None:
                 return_value="Eta scanned OCR diagram text extracted cleanly.",
             ),
         ):
-            _click_button(page, "Scan Path")
+            _submit_textfield(page, "Directory or File Path to Ingest", str(scan_dir))
 
 
 @then(
@@ -558,19 +565,18 @@ def when_run_dynamic_and_recursive_crawl(context: dict[str, Any]) -> None:
         ),
         patch.object(RecursiveUrlCrawler, "__init__", _guarded_crawler_init),
     ):
-        _click_button(page, "Web URLs & Crawls")
-        _set_textfield(page, "Seed Web URL", f"{base_url}/index.html")
+        _click_button(page, "URL")
+        _set_textfield(page, "URL", f"{base_url}/index.html")
         _set_textfield(page, "Max Depth", "2")
         _set_textfield(page, "Max Pages", "10")
-        _set_checkbox(page, "Respect robots.txt", value=True)
         _click_button(page, "Crawl & Ingest")
 
-        _click_button(page, "Web URLs & Crawls")
-        _set_textfield(page, "Seed Web URL", f"{base_url}/dynamic.html")
+        _click_button(page, "URL")
+        _set_textfield(page, "URL", f"{base_url}/dynamic.html")
         _click_button(page, "Crawl & Ingest")
 
-        _click_button(page, "Web URLs & Crawls")
-        _set_textfield(page, "Seed Web URL", f"{base_url}/private/secret.html")
+        _click_button(page, "URL")
+        _set_textfield(page, "URL", f"{base_url}/private/secret.html")
         try:
             _click_button(page, "Crawl & Ingest")
         except Exception:  # noqa: BLE001
@@ -829,7 +835,6 @@ def when_expand_media_with_stt(context: dict[str, Any]) -> None:
     _click_button(page, "YouTube & Podcasts")
     _set_textfield(page, "Media URL (YouTube, Vimeo, Podcast RSS)", context["media_feed_url"])
     _set_textfield(page, "Max Items", "2")
-    _set_checkbox(page, "Enable STT Fallback", value=True)
     _click_button(page, "Extract Transcript")
 
     # Expand selected podcast episodes with STT fallback

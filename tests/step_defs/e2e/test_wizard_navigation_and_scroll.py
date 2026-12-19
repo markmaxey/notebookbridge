@@ -167,7 +167,8 @@ def inspect_and_step_through_wizard(context: dict[str, Any]) -> None:
 
     # Open Review Staged dialog and verify isolated control instance
     view._review_staged_btn.on_click(None)  # noqa: SLF001
-    review_dlg = page.overlay[-1]
+    dialogs = getattr(getattr(page, "_dialogs", None), "controls", None) or page.overlay
+    review_dlg = view._active_review_dialog or dialogs[-1]  # noqa: SLF001
     assert isinstance(review_dlg, ft.AlertDialog)
     context["review_dialog_content_is_distinct"] = (
         review_dlg.content is not view._candidate_container  # noqa: SLF001
@@ -202,8 +203,9 @@ def inspect_and_step_through_wizard(context: dict[str, Any]) -> None:
 
     # Verify Metadata Audit modal can be opened from Screen 3
     audit_dlg = view._open_metadata_audit_modal()  # noqa: SLF001
+    audit_dialogs = getattr(getattr(page, "_dialogs", None), "controls", None) or page.overlay
     context["audit_modal_opened"] = (
-        isinstance(audit_dlg, ft.AlertDialog) and audit_dlg in page.overlay
+        isinstance(audit_dlg, ft.AlertDialog) and audit_dlg in audit_dialogs
     )
     view._close_dialog(audit_dlg)  # noqa: SLF001
 

@@ -97,5 +97,6 @@ def then_browser_opener_called(context: dict[str, Any]) -> None:
     assert res is True
     assert len(opened_urls) == 2
     opened_topic_url = opened_urls[1]
-    assert "notebookbridge_help_obsidian-vault-export.html" in opened_topic_url
+    assert "notebookbridge_help_obsidian-vault-export" in opened_topic_url
+    assert opened_topic_url.endswith(".html")
     assert not opened_topic_url.endswith("#obsidian-vault-export")

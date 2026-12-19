@@ -7,7 +7,9 @@ import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
 from notebookbridge.domain.models import GatedRegistrationProfile
+from notebookbridge.gui.config import AppConfig
 from notebookbridge.gui.wizard import SetupWizardController, WizardConfiguration, WizardStep
+from notebookbridge.utils.diagnostics import sanitize_pii
 
 scenarios("../../features/setup_presets/gui_storage_config.feature")
 
@@ -112,3 +114,70 @@ def then_exported_settings_match(context: dict[str, Any]) -> None:
     expected_workspace_dir = context["expected_workspace_dir"]
     assert Path(exported["state_file_path"]) == Path(expected_state_file_path)
     assert Path(exported["downloads_dir"]) == Path(expected_workspace_dir)
+
+
+@given("raw AppConfig payloads with valid and invalid whisper_model_size values")
+def given_raw_app_config_payloads(context: dict[str, Any]) -> None:
+    context["payloads"] = {
+        "invalid_huge": {"whisper_model_size": "huge"},
+        "none_val": {"whisper_model_size": None, "gemini_api_key": None},
+        "valid_small": {
+            "whisper_model_size": "small",
+            "gemini_api_key": "AIzaSyTestKey12345678901234",  # pragma: allowlist secret
+        },
+        "valid_medium_case": {"whisper_model_size": " MEDIUM ", "gemini_api_key": "  key-abc  "},
+        "defaults": {},
+    }
+
+
+@when("AppConfig.from_dict is called on each payload")
+def when_app_config_from_dict(context: dict[str, Any]) -> None:
+    context["configs"] = {
+        name: AppConfig.from_dict(payload) for name, payload in context["payloads"].items()
+    }
+
+
+@then('invalid or None whisper_model_size values should normalize to "base"')
+def then_invalid_whisper_normalizes_to_base(context: dict[str, Any]) -> None:
+    configs: dict[str, AppConfig] = context["configs"]
+    assert configs["invalid_huge"].whisper_model_size == "base"
+    assert configs["none_val"].whisper_model_size == "base"
+    assert configs["none_val"].gemini_api_key == ""
+    assert configs["defaults"].whisper_model_size == "base"
+    assert configs["defaults"].gemini_api_key == ""
+
+
+@then("valid whisper_model_size and gemini_api_key values should be preserved")
+def then_valid_whisper_and_gemini_preserved(context: dict[str, Any]) -> None:
+    configs: dict[str, AppConfig] = context["configs"]
+    expected_key = "AIzaSyTestKey12345678901234"  # pragma: allowlist secret
+    assert configs["valid_small"].whisper_model_size == "small"
+    assert configs["valid_small"].gemini_api_key == expected_key
+    assert configs["valid_medium_case"].whisper_model_size == "medium"
+    assert configs["valid_medium_case"].gemini_api_key == "key-abc"  # pragma: allowlist secret
+    serialized = configs["valid_small"].to_dict()
+    assert serialized["whisper_model_size"] == "small"
+    assert serialized["gemini_api_key"] == expected_key
+
+
+@given("a log line containing a gemini_api_key secret")
+def given_log_line_with_gemini_key(context: dict[str, Any]) -> None:
+    context["sample_a"] = "AIzaSyDummyGeminiValue9876543210000"
+    context["sample_b"] = "my-custom-gemini-value"
+    context["log_line"] = (
+        f'Saving config: "gemini_api_key": "{context["sample_a"]}", '
+        f"gemini_api_key={context['sample_b']} and raw token {context['sample_a']}"
+    )
+
+
+@when("sanitize_pii is called on the log line")
+def when_sanitize_pii_called(context: dict[str, Any]) -> None:
+    context["sanitized"] = sanitize_pii(context["log_line"])
+
+
+@then("the gemini_api_key secret value should be redacted")
+def then_gemini_api_key_redacted(context: dict[str, Any]) -> None:
+    sanitized: str = context["sanitized"]
+    assert context["sample_a"] not in sanitized
+    assert context["sample_b"] not in sanitized
+    assert "[REDACTED_SECRET]" in sanitized

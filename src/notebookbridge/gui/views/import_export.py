@@ -6,17 +6,19 @@ from typing import Any, Final
 
 import flet as ft
 
-from notebookbridge.gui.views.add_sync_wizard import AddSyncWizardView
+from notebookbridge.gui.views.add_sync_wizard import (
+    WIZARD_SOURCE_TYPES,
+    AddSyncWizardView,
+)
 
-SOURCE_TYPES: Final[list[str]] = [
-    "Files & Folders",
-    "Web URLs & Crawls",
-    "Browser Bookmarks",
-    "Cloud Drives",
-    "YouTube & Podcasts",
-    "IMAP Email",
-    "Discover Similar",
-    "Existing Notebooks",
+SOURCE_TYPES: Final[list[str]] = list(WIZARD_SOURCE_TYPES)
+
+__all__ = [
+    "SOURCE_TYPES",
+    "WIZARD_SOURCE_TYPES",
+    "AddSyncWizardView",
+    "ImportExportView",
+    "build_import_export_view",
 ]
 
 

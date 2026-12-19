@@ -21,3 +21,10 @@ Feature: Layer 11.4 OS Desktop Installer & Shortcut Generator
     Then the generated spec should be valid JSON
     And the JSON spec should contain title "NotebookLM Volume"
     And the JSON spec contents should include app path "NotebookLM.app"
+
+  Scenario: Rebranded NotebookBridge defaults and --onedir WiX ComponentGroup layout
+    Given a DesktopInstallerGenerator instance
+    When generating default desktop shortcut, WiX MSI, and DMG installer configs
+    Then the default shortcut uses NotebookBridge Desktop and notebookbridge-gui
+    And the default WiX MSI XML uses NotebookBridge Desktop, notebookbridge-gui.exe, _internal, and ComponentGroup
+    And the default DMG spec and DmgConfig use NotebookBridge Desktop, NotebookBridge.app, and notebookbridge.icns

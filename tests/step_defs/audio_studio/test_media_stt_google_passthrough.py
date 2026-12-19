@@ -501,14 +501,7 @@ def when_processing_media_with_passthrough(context: dict[str, Any]) -> None:
 
     page: ft.Page = context["page"]
     _click_button(page, "YouTube & Podcasts")
-    stt_chk = next(
-        c
-        for c in _walk_controls(page)
-        if isinstance(c, ft.Checkbox) and c.label == "Enable STT Fallback"
-    )
-    assert stt_chk.value is True
     _set_textfield(page, "Media URL (YouTube, Vimeo, Podcast RSS)", media_url)
-    _set_checkbox(page, "Enable STT Fallback", value=False)
     _click_button(page, "Extract Transcript")
     _click_button(page, "Next: Clean & Inspect")
     _click_button(page, "Build & Verify Bundles")
@@ -675,7 +668,6 @@ def then_verify_notebooklm_media_passthrough(
     page: ft.Page = context["page"]
     _click_button(page, "YouTube & Podcasts")
     _set_textfield(page, "Media URL (YouTube, Vimeo, Podcast RSS)", override_url)
-    _set_checkbox(page, "Enable STT Fallback", value=False)
     _click_button(page, "Extract Transcript")
 
     override_doc = SourceDocument(

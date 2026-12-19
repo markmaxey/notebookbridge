@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
     from notebookbridge.services.auth_sessions import AuthSessionManager, ProviderKind
+    from notebookbridge.services.browser_runtime import BrowserRuntimeResolver
 
 logger = logging.getLogger(__name__)
 
@@ -513,13 +514,14 @@ class _ScanOptions:
 class CloudDriveBrowserService:
     """Interactive cloud drive browser prioritizing local OS sync folders with remote fallback."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913
         self,
         auth_manager: AuthSessionManager | None = None,
         fetcher: Callable[..., object] | None = None,
         local_folders: Mapping[str, Path] | None = None,
         page: object | None = None,
         context_factory: Callable[..., object] | None = None,
+        runtime_resolver: BrowserRuntimeResolver | None = None,
     ) -> None:
         auth_mod = _load_auth_sessions()
         self.auth_manager: AuthSessionManager = (
@@ -529,6 +531,7 @@ class CloudDriveBrowserService:
         self._local_folders_override = dict(local_folders) if local_folders is not None else None
         self._page = page
         self._context_factory = context_factory
+        self._runtime_resolver = runtime_resolver
 
     @staticmethod
     def _resolve_provider_info(
@@ -749,10 +752,12 @@ class CloudDriveBrowserService:
                 if chromium is None:
                     msg = "Playwright chromium launcher unavailable."
                     raise ValidationError(msg)
-                context = chromium.launch_persistent_context(
-                    user_data_dir=str(profile_dir),
+                runtime_mod = importlib.import_module("notebookbridge.services.browser_runtime")
+                resolver = self._runtime_resolver or runtime_mod.BrowserRuntimeResolver()
+                context = resolver.launch_persistent_context(
+                    playwright_obj,
+                    profile_dir,
                     headless=True,
-                    args=["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"],
                 )
 
             pages = getattr(context, "pages", None)

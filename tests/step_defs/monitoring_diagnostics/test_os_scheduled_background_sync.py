@@ -103,7 +103,7 @@ def when_run_watch_install_schedule(bdd_context: dict[str, Any]) -> None:
         patch("sys.platform", "linux"),
         patch("notebookbridge.adapters.os_scheduler.SubprocessGuard", return_value=mock_guard),
         patch(
-            "notebookbridge.cli.OSSchedulerAdapter",
+            "notebookbridge.adapters.os_scheduler.OSSchedulerAdapter",
             lambda *_args, **_kwargs: OSSchedulerAdapter(
                 subprocess_guard=mock_guard, platform_name="linux"
             ),
@@ -137,7 +137,7 @@ def then_marker_scoped_cron_job(
     with (
         patch("sys.platform", "linux"),
         patch(
-            "notebookbridge.cli.OSSchedulerAdapter",
+            "notebookbridge.adapters.os_scheduler.OSSchedulerAdapter",
             lambda *_args, **_kwargs: OSSchedulerAdapter(
                 subprocess_guard=mock_guard, platform_name="linux"
             ),
@@ -153,7 +153,7 @@ def then_marker_scoped_cron_job(
     with (
         patch("sys.platform", "linux"),
         patch(
-            "notebookbridge.cli.OSSchedulerAdapter",
+            "notebookbridge.adapters.os_scheduler.OSSchedulerAdapter",
             lambda *_args, **_kwargs: OSSchedulerAdapter(
                 subprocess_guard=mock_guard, platform_name="linux"
             ),
@@ -177,7 +177,7 @@ def then_marker_scoped_cron_job(
     with (
         patch("sys.platform", "linux"),
         patch(
-            "notebookbridge.cli.OSSchedulerAdapter",
+            "notebookbridge.adapters.os_scheduler.OSSchedulerAdapter",
             lambda *_args, **_kwargs: OSSchedulerAdapter(
                 subprocess_guard=mock_guard, platform_name="linux"
             ),
@@ -216,7 +216,7 @@ def then_marker_scoped_cron_job(
     with (
         patch("sys.platform", "linux"),
         patch(
-            "notebookbridge.cli.OSSchedulerAdapter",
+            "notebookbridge.adapters.os_scheduler.OSSchedulerAdapter",
             lambda *_args, **_kwargs: failing_adapter,
         ),
     ):

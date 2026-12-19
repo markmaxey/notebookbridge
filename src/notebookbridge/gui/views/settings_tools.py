@@ -9,6 +9,7 @@ Manages:
 from __future__ import annotations
 
 import contextlib
+import logging
 import os
 import shutil
 import subprocess  # nosec B404
@@ -25,6 +26,7 @@ import flet as ft
 from notebookbridge.cli.bug_reporter import GitHubBugReporter, create_bug_report
 from notebookbridge.gui.config import AppConfig, AppConfigStore
 from notebookbridge.gui.diagnostics import export_diagnostics_gui_action
+from notebookbridge.gui.state import FriendlyErrorTranslator
 from notebookbridge.gui.theme import (
     SPACING_S,
     SPACING_XS,
@@ -46,6 +48,7 @@ from notebookbridge.services.validation import (
 )
 
 BugReporter = GitHubBugReporter
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "BugReporter",
@@ -97,8 +100,8 @@ def _reveal_in_os_file_manager(folder_path: Path) -> None:
             subprocess.Popen(["open", resolved])  # nosec B603, B607 # noqa: S603, S607
         else:
             subprocess.Popen(["xdg-open", resolved])  # nosec B603, B607 # noqa: S603, S607
-    except Exception:  # noqa: BLE001, S110 # nosec B110
-        pass
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("Unable to open OS file manager for %s: %s", folder_path, exc)
 
 
 class IncompleteWarningResult(tuple[bool, str]):
@@ -200,6 +203,8 @@ class SettingsToolsView:
             self.state_dir_field,
             self.downloads_dir_field,
             self.theme_mode_dropdown,
+            self.whisper_model_dropdown,
+            self.gemini_api_key_field,
         ):
             ctrl.width = w
         bug_w = 260 if is_mobile else 380
@@ -224,28 +229,26 @@ class SettingsToolsView:
             pass
 
     def _open_dialog(self, dlg: ft.AlertDialog) -> None:
-        """Display an AlertDialog on the active page overlay."""
+        """Display an AlertDialog via centralized app.open_dialog when available."""
+        app_open = getattr(self.app, "open_dialog", None)
+        if callable(app_open):
+            app_open(dlg)
+            return
         pg = self.page
         if pg is not None:
-            if hasattr(pg, "show_dialog") and callable(pg.show_dialog):
-                with contextlib.suppress(Exception):
-                    pg.show_dialog(dlg)
-            if hasattr(pg, "overlay") and isinstance(pg.overlay, list) and dlg not in pg.overlay:
-                pg.overlay.append(dlg)
-            dlg.open = True
-            with contextlib.suppress(Exception):
-                pg.update()
+            from notebookbridge.gui.universal_app import open_dialog_on_page
+
+            open_dialog_on_page(pg, dlg)
 
     def _close_dialog(self, dlg: ft.AlertDialog) -> None:
-        """Dismiss an AlertDialog from the active page overlay."""
+        """Dismiss an AlertDialog via centralized app.close_dialog when available."""
+        app_close = getattr(self.app, "close_dialog", None)
+        if callable(app_close):
+            app_close(dlg)
+            return
         dlg.open = False
         pg = self.page
         if pg is not None:
-            if hasattr(pg, "pop_dialog") and callable(pg.pop_dialog):
-                with contextlib.suppress(Exception):
-                    popped = pg.pop_dialog()
-                    if popped is not None:
-                        return
             with contextlib.suppress(Exception):
                 pg.update()
 
@@ -261,33 +264,23 @@ class SettingsToolsView:
         if callable(pick_fn):
             pick_fn(title, _on_picked)
 
-    def _open_file_picker(self, picker: ft.FilePicker | None, title: str) -> None:
-        """Backward-compatible helper delegating to centralized picker when available."""
-        if picker is None:
-            return
-        pg = self.page
-        if pg is not None and hasattr(pg, "overlay") and isinstance(pg.overlay, list):
-            if picker not in pg.overlay:
-                pg.overlay.append(picker)
-                with contextlib.suppress(Exception):
-                    pg.update()
-            loop = None
-            with contextlib.suppress(Exception):
-                loop = getattr(pg, "loop", None)
-            if (
-                loop is not None
-                and hasattr(loop, "is_running")
-                and loop.is_running()
-                and hasattr(pg, "run_task")
-                and callable(pg.run_task)
-            ):
-                with contextlib.suppress(Exception):
-                    pg.run_task(picker.get_directory_path, dialog_title=title)
-                return
-        with contextlib.suppress(Exception):
-            res = picker.get_directory_path(dialog_title=title)
-            if hasattr(res, "close"):
-                res.close()
+    def _open_file_picker(
+        self,
+        picker: ft.FilePicker | None,
+        title: str,
+        target_field: ft.TextField | None = None,
+    ) -> None:
+        """Delegate directory selection through centralized app.pick_directory()."""
+        _ = picker
+        pick_fn = getattr(self.app, "pick_directory", None)
+        if callable(pick_fn):
+
+            def _on_picked(chosen: str | None) -> None:
+                if chosen and target_field is not None:
+                    target_field.value = str(chosen)
+                    self._apply_mounted_update(target_field)
+
+            pick_fn(title, _on_picked)
 
     def _on_workspace_dir_picked(self, e: ft.FilePickerResultEvent | str | None) -> None:
         path_val = e if isinstance(e, str) else getattr(e, "path", None)
@@ -431,6 +424,29 @@ class SettingsToolsView:
             tooltip="Choose application appearance (System, Light, or Dark).",
             width=w,
             on_select=self._on_theme_mode_changed,
+        )
+
+        self.whisper_model_dropdown = ft.Dropdown(
+            label="Whisper Model Size",
+            value=self.config.whisper_model_size or "base",
+            options=[
+                ft.dropdown.Option("base", "base (Fastest, default)"),
+                ft.dropdown.Option("small", "small (Balanced)"),
+                ft.dropdown.Option("medium", "medium (Highest local accuracy)"),
+            ],
+            tooltip="Offline Whisper transcription model size when captions/Google are absent.",
+            width=w,
+        )
+
+        self.gemini_api_key_field = ft.TextField(
+            label="Google AI Studio API Key (Optional)",
+            value=self.config.gemini_api_key or "",
+            hint_text="Optional free Gemini API key for audio/video transcription",
+            password=True,
+            can_reveal_password=True,
+            tooltip="Optional free Google AI Studio API key (takes priority over local Whisper).",
+            width=w,
+            on_submit=lambda _: self.complete_setup(),
         )
 
         # Warning & Status Banners
@@ -721,6 +737,23 @@ class SettingsToolsView:
         self.clear_warning()
         self.update_page()
 
+    def record_error(self, exc: BaseException, feedback_control: ft.Text | None = None) -> None:
+        """Translate exception via FriendlyErrorTranslator and update feedback control."""
+        report = FriendlyErrorTranslator.translate(exc)
+        ws_state = getattr(self.app, "workspace_state", None)
+        if ws_state is not None and hasattr(ws_state, "last_error"):
+            ws_state.last_error = report
+        if hasattr(self.app, "_last_error_exc"):
+            with contextlib.suppress(Exception):
+                self.app._last_error_exc = exc  # noqa: SLF001
+        sync_fn = getattr(self.app, "_sync_error_banner", None)
+        if callable(sync_fn):
+            with contextlib.suppress(Exception):
+                sync_fn()
+        target = feedback_control or self.status_text
+        target.value = f"{report.title}: {report.user_guidance}"
+        self._apply_mounted_update(target)
+
     def clear_status(self) -> None:
         """Hide the status banner."""
         self.status_container.visible = False
@@ -787,6 +820,14 @@ class SettingsToolsView:
         self.config.state_dir = (self.state_dir_field.value or "").strip()
         self.config.downloads_dir = (self.downloads_dir_field.value or "").strip()
         self.config.theme_mode = (self.theme_mode_dropdown.value or "system").lower()
+        raw_whisper = (self.whisper_model_dropdown.value or "base").strip().lower()
+        if raw_whisper == "small":
+            self.config.whisper_model_size = "small"
+        elif raw_whisper == "medium":
+            self.config.whisper_model_size = "medium"
+        else:
+            self.config.whisper_model_size = "base"
+        self.config.gemini_api_key = (self.gemini_api_key_field.value or "").strip()
 
         self.config_store.save(self.config)
 
@@ -1051,7 +1092,7 @@ class SettingsToolsView:
                 ],
                 spacing=SPACING_XS,
                 tight=True,
-                scroll=ft.ScrollMode.AUTO,
+                scroll=ft.ScrollMode.ALWAYS,
             ),
             actions_alignment=ft.MainAxisAlignment.END,
         )
@@ -1611,6 +1652,16 @@ class SettingsToolsView:
                     "Theme Mode",
                     "Choose application appearance: System follows OS mode, Light, or Dark.",
                 ),
+                self._make_field_row(
+                    self.whisper_model_dropdown,
+                    "Whisper Model Size",
+                    "Local offline speech-to-text model size when captions/Google are unavailable.",
+                ),
+                self._make_field_row(
+                    self.gemini_api_key_field,
+                    "Google AI Studio API Key",
+                    "Optional free Gemini API key used before local Whisper fallback.",
+                ),
                 ft.Divider(height=15),
                 ft.Row(
                     controls=[self.complete_setup_button, self.reset_setup_button],
@@ -1808,7 +1859,7 @@ class SettingsToolsView:
                 ],
                 spacing=10,
                 expand=True,
-                scroll=ft.ScrollMode.AUTO,
+                scroll=ft.ScrollMode.ALWAYS,
             ),
             padding=15,
             expand=True,

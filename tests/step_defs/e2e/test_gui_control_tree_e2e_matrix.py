@@ -179,6 +179,7 @@ def invoke_control_callback(
         "click": "on_click",
         "change": "on_change",
         "select": "on_select",
+        "submit": "on_submit",
     }[event_name]
     handler = getattr(control, callback_attr, None)
     assert callable(handler), f"{type(control).__name__} is missing {callback_attr} handler"
@@ -505,8 +506,9 @@ def when_traverse_setup_sources_process_and_targets(context: dict[str, Any]) -> 
         encoding="utf-8",
     )
 
-    _set_textfield(page, "Directory or File Path to Ingest", str(docs_dir))
-    _click_button(page, "Scan Path")
+    docs_field = _set_textfield(page, "Directory or File Path to Ingest", str(docs_dir))
+    if callable(docs_field.on_submit):
+        invoke_control_callback(docs_field, "submit", data=str(docs_dir), value=str(docs_dir))
     assert len(app.workspace_state.extracted_documents) == 3
 
     checklist_checkboxes = [

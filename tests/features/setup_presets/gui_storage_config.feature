@@ -17,3 +17,14 @@ Feature: Desktop GUI Configurable Storage Workspace
     Given a completed WizardConfiguration with state file path "/tmp/custom_state/state.json" and workspace directory "/tmp/custom_downloads"
     When exporting configuration settings
     Then state file path and download directory settings should match the configured paths
+
+  Scenario: AppConfig normalizes whisper_model_size and persists gemini_api_key
+    Given raw AppConfig payloads with valid and invalid whisper_model_size values
+    When AppConfig.from_dict is called on each payload
+    Then invalid or None whisper_model_size values should normalize to "base"
+    And valid whisper_model_size and gemini_api_key values should be preserved
+
+  Scenario: Diagnostic sanitize_pii scrubs gemini_api_key secrets
+    Given a log line containing a gemini_api_key secret
+    When sanitize_pii is called on the log line
+    Then the gemini_api_key secret value should be redacted

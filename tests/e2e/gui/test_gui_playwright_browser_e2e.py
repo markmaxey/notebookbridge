@@ -20,6 +20,7 @@ from tests.e2e.gui.flet_helpers import (
     _click_nav_destination,
     _enable_flet_accessibility,
     _fill_flet_textfield,
+    _scan_path_via_enter,
     _scroll_into_flutter_view,
     _semantic_by_text,
 )
@@ -86,7 +87,8 @@ def when_desktop_browser_navigates_and_submits(context: dict[str, Any]) -> None:
 
     visited_signatures: dict[str, bool] = {}
     navigation_order = [
-        "Import, Process & Export",
+        "Add & Sync Sources",
+        "Source Library",
         "Compact a Notebook",
         "Merge Notebooks",
     ]
@@ -117,7 +119,7 @@ def when_desktop_browser_navigates_and_submits(context: dict[str, Any]) -> None:
 )
 def then_verify_desktop_dom_and_form_state(context: dict[str, Any]) -> None:
     visited: dict[str, bool] = context["visited_signatures"]
-    assert len(visited) == 4
+    assert len(visited) == 5
     assert all(visited.get(name) for name in _WORKSPACE_SIGNATURES)
     assert context.get("zero_pii_confirmed") is True
 
@@ -153,14 +155,13 @@ def when_mobile_browser_taps_nav_and_toggles_checklist(context: dict[str, Any]) 
     _fill_flet_textfield(page, "Profile Name", "Mobile E2E User")
     _click_flet_button(page, "Complete Setup")
 
-    # Tap Import, Process & Export destination on the bottom NavigationBar
-    _click_nav_destination(page, "Import, Process & Export")
+    # Tap Add & Sync Sources destination on the bottom NavigationBar
+    _click_nav_destination(page, "Add & Sync Sources")
     _semantic_by_text(page, "Add & Sync Sources").first.wait_for(
         state="visible", timeout=_UI_ACTION_TIMEOUT_MS
     )
-    # Scan deterministic real sample fixtures and toggle a candidate checkbox
-    _fill_flet_textfield(page, "Directory or File Path to Ingest", _SAMPLE_SOURCES_DIR)
-    _click_flet_button(page, "Scan Path")
+    # Scan deterministic real sample fixtures via Enter and toggle a candidate checkbox
+    _scan_path_via_enter(page, _SAMPLE_SOURCES_DIR)
     _semantic_by_text(page, "Scanned").first.wait_for(
         state="visible", timeout=_UI_ACTION_TIMEOUT_MS
     )

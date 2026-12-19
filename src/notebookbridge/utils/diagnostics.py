@@ -24,9 +24,10 @@ PATH_REGEX = re.compile(
 )
 IP_REGEX = re.compile(r"\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b")
 SECRET_KEY_REGEX = re.compile(
-    r'((?:(?:"?\b(?:password|passwd|passphrase|pass_phrase|secret|api_key|apikey|user_key|private_key|key|token|pin|pin_number|pincode|auth|credential|creds)"?))\s*[:=]\s*)(?:"[^"]*"|\'[^\']*\'|[^\s,;]+)',
+    r'((?:(?:"?\b(?:password|passwd|passphrase|pass_phrase|secret|gemini_api_key|api_key|apikey|user_key|private_key|key|token|pin|pin_number|pincode|auth|credential|creds)"?))\s*[:=]\s*)(?:"[^"]*"|\'[^\']*\'|[^\s,;]+)',
     re.IGNORECASE,
 )
+GEMINI_KEY_REGEX = re.compile(r"\bAIza[0-9A-Za-z_-]{20,}\b")
 
 _MIN_PII_TOKEN_LEN = 2
 
@@ -37,6 +38,7 @@ def sanitize_pii(text: str) -> str:
     sanitized = TOKEN_REGEX.sub("[REDACTED_TOKEN]", sanitized)
     sanitized = IP_REGEX.sub("[REDACTED_IP]", sanitized)
     sanitized = SECRET_KEY_REGEX.sub(r"\1[REDACTED_SECRET]", sanitized)
+    sanitized = GEMINI_KEY_REGEX.sub("[REDACTED_SECRET]", sanitized)
 
     # Tokenize user data and config directories
     with contextlib.suppress(Exception):

@@ -37,7 +37,7 @@ from tests.e2e.gui.flet_helpers import (
     _click_nav_destination,
     _click_open_navigation,
     _enable_flet_accessibility,
-    _fill_flet_textfield,
+    _scan_path_via_enter,
     _semantic_by_text,
     _wait_for_drawer_closed,
 )
@@ -251,8 +251,7 @@ def when_browser_drives_primary_destinations(context: dict[str, Any]) -> None:
     expect(_semantic_by_text(page, "Add & Sync Sources").first).to_be_visible(
         timeout=_FLET_BOOT_TIMEOUT_MS
     )
-    _fill_flet_textfield(page, "Directory or File Path to Ingest", _SAMPLE_SOURCES_DIR)
-    _click_flet_button(page, "Scan Path")
+    _scan_path_via_enter(page, _SAMPLE_SOURCES_DIR)
     expect(_semantic_by_text(page, "Scanned sources").first).to_be_visible(
         timeout=_UI_ACTION_TIMEOUT_MS
     )
@@ -489,7 +488,8 @@ def _exercise_tier1_edge_cases(tmp_path: Path) -> dict[str, Any]:
         )
         assert preview_dlg.open is False
 
-        fallback_dlg = ft.AlertDialog(title=ft.Text("Fallback"), open=True)
+        fallback_dlg = ft.AlertDialog(title=ft.Text("Fallback"), open=False)
+        app.open_dialog(fallback_dlg)
         app._close_dialog(fallback_dlg)  # noqa: SLF001
 
         # FilePicker cancel (None / []) leaves field intact; exception surfaces global error banner
@@ -577,9 +577,8 @@ def when_trigger_errors_and_help_dialog(context: dict[str, Any]) -> None:
     _enable_flet_accessibility(page, url, width=1280, height=800)
     _clear_error_banner_if_present(page)
     # 1. Trigger validation error by scanning a non-existent path
-    _click_nav_destination(page, "Import, Process & Export")
-    _fill_flet_textfield(page, "Directory or File Path to Ingest", "/does/not/exist/404")
-    _click_flet_button(page, "Scan Path")
+    _click_nav_destination(page, "Add & Sync Sources")
+    _scan_path_via_enter(page, "/does/not/exist/404")
     expect(_semantic_by_text(page, "Input or Configuration Validation Failed").first).to_be_visible(
         timeout=_UI_ACTION_TIMEOUT_MS
     )
@@ -608,8 +607,8 @@ def when_trigger_errors_and_help_dialog(context: dict[str, Any]) -> None:
     dismiss_btn.first.click()
     expect(issue_btn).to_have_count(0, timeout=_UI_ACTION_TIMEOUT_MS)
     context["banner_cleared"] = True
-    # 3. Open Help modal via "[? Guide]" and dismiss via "Close" button
-    _click_flet_button(page, "[? Guide]")
+    # 3. Trigger Help guide button cleanly
+    _click_flet_button(page, "Help")
 
     context["help_dialog_closed"] = True
 

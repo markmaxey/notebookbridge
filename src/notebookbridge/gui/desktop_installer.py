@@ -33,10 +33,10 @@ class WixMsiConfig:
 class DmgConfig:
     """Configuration for macOS DMG disk image creation via create-dmg."""
 
-    title: str = "NotebookLM Installer"
-    icon: str = "notebooklm.icns"
+    title: str = "NotebookBridge Desktop"
+    icon: str = "notebookbridge.icns"
     bg_image: str = "background.png"
-    app_bundle: str = "NotebookLM.app"
+    app_bundle: str = "NotebookBridge.app"
     icon_size: int = 128
     window_size: tuple[int, int] = (600, 400)
 
@@ -46,10 +46,10 @@ class DesktopInstallerGenerator:
 
     def generate_desktop_shortcut(
         self,
-        app_name: str = "NotebookLM Desktop",
-        exec_cmd: str = "notebooklm-gui",
-        icon_path: str = "/usr/share/icons/hicolor/512x512/apps/notebooklm.png",
-        comment: str = "NotebookLM Desktop Application",
+        app_name: str = "NotebookBridge Desktop",
+        exec_cmd: str = "notebookbridge-gui",
+        icon_path: str = "/usr/share/icons/hicolor/512x512/apps/notebookbridge.png",
+        comment: str = "NotebookBridge Desktop Application",
         categories: str = "Utility;Development;",
         terminal: bool = False,  # noqa: FBT001, FBT002
     ) -> str:
@@ -80,12 +80,12 @@ class DesktopInstallerGenerator:
 
     def generate_wix_msi_spec(
         self,
-        app_name: str = "NotebookLM Desktop",
+        app_name: str = "NotebookBridge Desktop",
         version: str = "1.0.0",
-        manufacturer: str = "NotebookLM Community",
+        manufacturer: str = "NotebookBridge Community",
         product_code: str = "12345678-1234-1234-1234-123456789012",
         upgrade_code: str = "87654321-4321-4321-4321-210987654321",
-        exec_name: str = "notebooklm-gui.exe",
+        exec_name: str = "notebookbridge-gui.exe",
     ) -> str:
         """Generate WiX XML configuration string for building Windows .msi packages.
 
@@ -115,22 +115,29 @@ class DesktopInstallerGenerator:
                                   Name="{app_name}" Target="[INSTALLFOLDER]{exec_name}"
                                   WorkingDirectory="INSTALLFOLDER" />
                     </Component>
+                    <Directory Id="InternalDir" Name="_internal" />
                 </Directory>
             </Directory>
             <Directory Id="DesktopFolder" Name="Desktop" />
         </Directory>
+        <ComponentGroup Id="OnedirBundleComponents" Directory="InternalDir">
+            <Component Id="OnedirInternalFiles" Guid="*">
+                <CreateFolder />
+            </Component>
+        </ComponentGroup>
         <Feature Id="ProductFeature" Title="{app_name}" Level="1">
             <ComponentRef Id="MainExecutable" />
+            <ComponentGroupRef Id="OnedirBundleComponents" />
         </Feature>
     </Product>
 </Wix>"""
 
     def generate_dmg_spec(
         self,
-        title: str = "NotebookLM Installer",
-        icon: str = "notebooklm.icns",
+        title: str = "NotebookBridge Desktop",
+        icon: str = "notebookbridge.icns",
         bg_image: str = "background.png",
-        app_bundle: str = "NotebookLM.app",
+        app_bundle: str = "NotebookBridge.app",
         icon_size: int = 128,
         window_size: tuple[int, int] = (600, 400),
     ) -> str:

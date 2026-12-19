@@ -79,6 +79,10 @@ def given_auth_session_manager(
         lambda *_args, **_kwargs: str(fake_user_data),
     )
 
+    fake_browsers = tmp_path / "ms-playwright"
+    (fake_browsers / "chromium-0").mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(fake_browsers))
+
     config_store = AppConfigStore(tmp_path / "config.json")
     config = config_store.load()
     auth_mgr = AuthSessionManager(base_dir=fake_user_data, config=config, config_store=config_store)
@@ -244,6 +248,7 @@ def then_unauthenticated_browser_providers_show_inline_prompt(
     mock_failing_mgr.authenticate_browser_provider.side_effect = RuntimeError("Browser crashed")
 
     sign_in_btn = unittest.mock.MagicMock(spec=ft.FilledButton)
+    sign_in_btn.disabled = False
     progress_bar = unittest.mock.MagicMock(spec=ft.ProgressBar)
     status_label = unittest.mock.MagicMock(spec=ft.Text)
 

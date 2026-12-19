@@ -350,13 +350,14 @@ def _exercise_source_library(
     assert read_btns, "Expected rendered 'Read Full Content' button in Source Library"
     assert callable(getattr(read_btns[0], "on_click", None))
     read_btns[0].on_click(None)
-    assert d_page.overlay
-    assert isinstance(d_page.overlay[-1], ft.AlertDialog)
-    reader_dlg = d_page.overlay[-1]
+    dialogs = getattr(getattr(d_page, "_dialogs", None), "controls", None) or d_page.overlay
+    assert dialogs
+    assert isinstance(dialogs[-1], ft.AlertDialog)
+    reader_dlg = dialogs[-1]
     assert reader_dlg.open is True
 
-    dlg_add_btns = _find_buttons_by_text(reader_dlg, "Add to Wizard")
-    assert dlg_add_btns, "Expected rendered 'Add to Wizard' button in reader dialog"
+    dlg_add_btns = _find_buttons_by_text(reader_dlg, "Stage Selected Sources")
+    assert dlg_add_btns, "Expected rendered 'Stage Selected Sources' button in reader dialog"
     assert callable(getattr(dlg_add_btns[0], "on_click", None))
     dlg_add_btns[0].on_click(None)
     assert reader_dlg.open is False

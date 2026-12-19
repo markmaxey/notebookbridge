@@ -14,11 +14,13 @@ from tests.e2e.gui.flet_helpers import (
     _FLET_BOOT_TIMEOUT_MS,
     _SAMPLE_SOURCES_DIR,
     _UI_ACTION_TIMEOUT_MS,
-    _assert_bounding_box_in_viewport,
     _capture_viewport_screenshot,
     _click_flet_button,
     _click_nav_destination,
+    _click_source_chip,
     _enable_flet_accessibility,
+    _resolve_textfield_locator,
+    _scan_path_via_enter,
     _scroll_into_flutter_view,
     _semantic_by_text,
     _type_flet_textfield,
@@ -59,23 +61,26 @@ def _exercise_real_wizard_inputs_and_screens(page: Page, *, viewport_tag: str) -
         state="visible", timeout=_UI_ACTION_TIMEOUT_MS
     )
 
-    # Toggle Web URLs & Crawls, YouTube & Podcasts, and IMAP Email panels and type real inputs
-    for chip_label in ("Web URLs & Crawls", "YouTube & Podcasts", "IMAP Email"):
-        chip = _semantic_by_text(page, chip_label).first
-        _assert_bounding_box_in_viewport(page, chip, label=chip_label)
-        chip.click(timeout=_UI_ACTION_TIMEOUT_MS)
+    # Exercise single-select source panels (URL, YouTube & Podcasts, IMAP Email, Local Files)
+    _click_source_chip(page, "URL")
+    _semantic_by_text(page, "Crawl & Ingest").first.wait_for(
+        state="visible", timeout=_UI_ACTION_TIMEOUT_MS
+    )
+    _type_flet_textfield(page, "URL", "https://docs.python.org/3/")
 
-    _type_flet_textfield(page, "Seed Web URL", "https://docs.python.org/3/")
+    _click_source_chip(page, "YouTube & Podcasts")
     _type_flet_textfield(
         page,
         "Media URL (YouTube, Vimeo, Podcast RSS)",
         "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
     )
+
+    _click_source_chip(page, "IMAP Email")
     _type_flet_textfield(page, "Subject Filter Query", "Quarterly Research Brief")
 
-    # Scan deterministic local sample sources on Screen 1
-    _type_flet_textfield(page, "Directory or File Path to Ingest", _SAMPLE_SOURCES_DIR)
-    _click_flet_button(page, "Scan Path")
+    # Switch back to Local Files & Folders and scan deterministic local sample sources via Enter
+    _click_source_chip(page, "Local Files & Folders")
+    _scan_path_via_enter(page, _SAMPLE_SOURCES_DIR)
     _semantic_by_text(page, "Scanned sources").first.wait_for(
         state="visible", timeout=_UI_ACTION_TIMEOUT_MS
     )
@@ -99,7 +104,11 @@ def _exercise_real_wizard_inputs_and_screens(page: Page, *, viewport_tag: str) -
     _semantic_by_text(page, "Step 1 of 3: Choose Sources").first.wait_for(
         state="visible", timeout=_UI_ACTION_TIMEOUT_MS
     )
-    seed_field = page.get_by_label(re.compile(re.escape("Seed Web URL"))).first
+    _click_source_chip(page, "URL")
+    _semantic_by_text(page, "Crawl & Ingest").first.wait_for(
+        state="visible", timeout=_UI_ACTION_TIMEOUT_MS
+    )
+    seed_field = _resolve_textfield_locator(page, "URL")
     seed_field.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
     _scroll_into_flutter_view(page, seed_field)
     seed_field.click(timeout=_UI_ACTION_TIMEOUT_MS)
@@ -181,8 +190,8 @@ def then_desktop_window_opens_on_setup_and_preferences(context: dict[str, Any]) 
     for name in ["Add & Sync Sources", "Source Library", "Compact a Notebook", "Merge Notebooks"]:
         _semantic_by_text(page, name).first.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
 
-    # 4. Unified bottom status bar with [? Guide] is present
-    guide_btn = _semantic_by_text(page, "[? Guide]").first
+    # 4. Unified bottom status bar with Help is present
+    guide_btn = _semantic_by_text(page, "Help").first
     guide_btn.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
 
 
@@ -309,6 +318,4 @@ def then_subsequent_launches_open_on_import_process_export(context: dict[str, An
     for name in ["Add & Sync Sources", "Source Library", "Compact a Notebook", "Merge Notebooks"]:
         _semantic_by_text(page, name).first.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
 
-    _semantic_by_text(page, "[? Guide]").first.wait_for(
-        state="visible", timeout=_UI_ACTION_TIMEOUT_MS
-    )
+    _semantic_by_text(page, "Help").first.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)

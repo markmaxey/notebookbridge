@@ -4,7 +4,7 @@ from typing import Any
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from notebookbridge.gui.desktop_installer import DesktopInstallerGenerator
+from notebookbridge.gui.desktop_installer import DesktopInstallerGenerator, DmgConfig
 
 scenarios("../../features/packaging_ci/desktop_installer.feature")
 
@@ -96,3 +96,51 @@ def then_json_spec_contents_app_path(context: dict[str, Any], app_bundle: str) -
     contents = parsed.get("contents", [])
     app_entry = next((item for item in contents if item.get("path") == app_bundle), None)
     assert app_entry is not None
+
+
+@when("generating default desktop shortcut, WiX MSI, and DMG installer configs")
+def when_generating_default_configs(context: dict[str, Any]) -> None:
+    gen: DesktopInstallerGenerator = context["generator"]
+    context["default_shortcut"] = gen.generate_desktop_shortcut()
+    context["default_wix"] = gen.generate_wix_msi_spec()
+    context["default_dmg_json"] = gen.generate_dmg_spec()
+    context["default_dmg_cfg"] = DmgConfig()
+
+
+@then("the default shortcut uses NotebookBridge Desktop and notebookbridge-gui")
+def then_default_shortcut_rebranded(context: dict[str, Any]) -> None:
+    shortcut: str = context["default_shortcut"]
+    assert "Name=NotebookBridge Desktop" in shortcut
+    assert "Exec=notebookbridge-gui" in shortcut
+    assert "notebookbridge.png" in shortcut
+    assert "NotebookLM" not in shortcut
+
+
+@then(
+    "the default WiX MSI XML uses NotebookBridge Desktop, "
+    "notebookbridge-gui.exe, _internal, and ComponentGroup"
+)
+def then_default_wix_rebranded_onedir(context: dict[str, Any]) -> None:
+    xml: str = context["default_wix"]
+    assert 'Name="NotebookBridge Desktop"' in xml
+    assert 'Manufacturer="NotebookBridge Community"' in xml
+    assert "notebookbridge-gui.exe" in xml
+    assert "_internal" in xml
+    assert "<ComponentGroup" in xml
+    assert "NotebookLM" not in xml
+
+
+@then(
+    "the default DMG spec and DmgConfig use NotebookBridge Desktop, "
+    "NotebookBridge.app, and notebookbridge.icns"
+)
+def then_default_dmg_rebranded(context: dict[str, Any]) -> None:
+    dmg_cfg: DmgConfig = context["default_dmg_cfg"]
+    assert dmg_cfg.title == "NotebookBridge Desktop"
+    assert dmg_cfg.icon == "notebookbridge.icns"
+    assert dmg_cfg.app_bundle == "NotebookBridge.app"
+
+    parsed = json.loads(context["default_dmg_json"])
+    assert parsed["title"] == "NotebookBridge Desktop"
+    assert parsed["icon"] == "notebookbridge.icns"
+    assert any(item.get("path") == "NotebookBridge.app" for item in parsed.get("contents", []))

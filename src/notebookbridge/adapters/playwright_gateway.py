@@ -26,6 +26,7 @@ from notebookbridge.domain.audio_studio import (
 from notebookbridge.domain.exceptions import DomainError, InterfaceDriftError, ValidationError
 from notebookbridge.domain.models import SourceDocument
 from notebookbridge.domain.protocols import NotebookLMGateway, SummarizationGatewayProtocol
+from notebookbridge.services.browser_runtime import BrowserRuntimeResolver
 
 NOTEBOOKLM_BASE_URL = "https://notebooklm.google.com"
 
@@ -563,6 +564,7 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway, SummarizationGatewayProtoco
         *,
         headless: bool = True,
         page_factory: Callable[[], Any] | None = None,
+        runtime_resolver: BrowserRuntimeResolver | None = None,
     ) -> None:
         resolved_dir = user_data_dir or os.getenv("NOTEBOOKLM_USER_DATA_DIR")
         if resolved_dir is None:
@@ -572,6 +574,7 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway, SummarizationGatewayProtoco
         validate_wsl_profile_path(self.user_data_dir)
         self.headless = headless
         self.page_factory = page_factory
+        self._runtime_resolver = runtime_resolver
         self._playwright: Any = None
         self._context: Any = None
         self._page: Any = None
@@ -601,10 +604,11 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway, SummarizationGatewayProtoco
 
         self.user_data_dir.mkdir(parents=True, exist_ok=True)
         self._playwright = sync_playwright().start()
-        self._context = self._playwright.chromium.launch_persistent_context(
-            user_data_dir=str(self.user_data_dir),
+        resolver = self._runtime_resolver or BrowserRuntimeResolver()
+        self._context = resolver.launch_persistent_context(
+            self._playwright,
+            self.user_data_dir,
             headless=self.headless,
-            args=["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"],
         )
         pages = getattr(self._context, "pages", None)
         if isinstance(pages, list) and pages:

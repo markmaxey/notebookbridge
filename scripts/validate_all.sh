@@ -9,10 +9,12 @@ fi
 echo "=== 1. Checking Dependencies & Lockfile ==="
 uv sync --all-groups
 
-echo "=== 1.5. Auditing Version Synchronization & Documentation Integrity ==="
+echo "=== 1.5. Auditing Version Synchronization, Documentation Integrity & UX/Flet AST Gate ==="
 uv run python scripts/sync_version.py
 uv run python scripts/verify_docs_integrity.py
 PYTHONIOENCODING=cp1252 uv run python scripts/verify_docs_integrity.py >/dev/null
+uv run python scripts/audit_ux_patterns.py
+PYTHONIOENCODING=cp1252 uv run python scripts/audit_ux_patterns.py >/dev/null
 
 echo "=== 2. Running Ruff Linter ==="
 uv run ruff check .

@@ -760,6 +760,7 @@ def when_user_discovers_similar_resources_and_exports_multitarget(
         return_value=mock_recs,
     ):
         view._on_discover_resources_clicked()  # noqa: SLF001
+        view._on_stage_discover_results_clicked()  # noqa: SLF001
 
     assert len(view.state.candidate_sources) >= 2
 
