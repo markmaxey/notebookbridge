@@ -175,7 +175,8 @@ def given_fresh_env_without_meipass_browsers(
     cache_dir = tmp_path / "user_cache"
     data_dir = tmp_path / "user_data"
     monkeypatch.setattr(sys, "_MEIPASS", str(meipass_dir), raising=False)
-    monkeypatch.delenv("PLAYWRIGHT_BROWSERS_PATH", raising=False)
+    monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", "")
+    os.environ.pop("PLAYWRIGHT_BROWSERS_PATH", None)
     monkeypatch.setattr(
         "platformdirs.user_cache_dir",
         lambda appname, **_kwargs: str(cache_dir / appname),

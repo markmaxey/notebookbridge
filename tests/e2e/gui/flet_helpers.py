@@ -18,7 +18,8 @@ if TYPE_CHECKING:
 _SAMPLE_SOURCES_DIR = str(Path(__file__).resolve().parents[2] / "fixtures" / "sample_sources")
 
 _WORKSPACE_SIGNATURES: dict[str, str] = {
-    "Import, Process & Export": "Add & Sync Sources",
+    "Add & Sync Sources": "Add & Sync Sources",
+    "Source Library": "Source Library",
     "Compact a Notebook": "Compact a Notebook",
     "Merge Notebooks": "Merge Notebooks",
     "Settings & Tools": "Setup & Preferences",
@@ -297,6 +298,24 @@ def _focus_and_clear_flet_textfield(
     return True
 
 
+def _resolve_textfield_locator(page: Page, label: str) -> Locator:
+    """Resolve a Flet TextField locator by label without colliding with checkbox chips."""
+    matches = page.get_by_label(re.compile(re.escape(label)))
+    matches.first.wait_for(state="attached", timeout=_UI_ACTION_TIMEOUT_MS)
+    count = matches.count()
+    for idx in range(count):
+        candidate = matches.nth(idx)
+        is_text_input = bool(
+            candidate.evaluate(
+                "el => (el.tagName === 'INPUT' && el.type !== 'checkbox' && el.type !== 'radio') "
+                "|| el.tagName === 'TEXTAREA'"
+            )
+        )
+        if is_text_input:
+            return candidate
+    return matches.first
+
+
 def _type_flet_textfield(
     page: Page,
     label: str,
@@ -305,7 +324,7 @@ def _type_flet_textfield(
     use_keyboard_type: bool = True,
 ) -> str:
     """Type into a Flet TextField with real keyboard input and verify persisted value."""
-    field = page.get_by_label(re.compile(re.escape(label))).first
+    field = _resolve_textfield_locator(page, label)
     field.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
     _scroll_into_flutter_view(page, field)
     _assert_bounding_box_in_viewport(page, field, label=label)
@@ -366,20 +385,15 @@ def _fill_flet_textfield(page: Page, label: str, value: str) -> None:
 
 def _click_nav_destination(page: Page, label: str) -> None:
     """Click a NavigationRail or NavigationBar destination in Flutter Web semantics."""
-    target_label = (
-        "Add & Sync Sources" if label in ("Import, Process & Export", "Update Notebook") else label
-    )
-    tab_pattern = re.compile(
-        rf"({re.escape(label)}|{re.escape(target_label)})\s+Tab\s+\d+\s+of\s+\d+"
-    )
+    tab_pattern = re.compile(rf"{re.escape(label)}\s+Tab\s+\d+\s+of\s+\d+")
     tab_loc = page.get_by_role("button", name=tab_pattern).or_(
         page.get_by_role("tab", name=tab_pattern)
     )
-    exact_pattern = re.compile(rf"^\s*({re.escape(label)}|{re.escape(target_label)})\s*$")
+    exact_pattern = re.compile(rf"^\s*{re.escape(label)}\s*$")
     exact_loc = page.get_by_role("button", name=exact_pattern).or_(
         page.get_by_role("tab", name=exact_pattern)
     )
-    pattern = re.compile(rf"({re.escape(label)}|{re.escape(target_label)})")
+    pattern = re.compile(re.escape(label))
     fallback_loc = page.get_by_role("button", name=pattern).or_(
         page.get_by_role("tab", name=pattern)
     )
@@ -392,7 +406,53 @@ def _click_nav_destination(page: Page, label: str) -> None:
         btn = fallback_loc.last
     btn.wait_for(state="attached", timeout=_UI_ACTION_TIMEOUT_MS)
     _scroll_into_flutter_view(page, btn)
-    _assert_bounding_box_in_viewport(page, btn, label=target_label)
+    _assert_bounding_box_in_viewport(page, btn, label=label)
     _wait_for_locator_settled(btn)
     btn.click(timeout=_UI_ACTION_TIMEOUT_MS)
+    page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+
+
+def _click_source_chip(page: Page, label: str) -> None:
+    """Click a Step 1 source-type chip after scrolling and waiting for it to settle."""
+    chip = _semantic_by_text(page, label).first
+    chip.wait_for(state="attached", timeout=_UI_ACTION_TIMEOUT_MS)
+    _scroll_into_flutter_view(page, chip)
+    _assert_bounding_box_in_viewport(page, chip, label=label)
+    _wait_for_locator_settled(chip)
+    chip.click(timeout=_UI_ACTION_TIMEOUT_MS)
+    page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+
+
+def _scan_path_via_enter(page: Page, target_path: str) -> None:
+    """Type a directory or file path into the Step 1 path field and press Enter to scan."""
+    _type_flet_textfield(page, "Directory or File Path to Ingest", target_path)
+    page.keyboard.press("Enter")
+    page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+
+
+def _select_flet_dropdown_by_label(page: Page, label: str, option_text: str) -> None:
+    """Open a Flet Dropdown matching label and pick an option from the rendered menu."""
+    named = page.get_by_role("button", name=re.compile(re.escape(label)))
+    if named.count() > 0:
+        trigger = named.first
+    elif label == "Theme Mode":
+        expanded_btns = page.locator('flt-semantics[role="button"][aria-expanded]')
+        theme_btns = expanded_btns.and_(
+            page.get_by_role("button", name=re.compile(r"(System|Light|Dark)"))
+        )
+        trigger = theme_btns.first if theme_btns.count() > 0 else expanded_btns.first
+    else:
+        trigger = named.first
+    trigger.wait_for(state="attached", timeout=_UI_ACTION_TIMEOUT_MS)
+    _scroll_into_flutter_view(page, trigger)
+    _assert_bounding_box_in_viewport(page, trigger, label=label)
+    _wait_for_locator_settled(trigger)
+    trigger.click(timeout=_UI_ACTION_TIMEOUT_MS)
+    option = (
+        page.get_by_role("menuitem", name=re.compile(rf"^{re.escape(option_text)}$"))
+        .or_(page.get_by_role("button", name=re.compile(rf"^{re.escape(option_text)}$")))
+        .last
+    )
+    option.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
+    option.click(timeout=_UI_ACTION_TIMEOUT_MS)
     page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
