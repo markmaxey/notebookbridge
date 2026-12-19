@@ -196,6 +196,7 @@ class NotebookBridgeUniversalApp:
         self._file_picker: ft.FilePicker | None = None
         self._picker_in_flight: bool = False
         self._closing_dialogs: set[int] = set()
+        self._open_dialogs: set[int] = set()
         self._dialog_dismiss_handlers: dict[int, tuple[Any, Any]] = {}
 
     def set_active_notebook(
@@ -1071,12 +1072,18 @@ class NotebookBridgeUniversalApp:
     ) -> None:
         """Open a Flet AlertDialog centrally via page.show_dialog with chained on_dismiss."""
         dlg.modal = modal
-        existing_on_dismiss = getattr(dlg, "on_dismiss", None)
+        raw_on_dismiss = getattr(dlg, "on_dismiss", None)
+        if getattr(raw_on_dismiss, "_nb_chained", False):
+            existing_on_dismiss = getattr(dlg, "_nb_orig_on_dismiss", None)
+        else:
+            existing_on_dismiss = raw_on_dismiss
+            setattr(dlg, "_nb_orig_on_dismiss", existing_on_dismiss)  # noqa: B010
         dlg_id = id(dlg)
+        self._open_dialogs.add(dlg_id)
         self._dialog_dismiss_handlers[dlg_id] = (existing_on_dismiss, on_dismiss)
 
         def _chained_on_dismiss(e: Any = None) -> None:  # noqa: ANN401
-            if dlg_id in self._closing_dialogs:
+            if dlg_id in self._closing_dialogs or dlg_id not in self._open_dialogs:
                 return
             handlers = self._dialog_dismiss_handlers.get(dlg_id)
             self.close_dialog(dlg, _from_dismiss=True)
@@ -1087,6 +1094,7 @@ class NotebookBridgeUniversalApp:
                 if callable(user_cb) and user_cb is not existing_cb:
                     user_cb(e)
 
+        setattr(_chained_on_dismiss, "_nb_chained", True)  # noqa: B010
         dlg.on_dismiss = _chained_on_dismiss
         pg = self._page
         if pg is not None:
@@ -1127,9 +1135,10 @@ class NotebookBridgeUniversalApp:
                     self._page.pop_dialog()
             return
         dlg_id = id(dlg)
-        if dlg_id in self._closing_dialogs:
+        if dlg_id in self._closing_dialogs or dlg_id not in self._open_dialogs:
             return
         self._closing_dialogs.add(dlg_id)
+        self._open_dialogs.discard(dlg_id)
         try:
             dlg.open = False
             pg = self._page

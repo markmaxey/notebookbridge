@@ -234,6 +234,30 @@ def when_user_interacts_with_tree_preview_and_modals(context: dict[str, Any]) ->
     context["overlay_after_esc"] = [c for c in page.overlay if isinstance(c, ft.AlertDialog)]
     context["dismiss_calls"] = dismiss_calls
 
+    # 4) Stacked-modal double-ESC: closing top twice must leave base open
+    stacked_calls: list[str] = []
+    dlg_base = ft.AlertDialog(title=ft.Text("Base Modal"))
+    dlg_top = ft.AlertDialog(title=ft.Text("Top Modal"))
+    app.open_dialog(dlg_base, modal=True, on_dismiss=lambda _e: stacked_calls.append("base"))
+    app.open_dialog(dlg_top, modal=True, on_dismiss=lambda _e: stacked_calls.append("top"))
+    for _ in range(2):
+        if callable(dlg_top.on_dismiss):
+            res_top = dlg_top.on_dismiss(None)
+            if inspect.isawaitable(res_top):
+                asyncio.run(res_top)
+    context["base_still_open_after_double_esc"] = id(dlg_base) in app._open_dialogs  # noqa: SLF001
+    context["stacked_calls_after_top_double_esc"] = list(stacked_calls)
+    app.close_dialog(dlg_base)
+    context["stacked_calls_after_both_closed"] = list(stacked_calls)
+    context["overlay_after_stacked"] = [c for c in page.overlay if isinstance(c, ft.AlertDialog)]
+    context["open_dialogs_after_stacked"] = set(app._open_dialogs)  # noqa: SLF001
+
+    # 5) Reusing a dialog instance must not chain _chained_on_dismiss onto itself
+    reuse_calls: list[str] = []
+    app.open_dialog(dlg_esc, modal=False, on_dismiss=lambda _e: reuse_calls.append("reused"))
+    app.close_dialog(dlg_esc)
+    context["reuse_calls"] = reuse_calls
+
 
 @then(
     "the staged tree renders and filters in under 1.0 second with groups collapsed above 20 "
@@ -268,3 +292,9 @@ def then_zero_overlays_on_modal_close(context: dict[str, Any]) -> None:
     assert context["overlay_after_cancel"] == []
     assert context["overlay_after_esc"] == []
     assert context["dismiss_calls"] == ["done", "cancel", "esc"]
+    assert context["base_still_open_after_double_esc"] is True
+    assert context["stacked_calls_after_top_double_esc"] == ["top"]
+    assert context["stacked_calls_after_both_closed"] == ["top", "base"]
+    assert context["overlay_after_stacked"] == []
+    assert context["open_dialogs_after_stacked"] == set()
+    assert context["reuse_calls"] == ["reused"]
