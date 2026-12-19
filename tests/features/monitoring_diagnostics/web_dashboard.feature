@@ -14,13 +14,13 @@ Feature: FastAPI Web Dashboard & Event Hub Service
     Given a WebDashboard application with an EventHub
     When requesting "GET" "/health"
     Then the REST response status code should be 200
-    And the response JSON should contain status "ok" and version "3.9.0"
+    And the response JSON should contain status "ok" and version "3.10.0"
 
   Scenario: Requesting pipeline status endpoint
     Given a WebDashboard application with an EventHub
     When requesting "GET" "/api/v1/status"
     Then the REST response status code should be 200
-    And the response JSON should contain status "ok" and version "3.9.0"
+    And the response JSON should contain status "ok" and version "3.10.0"
 
   Scenario: Publishing events via REST API endpoint and retrieving events
     Given a WebDashboard application with an EventHub

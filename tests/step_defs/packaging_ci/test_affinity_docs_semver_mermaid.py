@@ -464,7 +464,7 @@ def when_running_semver_and_changelog_checks(
                 else:
                     shutil.copy2(src_path, target_path)
 
-    for docs_ro in ("adr", "architecture", "superpowers"):
+    for docs_ro in ("adr", "archive", "architecture", "superpowers"):
         docs_src = Path("docs", docs_ro).resolve()
         if docs_src.exists():
             target_path = sandbox / "docs" / docs_ro

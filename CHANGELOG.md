@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Table of Contents
 
+- [[3.10.0] - 2026-12-18](#3100---2026-12-18)
 - [[3.9.0] - 2026-12-17](#390---2026-12-17)
 - [[3.8.0] - 2026-12-16](#380---2026-12-16)
 - [[3.7.1] - 2026-12-15](#371---2026-12-15)
@@ -36,6 +37,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [[1.2.0] - 2026-12-10](#120---2026-12-10)
 - [[1.1.0] - 2026-12-10](#110---2026-12-10)
 - [[1.0.0] - 2026-12-09](#100---2026-12-09)
+
+---
+
+## [3.10.0] - 2026-12-18
+
+### Added
+- **Target-Agnostic Source Library, Lossless Compaction, Metadata Audit & Real NotebookLM Gateway (Capability 36 / [ADR 17](docs/adr/0017-target-agnostic-source-library-bidirectional-sync-and-wizard-gui.md))**:
+  - Retired `notebooks/<slug>/` disk coupling in `SourceLibraryService` ([src/notebookbridge/services/source_library.py](src/notebookbridge/services/source_library.py)) with automatic legacy migration and generalized `SyncLedgerService` v2 ([src/notebookbridge/services/sync_ledger.py](src/notebookbridge/services/sync_ledger.py)) tracking `OriginProviderKind` and `TargetLinkRecord` across [Google NotebookLM](https://notebooklm.google.com), [Obsidian](https://obsidian.md), [AnythingLLM](https://anythingllm.com), and Local RAG.
+  - Added `LosslessBundleCodec`, `ConsolidationService.uncompact()`, and `verify_lossless_roundtrip()` ([src/notebookbridge/services/consolidation.py](src/notebookbridge/services/consolidation.py)) enforcing `uncompact(compact(docs)) == docs` verbatim round-trips with explicit `SourceDocument.part_index: int = 0` ([src/notebookbridge/domain/models.py](src/notebookbridge/domain/models.py), resolving `TD-032`).
+  - Added `MetadataAuditService` ([src/notebookbridge/services/metadata_audit.py](src/notebookbridge/services/metadata_audit.py)) and pre-update blocking audit gates across `NotebookSyncCoordinator`, `TargetPullService`, CLI `consolidate`/`merge`/`pull`, and GUI sync flows.
+  - Implemented real [Playwright](https://playwright.dev) DOM operations in `PlaywrightNotebookLMGateway` ([src/notebookbridge/adapters/playwright_gateway.py](src/notebookbridge/adapters/playwright_gateway.py)) and `NotebookLMTargetProvider` ([src/notebookbridge/adapters/target_provider.py](src/notebookbridge/adapters/target_provider.py)) for notebook listing, creation, bundle upload, source deletion, and post-upload verification.
+- **Unified Connections Auth, Interactive Cloud Drive Browser & Bidirectional Target Pull (Capability 37)**:
+  - Added `AuthSessionManager` ([src/notebookbridge/services/auth_sessions.py](src/notebookbridge/services/auth_sessions.py)) with 1-click Playwright browser login, stale `SingletonLock` cleanup, OS cloud folder auto-detection, and `Connections & Auth` panel in `SettingsToolsView`.
+  - Added `CloudDriveBrowserService` ([src/notebookbridge/adapters/cloud_storage.py](src/notebookbridge/adapters/cloud_storage.py)) for interactive recursive folder browsing across [Google Drive](https://drive.google.com), [Dropbox](https://www.dropbox.com), and [Microsoft OneDrive](https://www.microsoft.com/microsoft-365/onedrive/online-cloud-storage) with local sync-folder precedence and cross-platform fallback MIME mapping.
+  - Added `TargetPullService` ([src/notebookbridge/services/target_pull.py](src/notebookbridge/services/target_pull.py)) and `notebookbridge pull` CLI command ([src/notebookbridge/cli/__init__.py](src/notebookbridge/cli/__init__.py)) for bidirectional pull with automatic bundle uncompaction and 3-way conflict resolution (`KEEP_BOTH`, `OVERWRITE_LOCAL`, `SKIP`).
+- **3-Screen Wizard GUI, Layout/Input Fixes, Live Browser, Preview & 1-Click Error-to-Issue (Capability 38)**:
+  - Replaced `"Active Notebook"` / `"NotebookBridge Sync"` and the stacked single-page home view with the 3-screen `AddSyncWizardView` (`Choose Sources` -> `Clean, Compact & Inspect` -> `Choose Destinations & Sync`) and `ImportExportView` compatibility proxy ([src/notebookbridge/gui/views/add_sync_wizard.py](src/notebookbridge/gui/views/add_sync_wizard.py)).
+  - Fixed collapsed inputs inside wrapped rows, centralized `FilePicker` handling in `NotebookBridgeUniversalApp`, and added a full Markdown reader plus multi-target pills in `SourceLibraryView` ([src/notebookbridge/gui/views/source_library.py](src/notebookbridge/gui/views/source_library.py)).
+  - Added live NotebookLM browsing, `Preview & Confirm` dialogs, and clean target orchestration in `CompactNotebookView` and `MergeNotebooksView`, plus global `_sync_error_banner` and 1-click `Create GitHub Issue` URL/clipboard modal in `BugReporter` ([src/notebookbridge/cli/bug_reporter.py](src/notebookbridge/cli/bug_reporter.py)).
+  - Upgraded `tests/e2e/gui/` with real `keyboard.type(...)` input tests, vertical/horizontal viewport bounding-box assertions, and `1280x800` / `375x667` screenshot verification, and added [docs/TARGET_IMPORT_EXPORT_GUIDE.md](docs/TARGET_IMPORT_EXPORT_GUIDE.md) plus updated `HelpLinker` mappings.
 
 ---
 

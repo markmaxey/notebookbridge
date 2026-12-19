@@ -448,7 +448,7 @@ All implemented feature specifications (`Cap 33–38`) are organized across the 
   - `Scenario: Delegate compaction and merge orchestration from views to headless services with isolated notebook fallbacks`
 
 ### 8.4 Capabilities 36–38: Target-Agnostic Library, Bidirectional Sync & 3-Screen Wizard
-Per [ADR 0017](../adr/0017-target-agnostic-source-library-bidirectional-sync-and-wizard-gui.md) and the approved [Capabilities 36–38 Spec](../superpowers/specs/2026-12-18-cap36-38-target-agnostic-library-and-wizard-gui-spec.md), all 11 features below are implemented and verified in [ADR 0009](../adr/0009-wsjf-feature-prioritization-matrix.md):
+Per [ADR 0017](../adr/0017-target-agnostic-source-library-bidirectional-sync-and-wizard-gui.md) and the approved [Capabilities 36–38 Spec](../archive/specs/2026-12-18-cap36-38-target-agnostic-library-and-wizard-gui-spec.md), all 11 features below are implemented and verified in [ADR 0009](../adr/0009-wsjf-feature-prioritization-matrix.md):
 
 | Feature | Summary | `.feature` File | Status |
 | :--- | :--- | :--- | :--- |
