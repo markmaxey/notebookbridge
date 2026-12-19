@@ -162,7 +162,8 @@ def when_inspecting_ci_and_compiling_binary(
     )
 
     exe_name = "notebookbridge.exe" if sys.platform == "win32" else "notebookbridge"
-    binary_path = dist_dir / exe_name
+    onedir_binary = dist_dir / "notebookbridge" / exe_name
+    binary_path = onedir_binary if onedir_binary.is_file() else dist_dir / exe_name
     assert binary_path.exists(), f"Compiled binary not found at {binary_path}"
 
     smoke_proc = subprocess.run(  # noqa: S603

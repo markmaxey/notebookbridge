@@ -267,7 +267,7 @@ class AddSyncWizardView:
         self._skipped_placeholders: list[Path] = []
         self._onedrive_placeholder_banner = ft.Container(visible=False)
         self._web_url_field = ft.TextField(
-            label="Seed Web URL",
+            label="URL",
             hint_text="https://example.com/docs",
             width=w,
             on_submit=self._on_crawl_web_clicked,
@@ -618,7 +618,7 @@ class AddSyncWizardView:
                 ft.dropdown.Option("INCREMENTAL", "Incremental"),
                 ft.dropdown.Option("DRY_RUN", "Dry Run Only"),
             ],
-            width=200,
+            width=w,
             on_select=self._on_ingestion_mode_changed,
         )
         self._nlm_over_50_confirm_chk = ft.Checkbox(
@@ -936,32 +936,18 @@ class AddSyncWizardView:
         pg = self.page
         if pg is None:
             return
-        dlg.modal = modal
-        if callable(on_dismiss):
-            dlg.on_dismiss = on_dismiss
-        if hasattr(pg, "show_dialog") and callable(pg.show_dialog):
-            with contextlib.suppress(Exception):
-                pg.show_dialog(dlg)
-        else:
-            dlg.open = True
-            with contextlib.suppress(Exception):
-                pg.update()
+        from notebookbridge.gui.universal_app import open_dialog_on_page
+
+        open_dialog_on_page(pg, dlg, modal=modal, on_dismiss=on_dismiss)
 
     def _close_dialog(self, dlg: ft.AlertDialog) -> None:
         app_close = getattr(self.app, "close_dialog", None)
         if callable(app_close):
             app_close(dlg)
             return
-        dlg.open = False
-        pg = self.page
-        if pg is not None:
-            if hasattr(pg, "pop_dialog") and callable(pg.pop_dialog):
-                with contextlib.suppress(Exception):
-                    popped = pg.pop_dialog()
-                    if popped is not None:
-                        return
-            with contextlib.suppress(Exception):
-                pg.update()
+        from notebookbridge.gui.universal_app import close_dialog_on_page
+
+        close_dialog_on_page(self.page, dlg)
 
     # --- File/Directory Picker Helpers ---
 
@@ -1584,21 +1570,51 @@ class AddSyncWizardView:
         if target_path.is_dir():
             scan_result = scan_local_folder(target_path)
             self._skipped_placeholders = list(scan_result.skipped_placeholders)
-            candidates = list(scan_result.candidates[:_MAX_SCAN_FILES])
-            for cand in candidates:
+            raw_candidates = list(scan_result.candidates[:_MAX_SCAN_FILES])
+            candidates = []
+            for cand in raw_candidates:
+                cand_path = str(cand.get("path_or_url") or cand.get("path") or "")
+                cand_id = str(
+                    cand.get("id")
+                    or f"file_{hashlib.sha256(cand_path.encode('utf-8')).hexdigest()[:8]}"
+                )
+                cand_title = str(
+                    cand.get("title")
+                    or cand.get("name")
+                    or (Path(cand_path).name if cand_path else cand_id)
+                )
                 text = str(cand.get("content") or "")
+                if not text and cand_path:
+                    with contextlib.suppress(OSError):
+                        text = Path(cand_path).read_text(encoding="utf-8", errors="replace")
                 doc = SourceDocument(
-                    id=str(cand["id"]),
-                    title=str(cand["title"]),
+                    id=cand_id,
+                    title=cand_title,
                     content=text,
-                    url=str(cand["path_or_url"]),
+                    url=cand_path,
                     content_hash=ContentHash.from_payload(text),
                     metadata=ContextMetadata(
-                        source_url=str(cand["path_or_url"]),
+                        source_url=cand_path,
                         origin_group=str(cand.get("origin_group") or "local"),
                     ),
                 )
                 self.state.extracted_documents.append(doc)
+                candidates.append(
+                    {
+                        "id": cand_id,
+                        "title": cand_title,
+                        "file_type": str(
+                            cand.get("file_type")
+                            or (Path(cand_path).suffix.lstrip(".") if cand_path else "")
+                            or "txt"
+                        ),
+                        "path_or_url": cand_path,
+                        "origin_group": str(cand.get("origin_group") or "local"),
+                        "content": text,
+                        "content_preview": str(cand.get("content_preview") or text[:200]),
+                        "selected": bool(cand.get("selected", True)),
+                    }
+                )
         else:
             self._skipped_placeholders = []
             try:

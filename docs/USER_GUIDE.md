@@ -35,7 +35,7 @@ NotebookBridge is an automated, fault-tolerant, idempotent pipeline that aligns 
 4. **Merge Notebooks** — Multi-notebook deduplication, collision protection, and unified export (`notebookbridge merge`).
 5. **Settings & Tools** — Minimal zero-PII `config.json` setup (`notebookbridge setup`), **Connections & Auth** (`notebookbridge auth`), **Activity Log & Metrics** ([FastAPI](https://fastapi.tiangolo.com) `WebDashboard` via `notebookbridge web-dashboard`, scheduled `notebookbridge watch`, checkpoint recovery), and **Diagnostics & Bug Report** (`state.json`, `notebookbridge sync-state`, `notebookbridge health` / `notebookbridge test-health`, `HelpLinker` guides, anonymized `diagnostics.zip`, and `notebookbridge bug-report`).
 
-- **$0.00 Gemini & STT API Cost**: Runs via local Playwright browser automation and optional local `faster-whisper` transcription (or NotebookLM native media passthrough) without paid cloud APIs.
+- **$0.00 Gemini & Transcription API Cost**: Runs via local Playwright browser automation and optional local `faster-whisper` transcription (or NotebookLM native media passthrough) without paid cloud APIs.
 
 ---
 
@@ -62,7 +62,7 @@ cd notebookbridge
 # Synchronize dependencies with uv
 uv sync --all-groups
 
-# Optional: install $0.00 local faster-whisper STT fallback
+# Optional: install $0.00 local faster-whisper transcription fallback
 uv sync --all-groups --extra stt
 
 # Install Playwright Chromium browser engine

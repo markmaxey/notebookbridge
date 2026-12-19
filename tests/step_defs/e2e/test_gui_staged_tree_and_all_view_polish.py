@@ -489,6 +489,9 @@ def when_user_exercises_all_5_views(context: dict[str, Any]) -> None:
     app._help_linker = linker  # noqa: SLF001
     app.navigate_to_view(UseCaseDestination.SOURCE_LIBRARY.value)
     app.open_contextual_guide()
+    context["src_lib"] = src_lib
+    context["compact"] = compact
+    context["wizard"] = wizard
     context["opened_urls"] = opened_urls
 
 
@@ -506,6 +509,40 @@ def then_all_5_views_polished_and_help_linked(context: dict[str, Any]) -> None:
     assert context["merge_empty_disabled"] is True
     assert str(context["merge_cta_label"]) == "Preview Merge Plan (No Changes Saved)"
     assert context["compact_empty_disabled"] is True
+
+    # In-flight disabled guards (_is_mutating & is_compacting)
+    src_lib = context["src_lib"]
+    src_lib._selected_entry_ids.add("dummy-id")  # noqa: SLF001
+    src_lib._is_mutating = True  # noqa: SLF001
+    src_lib._update_selection_totals()  # noqa: SLF001
+    assert src_lib._add_to_notebooks_btn.disabled is True  # noqa: SLF001
+    src_lib._is_mutating = False  # noqa: SLF001
+    src_lib._selected_entry_ids.discard("dummy-id")  # noqa: SLF001
+    src_lib._update_selection_totals()  # noqa: SLF001
+
+    compact = context["compact"]
+    compact.is_compacting = True
+    compact.set_selected_notebook(compact.get_selected_notebook_name())
+    assert compact.execute_button.disabled is True
+    compact.is_compacting = False
+    compact.set_selected_notebook(compact.get_selected_notebook_name())
+
+    # Step 3 >50 NotebookLM bundle limit guard
+    wizard = context["wizard"]
+    prev_dest_nlm = wizard.dest_notebooklm
+    prev_bundles = list(wizard.wizard_state.compacted_bundles)
+    prev_chk = wizard._nlm_over_50_confirm_chk.value  # noqa: SLF001
+    try:
+        wizard.dest_notebooklm = True
+        wizard.wizard_state.compacted_bundles = ["b"] * 51  # type: ignore[list-item]
+        wizard._nlm_over_50_confirm_chk.value = False  # noqa: SLF001
+        assert wizard._blocks_over_notebooklm_limit() is True  # noqa: SLF001
+        wizard._nlm_over_50_confirm_chk.value = True  # noqa: SLF001
+        assert wizard._blocks_over_notebooklm_limit() is False  # noqa: SLF001
+    finally:
+        wizard.dest_notebooklm = prev_dest_nlm
+        wizard.wizard_state.compacted_bundles = prev_bundles
+        wizard._nlm_over_50_confirm_chk.value = prev_chk  # noqa: SLF001
 
     assert context["compact_scroll"] == ft.ScrollMode.ALWAYS
     assert context["merge_scroll"] == ft.ScrollMode.ALWAYS

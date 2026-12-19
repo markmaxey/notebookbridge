@@ -290,11 +290,9 @@ class SourceLibraryView:
             return
         pg = self.page
         if pg is not None:
-            if hasattr(pg, "overlay") and isinstance(pg.overlay, list) and dlg not in pg.overlay:
-                pg.overlay.append(dlg)
-            dlg.open = True
-            with contextlib.suppress(Exception):
-                pg.update()
+            from notebookbridge.gui.universal_app import open_dialog_on_page
+
+            open_dialog_on_page(pg, dlg)
 
     def _close_dialog(self, dlg: ft.AlertDialog) -> None:
         app_close = getattr(self.app, "close_dialog", None)
@@ -660,7 +658,7 @@ class SourceLibraryView:
             actions=[
                 ft.TextButton("Close", tooltip="Close reader", on_click=_on_close),
                 ft.FilledButton(
-                    "Add to Wizard",
+                    "Stage Selected Sources",
                     icon=ft.Icons.ADD_TO_PHOTOS,
                     tooltip="Stage this source in Add & Sync Sources wizard",
                     on_click=_on_add_to_wizard,

@@ -469,9 +469,9 @@ def then_helplinker_resolves_all_topics(ctx: dict[str, Any]) -> None:
     """Assert HelpLinker resolves new wizard/target topics and legacy aliases cleanly."""
     resolved: dict[str, tuple[tuple[str, str], str, str]] = ctx["resolved_topics"]
 
-    assert resolved["ADD_SYNC_SOURCES"][0] == ("USE_CASES_GUI.md", "add-sync-sources")
-    assert resolved["Add & Sync Sources"][0] == ("USE_CASES_GUI.md", "add-sync-sources")
-    assert resolved["add-sync-sources"][0] == ("USE_CASES_GUI.md", "add-sync-sources")
+    assert resolved["ADD_SYNC_SOURCES"][0] == ("HELP_GUI.md", "add-sync-sources")
+    assert resolved["Add & Sync Sources"][0] == ("HELP_GUI.md", "add-sync-sources")
+    assert resolved["add-sync-sources"][0] == ("HELP_GUI.md", "add-sync-sources")
     assert resolved["UPDATE_NOTEBOOK"][0] == ("USE_CASES_GUI.md", "update-notebook")
     assert resolved["UC1_IMPORT_EXPORT"][0] == ("USE_CASES_GUI.md", "uc1-import-export")
 

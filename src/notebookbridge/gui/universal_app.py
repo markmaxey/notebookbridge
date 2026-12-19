@@ -2135,6 +2135,44 @@ def _schedule_desktop_smoke_shutdown(page: ft.Page, timeout: float) -> None:
     timer.start()
 
 
+def open_dialog_on_page(
+    pg: Any,  # noqa: ANN401
+    dlg: ft.AlertDialog,
+    *,
+    modal: bool = False,
+    on_dismiss: Callable[[Any], None] | None = None,
+) -> None:
+    """Fallback dialog opener on a raw Flet Page when no UniversalApp is attached."""
+    if pg is None:
+        return
+    dlg.modal = modal
+    if callable(on_dismiss):
+        dlg.on_dismiss = on_dismiss
+    if hasattr(pg, "show_dialog") and callable(pg.show_dialog):
+        with contextlib.suppress(Exception):
+            pg.show_dialog(dlg)
+            return
+    overlay = getattr(pg, "overlay", None)
+    if isinstance(overlay, list) and dlg not in overlay:
+        overlay.append(dlg)
+    dlg.open = True
+    with contextlib.suppress(Exception):
+        pg.update()
+
+
+def close_dialog_on_page(pg: Any, dlg: ft.AlertDialog) -> None:  # noqa: ANN401
+    """Fallback dialog closer on a raw Flet Page when no UniversalApp is attached."""
+    dlg.open = False
+    if pg is None:
+        return
+    if hasattr(pg, "pop_dialog") and callable(pg.pop_dialog):
+        with contextlib.suppress(Exception):
+            if pg.pop_dialog() is not None:
+                return
+    with contextlib.suppress(Exception):
+        pg.update()
+
+
 def run_universal_app(  # noqa: PLR0913
     desktop: bool = True,  # noqa: FBT001, FBT002
     *,

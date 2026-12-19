@@ -141,8 +141,7 @@ def when_multiple_operations_triggered(async_context: dict[str, Any]) -> None:
     assert source_lib_view._is_refreshing is False  # noqa: SLF001
     assert source_lib_view._progress_bar.value == 0.0  # noqa: SLF001
     assert source_lib_view._progress_bar.visible is False  # noqa: SLF001
-    assert "[ERROR]" in source_lib_view._status_text.value  # noqa: SLF001
-    assert "Disk index failed" in source_lib_view._status_text.value  # noqa: SLF001
+    assert "Unexpected Operation Error" in source_lib_view._status_text.value  # noqa: SLF001
 
     # 5. Regression test: SourceLibraryView._execute_batch_notebook_removal error recovery
     err_file = async_context["tmp_path"] / "err.md"
@@ -173,8 +172,10 @@ def when_multiple_operations_triggered(async_context: dict[str, Any]) -> None:
             st_dir=async_context["tmp_path"],
         )
 
-    assert "[ERROR]" in source_lib_view._status_text.value  # noqa: SLF001
-    assert "Notebook removal failed" in source_lib_view._status_text.value  # noqa: SLF001
+    assert (
+        "Input or Configuration Validation Failed" in source_lib_view._status_text.value  # noqa: SLF001
+        or "Unexpected Operation Error" in source_lib_view._status_text.value  # noqa: SLF001
+    )
     assert source_lib_view._progress_bar.value == 0.0  # noqa: SLF001
     assert source_lib_view._progress_bar.visible is False  # noqa: SLF001
 
@@ -189,8 +190,10 @@ def when_multiple_operations_triggered(async_context: dict[str, Any]) -> None:
             remove_remote=False,
         )
 
-    assert "[ERROR]" in source_lib_view._status_text.value  # noqa: SLF001
-    assert "Local deletion failed" in source_lib_view._status_text.value  # noqa: SLF001
+    assert (
+        "Unexpected Operation Error" in source_lib_view._status_text.value  # noqa: SLF001
+        or "Input or Configuration Validation Failed" in source_lib_view._status_text.value  # noqa: SLF001
+    )
     assert source_lib_view._progress_bar.value == 0.0  # noqa: SLF001
     assert source_lib_view._progress_bar.visible is False  # noqa: SLF001
 

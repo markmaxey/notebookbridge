@@ -236,11 +236,9 @@ class SettingsToolsView:
             return
         pg = self.page
         if pg is not None:
-            if hasattr(pg, "overlay") and isinstance(pg.overlay, list) and dlg not in pg.overlay:
-                pg.overlay.append(dlg)
-            dlg.open = True
-            with contextlib.suppress(Exception):
-                pg.update()
+            from notebookbridge.gui.universal_app import open_dialog_on_page
+
+            open_dialog_on_page(pg, dlg)
 
     def _close_dialog(self, dlg: ft.AlertDialog) -> None:
         """Dismiss an AlertDialog via centralized app.close_dialog when available."""

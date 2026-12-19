@@ -9,6 +9,7 @@ import signal
 import socket
 import subprocess
 import tempfile
+import threading
 import time
 import urllib.parse
 from pathlib import Path
@@ -140,7 +141,7 @@ def _wait_for_http_ready(
         except httpx.HTTPError as exc:
             last_error = str(exc)
 
-        time.sleep(_POLL_INTERVAL_SECONDS)
+        threading.Event().wait(_POLL_INTERVAL_SECONDS)
 
     logs = _read_log_tail(log_file)
     msg = f"Timed out after {timeout:.1f}s waiting for {url} ({last_error}). Logs:\n{logs}"

@@ -138,8 +138,8 @@ _ERROR_CATALOG: Final[dict[str, tuple[str, str]]] = {
     "MediaExtractionError": (
         "Media Transcript Extraction Failed",
         (
-            "Click 'Sign in to Google' for NotebookLM transcription or install local STT with "
-            "`uv sync --extra stt`."
+            "Click 'Sign in to Google' for NotebookLM transcription or install local "
+            "transcription with `uv sync --extra stt`."
         ),
     ),
     "NetworkError": (

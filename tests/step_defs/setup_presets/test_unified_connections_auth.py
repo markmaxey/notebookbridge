@@ -248,6 +248,7 @@ def then_unauthenticated_browser_providers_show_inline_prompt(
     mock_failing_mgr.authenticate_browser_provider.side_effect = RuntimeError("Browser crashed")
 
     sign_in_btn = unittest.mock.MagicMock(spec=ft.FilledButton)
+    sign_in_btn.disabled = False
     progress_bar = unittest.mock.MagicMock(spec=ft.ProgressBar)
     status_label = unittest.mock.MagicMock(spec=ft.Text)
 
