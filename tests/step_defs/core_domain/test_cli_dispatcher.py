@@ -8,6 +8,7 @@ import pytest
 from pytest_bdd import given, scenarios, then, when
 
 from notebookbridge.cli import main
+from notebookbridge.domain.exceptions import BrowserRuntimeMissingError
 
 scenarios("../../features/core_domain/cli_dispatcher.feature")
 
@@ -221,3 +222,40 @@ def then_jit_prompt_shown(context: dict[str, Any]) -> None:
     prompts: list[str] = context.get("jit_prompts", [])
     assert prompts
     assert any("sign in" in p.lower() or "authenticate" in p.lower() for p in prompts)
+
+
+@given(
+    "a TTY stdin and unauthenticated NotebookLM profile where user accepts JIT sign-in "
+    "with missing browser runtime"
+)
+def given_tty_unauth_profile_accept_missing_browser(
+    context: dict[str, Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    empty_profile = tmp_path / "empty_pw_profile_missing_rt"
+    empty_profile.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda _prompt="": "y")
+
+    def _raise_missing(*_args: Any, **_kwargs: Any) -> Any:
+        raise BrowserRuntimeMissingError(browsers_dir=tmp_path / "ms-playwright")
+
+    monkeypatch.setattr(
+        "notebookbridge.services.auth_sessions.AuthSessionManager.authenticate_browser_provider",
+        _raise_missing,
+    )
+    context["user_data_dir"] = empty_profile
+
+
+@then(
+    'stderr should contain "[ERROR]" and "[NEXT STEP] Install Microsoft Edge, Google Chrome, '
+    "or run 'playwright install chromium'.\""
+)
+def then_stderr_contains_missing_browser_next_step(context: dict[str, Any]) -> None:
+    stderr: str = context.get("stderr", "")
+    assert "[ERROR]" in stderr
+    assert (
+        "[NEXT STEP] Install Microsoft Edge, Google Chrome, or run 'playwright install chromium'."
+        in stderr
+    )

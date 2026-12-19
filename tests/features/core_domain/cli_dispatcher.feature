@@ -64,3 +64,10 @@ Feature: NotebookLM CLI Dispatcher
     When main() is executed
     Then the return exit code should be 1
     And the interactive JIT sign-in prompt was shown
+
+  Scenario: Remote NotebookLM pull handles missing browser runtime when TTY user accepts JIT sign-in
+    Given a TTY stdin and unauthenticated NotebookLM profile where user accepts JIT sign-in with missing browser runtime
+    And the CLI arguments for pull targeting notebooklm
+    When main() is executed
+    Then the return exit code should be 1
+    And stderr should contain "[ERROR]" and "[NEXT STEP] Install Microsoft Edge, Google Chrome, or run 'playwright install chromium'."

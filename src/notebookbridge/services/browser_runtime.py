@@ -128,10 +128,7 @@ class BrowserRuntimeResolver:
                 return pinned_path
 
         cache_dir = Path(platformdirs.user_cache_dir("NotebookBridge")) / "ms-playwright"
-        if not pinned or _is_inside_meipass(Path(pinned)):
-            os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(cache_dir)
-        else:
-            os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", str(cache_dir))
+        os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(cache_dir)
         return cache_dir
 
     def _probe_channel(self, channel: str) -> Path | None:

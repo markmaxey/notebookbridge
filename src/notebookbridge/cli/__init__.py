@@ -2176,13 +2176,17 @@ def _resolve_pull_conflict_policy(raw_policy: str) -> PullConflictPolicy:
     return pull_mod.PullConflictPolicy(normalized)
 
 
+def _emit_cli_error(cause: str, next_step: str) -> None:
+    """Emit standardized [ERROR] / [NEXT STEP] guidance to stderr."""
+    print(f"[ERROR] {cause}\n[NEXT STEP] {next_step}", file=sys.stderr)
+
+
 def _prompt_jit_notebooklm_auth(user_data_dir: Path | str) -> bool:
     """Prompt for JIT NotebookLM sign-in in TTY mode, or fail fast in non-TTY mode."""
     if not sys.stdin.isatty():
-        print(
-            "[ERROR] Google NotebookLM session not authenticated.\n"
-            "[NEXT STEP] Run 'notebookbridge auth' to sign in.",
-            file=sys.stderr,
+        _emit_cli_error(
+            "Google NotebookLM session not authenticated.",
+            "Run 'notebookbridge auth' to sign in.",
         )
         return False
 
@@ -2190,21 +2194,26 @@ def _prompt_jit_notebooklm_auth(user_data_dir: Path | str) -> bool:
         input("Google NotebookLM session not authenticated. Sign in now? [y/N]: ").strip().lower()
     )
     if answer not in ("y", "yes"):
-        print(
-            "[ERROR] Google NotebookLM session not authenticated.\n"
-            "[NEXT STEP] Run 'notebookbridge auth' to sign in.",
-            file=sys.stderr,
+        _emit_cli_error(
+            "Google NotebookLM session not authenticated.",
+            "Run 'notebookbridge auth' to sign in.",
         )
         return False
 
     auth_mod = importlib.import_module("notebookbridge.services.auth_sessions")
+    exceptions_mod = importlib.import_module("notebookbridge.domain.exceptions")
     mgr = auth_mod.AuthSessionManager(base_dir=Path(user_data_dir).parent)
-    status = mgr.authenticate_browser_provider(auth_mod.ProviderKind.NOTEBOOKLM)
-    if not status.is_connected:
-        print(
-            f"[ERROR] {status.message}\n[NEXT STEP] Run 'notebookbridge auth' to sign in.",
-            file=sys.stderr,
+    try:
+        status = mgr.authenticate_browser_provider(auth_mod.ProviderKind.NOTEBOOKLM)
+    except exceptions_mod.BrowserRuntimeMissingError as exc:
+        _emit_cli_error(
+            str(exc),
+            "Install Microsoft Edge, Google Chrome, or run 'playwright install chromium'.",
         )
+        return False
+
+    if not status.is_connected:
+        _emit_cli_error(status.message, "Run 'notebookbridge auth' to sign in.")
         return False
     return True
 
