@@ -48,6 +48,7 @@ dev = [
     { include-group = "lint" },
     { include-group = "test" },
     { include-group = "audit" },
+    "flet-mcp>=1.1.4",
 ]
 audit = [
     "bandit>=1.7.10",
@@ -59,6 +60,7 @@ lint = [
 ]
 test = [
     "httpx2>=2.18.1",
+    "hypothesis>=6.177.1",
     "pytest>=9.2.0",
     "pytest-bdd>=9.0.1",
     "pytest-cov>=7.1.0",

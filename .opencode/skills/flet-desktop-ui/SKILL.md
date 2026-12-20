@@ -11,6 +11,7 @@ Build predictable, responsive, Playwright-testable [Flet](https://flet.dev) `1.1
 
 | Area | Required Pattern | Avoid |
 | :--- | :--- | :--- |
+| **`flet-mcp` Verification** | Query `flet-mcp` (`tools["flet"].get_api(name)`, enum lookups, or examples via `execute`) before adding or modifying any Flet `1.1.4` control, theme token, icon, or event signature | Guessing Flet `1.1.4` constructor kwargs, event handler signatures, theme tokens, or sync/async method behavior from memory |
 | **View Boundary** | Keep `src/notebookbridge/gui/views/` as passive presentation adapters calling headless services (`SourceLibraryService`, `SyncLedgerService`, `PipelineCoordinator`) | Direct file I/O (`Path.iterdir`, `read_text`, `write_text`), business rules, or pipeline orchestration inside views |
 | **Async & Thread Safety** | Dispatch I/O via `coordinator.run_background_task(..., page=page)` or enqueue UI callbacks through `page.run_task`; verify `getattr(control, "page", None) is not None` before `.update()` | Calling `page.update()` or `control.update()` from worker `threading.Thread`s or unmounted controls; bare `except Exception: pass` swallowing state errors |
 | **Targeted Updates** | Mutate existing control properties (`.value`, `.visible`, `.disabled`, `.controls`) and update only that control or container; cache view controllers per app session | Rebuilding the entire view (`_build_active_view_content`) on state changes, which destroys active focus in inline `+ Create New...` or filter fields |
@@ -21,6 +22,15 @@ Build predictable, responsive, Playwright-testable [Flet](https://flet.dev) `1.1
 | **Flet 1.1.4 APIs** | `ft.Border.all(...)`, `ft.Padding.symmetric(...)`, `ft.Colors.*`, `ft.Icons.*`, `await control.focus()` via `page.run_task` when live | Legacy lowercase `ft.border` / `ft.padding`, `ft.ElevatedButton`, or unawaited async `control.focus()` calls |
 
 ## Core Patterns
+
+### 0. Query `flet-mcp` Before Changing Flet APIs
+
+Before adding or modifying any Flet `1.1.4` control, service, dataclass, theme token, icon, or event signature, verify it against the project's registered `flet-mcp` server (`uv run flet mcp` with `FLET_MCP_ENABLE_EXAMPLES=1` in [opencode.json](../../../opencode.json)):
+
+- Call `tools["flet"].get_api(name)` first via `execute` — it is the cheapest verifier, and a not-found result is definitive.
+- Methods marked `"async": true` in the `flet-mcp` response must be awaited inside an `async def` handler (or scheduled via `page.run_task`).
+- Check the `"package"` field; anything other than `"flet"` requires adding that dependency via `uv add` before importing.
+- Use `flet-mcp` enum and example tools when checking `ft.Colors.*`, `ft.Icons.*`, `ft.ScrollMode.*`, or canonical widget usage.
 
 ### 1. Passive Views & Thread-Safe Targeted Updates
 
@@ -124,7 +134,14 @@ Why: Giving both the `TextField` and the submit `Button` the same `"Create New"`
 
 - **Required co-loaded skills:** For any GUI design, implementation, E2E testing, or review under `src/notebookbridge/gui/` or `tests/e2e/gui/`, also load `ux-heuristics`, `refactoring-ui`, `ui-ux-pro-max`, `ux-writing`, `imperative-to-declarative-flet`, `playwright-best-practices`, and `webapp-testing`.
 - **Real user interactions:** Use viewport-safe Playwright interactions (`scroll_into_view_if_needed()`, real clicks, real keyboard typing with value persistence checks) and assert non-zero `bounding_box()` dimensions. Never use `el.evaluate("el => el.click()")` bypasses or canvas-only `scrollWidth` overflow checks.
-- **Visual & cross-OS parity:** Inspect visual screenshots at desktop (`1280x800`) and mobile viewports. Use `Path.resolve()` with OS-agnostic path regex assertions and cross-platform temp-file replacement patterns.
+- **Visual & cross-OS parity:** Inspect visual screenshots at desktop (`1280x720` / `1280x800`), compact (`960x640`), and mobile viewports. Use `Path.resolve()` with OS-agnostic path regex assertions and cross-platform temp-file replacement patterns.
+- **Blocking Vision Goldfish Gate (`verification-before-completion`):** Any change touching `src/notebookbridge/gui/` MUST run `uv run scripts/capture_gui_snapshots.py` to capture the multi-state, multi-viewport, Light+Dark matrix into `/tmp/opencode/gui-snapshots/` (falling back to `/tmp/opencode-$USER/gui-snapshots/` if `/tmp/opencode` is read-only) and dispatch a read-only Vision Goldfish subagent (via `dispatching-parallel-agents`) to inspect every PNG against `refactoring-ui`, `ux-heuristics`, `ui-ux-pro-max`, and `flet-desktop-ui`. Fail the gate on:
+  - grey/collapsed `<48px` inputs
+  - clipped buttons at `960x640` without visible scrollbar
+  - unreadable Dark Mode contrast (Flet 1.1 neutral `#121212` surfaces)
+  - truncated Source Preview panes
+  - overlapping modal controls
+  - leaked technical jargon or raw tracebacks
 - **Local CI E2E recreation & parity disclosure:** Recreate GUI E2E failures locally with `uv run pytest -v --tb=short -m gui_e2e` (5x repeat via `-p randomly --count=5`). Before pushing changes to `tests/e2e/gui/`, disclose what passed locally vs. what relies on `windows-latest` / `macos-latest`.
 
 ## Complementary UX/UI Skills

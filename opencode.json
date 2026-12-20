@@ -1,0 +1,18 @@
+{
+  "mcp": {
+    "servers": {
+      "flet": {
+        "type": "local",
+        "command": [
+          "uv",
+          "run",
+          "flet",
+          "mcp"
+        ],
+        "environment": {
+          "FLET_MCP_ENABLE_EXAMPLES": "1"
+        }
+      }
+    }
+  }
+}
