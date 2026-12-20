@@ -142,6 +142,10 @@ Why: Giving both the `TextField` and the submit `Button` the same `"Create New"`
   - truncated Source Preview panes
   - overlapping modal controls
   - leaked technical jargon or raw tracebacks
+- **Blocking Use-Case Journey & E2E Sync Gate (`verification-before-completion`):** Any change touching `src/notebookbridge/gui/` that adds or alters a user flow, modal, edge case, or exception/recovery path MUST:
+  1. Walk step-by-step as a user in live Playwright through every touched use case (happy path, key edge cases, and exceptional/recovery paths — verifying real clicks, persisted outcomes, plain-English error messages, and clean recovery, not just static pixels).
+  2. Update the matching `tests/e2e/gui/` BDD scenario and `scripts/capture_gui_snapshots.py` fixture/state so new flows and hostile/error states remain covered on future runs.
+  3. Include a compact traceability table before claiming completion: `Use Case / Edge / Exception` -> `BDD test` -> `Playwright E2E` -> `Vision Goldfish PNG(s)`. Fail completion if any row is missing or stale.
 - **Local CI E2E recreation & parity disclosure:** Recreate GUI E2E failures locally with `uv run pytest -v --tb=short -m gui_e2e` (5x repeat via `-p randomly --count=5`). Before pushing changes to `tests/e2e/gui/`, disclose what passed locally vs. what relies on `windows-latest` / `macos-latest`.
 
 ## Complementary UX/UI Skills
