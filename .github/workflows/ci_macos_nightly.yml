@@ -56,4 +56,6 @@ jobs:
       - name: Build PyInstaller Standalone Binary
         run: uv run pyinstaller packaging/notebookbridge.spec --noconfirm --clean
       - name: Execute Startup Smoke Probe (macOS)
-        run: ./dist/notebookbridge --help
+        run: |
+          ./dist/notebookbridge/notebookbridge --help
+          ./dist/notebookbridge/notebookbridge gui --smoke-check
