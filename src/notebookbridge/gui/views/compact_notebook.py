@@ -1300,13 +1300,15 @@ class CompactNotebookView:
     def refresh_live_notebooks(self, *, update_ui: bool = True) -> list[dict[str, str]]:
         """Refresh live notebook inventory via target gateway or provider."""
         notebooks = self._fetch_live_notebooks_io()
+        refresh_error = getattr(self, "_last_refresh_error", None)
         if update_ui:
-            self.state.live_notebooks = notebooks
-            self._sync_inventory_from_state()
-            self._sync_auth_prompt()
-            if getattr(self, "_last_refresh_error", None):
-                self._set_status(str(self._last_refresh_error), is_error=True)
+            if refresh_error:
+                self._sync_auth_prompt()
+                self._set_status(str(refresh_error), is_error=True)
             else:
+                self.state.live_notebooks = notebooks
+                self._sync_inventory_from_state()
+                self._sync_auth_prompt()
                 msg = f"Refreshed {len(notebooks)} live notebook(s)."
                 self._set_status(msg)
             self.update_page()

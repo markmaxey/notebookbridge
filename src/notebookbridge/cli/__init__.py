@@ -1824,13 +1824,39 @@ def handle_watch(args: argparse.Namespace) -> int:  # noqa: C901, PLR0912
         return 0
 
 
+_SENSITIVE_CONFIG_KEY_TOKENS = (
+    "primary_email",
+    "secret",
+    "password",
+    "passwd",
+    "passphrase",
+    "api_key",
+    "apikey",
+    "token",
+    "private_key",
+    "credential",
+    "cookie",
+)
+
+
+def _redact_config_value(value: Any) -> Any:  # noqa: ANN401
+    if isinstance(value, dict):
+        result: dict[str, Any] = {}
+        for k, v in value.items():
+            lowered = str(k).lower()
+            if any(tok in lowered for tok in _SENSITIVE_CONFIG_KEY_TOKENS) and v:
+                result[k] = "[REDACTED]"
+            else:
+                result[k] = _redact_config_value(v)
+        return result
+    if isinstance(value, list):
+        return [_redact_config_value(item) for item in value]
+    return value
+
+
 def _format_safe_config_json(config_dict: dict[str, Any]) -> str:
     """Format config.json dictionary safely with sensitive PII/secret fields masked as ASCII."""
-    safe = dict(config_dict)
-    if safe.get("primary_email"):
-        safe["primary_email"] = "[REDACTED]"
-    if safe.get("gemini_api_key"):
-        safe["gemini_api_key"] = "[REDACTED]"
+    safe = _redact_config_value(config_dict)
     return json.dumps(safe, indent=2, ensure_ascii=True)
 
 

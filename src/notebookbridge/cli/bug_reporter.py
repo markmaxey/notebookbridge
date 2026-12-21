@@ -21,13 +21,18 @@ _COOKIE_KV_REGEX = re.compile(
     r"(\b(?:SID|HSID|SSID|APISID|SAPISID|__Secure-[A-Za-z0-9_.-]+|sessionid|session_id|csrf(?:token)?)\s*=\s*)[^\s;,'\"]+",
     re.IGNORECASE,
 )
+_REPO_SLUG_REGEX = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+_EMBEDDED_KEY_REGEX = re.compile(
+    r"(?<![A-Za-z0-9])(?:sk-[A-Za-z0-9_-]{12,}|AIza[0-9A-Za-z_-]{20,}|(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})"
+)
 
 
 def _redact_journey_text(value: str) -> str:
     """Scrub PII, auth tokens, and cookies from bug-report text."""
     redacted = _COOKIE_HEADER_REGEX.sub(r"\1[REDACTED_COOKIE]", value)
     redacted = _COOKIE_KV_REGEX.sub(r"\1[REDACTED_COOKIE]", redacted)
-    return sanitize_pii(redacted)
+    redacted = sanitize_pii(redacted)
+    return _EMBEDDED_KEY_REGEX.sub("[REDACTED_SECRET]", redacted)
 
 
 @dataclass(frozen=True)
@@ -114,8 +119,9 @@ class GitHubBugReporter:
 
         if extra_context:
             for key, value in extra_context.items():
+                sanitized_key = _redact_journey_text(str(key))
                 sanitized_val = _redact_journey_text(str(value))
-                lines.append(f"- **{key}**: {sanitized_val}")
+                lines.append(f"- **{sanitized_key}**: {sanitized_val}")
 
         lines.extend(
             [
@@ -144,12 +150,17 @@ class GitHubBugReporter:
         if labels is None:
             labels = ["bug", "needs-triage"]
 
+        if not _REPO_SLUG_REGEX.fullmatch(repo) or ".." in repo:
+            msg = f"Invalid GitHub repository slug: {repo!r}"
+            raise ValueError(msg)
+
         safe_title = _redact_journey_text(title)
         safe_body = _redact_journey_text(body)
+        safe_labels = [_redact_journey_text(str(label)) for label in labels]
         params = {
             "title": safe_title,
             "body": safe_body,
-            "labels": ",".join(labels),
+            "labels": ",".join(safe_labels),
         }
         query_string = urllib.parse.urlencode(params)
         url = f"https://github.com/{repo}/issues/new?{query_string}"
@@ -164,7 +175,11 @@ class GitHubBugReporter:
         while low <= high:
             mid = (low + high) // 2
             candidate_body = safe_body[:mid] + notice
-            test_params = {"title": safe_title, "body": candidate_body, "labels": ",".join(labels)}
+            test_params = {
+                "title": safe_title,
+                "body": candidate_body,
+                "labels": ",".join(safe_labels),
+            }
             test_url = f"https://github.com/{repo}/issues/new?{urllib.parse.urlencode(test_params)}"
             if len(test_url) <= self.MAX_ISSUE_URL_CHARS:
                 best_body = candidate_body
@@ -173,14 +188,14 @@ class GitHubBugReporter:
                 high = mid - 1
 
         if not best_body:
-            base_params = {"title": safe_title, "labels": ",".join(labels)}
+            base_params = {"title": safe_title, "labels": ",".join(safe_labels)}
             base_url = (
                 f"https://github.com/{repo}/issues/new?{urllib.parse.urlencode(base_params)}&body="
             )
             budget = max(0, self.MAX_ISSUE_URL_CHARS - len(base_url))
             best_body = notice[:budget]
 
-        final_params = {"title": safe_title, "body": best_body, "labels": ",".join(labels)}
+        final_params = {"title": safe_title, "body": best_body, "labels": ",".join(safe_labels)}
         final_url = f"https://github.com/{repo}/issues/new?{urllib.parse.urlencode(final_params)}"
         if len(final_url) > self.MAX_ISSUE_URL_CHARS:
             final_url = final_url[: self.MAX_ISSUE_URL_CHARS]
@@ -196,13 +211,13 @@ class GitHubBugReporter:
         attachment_name: str = "",
     ) -> str:
         """Build short GitHub issues/new URL (< 1800 chars) with clipboard paste placeholder."""
-        clean_title = sanitize_pii(title).strip()[:100] or "Bug: Unexpected Operation Error"
+        clean_title = _redact_journey_text(title).strip()[:100] or "Bug: Unexpected Operation Error"
         body_lines = ["<!-- Paste the clipboard diagnostic report here -->"]
         if active_view.strip():
-            body_lines.append(f"Active View: {sanitize_pii(active_view.strip())}")
+            body_lines.append(f"Active View: {_redact_journey_text(active_view.strip())}")
         if attachment_name.strip():
             att_name = Path(attachment_name.strip()).name
-            body_lines.append(f"Diagnostic Bundle: {sanitize_pii(att_name)}")
+            body_lines.append(f"Diagnostic Bundle: {_redact_journey_text(att_name)}")
         return self.build_github_issue_url(
             title=clean_title,
             body="\n".join(body_lines),
@@ -224,6 +239,8 @@ class GitHubBugReporter:
         if not gh_path:
             return False, "GitHub CLI (gh) was not found on PATH."
 
+        safe_title = _redact_journey_text(title)
+        safe_body = _redact_journey_text(body)
         cmd = [
             gh_path,
             "issue",
@@ -231,12 +248,13 @@ class GitHubBugReporter:
             "--repo",
             repo,
             "--title",
-            title,
+            safe_title,
             "--body",
-            body,
+            safe_body,
         ]
         if labels:
-            cmd.extend(["--label", ",".join(labels)])
+            safe_labels = [_redact_journey_text(str(label)) for label in labels]
+            cmd.extend(["--label", ",".join(safe_labels)])
 
         try:
             proc = subprocess.run(  # nosec B603 # noqa: S603
@@ -249,12 +267,12 @@ class GitHubBugReporter:
         except subprocess.TimeoutExpired:
             return False, f"GitHub CLI timed out after {timeout:.0f}s."
         except OSError as exc:
-            return False, sanitize_pii(f"Failed to run GitHub CLI: {exc}")
+            return False, _redact_journey_text(f"Failed to run GitHub CLI: {exc}")
 
         if proc.returncode == 0:
-            return True, sanitize_pii((proc.stdout or "").strip())
+            return True, _redact_journey_text((proc.stdout or "").strip())
 
-        redacted_err = sanitize_pii((proc.stderr or proc.stdout or "").strip())
+        redacted_err = _redact_journey_text((proc.stderr or proc.stdout or "").strip())
         if not redacted_err:
             redacted_err = "unknown error"
         return False, f"GitHub CLI exited with code {proc.returncode}: {redacted_err}"

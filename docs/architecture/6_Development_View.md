@@ -171,6 +171,6 @@ To monitor codebase size independently of whitespace, comments, docstrings, and 
 
 | Scope | Path | Logical Lines of Code (LLOC) | Notes |
 | :--- | :--- | :---: | :--- |
-| **Production Source** | [src/notebookbridge/](../../src/notebookbridge/) | 24,484 | Excludes blank lines, comments, formatting, and docstrings |
-| **Test Suites** | [tests/](../../tests/) | 47,796 | BDD step definitions, fixtures, and E2E suites |
-| **Automation Scripts** | [scripts/](../../scripts/) | 2,405 | Build, docs integrity, and CI helper utilities |
+| **Production Source** | [src/notebookbridge/](../../src/notebookbridge/) | 24,639 | Excludes blank lines, comments, formatting, and docstrings |
+| **Test Suites** | [tests/](../../tests/) | 49,122 | BDD step definitions, fixtures, and E2E suites |
+| **Automation Scripts** | [scripts/](../../scripts/) | 2,407 | Build, docs integrity, and CI helper utilities |

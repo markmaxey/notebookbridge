@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from types import TracebackType
 from typing import Any, Self, cast
+from urllib.parse import urlsplit
 
 from notebookbridge.domain.models import ContentHash
 from notebookbridge.domain.state import IngestionState
@@ -125,8 +126,9 @@ class WebClipperHandler(BaseHTTPRequestHandler):
             self._send_json(401, {"status": "error", "message": str(exc)})
         except ValueError as exc:
             self._send_json(400, {"status": "error", "message": str(exc)})
-        except Exception as exc:  # noqa: BLE001
-            self._send_json(500, {"status": "error", "message": f"Internal server error: {exc}"})
+        except Exception:
+            logger.exception("WebClipper internal error while handling /api/clip")
+            self._send_json(500, {"status": "error", "message": "Internal server error"})
 
     def _send_json(self, status_code: int, data: dict[str, Any]) -> None:
         response_bytes = json.dumps(data).encode("utf-8")
@@ -135,6 +137,39 @@ class WebClipperHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(response_bytes)))
         self.end_headers()
         self.wfile.write(response_bytes)
+
+
+_ASCII_SPACE = 32
+_ASCII_DEL = 127
+
+
+def _validate_clip_url(url: str) -> None:
+    if not url:
+        msg = "Invalid payload: 'url' field is required"
+        raise ValueError(msg)
+    if any(ord(ch) < _ASCII_SPACE or ord(ch) == _ASCII_DEL for ch in url):
+        msg = "Invalid payload: 'url' contains control characters"
+        raise ValueError(msg)
+    parsed_url = urlsplit(url)
+    if parsed_url.scheme not in ("http", "https") or not parsed_url.netloc:
+        msg = f"Invalid payload: disallowed URL scheme or host: {parsed_url.scheme!r}"
+        raise ValueError(msg)
+
+
+def _resolve_source_id(raw_source_id: Any, url: str) -> str:  # noqa: ANN401
+    if not raw_source_id:
+        url_hash = hashlib.sha256(url.encode("utf-8")).hexdigest()[:12]
+        return f"clip_{url_hash}"
+    source_id = str(raw_source_id)
+    if (
+        "/" in source_id
+        or "\\" in source_id
+        or ".." in source_id
+        or any(ord(ch) < _ASCII_SPACE or ord(ch) == _ASCII_DEL for ch in source_id)
+    ):
+        msg = f"Invalid payload: unsafe 'source_id': {source_id!r}"
+        raise ValueError(msg)
+    return source_id
 
 
 class WebClipperEndpoint:
@@ -234,16 +269,13 @@ class WebClipperEndpoint:
                 raise PermissionError(msg)
 
         # Validate URL requirement
-        if not payload.url:
-            msg = "Invalid payload: 'url' field is required"
-            raise ValueError(msg)
+        _validate_clip_url(payload.url)
 
         # Perform HTML cleaning
         cleaned = clean_html_to_markdown(payload.content, url=payload.url)
         cleaned_content = cleaned if cleaned.strip() else payload.content.strip()
 
-        url_hash = hashlib.sha256(payload.url.encode("utf-8")).hexdigest()[:12]
-        source_id = str(raw_dict.get("source_id") or f"clip_{url_hash}")
+        source_id = _resolve_source_id(raw_dict.get("source_id"), payload.url)
         content_hash = ContentHash.from_payload(cleaned_content)
 
         # Register in state if state instance available

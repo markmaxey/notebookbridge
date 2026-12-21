@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import sys
 import tempfile
@@ -725,8 +726,8 @@ def _execute_mode(
 def main(argv: list[str] | None = None) -> int:
     """CLI entry point for fetching and verifying external corpus fixtures."""
     args = _build_parser().parse_args(argv)
-    if args.timeout <= 0:
-        print("ERROR: --timeout must be greater than 0", file=sys.stderr)
+    if not math.isfinite(args.timeout) or args.timeout <= 0:
+        print("ERROR: --timeout must be a finite number greater than 0", file=sys.stderr)
         return 1
 
     try:

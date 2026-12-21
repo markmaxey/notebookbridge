@@ -1210,6 +1210,9 @@ class SettingsToolsView:
                     check=False,
                     capture_output=True,
                     text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=30.0,
                 )
                 return res.returncode, res.stdout or res.stderr
 

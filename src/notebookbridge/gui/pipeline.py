@@ -18,7 +18,7 @@ import httpx
 from notebookbridge.adapters.atomic_json_state import AtomicJsonStateRepository
 from notebookbridge.domain.exceptions import ValidationError
 from notebookbridge.domain.models import ContentHash, ContextMetadata, SourceDocument
-from notebookbridge.domain.state import normalize_source_id_key
+from notebookbridge.domain.state import IngestionState, normalize_source_id_key
 from notebookbridge.gui.targets import (
     ObsidianTargetProvider,
     build_target_provider,
@@ -369,6 +369,7 @@ class PipelineCoordinator:
 
         uploaded: list[dict[str, str]] = []
         state_repo = AtomicJsonStateRepository(state_file)
+        staged_state = IngestionState(entries=dict(workspace_state.ingestion_state.entries))
         for bundle in bundles:
             bundle_doc = SourceDocument(
                 id=bundle.id,
@@ -383,7 +384,7 @@ class PipelineCoordinator:
                 bundle_doc,
             )
             content_hash = bundle.composite_hash or ContentHash.from_payload(bundle.content)
-            workspace_state.ingestion_state.register_source(
+            staged_state.register_source(
                 source_id=bundle.id,
                 content_hash=content_hash,
                 notebooklm_id=remote_doc_id,
@@ -397,7 +398,8 @@ class PipelineCoordinator:
             )
             recovery.record_progress(session_id, bundle.id, "uploaded")
 
-        state_repo.save(workspace_state.ingestion_state)
+        state_repo.save(staged_state)
+        workspace_state.ingestion_state = staged_state
         recovery.purge_checkpoint()
 
         _emit(

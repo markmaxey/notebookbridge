@@ -85,6 +85,7 @@ def main() -> None:
     report = run_probe_check(mock_drift_action=args.simulate_drift)
 
     output_path = Path(args.output)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
     with output_path.open("w", encoding="utf-8") as f:
         json.dump(report, f, indent=2)
 

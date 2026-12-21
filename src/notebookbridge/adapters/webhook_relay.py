@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
+import ipaddress
 import json
 import logging
 import time
@@ -13,6 +14,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Self
+from urllib.parse import urlsplit
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -83,6 +85,41 @@ class WebhookDispatchResult:
     response_body: str | None = None
 
 
+_BLOCKED_HOSTNAMES = frozenset({"localhost", "metadata.google.internal"})
+_ASCII_SPACE = 32
+_ASCII_DEL = 127
+
+
+def _validate_webhook_url(url: str, *, allow_local: bool = False) -> str | None:
+    """Return an error message if a webhook URL is unsafe or an SSRF target, else None."""
+    if not url or any(ord(ch) < _ASCII_SPACE or ord(ch) == _ASCII_DEL for ch in url):
+        return "Invalid webhook URL: empty or contains control characters"
+    parsed = urlsplit(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        return f"Disallowed webhook URL scheme or missing host: {parsed.scheme!r}"
+    if allow_local:
+        return None
+    host = parsed.hostname.lower().rstrip(".")
+    error: str | None = None
+    if host in _BLOCKED_HOSTNAMES or host.endswith(".localhost"):
+        error = f"Disallowed webhook target host: {host!r}"
+    else:
+        try:
+            ip = ipaddress.ip_address(host)
+        except ValueError:
+            ip = None
+        if ip is not None and (
+            ip.is_loopback
+            or ip.is_link_local
+            or ip.is_unspecified
+            or ip.is_private
+            or ip.is_multicast
+            or ip.is_reserved
+        ):
+            error = f"Disallowed webhook target IP: {host!r}"
+    return error
+
+
 def compute_signature(data_to_sign: dict[str, Any], secret: str) -> str:
     """Compute HMAC-SHA256 signature for dictionary data."""
     encoded_secret = secret.encode("utf-8")
@@ -140,11 +177,14 @@ class WebhookRelayHub:
         secret: str = "default_secret",  # noqa: S107  # noqa: S107
         retry_policy: RetryPolicy | None = None,
         http_client: httpx.Client | None = None,
+        *,
+        allow_local: bool = False,
     ) -> None:
         self.default_secret = secret
         self.retry_policy = retry_policy or RetryPolicy()
         self._endpoints: dict[str, WebhookEndpoint] = {}
         self._http_client = http_client
+        self._allow_local = allow_local
         self._executor = ThreadPoolExecutor(max_workers=4)
 
         if endpoints:
@@ -204,6 +244,15 @@ class WebhookRelayHub:
                 endpoint_url=endpoint.url,
                 success=False,
                 error="Endpoint disabled",
+            )
+
+        url_error = _validate_webhook_url(endpoint.url, allow_local=self._allow_local)
+        if url_error is not None:
+            return WebhookDispatchResult(
+                endpoint_url=endpoint.url,
+                success=False,
+                attempts=0,
+                error=url_error,
             )
 
         signing_secret = endpoint.secret or self.default_secret

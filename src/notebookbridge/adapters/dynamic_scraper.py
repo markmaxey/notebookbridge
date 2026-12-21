@@ -2,13 +2,14 @@
 
 import contextlib
 import hashlib
+import ipaddress
 import math
 import threading
 import time
 from collections.abc import Callable
 from types import TracebackType
 from typing import Any, Self
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit
 
 from playwright.sync_api import sync_playwright
 
@@ -17,6 +18,9 @@ from notebookbridge.domain.models import ContextMetadata, SourceDocument
 from notebookbridge.extractors.html_cleaner import clean_html_to_markdown, discover_rss_feeds
 from notebookbridge.services.browser_runtime import build_default_launch_args
 from notebookbridge.services.policy import EthicalCrawlingPolicy
+
+_ASCII_SPACE = 32
+_ASCII_DEL = 127
 
 
 class DynamicWebScraper:
@@ -61,11 +65,32 @@ class DynamicWebScraper:
         self._last_request_by_domain[domain] = self._clock()
 
     def _validate_url(self, url: str) -> None:
-        parsed = urlparse(url)
+        if not url or any(ord(ch) < _ASCII_SPACE or ord(ch) == _ASCII_DEL for ch in url):
+            msg = f"URL is invalid or disallowed by policy: {url!r}"
+            raise ValidationError(msg)
+        parsed = urlsplit(url)
+        host = (parsed.hostname or "").lower().rstrip(".")
         if (
             parsed.scheme not in ("http", "https")
             or not parsed.netloc
+            or not host
+            or host in ("localhost", "metadata.google.internal")
+            or host.endswith(".localhost")
             or not self.policy.can_fetch(url)
+        ):
+            msg = f"URL is invalid or disallowed by policy: {url!r}"
+            raise ValidationError(msg)
+        try:
+            ip = ipaddress.ip_address(host)
+        except ValueError:
+            return
+        if (
+            ip.is_loopback
+            or ip.is_link_local
+            or ip.is_unspecified
+            or ip.is_private
+            or ip.is_multicast
+            or ip.is_reserved
         ):
             msg = f"URL is invalid or disallowed by policy: {url!r}"
             raise ValidationError(msg)

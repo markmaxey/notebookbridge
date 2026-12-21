@@ -96,9 +96,16 @@ class EventHub:
         async with self._lock:
             self._record_event(event)
         awaitables = self._dispatch_to_subscribers(event, include_async=True)
-        for awaitable in awaitables:
-            with suppress(Exception):
-                await awaitable
+        next_index = 0
+        try:
+            for awaitable in awaitables:
+                next_index += 1
+                with suppress(Exception):
+                    await awaitable
+        finally:
+            for remaining in awaitables[next_index:]:
+                if inspect.iscoroutine(remaining):
+                    remaining.close()
 
     def publish_sync(self, event: PipelineEvent) -> None:
         """Publish a PipelineEvent synchronously to all subscribers."""

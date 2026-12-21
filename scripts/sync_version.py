@@ -446,7 +446,7 @@ def main() -> int:
     if args.tag and not verify_release_tag(version, auto_tag=args.apply):
         return 1
 
-    print("✅ All version references and documentation links are synchronized!")
+    print("[OK] All version references and documentation links are synchronized!")
     return 0
 
 

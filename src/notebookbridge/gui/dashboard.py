@@ -244,7 +244,8 @@ class SourceInspectorDashboard:
 
         if self._retry_handler is not None:
             try:
-                nb_id = str(self._retry_handler(source_id)).strip()
+                raw_nb_id = self._retry_handler(source_id)
+                nb_id = "" if raw_nb_id is None else str(raw_nb_id).strip()
             except Exception as exc:  # noqa: BLE001
                 self._error_messages[source_id] = str(exc)
                 self.record_sync_event(

@@ -35,6 +35,7 @@ def verify_git_ignored(path: Path | str) -> bool:
             ["git", "check-ignore", "-q", str(target_path)],
             capture_output=True,
             check=False,
+            timeout=10,
         )
         if res.returncode == 0:
             return True

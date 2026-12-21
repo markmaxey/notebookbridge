@@ -30,9 +30,8 @@ and multi-backend integration for Google NotebookLM, AnythingLLM, and local RAG 
 %files
 %doc README.md
 /usr/bin/notebookbridge
-/usr/bin/notebooklm
+/usr/bin/notebookbridge-gui
 %{python3_sitelib}/notebookbridge/
-%{python3_sitelib}/notebooklm/
 %{python3_sitelib}/notebookbridge-*.egg-info/
 
 %changelog

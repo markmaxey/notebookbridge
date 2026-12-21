@@ -2,9 +2,11 @@
 
 import contextlib
 import hashlib
+import ipaddress
 import json
 import logging
 import os
+import posixpath
 import re
 import subprocess
 import sys
@@ -13,6 +15,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
+from urllib.parse import urljoin, urlsplit
 from uuid import uuid4
 
 import httpx
@@ -545,8 +548,8 @@ def validate_wsl_profile_path(
     is_wsl = bool(env.get("WSL_DISTRO_NAME") or env.get("WSL_INTEROP"))
     if not is_wsl:
         return
-    norm_path = str(profile_dir).replace("\\", "/")
-    if norm_path.startswith("/mnt/") or re.match(r"^/mnt/[a-zA-Z](/.*)?$", norm_path):
+    norm_path = re.sub(r"^/+", "/", posixpath.normpath(str(profile_dir).replace("\\", "/"))).lower()
+    if norm_path.startswith("/mnt/") or re.match(r"^/mnt/[a-z](/.*)?$", norm_path):
         msg = (
             f"WSL Playwright profile path '{profile_dir}' cannot be stored on a DrvFs Windows "
             "mount (/mnt/...) due to Chromium file locking and SQLite corruption risks. "
@@ -1029,14 +1032,48 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway, SummarizationGatewayProtoco
             state=AudioGenerationState.IN_PROGRESS,
         )
 
-    def _download_audio_bytes(self, url: str) -> bytes:
+    @staticmethod
+    def _validate_audio_download_url(url: str) -> None:
+        if not url or re.search(r"[\x00-\x1f\x7f]", url):
+            msg = f"Disallowed audio download URL: {url!r}"
+            raise ValidationError(msg)
+        parsed = urlsplit(url)
+        host = (parsed.hostname or "").lower().rstrip(".")
+        if parsed.scheme not in ("http", "https") or not host:
+            msg = f"Disallowed audio download URL scheme or host: {url!r}"
+            raise ValidationError(msg)
+        if host == "metadata.google.internal":
+            msg = f"Disallowed metadata host in audio download URL: {url!r}"
+            raise ValidationError(msg)
         try:
-            response = httpx.get(url, timeout=30.0, follow_redirects=True)
-            response.raise_for_status()
+            ip = ipaddress.ip_address(host)
+        except ValueError:
+            return
+        if ip.is_link_local or ip.is_unspecified:
+            msg = f"Disallowed internal/metadata IP in audio download URL: {url!r}"
+            raise ValidationError(msg)
+
+    def _download_audio_bytes(self, url: str) -> bytes:
+        current_url = url
+        max_redirects = 5
+        try:
+            for _ in range(max_redirects + 1):
+                self._validate_audio_download_url(current_url)
+                response = httpx.get(current_url, timeout=30.0, follow_redirects=False)
+                if response.is_redirect:
+                    location = response.headers.get("location") or ""
+                    if not location:
+                        msg = f"Audio download redirect missing Location header from {current_url}"
+                        raise ValidationError(msg)
+                    current_url = urljoin(current_url, location)
+                    continue
+                response.raise_for_status()
+                return response.content
         except httpx.HTTPError as exc:
-            msg = f"Failed to download audio asset from {url}: {exc}"
+            msg = f"Failed to download audio asset from {current_url}: {exc}"
             raise ValidationError(msg) from exc
-        return response.content
+        msg = f"Too many redirects downloading audio asset from {url}"
+        raise ValidationError(msg)
 
     @staticmethod
     def _read_playwright_download(download: Any, resolved_dir: Path) -> bytes | None:  # noqa: ANN401
@@ -1144,7 +1181,13 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway, SummarizationGatewayProtoco
         self._ensure_authenticated_or_page_factory()
 
         artifact_id = str(handle.artifact_id or "").strip()
-        if not artifact_id or "/" in artifact_id or "\\" in artifact_id or ".." in artifact_id:
+        if (
+            not artifact_id
+            or "/" in artifact_id
+            or "\\" in artifact_id
+            or ".." in artifact_id
+            or bool(re.search(r"[\x00-\x1f\x7f]", artifact_id))
+        ):
             msg = f"Invalid artifact_id for audio download: {handle.artifact_id!r}"
             raise ValidationError(msg)
 

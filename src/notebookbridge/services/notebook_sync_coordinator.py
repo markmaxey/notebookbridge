@@ -946,15 +946,20 @@ class NotebookSyncCoordinator:
         deleted_source_ids: Sequence[str],
         workspace_dir: Path | str,
         target_provider: TargetProvider | None,
+        linked_slugs: Sequence[str] | None = None,
     ) -> SelectiveRemovalResult | None:
         """Remove deleted sources from all linked remote notebooks when requested."""
         if target_provider is None or not deleted_match_ids:
             return None
-        all_linked_slugs = {
-            slug
-            for sid in deleted_match_ids
-            for slug in self.ledger_service.get_linked_notebooks(sid)
-        }
+        all_linked_slugs = (
+            set(linked_slugs)
+            if linked_slugs is not None
+            else {
+                slug
+                for sid in deleted_match_ids
+                for slug in self.ledger_service.get_linked_notebooks(sid)
+            }
+        )
         remote_res: SelectiveRemovalResult | None = None
         for slug in sorted(all_linked_slugs):
             remote_res = self.remove_sources_from_notebook(
@@ -1001,6 +1006,7 @@ class NotebookSyncCoordinator:
 
         deleted_source_ids: list[str] = []
         deleted_match_ids: list[str] = []
+        linked_slugs_to_prune: set[str] = set()
         ledger = self.ledger_service.load_ledger()
 
         for path in paths:
@@ -1012,6 +1018,14 @@ class NotebookSyncCoordinator:
                 self._record_deleted_ids(path, match_ids, deleted_source_ids, deleted_match_ids)
                 for e in ledger.entries.values():
                     if e.source_id in match_ids:
+                        if remove_remote and not e.locally_deleted:
+                            slug = (
+                                e.notebook_slug
+                                or e.target_destination_name
+                                or e.target_destination_id
+                            )
+                            if slug:
+                                linked_slugs_to_prune.add(slug)
                         e.locally_deleted = True
             except (PermissionError, OSError) as exc:
                 logger.warning("Failed to delete local file '%s': %s", path, exc)
@@ -1026,6 +1040,7 @@ class NotebookSyncCoordinator:
                 deleted_source_ids,
                 workspace_dir,
                 target_provider,
+                linked_slugs=sorted(linked_slugs_to_prune),
             )
             if remove_remote
             else None
