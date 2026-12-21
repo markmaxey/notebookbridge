@@ -17,24 +17,62 @@ from docx.text.paragraph import Paragraph
 from pptx import Presentation
 
 from notebookbridge.adapters.ocr_engine import OCREngineAdapter, OCRError
+from notebookbridge.domain.exceptions import (
+    DocumentCorruptedError,
+    LegacyDocumentFormatError,
+    ParserError,
+    UnsupportedFormatError,
+)
 from notebookbridge.domain.models import ContextMetadata, SourceDocument
 from notebookbridge.extractors.html_cleaner import clean_html_to_markdown
 
 _MIN_PRINTABLE_ASCII = 32
 _DEL_ASCII = 127
 _MAX_PATH_LEN = 4096
+_OLE2_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+_ZIP_MAGIC = b"\x50\x4b\x03\x04"
+_WIN_DRIVE_PATH_RE = re.compile(r"^[A-Za-z]:[\\/]")
+_KNOWN_FILE_EXTENSIONS = frozenset(
+    {
+        ".txt",
+        ".md",
+        ".markdown",
+        ".text",
+        ".html",
+        ".htm",
+        ".xhtml",
+        ".xml",
+        ".json",
+        ".csv",
+        ".pdf",
+        ".doc",
+        ".docx",
+        ".ppt",
+        ".pptx",
+        ".xls",
+        ".xlsx",
+    }
+)
 
 
-class ParserError(Exception):
-    """Base exception for all document parser errors."""
-
-
-class UnsupportedFormatError(ParserError):
-    """Raised when an unsupported file format or extension is encountered."""
-
-
-class DocumentCorruptedError(ParserError):
-    """Raised when a document cannot be parsed due to corruption or syntax errors."""
+def _looks_like_file_path(value: str) -> bool:
+    """Return True if *value* looks like a local filesystem path rather than inline text."""
+    stripped = value.strip()
+    if (
+        not stripped
+        or len(stripped) >= _MAX_PATH_LEN
+        or "\n" in stripped
+        or "\r" in stripped
+        or "<" in stripped
+        or ">" in stripped
+        or "://" in stripped
+    ):
+        return False
+    if stripped.startswith(("/", "./", "../", "~/")) or _WIN_DRIVE_PATH_RE.match(stripped):
+        return True
+    if any(ch.isspace() for ch in stripped):
+        return False
+    return Path(stripped).suffix.lower() in _KNOWN_FILE_EXTENSIONS
 
 
 def _sanitize_extracted_text(text: str) -> str:
@@ -49,6 +87,22 @@ def _sanitize_extracted_text(text: str) -> str:
     )
     # Strip null bytes and non-printable control characters except \n, \r, \t
     return re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", text)
+
+
+def _read_str_source_content(source: str) -> tuple[str, str | None]:
+    """Read a string source as a local file when it resolves or looks like a path."""
+    if len(source) < _MAX_PATH_LEN and "\n" not in source:
+        path_obj = Path(source)
+        if path_obj.is_file():
+            try:
+                return path_obj.read_text(encoding="utf-8"), path_obj.stem
+            except Exception as exc:
+                msg = f"Failed to read file from path {source}"
+                raise DocumentCorruptedError(msg) from exc
+        if _looks_like_file_path(source):
+            msg = f"File not found: {source}"
+            raise FileNotFoundError(msg)
+    return source, None
 
 
 def _read_source_content(source: bytes | str | Path) -> tuple[str, str | None]:
@@ -70,15 +124,7 @@ def _read_source_content(source: bytes | str | Path) -> tuple[str, str | None]:
             raise DocumentCorruptedError(msg) from exc
 
     if isinstance(source, str):
-        if len(source) < _MAX_PATH_LEN and "\n" not in source:
-            path_obj = Path(source)
-            if path_obj.is_file():
-                try:
-                    return path_obj.read_text(encoding="utf-8"), path_obj.stem
-                except Exception as exc:
-                    msg = f"Failed to read file from path {source}"
-                    raise DocumentCorruptedError(msg) from exc
-        return source, None
+        return _read_str_source_content(source)
 
     msg = f"Unsupported source type: {type(source)}"
     raise ParserError(msg)
@@ -237,7 +283,9 @@ def _format_markdown_table(rows: list[list[str]]) -> str:
     """Format a 2D list of row strings into a Markdown table."""
     if not rows:
         return ""
-    cleaned_rows = [[cell.strip().replace("\n", " ") for cell in row] for row in rows]
+    cleaned_rows = [
+        [cell.strip().replace("\n", " ").replace("|", r"\|") for cell in row] for row in rows
+    ]
     non_empty_rows = [r for r in cleaned_rows if any(cell for cell in r)]
     if not non_empty_rows:
         return ""
@@ -345,6 +393,22 @@ class DocxParser(BaseParser):
         metadata: ContextMetadata | None = None,
     ) -> SourceDocument:
         stream, stem = _get_binary_stream_and_stem(source)
+        header = stream.read(len(_OLE2_MAGIC))
+        stream.seek(0)
+        if not header:
+            msg = (
+                "Document stream is empty (0 bytes) and may still be downloading. "
+                "This error is retryable; wait for the download to finish and try again."
+            )
+            raise DocumentCorruptedError(msg)
+        if header.startswith(_OLE2_MAGIC):
+            raise LegacyDocumentFormatError
+        if not header.startswith(_ZIP_MAGIC):
+            msg = (
+                "This Word document appears damaged or incomplete and cannot be opened. "
+                "Please check the file or save a fresh copy as .docx and try again."
+            )
+            raise DocumentCorruptedError(msg)
         try:
             doc = docx.Document(stream)
             raw_text, first_heading = _extract_docx_content(doc)
@@ -377,7 +441,10 @@ class DocxParser(BaseParser):
         except ParserError:
             raise
         except Exception as exc:
-            msg = "Failed to parse DOCX document"
+            msg = (
+                "This Word document appears damaged or incomplete and cannot be opened. "
+                "Please check the file or save a fresh copy as .docx and try again."
+            )
             raise DocumentCorruptedError(msg) from exc
 
 

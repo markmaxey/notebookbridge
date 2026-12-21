@@ -1,4 +1,4 @@
-@planned @cap40 @feature_40_1 @sources_discovery
+@cap40 @feature_40_1 @sources_discovery
 Feature: Legacy .doc Magic-Byte Routing and Off-Thread OneDrive Hydration
   As a NotebookBridge user scanning local and OneDrive folders
   I want legacy .doc files routed safely and cloud placeholders hydrated off the UI thread
@@ -27,3 +27,16 @@ Feature: Legacy .doc Magic-Byte Routing and Off-Thread OneDrive Hydration
     And cooperative cancellation and a batch deadline prevent hung ThreadPoolExecutor threads
     And timed-out placeholders appear under the collapsed Skipped files ExpansionTile with a Retry button
     And retrying failed downloads never swallows OSError silently
+
+  Scenario: Reject non-existent string paths instead of echoing them as text payload (TD-007)
+    Given a non-existent file path string "missing_report.txt"
+    And an inline text string without newlines "Plain inline note content"
+    When _read_source_content reads each input
+    Then the missing file path raises FileNotFoundError
+    And the inline text string is returned unchanged as payload
+
+  Scenario: Escape literal pipe characters inside Markdown table cells (TD-008)
+    Given table rows containing literal pipe characters inside cell values
+    When _format_markdown_table formats the rows
+    Then every literal pipe inside cell text is escaped as backslash-pipe
+    And table column delimiter pipes remain intact
