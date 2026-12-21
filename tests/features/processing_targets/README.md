@@ -45,6 +45,7 @@ flowchart LR
     Dom --> F30["lossless_roundtrip_compaction.feature"]
     Dom --> F31["pre_update_metadata_audit.feature"]
     Dom --> F32["notebooklm_real_gateway.feature"]
+    Dom --> F33["cap42_bundle_capacity_and_warnings.feature"]
 ```
 
 ## Feature & Step Binding Matrix
@@ -84,3 +85,4 @@ flowchart LR
 | [lossless_roundtrip_compaction.feature](lossless_roundtrip_compaction.feature) | 36.2 Lossless Compaction Framing and Round-Trip Verification | 2 | Capability 36 (36.2) — Implemented | [test_lossless_roundtrip_compaction.py](../../step_defs/processing_targets/test_lossless_roundtrip_compaction.py) |
 | [pre_update_metadata_audit.feature](pre_update_metadata_audit.feature) | 36.3 Pre-Update Metadata Audit Gate | 1 | Capability 36 (36.3) — Implemented | [test_pre_update_metadata_audit.py](../../step_defs/processing_targets/test_pre_update_metadata_audit.py) |
 | [notebooklm_real_gateway.feature](notebooklm_real_gateway.feature) | 36.4 Real Playwright NotebookLM Gateway | 1 | Capability 36 (36.4) — Implemented | [test_notebooklm_real_gateway.py](../../step_defs/processing_targets/test_notebooklm_real_gateway.py) |
+| [cap42_bundle_capacity_and_warnings.feature](cap42_bundle_capacity_and_warnings.feature) | Bundle Capacity Overhead, Oversize Warnings, and Wikilink Precision | 3 | Capability 42 (42.2) — Planned | *Planned (Stage D)* |

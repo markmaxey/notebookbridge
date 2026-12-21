@@ -31,6 +31,7 @@ flowchart LR
     Dom --> F16["os_scheduled_background_sync.feature"]
     Dom --> F17["consolidated_health_and_bug_report.feature"]
     Dom --> F18["gui_async_and_service_boundaries.feature"]
+    Dom --> F19["cap42_dashboard_emit_error_handling.feature"]
 ```
 
 ## Feature & Step Binding Matrix
@@ -56,3 +57,4 @@ flowchart LR
 | [webhook_relay.feature](webhook_relay.feature) | Multi-Target Webhook Relay Hub | 13 | Capability 12 (12.3), Capability 12 (12.3) | [test_webhook_relay.py](../../step_defs/monitoring_diagnostics/test_webhook_relay.py) |
 | [consolidated_health_and_bug_report.feature](consolidated_health_and_bug_report.feature) | System Health Check and Non-gh GitHub Bug Reporting | 2 | Capability 34 (34.3) — Completed | [test_consolidated_health_and_bug_report.py](../../step_defs/monitoring_diagnostics/test_consolidated_health_and_bug_report.py) |
 | [gui_async_and_service_boundaries.feature](gui_async_and_service_boundaries.feature) | Thread-Safe Targeted Updates, Busy States, and Thin View Services | 2 | Capability 35 (35.3) — Completed | [test_gui_async_and_service_boundaries.py](../../step_defs/monitoring_diagnostics/test_gui_async_and_service_boundaries.py) |
+| [cap42_dashboard_emit_error_handling.feature](cap42_dashboard_emit_error_handling.feature) | Web Dashboard Emit Error Handling and Watchlist Webhook Persistence | 2 | Capability 42 (42.5) — Planned | *Planned (Stage D)* |

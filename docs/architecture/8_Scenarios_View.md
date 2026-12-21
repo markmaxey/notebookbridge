@@ -12,7 +12,7 @@ The +1 Scenarios View binds together the Logical, Process, Development, and Phys
 - [5. End-to-End Execution Trace: Scenario 3 — Delta State Tracking, Source Inspection & Diagnostics](#5-end-to-end-execution-trace-scenario-3--delta-state-tracking-source-inspection--diagnostics)
 - [6. End-to-End Execution Trace: Scenario 4 — Security Scan & Transitive SBOM Verification](#6-end-to-end-execution-trace-scenario-4--security-scan--transitive-sbom-verification)
 - [7. System Verification Targets & Quality Metrics](#7-system-verification-targets--quality-metrics)
-- [8. Active Capabilities 33-40 Gherkin Traceability Atlas](#8-active-capabilities-33-40-gherkin-traceability-atlas)
+- [8. Active Capabilities 33-42 Gherkin Traceability Atlas](#8-active-capabilities-33-42-gherkin-traceability-atlas)
   - [8.1 Capability 33: Shared Source Library, Metadata Selection & Multi-Notebook Sync Ledger](#81-capability-33-shared-source-library-metadata-selection--multi-notebook-sync-ledger)
   - [8.2 Capability 34: Streamlined Workflows, Zero-Blocker Defaults & Consolidated Diagnostics](#82-capability-34-streamlined-workflows-zero-blocker-defaults--consolidated-diagnostics)
   - [8.3 Capability 35: Material 3 Visual System, Form Ergonomics & Thread-Safe Views](#83-capability-35-material-3-visual-system-form-ergonomics--thread-safe-views)
@@ -20,6 +20,7 @@ The +1 Scenarios View binds together the Logical, Process, Development, and Phys
   - [8.5 Capability 39: Fast Installer Packaging, Non-Technical Wizard UX, JIT Transcription Waterfall & Behavioral GUI QA (Planned)](#85-capability-39-fast-installer-packaging-non-technical-wizard-ux-jit-transcription-waterfall--behavioral-gui-qa-planned)
   - [8.6 Capability 40: Windows App, Ingestion Fidelity & GUI Hardening (Planned)](#86-capability-40-windows-app-ingestion-fidelity--gui-hardening-planned)
   - [8.7 Capability 41: Exhaustive Journey Verification, Fault Corpus & CI Evidence Gates (Planned)](#87-capability-41-exhaustive-journey-verification-fault-corpus--ci-evidence-gates-planned)
+  - [8.8 Capability 42: Core Reliability & Performance Hygiene (Planned)](#88-capability-42-core-reliability--performance-hygiene-planned)
 
 ## 1. Capability→Feature Affinity Atlas (Cap 0–35)
 
@@ -377,7 +378,7 @@ sequenceDiagram
 
 ---
 
-## 8. Active Capabilities 33-40 Gherkin Traceability Atlas
+## 8. Active Capabilities 33-42 Gherkin Traceability Atlas
 
 All implemented feature specifications (`Cap 33–38`) are organized across the canonical domain structure in [tests/features/README.md](../../tests/features/README.md) matching [ADR 0009](../adr/0009-wsjf-feature-prioritization-matrix.md):
 
@@ -484,7 +485,7 @@ Per the UX-approved [Capability 40 UX Contract](../superpowers/specs/2026-12-20-
 | Feature | Summary | `.feature` File | Status |
 | :--- | :--- | :--- | :--- |
 | **40.1** `.doc` Magic-Byte Routing & OneDrive Hydration | OLE2 vs ZIP magic-byte sniffing + cancellable off-thread OneDrive hydration (`#16`, `NF-01`) | [cap40_doc_and_onedrive_hydration.feature](../../tests/features/sources_discovery/cap40_doc_and_onedrive_hydration.feature) | Planned |
-| **40.2** Full Source Content & Low-Yield PDF Guard | Preserve full `"content"` separately from `[:280]` preview + low-yield PDF warning & raw-PDF toggle (`#18`) | [cap40_pdf_preview_and_low_yield_guard.feature](../../tests/features/sources_discovery/cap40_pdf_preview_and_low_yield_guard.feature) | Planned |
+| **40.2** Full Source Content, Extraction Fidelity & Low-Yield PDF Guard | Preserve full `"content"` vs `[:280]` preview; NotebookLM-parity extraction (PDF/DOCX/PPTX/XLSX/podcast/video); low-yield warning & raw-PDF/URL passthrough (`#18`) | [cap40_pdf_preview_and_low_yield_guard.feature](../../tests/features/sources_discovery/cap40_pdf_preview_and_low_yield_guard.feature) | Planned |
 | **40.3** Windows `UserChoice` Browser & Non-Automated Auth | Detect Windows `UserChoice` `ProgId`, `preferred_browser`, strip Linux sandbox flags, real subprocess sign-in (`#19`) | [cap40_browser_runtime_selection.feature](../../tests/features/security_resilience/cap40_browser_runtime_selection.feature) | Planned |
 | **40.4** [Flet](https://flet.dev) `1.1.4` API, Services & AST Gate Zero | Replace removed Flet APIs, `ft.Semantics`, clear all 10 `audit_ux_patterns.py` violations, harden `config.json` & modal stack | [cap40_flet_api_and_service_boundaries.feature](../../tests/features/core_domain/cap40_flet_api_and_service_boundaries.feature) | Planned |
 | **40.5** All-View Hardening, Dark Mode & Live E2E Parity | Migrate ~65+ light tokens to `SemanticPalette`, cross-notebook resets, fix `R8-04`, strict snapshots & Vision Goldfish | [cap40_gui_hardening_and_e2e_parity.feature](../../tests/features/e2e/cap40_gui_hardening_and_e2e_parity.feature) | Planned |
@@ -495,7 +496,18 @@ Per the canonical [USER_JOURNEYS_GUI.md](../USER_JOURNEYS_GUI.md) catalog, [Capa
 | Feature | Summary | `.feature` File | Status |
 | :--- | :--- | :--- | :--- |
 | **41.1** Canonical Catalog & Coverage Gate | Glossary-aligned catalog + `scripts/verify_journey_coverage.py` in Step 1.5 (`cp1252`) | [cap41_journey_coverage_gate.feature](../../tests/features/core_domain/cap41_journey_coverage_gate.feature) | Planned |
-| **41.2** Fault Fixture Library & Parity Corpus | Deterministic bad-input/fault stubs + GUI-CLI persisted-output parity | [cap41_fault_fixtures_and_parity_corpus.feature](../../tests/features/sources_discovery/cap41_fault_fixtures_and_parity_corpus.feature) | Planned |
+| **41.2** Fault & Fidelity Golden Corpus + Parity | Deterministic fault + NotebookLM-parity golden fixtures (PDF/DOCX/PPTX/XLSX/podcast/video) + GUI-CLI full-content & state parity | [cap41_fault_fixtures_and_parity_corpus.feature](../../tests/features/sources_discovery/cap41_fault_fixtures_and_parity_corpus.feature) | Planned |
 | **41.3** Tier 1 `@journey:*` & Regression Backfill | 5-dimension offline Tier 1 click-through; backfill `#16`, `#18`, `#19` | [cap41_tier1_gui_journeys_and_regressions.feature](../../tests/features/e2e/cap41_tier1_gui_journeys_and_regressions.feature) | Planned |
 | **41.4** Tier 2 Matrix, Fuzzing & Issue Context | Fold all `R` triggers into invariant fuzzing + journey-aware `Create GitHub Issue` body | [cap41_tier2_fuzzing_and_issue_context.feature](../../tests/features/e2e/cap41_tier2_fuzzing_and_issue_context.feature) | Planned |
 | **41.5** CI Evidence, Snapshots & `cp1252` Gate | Upload `trace.zip`/logs on failure, path-filtered strict snapshots, `cp1252` smoke checks | [cap41_ci_evidence_and_snapshot_gate.feature](../../tests/features/packaging_ci/cap41_ci_evidence_and_snapshot_gate.feature) | Planned |
+
+### 8.8 Capability 42: Core Reliability & Performance Hygiene (Planned)
+Per the [Capability 42 Spec](../superpowers/specs/2026-12-20-cap42-core-reliability-performance-hygiene-design.md) and [ADR 0009](../adr/0009-wsjf-feature-prioritization-matrix.md), all 5 features below promote core P2 reliability/performance tech debt (plus `TD-013`/`TD-031` P3 piggybacks):
+
+| Feature | Summary | `.feature` File | Status |
+| :--- | :--- | :--- | :--- |
+| **42.1** Domain State Coverage & Probe Hygiene | Close `domain/state.py` line coverage gap (`78%` -> `80%+`, `TD-004`) & probe dir cleanup (`TD-033`) | [cap42_domain_state_coverage.feature](../../tests/features/core_domain/cap42_domain_state_coverage.feature) | Planned |
+| **42.2** Bundle Capacity, Warnings & Lossless Wikilinks | Header/separator word overhead, oversize `WARNING` (`TD-009`, `TD-010`), lossless content packing, opt-in `"See ..."` wikilinks (`TD-025`) | [cap42_bundle_capacity_and_warnings.feature](../../tests/features/processing_targets/cap42_bundle_capacity_and_warnings.feature) | Planned |
+| **42.3** Ethical Crawl Delay Throttling | Enforce per-domain `policy.get_crawl_delay(url)` via injectable clock/waiter (`TD-006`, `TD-013`) | [cap42_scraper_crawl_delay_throttling.feature](../../tests/features/sources_discovery/cap42_scraper_crawl_delay_throttling.feature) | Planned |
+| **42.4** Incremental Index & Off-Thread GUI | `(st_mtime_ns, st_size)` cache, off-thread GUI refresh fallback, `datetime.fromisoformat` bounds (`TD-037`, `TD-031`) | [cap42_source_library_incremental_index.feature](../../tests/features/sources_discovery/cap42_source_library_incremental_index.feature) | Planned |
+| **42.5** Dashboard Emit & Webhook Persistence | Wrap `#emit-event-form` fetch in `try...catch` (`TD-011`) & persist `webhook_url`/`webhook_secret_ref` (`TD-026`) | [cap42_dashboard_emit_error_handling.feature](../../tests/features/monitoring_diagnostics/cap42_dashboard_emit_error_handling.feature) | Planned |

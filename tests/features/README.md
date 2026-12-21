@@ -1,43 +1,43 @@
 # Gherkin Features & Capability Traceability Atlas (`tests/features/`)
 
-Master traceability hub linking every Capability (`0`–`40`) and Feature in [ADR 0009](../../docs/adr/0009-wsjf-feature-prioritization-matrix.md) and [Completed Capabilities](../../docs/archive/wsjf/completed-capabilities.md) to its domain-organized `.feature` files and [pytest-bdd](https://pytest-bdd.readthedocs.io) step definitions ([ADR 0015](../../docs/adr/0015-docs-navigation-gherkin-taxonomy-and-pr-review-gate.md)).
+Master traceability hub linking every Capability (`0`–`42`) and Feature in [ADR 0009](../../docs/adr/0009-wsjf-feature-prioritization-matrix.md) and [Completed Capabilities](../../docs/archive/wsjf/completed-capabilities.md) to its domain-organized `.feature` files and [pytest-bdd](https://pytest-bdd.readthedocs.io) step definitions ([ADR 0015](../../docs/adr/0015-docs-navigation-gherkin-taxonomy-and-pr-review-gate.md)).
 
 ## Table of Contents
 
 - [Domain Architecture & Traceability Flow](#domain-architecture--traceability-flow)
 - [9 Canonical Test Domains](#9-canonical-test-domains)
-- [Capability-to-Feature-to-Gherkin Matrix (Cap 0–40)](#capability-to-feature-to-gherkin-matrix-cap-040)
+- [Capability-to-Feature-to-Gherkin Matrix (Cap 0–42)](#capability-to-feature-to-gherkin-matrix-cap-042)
 
 ## Domain Architecture & Traceability Flow
 
 ```mermaid
 flowchart LR
-    WSJF["ADR 0009 & Archive WSJF"] --> Core["core_domain/ (14)"]
+    WSJF["ADR 0009 & Archive WSJF"] --> Core["core_domain/ (16)"]
     WSJF --> Setup["setup_presets/ (17)"]
-    WSJF --> Sources["sources_discovery/ (26)"]
-    WSJF --> Proc["processing_targets/ (33)"]
+    WSJF --> Sources["sources_discovery/ (29)"]
+    WSJF --> Proc["processing_targets/ (34)"]
     WSJF --> Audio["audio_studio/ (7)"]
-    WSJF --> Mon["monitoring_diagnostics/ (19)"]
+    WSJF --> Mon["monitoring_diagnostics/ (20)"]
     WSJF --> Sec["security_resilience/ (9)"]
-    WSJF --> E2E["e2e/ (24)"]
-    WSJF --> Pkg["packaging_ci/ (21)"]
+    WSJF --> E2E["e2e/ (26)"]
+    WSJF --> Pkg["packaging_ci/ (22)"]
 ```
 
 ## 9 Canonical Test Domains
 
 | Domain Folder | Features | Step Defs Folder | Focus Area |
 | :--- | :---: | :--- | :--- |
-| [core_domain/README.md](core_domain/README.md) | 14 | [step_defs/core_domain/](../step_defs/core_domain/README.md) | Core domain models, state aggregates, consolidation, validation, crawl policy, CLI dispatcher, and atomic state store. |
+| [core_domain/README.md](core_domain/README.md) | 16 | [step_defs/core_domain/](../step_defs/core_domain/README.md) | Core domain models, state aggregates, consolidation, validation, crawl policy, CLI dispatcher, and atomic state store. |
 | [setup_presets/README.md](setup_presets/README.md) | 17 | [step_defs/setup_presets/](../step_defs/setup_presets/README.md) | First-run setup wizard, HelpLinker, storage configuration, bookmarks, presets, unified auth connections, and universal GUI shell. |
-| [sources_discovery/README.md](sources_discovery/README.md) | 26 | [step_defs/sources_discovery/](../step_defs/sources_discovery/README.md) | Multi-format parsers, HTML cleaning, dynamic web scraping, OCR, IMAP/Gmail, cloud drive browser, target pull, media playlists, and web discovery. |
-| [processing_targets/README.md](processing_targets/README.md) | 33 | [step_defs/processing_targets/](../step_defs/processing_targets/README.md) | Boilerplate scrubbing, deduplication, bundling, lossless compaction, metadata audit, pruning, compaction, clustering, [Playwright](https://playwright.dev) gateway, and TargetProvider contracts. |
+| [sources_discovery/README.md](sources_discovery/README.md) | 29 | [step_defs/sources_discovery/](../step_defs/sources_discovery/README.md) | Multi-format parsers, HTML cleaning, dynamic web scraping, OCR, IMAP/Gmail, cloud drive browser, target pull, media playlists, and web discovery. |
+| [processing_targets/README.md](processing_targets/README.md) | 34 | [step_defs/processing_targets/](../step_defs/processing_targets/README.md) | Boilerplate scrubbing, deduplication, bundling, lossless compaction, metadata audit, pruning, compaction, clustering, [Playwright](https://playwright.dev) gateway, and TargetProvider contracts. |
 | [audio_studio/README.md](audio_studio/README.md) | 7 | [step_defs/audio_studio/](../step_defs/audio_studio/README.md) | Audio overview generation, local [faster-whisper](https://github.com/SYSTRAN/faster-whisper) STT fallback, Google passthrough, transcription waterfall, audio downloading, and citation lineage. |
-| [monitoring_diagnostics/README.md](monitoring_diagnostics/README.md) | 19 | [step_defs/monitoring_diagnostics/](../step_defs/monitoring_diagnostics/README.md) | WebDashboard, WebSockets, system metrics, tray scheduler, OS background scheduling, source inspector, diagnostics, bug reporter, and webhooks. |
+| [monitoring_diagnostics/README.md](monitoring_diagnostics/README.md) | 20 | [step_defs/monitoring_diagnostics/](../step_defs/monitoring_diagnostics/README.md) | WebDashboard, WebSockets, system metrics, tray scheduler, OS background scheduling, source inspector, diagnostics, bug reporter, and webhooks. |
 | [security_resilience/README.md](security_resilience/README.md) | 9 | [step_defs/security_resilience/](../step_defs/security_resilience/README.md) | Retries, batch checkpoints, session recovery, subprocess guard, CVE audit, and AST security gates. |
-| [e2e/README.md](e2e/README.md) | 24 | [step_defs/e2e/](../step_defs/e2e/README.md) | End-to-end system integration, batch scale, benchmarks, Playwright browser E2E, 3-screen wizard, origin-tree polish, control-tree matrix, hybrid smoke, live acceptance, and per-use-case E2E specs. |
-| [packaging_ci/README.md](packaging_ci/README.md) | 21 | [step_defs/packaging_ci/](../step_defs/packaging_ci/README.md) | [PyInstaller](https://pyinstaller.org) packaging, `--onedir` installers, SBOM generation, SemVer sync, 100% BDD compliance, doc governance, and PR review gates. |
+| [e2e/README.md](e2e/README.md) | 26 | [step_defs/e2e/](../step_defs/e2e/README.md) | End-to-end system integration, batch scale, benchmarks, Playwright browser E2E, 3-screen wizard, origin-tree polish, control-tree matrix, hybrid smoke, live acceptance, and per-use-case E2E specs. |
+| [packaging_ci/README.md](packaging_ci/README.md) | 22 | [step_defs/packaging_ci/](../step_defs/packaging_ci/README.md) | [PyInstaller](https://pyinstaller.org) packaging, `--onedir` installers, SBOM generation, SemVer sync, 100% BDD compliance, doc governance, and PR review gates. |
 
-## Capability-to-Feature-to-Gherkin Matrix (Cap 0–40)
+## Capability-to-Feature-to-Gherkin Matrix (Cap 0–42)
 
 | Capability | Feature | Status | Gherkin `.feature` File(s) | Bound Step / E2E Module(s) |
 | :--- | :--- | :--- | :--- | :--- |
@@ -209,5 +209,10 @@ flowchart LR
 | Capability 41 | **41.3** Tier 1 `@journey:*` Click-Through & Regression Backfill | Planned | [cap41_tier1_gui_journeys_and_regressions.feature](e2e/cap41_tier1_gui_journeys_and_regressions.feature) | `Planned` |
 | Capability 41 | **41.4** Tier 2 Adapter Matrix, Stateful Fuzzing & Journey-Aware Bug Reports | Planned | [cap41_tier2_fuzzing_and_issue_context.feature](e2e/cap41_tier2_fuzzing_and_issue_context.feature) | `Planned` |
 | Capability 41 | **41.5** CI Failure Evidence Bundles, Strict Visual Snapshots & `cp1252` Gate | Planned | [cap41_ci_evidence_and_snapshot_gate.feature](packaging_ci/cap41_ci_evidence_and_snapshot_gate.feature) | `Planned` |
+| Capability 42 | **42.1** Domain State Coverage & Probe Hygiene (`TD-004`, `TD-033`) | Planned | [cap42_domain_state_coverage.feature](core_domain/cap42_domain_state_coverage.feature) | `Planned` |
+| Capability 42 | **42.2** Bundle Capacity Overhead, Oversize Warnings & Wikilinks (`TD-009`, `TD-010`, `TD-025`) | Planned | [cap42_bundle_capacity_and_warnings.feature](processing_targets/cap42_bundle_capacity_and_warnings.feature) | `Planned` |
+| Capability 42 | **42.3** Ethical Crawl Delay Throttling (`TD-006`, `TD-013`) | Planned | [cap42_scraper_crawl_delay_throttling.feature](sources_discovery/cap42_scraper_crawl_delay_throttling.feature) | `Planned` |
+| Capability 42 | **42.4** Incremental Source Library Index & Off-Thread GUI Refresh (`TD-037`, `TD-031`) | Planned | [cap42_source_library_incremental_index.feature](sources_discovery/cap42_source_library_incremental_index.feature) | `Planned` |
+| Capability 42 | **42.5** Web Dashboard Emit Error Handling & Watchlist Webhook Persistence (`TD-011`, `TD-026`) | Planned | [cap42_dashboard_emit_error_handling.feature](monitoring_diagnostics/cap42_dashboard_emit_error_handling.feature) | `Planned` |
 | Guardrails | **TD-041** Static [Flet](https://flet.dev) 1.1.4 UX AST Gate | Implemented | [static_flet_ux_ast_gate.feature](packaging_ci/static_flet_ux_ast_gate.feature) | [test_static_flet_ux_ast_gate.py](../step_defs/packaging_ci/test_static_flet_ux_ast_gate.py) |
 | Guardrails | **Hypothesis** Stateful GUI Invariant Fuzzing | Implemented | [gui_state_machine_invariants.feature](e2e/gui_state_machine_invariants.feature) | [test_gui_state_machine_invariants.py](../step_defs/e2e/test_gui_state_machine_invariants.py) |

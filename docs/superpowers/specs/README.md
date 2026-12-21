@@ -2,6 +2,8 @@
 
 Goldfish-reviewed EGM design specifications ready for Stage C human PR review and Stage D execution:
 
+- **Capability 42 (`Planned`):**
+  - [2026-12-20-cap42-core-reliability-performance-hygiene-design.md](2026-12-20-cap42-core-reliability-performance-hygiene-design.md) — EGM Design Specification (`Features 42.1`–`42.5`, Stage B pre-mortem, P3 triage matrix, `TD-004`/`TD-006`/`TD-009`/`TD-010`/`TD-011`/`TD-025`/`TD-026`/`TD-033`/`TD-037`)
 - **Capability 41 (`Planned`):**
   - [2026-12-20-cap41-exhaustive-journey-verification-design.md](2026-12-20-cap41-exhaustive-journey-verification-design.md) — EGM Design Specification (`Features 41.1`–`41.5`, canonical journey catalog, fault corpus, CI evidence gates)
 - **Capability 40 (`Planned`):**
