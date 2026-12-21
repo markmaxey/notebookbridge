@@ -144,14 +144,6 @@ class BrowserRuntimeResolver:
                 return pinned_path
 
         cache_dir = Path(platformdirs.user_cache_dir("NotebookBridge")) / "ms-playwright"
-        if self._find_cached_chromium(cache_dir) is None:
-            for fallback_dir in self._default_playwright_cache_dirs():
-                if not _is_inside_meipass(fallback_dir) and (
-                    self._find_cached_chromium(fallback_dir) is not None
-                ):
-                    os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(fallback_dir)
-                    return fallback_dir
-
         os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(cache_dir)
         return cache_dir
 
@@ -228,15 +220,7 @@ class BrowserRuntimeResolver:
             progress_callback("Chromium browser runtime installed.")
         return browsers_dir
 
-    def resolve_executable_path(self) -> Path | None:
-        """Return the concrete browser executable binary for un-automated launch."""
-        candidate = self.detect_available_runtime()
-        if candidate is None or candidate.executable_path is None:
-            return None
-        if candidate.source != "playwright_cache":
-            return candidate.executable_path
-
-        base = candidate.executable_path
+    def _resolve_playwright_binary(self, base: Path) -> Path | None:
         if base.is_file():
             return base
         rel_candidates = (
@@ -255,6 +239,21 @@ class BrowserRuntimeResolver:
             exe = base / rel
             if exe.is_file():
                 return exe
+        return None
+
+    def resolve_executable_path(self) -> Path | None:
+        """Return the concrete browser executable binary for un-automated launch."""
+        candidate = self.detect_available_runtime()
+        if candidate is not None and candidate.executable_path is not None:
+            if candidate.source != "playwright_cache":
+                return candidate.executable_path
+            return self._resolve_playwright_binary(candidate.executable_path)
+
+        for fallback_dir in self._default_playwright_cache_dirs():
+            if not _is_inside_meipass(fallback_dir):
+                fallback_cached = self._find_cached_chromium(fallback_dir)
+                if fallback_cached is not None:
+                    return self._resolve_playwright_binary(fallback_cached)
         return None
 
     def launch_unautomated_browser(

@@ -61,9 +61,11 @@ def given_fallback_cache_resolver(
     fake_home = tmp_path / "home"
     managed = tmp_path / "managed_cache" / "NotebookBridge" / "ms-playwright"
     standard = fake_home / ".cache" / "ms-playwright"
-    (standard / "chromium-1255").mkdir(parents=True)
+    fake_bin = standard / "chromium-1255" / "chrome-linux64" / "chrome"
+    fake_bin.parent.mkdir(parents=True)
+    fake_bin.write_text("#!/bin/sh\n", encoding="utf-8")
 
-    monkeypatch.delenv("PLAYWRIGHT_BROWSERS_PATH", raising=False)
+    monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", "")
     monkeypatch.setattr(Path, "home", lambda: fake_home)
     monkeypatch.setattr(
         "notebookbridge.services.browser_runtime.platformdirs.user_cache_dir",
@@ -77,6 +79,7 @@ def given_fallback_cache_resolver(
     auth_ctx["resolver"] = resolver
     auth_ctx["managed"] = managed
     auth_ctx["standard"] = standard
+    auth_ctx["fake_bin"] = fake_bin
 
 
 @when("resolve_browsers_dir and launch_persistent_context are called")
@@ -89,19 +92,21 @@ def when_resolve_and_launch(auth_ctx: dict[str, Any]) -> None:
         return SimpleNamespace(pages=[], close=lambda: None)
 
     fake_pw = SimpleNamespace(chromium=SimpleNamespace(launch_persistent_context=_fake_launch))
-    resolved = resolver.resolve_browsers_dir()
+    exe_path = resolver.resolve_executable_path()
+    # Populate managed cache so launch_persistent_context proceeds without needing real OS browsers
+    (auth_ctx["managed"] / "chromium-1255").mkdir(parents=True, exist_ok=True)
     resolver.launch_persistent_context(
         fake_pw,
         auth_ctx["tmp_path"] / "profile",
         headless=True,
     )
-    auth_ctx["resolved"] = resolved
+    auth_ctx["exe_path"] = exe_path
     auth_ctx["captured_kwargs"] = captured
 
 
 @then("resolve_browsers_dir falls back to the standard ms-playwright cache directory")
 def then_fallback_dir(auth_ctx: dict[str, Any]) -> None:
-    assert auth_ctx["resolved"] == auth_ctx["standard"]
+    assert auth_ctx["exe_path"] == auth_ctx["fake_bin"]
 
 
 @then(
