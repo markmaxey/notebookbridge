@@ -1,5 +1,5 @@
-@planned @capability:42 @feature:42.2 @td:TD-009 @td:TD-010
-Feature: Bundle Capacity Overhead and Oversize Warnings
+@planned @capability:42 @feature:42.2 @td:TD-009 @td:TD-010 @td:TD-025
+Feature: Bundle Capacity Overhead, Oversize Warnings, and Wikilink Precision
   As a NotebookBridge user consolidating documents into tight capacity limits
   I want BundleOptimizer to include header and separator word overhead and warn on oversized documents
   So that generated bundles stay within max_words_per_bundle and oversize inputs are observable
@@ -15,3 +15,9 @@ Feature: Bundle Capacity Overhead and Oversize Warnings
     When BundleOptimizer.create_optimal_bundles packs the document
     Then the document is placed into its own isolated bundle
     And a WARNING log is emitted referencing the source identifier and word counts
+
+  Scenario: Avoid wrapping arbitrary capitalized prose after See in wikilinks by default
+    Given an ObsidianExporter with default phrase auto-linking disabled
+    When convert_wikilinks processes prose containing "See Chapter 2" and "See Example Note"
+    Then "See [[Chapter 2]]" is linked while "See Example Note" remains plain text
+    And enabling auto_link_phrases links "See [[Example Note]]" explicitly
