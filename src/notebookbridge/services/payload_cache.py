@@ -4,6 +4,8 @@ import hashlib
 import json
 import logging
 import os
+import string
+import threading
 from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
@@ -14,6 +16,7 @@ from uuid import uuid4
 logger = logging.getLogger(__name__)
 
 SHA256_HEX_LENGTH = 64
+_HEX_CHARS = frozenset(string.hexdigits)
 
 
 @dataclass
@@ -50,11 +53,15 @@ class PayloadCache:
         self._doc_map: dict[str, str] = {}
         # Document config mapping: doc_id -> config dict
         self._doc_config: dict[str, dict[str, Any]] = {}
+        # Lock guarding in-memory index and disk store operations
+        self._lock = threading.RLock()
 
     def compute_digest(self, content: str | bytes, config: dict[str, Any] | None = None) -> str:
         """Compute SHA-256 digest from content payload and configuration dictionary."""
         content_bytes = content.encode("utf-8") if isinstance(content, str) else content
-        hasher = hashlib.sha256(content_bytes)
+        hasher = hashlib.sha256()
+        hasher.update(f"{len(content_bytes)}:".encode("ascii"))
+        hasher.update(content_bytes)
 
         if config:
             config_json = json.dumps(config, sort_keys=True)
@@ -66,26 +73,27 @@ class PayloadCache:
         """Lookup a cached payload by content and configuration without re-parsing."""
         digest = self.compute_digest(content, config)
 
-        if digest in self._index:
-            return CacheLookupResult(
-                hit=True,
-                cached_result=self._index[digest],
-                digest=digest,
-                reparsed=False,
-                invalidated=False,
-            )
+        with self._lock:
+            if digest in self._index:
+                return CacheLookupResult(
+                    hit=True,
+                    cached_result=self._index[digest],
+                    digest=digest,
+                    reparsed=False,
+                    invalidated=False,
+                )
 
-        # Check disk store
-        cached_disk = self._load_from_disk(digest)
-        if cached_disk is not None:
-            self._index[digest] = cached_disk
-            return CacheLookupResult(
-                hit=True,
-                cached_result=cached_disk,
-                digest=digest,
-                reparsed=False,
-                invalidated=False,
-            )
+            # Check disk store
+            cached_disk = self._load_from_disk(digest)
+            if cached_disk is not None:
+                self._index[digest] = cached_disk
+                return CacheLookupResult(
+                    hit=True,
+                    cached_result=cached_disk,
+                    digest=digest,
+                    reparsed=False,
+                    invalidated=False,
+                )
 
         return CacheLookupResult(
             hit=False,
@@ -104,57 +112,64 @@ class PayloadCache:
     ) -> str:
         """Store a parsed result in the in-memory index and disk store."""
         digest = self.compute_digest(content, config)
-        self._save_to_disk(digest, result)
+        with self._lock:
+            self._save_to_disk(digest, result)
 
-        if doc_id:
-            old_digest = self._doc_map.get(doc_id)
-            if old_digest and old_digest != digest:
-                self.invalidate_digest(old_digest)
-            self._doc_map[doc_id] = digest
-            if config is not None:
-                self._doc_config[doc_id] = config
+            if doc_id:
+                old_digest = self._doc_map.get(doc_id)
+                self._doc_map[doc_id] = digest
+                if old_digest and old_digest != digest and old_digest not in self._doc_map.values():
+                    self.invalidate_digest(old_digest)
+                if config is not None:
+                    self._doc_config[doc_id] = config
 
-        self._index[digest] = result
+            self._index[digest] = result
         return digest
 
     def invalidate_digest(self, digest: str) -> bool:
         """Invalidate a cache entry by digest, clearing in-memory index and disk store."""
         removed = False
-        if digest in self._index:
-            del self._index[digest]
-            removed = True
-
-        json_file = self.cache_dir / f"{digest}.json"
-        if json_file.exists():
-            try:
-                json_file.unlink()
+        with self._lock:
+            if digest in self._index:
+                del self._index[digest]
                 removed = True
-            except OSError as err:
-                logger.warning("Failed to delete disk cache file %s: %s", json_file, err)
 
-        bin_file = self.cache_dir / f"{digest}.bin"
-        if bin_file.exists():
-            try:
-                bin_file.unlink()
-                removed = True
-            except OSError as err:
-                logger.warning("Failed to delete disk cache file %s: %s", bin_file, err)
+            json_file = self.cache_dir / f"{digest}.json"
+            if json_file.exists():
+                try:
+                    json_file.unlink()
+                    removed = True
+                except OSError as err:
+                    logger.warning("Failed to delete disk cache file %s: %s", json_file, err)
+
+            bin_file = self.cache_dir / f"{digest}.bin"
+            if bin_file.exists():
+                try:
+                    bin_file.unlink()
+                    removed = True
+                except OSError as err:
+                    logger.warning("Failed to delete disk cache file %s: %s", bin_file, err)
 
         return removed
 
     def invalidate_doc(self, doc_id: str) -> bool:
         """Invalidate cache entry associated with a document ID."""
-        old_digest = self._doc_map.pop(doc_id, None)
-        self._doc_config.pop(doc_id, None)
-        if old_digest:
-            return self.invalidate_digest(old_digest)
+        with self._lock:
+            old_digest = self._doc_map.pop(doc_id, None)
+            self._doc_config.pop(doc_id, None)
+            if old_digest and old_digest not in self._doc_map.values():
+                return self.invalidate_digest(old_digest)
         return False
 
     def invalidate(
         self, content_or_digest: str | bytes, config: dict[str, Any] | None = None
     ) -> bool:
         """Invalidate cache entry for content payload or digest."""
-        if isinstance(content_or_digest, str) and len(content_or_digest) == SHA256_HEX_LENGTH:
+        if (
+            isinstance(content_or_digest, str)
+            and len(content_or_digest) == SHA256_HEX_LENGTH
+            and all(ch in _HEX_CHARS for ch in content_or_digest)
+        ):
             return self.invalidate_digest(content_or_digest)
         digest = self.compute_digest(content_or_digest, config)
         return self.invalidate_digest(digest)
@@ -170,17 +185,21 @@ class PayloadCache:
         digest = self.compute_digest(content, config)
         was_invalidated = False
 
-        if doc_id:
-            old_digest = self._doc_map.get(doc_id)
-            if old_digest and old_digest != digest:
-                self.invalidate_digest(old_digest)
-                was_invalidated = True
+        with self._lock:
+            if doc_id:
+                old_digest = self._doc_map.get(doc_id)
+                if old_digest and old_digest != digest:
+                    self._doc_map.pop(doc_id, None)
+                    self._doc_config.pop(doc_id, None)
+                    if old_digest not in self._doc_map.values():
+                        self.invalidate_digest(old_digest)
+                    was_invalidated = True
 
-        lookup = self.get(content, config)
-        if lookup.hit and not was_invalidated:
-            return lookup
+            lookup = self.get(content, config)
+            if lookup.hit and not was_invalidated:
+                return lookup
 
-        # Miss or invalidated: re-parse fresh content
+        # Miss or invalidated: re-parse fresh content outside lock
         fresh_result = parse_fn()
         self.set(content, fresh_result, config=config, doc_id=doc_id)
 
@@ -193,12 +212,19 @@ class PayloadCache:
         )
 
     def clear(self) -> None:
-        """Clear all in-memory entries and disk cache store."""
-        for digest in list(self._index.keys()):
-            self.invalidate_digest(digest)
-        self._index.clear()
-        self._doc_map.clear()
-        self._doc_config.clear()
+        """Clear all in-memory entries, disk cache entries, and orphaned temp files."""
+        with self._lock:
+            for digest in list(self._index.keys()):
+                self.invalidate_digest(digest)
+            if self.cache_dir.is_dir():
+                for pattern in ("*.json", "*.bin", "*.tmp.*"):
+                    for entry in self.cache_dir.glob(pattern):
+                        if entry.is_file():
+                            with suppress(OSError):
+                                entry.unlink()
+            self._index.clear()
+            self._doc_map.clear()
+            self._doc_config.clear()
 
     @staticmethod
     def _atomic_write_bytes(target_path: Path, data: bytes) -> None:
@@ -220,6 +246,10 @@ class PayloadCache:
         if isinstance(result, bytes):
             bin_path = self.cache_dir / f"{digest}.bin"
             self._atomic_write_bytes(bin_path, result)
+            json_path = self.cache_dir / f"{digest}.json"
+            if json_path.exists():
+                with suppress(OSError):
+                    json_path.unlink()
         else:
             json_path = self.cache_dir / f"{digest}.json"
             envelope = {"digest": digest, "payload": result}
@@ -229,6 +259,10 @@ class PayloadCache:
                 logger.warning("Could not serialize cache payload for digest %s: %s", digest, err)
                 return
             self._atomic_write_bytes(json_path, content_str.encode("utf-8"))
+            bin_path = self.cache_dir / f"{digest}.bin"
+            if bin_path.exists():
+                with suppress(OSError):
+                    bin_path.unlink()
 
     def _load_from_disk(self, digest: str) -> Any | None:  # noqa: ANN401
         """Load payload result from disk if present."""
@@ -244,7 +278,11 @@ class PayloadCache:
             try:
                 text = json_path.read_text(encoding="utf-8")
                 envelope = json.loads(text)
-            except (json.JSONDecodeError, UnicodeDecodeError, OSError) as err:
+            except (json.JSONDecodeError, UnicodeDecodeError) as err:
+                logger.warning("Evicting corrupt JSON cache file %s: %s", json_path, err)
+                with suppress(OSError):
+                    json_path.unlink()
+            except OSError as err:
                 logger.warning("Could not read JSON cache file %s: %s", json_path, err)
             else:
                 if isinstance(envelope, dict) and "payload" in envelope:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import logging
+import re
 from contextlib import suppress
 from typing import TYPE_CHECKING, Any
 
@@ -14,6 +15,26 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 logger = logging.getLogger(__name__)
+
+_SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"(?i)\bbearer\s+[A-Za-z0-9_\-\.~+/=]{4,}"), "Bearer [REDACTED]"),
+    (re.compile(r"(https?://)[^/@\s]+:[^/@\s]+@"), r"\1[REDACTED_CRED]@"),
+    (
+        re.compile(
+            r"(?i)\b([A-Za-z0-9_-]*(?:api[_-]?key|token|secret|password|auth[_-]?header))\b"
+            r"(\s*[:=]\s*)(['\"]?)[^'\"\s&;]{4,}\3"
+        ),
+        r"\1\2[REDACTED]",
+    ),
+)
+
+
+def _scrub_secrets(text: str) -> str:
+    """Redact credentials, Bearer tokens, and secret key-value pairs from log messages."""
+    scrubbed = text
+    for pattern, replacement in _SECRET_PATTERNS:
+        scrubbed = pattern.sub(replacement, scrubbed)
+    return scrubbed
 
 
 class HardenedEventHub(EventHub):
@@ -124,7 +145,10 @@ class HardenedEventHub(EventHub):
                         if inspect.isawaitable(res):
                             await res
                 except Exception as exc:  # noqa: BLE001
-                    logger.warning("Subscriber execution failed (%s); pruning subscriber.", exc)
+                    logger.warning(
+                        "Subscriber execution failed (%s); pruning subscriber.",
+                        _scrub_secrets(str(exc)),
+                    )
                     failing_subscribers.append(listener)
         finally:
             self._prune_subscribers(failing_subscribers)
@@ -138,7 +162,10 @@ class HardenedEventHub(EventHub):
         try:
             listener.put_nowait(event)
         except Exception as exc:  # noqa: BLE001
-            logger.warning("Cross-loop subscriber queue failed (%s); pruning subscriber.", exc)
+            logger.warning(
+                "Cross-loop subscriber queue failed (%s); pruning subscriber.",
+                _scrub_secrets(str(exc)),
+            )
             self._prune_subscribers([listener])
 
     def _enqueue_sync_event(
@@ -180,7 +207,10 @@ class HardenedEventHub(EventHub):
                 elif callable(listener):
                     listener(event)
             except Exception as exc:  # noqa: BLE001
-                logger.warning("Subscriber sync execution failed (%s); pruning subscriber.", exc)
+                logger.warning(
+                    "Subscriber sync execution failed (%s); pruning subscriber.",
+                    _scrub_secrets(str(exc)),
+                )
                 failing_subscribers.append(listener)
 
         if failing_subscribers:

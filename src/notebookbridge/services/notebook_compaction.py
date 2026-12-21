@@ -493,8 +493,10 @@ class SingleNotebookCompactionEngine:
             orig_lines = len(orig.content.splitlines())
             cleaned_lines = len(self.strip_boilerplate(orig.content).splitlines())
             removed_bp_lines = max(0, orig_lines - cleaned_lines)
-            cleaned_paras = len([p for p in orig.content.split("\n\n") if p.strip()])
-            dedup_paras = len([p for p in dedup.content.split("\n\n") if p.strip()])
+            norm_orig = orig.content.replace("\r\n", "\n").replace("\r", "\n")
+            norm_dedup = dedup.content.replace("\r\n", "\n").replace("\r", "\n")
+            cleaned_paras = len([p for p in norm_orig.split("\n\n") if p.strip()])
+            dedup_paras = len([p for p in norm_dedup.split("\n\n") if p.strip()])
             removed_dup_paras = max(0, cleaned_paras - dedup_paras)
             diff_summaries.append(
                 CompactionDiffSummary(
@@ -1252,6 +1254,9 @@ class LocalNotebookExporter:
             "is_local": meta.is_local,
             "duration_seconds": meta.duration_seconds,
             "breadcrumbs": list(meta.breadcrumbs),
+            "origin_provider": meta.origin_provider or "",
+            "origin_uri": meta.origin_uri or "",
+            "tags": list(meta.tags),
         }
 
         yaml_str = yaml.dump(frontmatter, Dumper=_QuotedDumper, sort_keys=False, allow_unicode=True)

@@ -142,6 +142,10 @@ class SubprocessGuard:
         elif "start_new_session" not in kwargs:
             kwargs["start_new_session"] = True
 
+        if kwargs.get("shell"):
+            msg = "shell=True is forbidden in SubprocessGuard"
+            raise ValueError(msg)
+
         if (text or kwargs.get("universal_newlines")) and "encoding" not in kwargs:
             kwargs["encoding"] = "utf-8"
             kwargs.setdefault("errors", "replace")
@@ -157,7 +161,7 @@ class SubprocessGuard:
                 cwd=cwd,
                 **kwargs,
             )
-        except (FileNotFoundError, PermissionError, OSError) as err:
+        except (FileNotFoundError, PermissionError, OSError, ValueError) as err:
             raise SubprocessExecutionError(
                 message=str(err),
                 cmd=cmd,

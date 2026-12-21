@@ -1,4 +1,5 @@
 import logging
+import unicodedata
 
 from notebookbridge.domain.audio_studio import TranscriptSegment
 from notebookbridge.domain.citation_lineage import (
@@ -16,8 +17,8 @@ DIRECT_MATCH_THRESHOLD = 0.8
 
 class CitationVerificationService:
     def compute_similarity(self, text_a: str, text_b: str) -> float:
-        words_a = set(text_a.lower().split())
-        words_b = set(text_b.lower().split())
+        words_a = set(unicodedata.normalize("NFC", text_a).lower().split())
+        words_b = set(unicodedata.normalize("NFC", text_b).lower().split())
         if not words_a or not words_b:
             return 0.0
         intersection = words_a.intersection(words_b)

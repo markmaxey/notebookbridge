@@ -265,9 +265,7 @@ class SemanticClusteringEngine:
             for term, score in vec.items():
                 aggregated_scores[term] = aggregated_scores.get(term, 0.0) + score
 
-        sorted_terms = sorted(
-            aggregated_scores.keys(), key=lambda t: aggregated_scores[t], reverse=True
-        )
+        sorted_terms = sorted(aggregated_scores.keys(), key=lambda t: (-aggregated_scores[t], t))
         top_terms = sorted_terms[:3]
         if top_terms:
             return ", ".join(term.title() for term in top_terms)

@@ -152,7 +152,8 @@ class StreamingCompactor:
                 )
                 chunks_processed += doc_chunks
 
-                header, body = self._split_frontmatter(doc.content)
+                normalized_content = doc.content.replace("\r\n", "\n").replace("\r", "\n")
+                header, body = self._split_frontmatter(normalized_content)
 
                 # Preserve or generate frontmatter header
                 if not header:

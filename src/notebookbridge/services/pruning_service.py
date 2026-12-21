@@ -439,7 +439,7 @@ class SourcePruningEngine:
             return False
 
         parsed = urlparse(url if "://" in url else f"http://{url}")
-        host = (parsed.netloc or parsed.path).lower()
+        host = (parsed.hostname or parsed.netloc or parsed.path).lower()
 
         for blacklisted in self.domain_blacklist:
             if host == blacklisted or host.endswith(f".{blacklisted}"):
@@ -559,7 +559,7 @@ class SourcePruningEngine:
         if norm_q == 0.0 or norm_d == 0.0:
             return 0.0
 
-        return dot / (norm_q * norm_d)
+        return min(1.0, max(0.0, dot / (norm_q * norm_d)))
 
     def filter_by_relevance(
         self, documents: Sequence[SourceDocument], query: str = ""

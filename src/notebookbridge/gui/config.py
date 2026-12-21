@@ -7,13 +7,16 @@ import os
 from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 from uuid import uuid4
 
 import platformdirs
 
 from notebookbridge.adapters.atomic_json_state import atomic_replace_with_retry
 from notebookbridge.domain.exceptions import StateError
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 def resolve_default_storage_roots() -> tuple[Path, Path, Path]:
@@ -55,7 +58,7 @@ def _default_downloads_dir() -> str:
 
 def default_config_path() -> Path:
     """Return configured or default config.json path."""
-    env_path = os.environ.get("NOTEBOOKBRIDGE_CONFIG_PATH")
+    env_path = os.environ.get("NOTEBOOKBRIDGE_CONFIG_PATH", "").strip()
     if env_path:
         return Path(env_path).expanduser().resolve()
     legacy_base = Path.home() / ".notebookbridge"
@@ -68,6 +71,18 @@ def default_config_path() -> Path:
 
 
 _replace_with_retry = atomic_replace_with_retry
+
+
+def _coerce_str(value: Any) -> str:  # noqa: ANN401
+    """Return string value or empty string for None/non-string inputs."""
+    return value if isinstance(value, str) else ""
+
+
+def _coerce_dir(value: Any, default_fn: Callable[[], str]) -> str:  # noqa: ANN401
+    """Return non-blank string directory path or fall back to default factory."""
+    if isinstance(value, str) and value.strip():
+        return value
+    return default_fn()
 
 
 @dataclass
@@ -125,20 +140,26 @@ class AppConfig:
         else:
             whisper_model_size = "base"
         raw_schema = data.get("schema_version", 2)
-        try:
-            schema_version = int(raw_schema) if not isinstance(raw_schema, bool) else 2
-        except (TypeError, ValueError):
-            schema_version = 2
+        schema_version = 2
+        if isinstance(raw_schema, int) and not isinstance(raw_schema, bool):
+            if raw_schema >= 1:
+                schema_version = raw_schema
+        elif isinstance(raw_schema, str):
+            stripped_schema = raw_schema.strip()
+            if stripped_schema.isdigit():
+                parsed_schema = int(stripped_schema)
+                if parsed_schema >= 1:
+                    schema_version = parsed_schema
         return cls(
             schema_version=schema_version,
-            profile_name=str(data.get("profile_name", "")),
-            workspace_dir=str(data.get("workspace_dir") or _default_workspace_dir()),
-            state_dir=str(data.get("state_dir") or _default_state_dir()),
-            downloads_dir=str(data.get("downloads_dir") or _default_downloads_dir()),
-            obsidian_vault_dir=str(data.get("obsidian_vault_dir", "")),
-            cloud_backup_dir=str(data.get("cloud_backup_dir", "")),
-            target_endpoint=str(data.get("target_endpoint", "")),
-            primary_email=str(data.get("primary_email", "")),
+            profile_name=_coerce_str(data.get("profile_name")),
+            workspace_dir=_coerce_dir(data.get("workspace_dir"), _default_workspace_dir),
+            state_dir=_coerce_dir(data.get("state_dir"), _default_state_dir),
+            downloads_dir=_coerce_dir(data.get("downloads_dir"), _default_downloads_dir),
+            obsidian_vault_dir=_coerce_str(data.get("obsidian_vault_dir")),
+            cloud_backup_dir=_coerce_str(data.get("cloud_backup_dir")),
+            target_endpoint=_coerce_str(data.get("target_endpoint")),
+            primary_email=_coerce_str(data.get("primary_email")),
             theme_mode=theme_mode,
             preferred_browser=preferred_browser,
             gemini_api_key=gemini_api_key,

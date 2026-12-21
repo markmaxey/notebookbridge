@@ -32,18 +32,20 @@ class GmailAttachmentScraper:
     DEFAULT_HOST = "imap.gmail.com"
     DEFAULT_PORT = 993
 
-    def __init__(
+    def __init__(  # noqa: PLR0913
         self,
         username: str,
         password: str,
         host: str = DEFAULT_HOST,
         port: int = DEFAULT_PORT,
         client: Any | None = None,  # noqa: ANN401
+        timeout: float = 30.0,
     ) -> None:
         self.username = username
         self.password = password
         self.host = host
         self.port = port
+        self.timeout = timeout
         self._client = client
 
     def connect(self) -> None:
@@ -51,7 +53,7 @@ class GmailAttachmentScraper:
         created_client = False
         if self._client is None:
             try:
-                self._client = imaplib.IMAP4_SSL(self.host, self.port)
+                self._client = imaplib.IMAP4_SSL(self.host, self.port, timeout=self.timeout)
                 created_client = True
             except (imaplib.IMAP4.error, OSError) as exc:
                 msg = f"Failed to connect to IMAP server {self.host}:{self.port}"
@@ -107,6 +109,17 @@ class GmailAttachmentScraper:
             status, _ = self._client.select(folder_name)
         return status == "OK"
 
+    @staticmethod
+    def _extract_raw_bytes(fetch_data: list[Any]) -> bytes | None:
+        for item in fetch_data:
+            if (
+                isinstance(item, tuple)
+                and len(item) >= MIN_TUPLE_LEN
+                and isinstance(item[1], bytes)
+            ):
+                return item[1]
+        return None
+
     def fetch_attachments(
         self,
         folder_name: str = "[Gmail]/Sent Mail",
@@ -126,6 +139,9 @@ class GmailAttachmentScraper:
         Returns:
             List of SourceDocument instances representing email body and attachments.
         """
+        if limit is not None and limit <= 0:
+            return []
+
         if not self.select_folder(folder_name):
             return []
 
@@ -151,16 +167,7 @@ class GmailAttachmentScraper:
             if fetch_status != "OK" or not fetch_data:
                 continue
 
-            raw_bytes: bytes | None = None
-            for item in fetch_data:
-                if (
-                    isinstance(item, tuple)
-                    and len(item) >= MIN_TUPLE_LEN
-                    and isinstance(item[1], bytes)
-                ):
-                    raw_bytes = item[1]
-                    break
-
+            raw_bytes = self._extract_raw_bytes(fetch_data)
             if raw_bytes:
                 docs = self.parse_raw_email(
                     raw_bytes,

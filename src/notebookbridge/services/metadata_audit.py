@@ -80,7 +80,9 @@ def _is_valid_iso_timestamp(val: str) -> bool:
     """Check if value is a valid ISO-8601 timestamp string."""
     if not val or not isinstance(val, str):
         return False
-    clean = val.strip().replace("Z", "+00:00")
+    clean = val.strip()
+    if clean.endswith(("Z", "z")):
+        clean = clean[:-1] + "+00:00"
     try:
         datetime.fromisoformat(clean)
     except (ValueError, TypeError):
@@ -162,8 +164,8 @@ def _audit_timestamps_and_location(
     loc = (
         (doc.metadata.resource_location if doc.metadata else "")
         or (doc.metadata.source_url if doc.metadata else "")
-        or str(fm.get("original_source_location", ""))
-        or str(fm.get("resource_location", ""))
+        or str(fm.get("original_source_location") or "")
+        or str(fm.get("resource_location") or "")
         or doc.url
         or (doc.metadata.filename if doc.metadata else "")
     )
@@ -181,8 +183,8 @@ def _audit_timestamps_and_location(
 
     raw_ct = (
         (doc.metadata.content_type if doc.metadata else "")
-        or str(fm.get("original_content_type", ""))
-        or str(fm.get("content_type", ""))
+        or str(fm.get("original_content_type") or "")
+        or str(fm.get("content_type") or "")
         or doc.content_type
     )
     if not raw_ct or not raw_ct.strip() or "/" not in raw_ct:
@@ -198,7 +200,7 @@ def _audit_timestamps_and_location(
         )
 
     orig_ts = (
-        str(fm.get("original_timestamp", ""))
+        str(fm.get("original_timestamp") or "")
         or (doc.metadata.creation_date if doc.metadata else "")
         or (doc.metadata.created_at if doc.metadata else "")
         or (doc.metadata.date if doc.metadata else "")
@@ -216,7 +218,7 @@ def _audit_timestamps_and_location(
         )
 
     proc_ts = (
-        str(fm.get("processed_timestamp", ""))
+        str(fm.get("processed_timestamp") or "")
         or (doc.metadata.modification_date if doc.metadata else "")
         or (doc.metadata.scraped_at if doc.metadata else "")
     )
@@ -373,7 +375,7 @@ def _repair_single_document(
 
     raw_ct = (
         (doc.metadata.content_type if doc.metadata else "")
-        or str(new_fm.get("original_content_type", ""))
+        or str(new_fm.get("original_content_type") or "")
         or doc.content_type
     )
     repaired_ct = raw_ct if (raw_ct and "/" in raw_ct) else "text/markdown"
@@ -384,7 +386,7 @@ def _repair_single_document(
     raw_loc = (
         (doc.metadata.resource_location if doc.metadata else "")
         or (doc.metadata.source_url if doc.metadata else "")
-        or str(new_fm.get("original_source_location", ""))
+        or str(new_fm.get("original_source_location") or "")
         or doc.url
         or (doc.metadata.filename if doc.metadata else "")
     )
@@ -394,16 +396,19 @@ def _repair_single_document(
         new_fm["resource_location"] = repaired_loc
 
     raw_ot = (
-        str(new_fm.get("original_timestamp", ""))
+        str(new_fm.get("original_timestamp") or "")
         or (doc.metadata.creation_date if doc.metadata else "")
         or (doc.metadata.created_at if doc.metadata else "")
+        or (doc.metadata.date if doc.metadata else "")
     )
     repaired_ot = raw_ot if _is_valid_iso_timestamp(raw_ot) else now_iso
     if has_fm:
         new_fm["original_timestamp"] = repaired_ot
 
-    raw_pt = str(new_fm.get("processed_timestamp", "")) or (
-        doc.metadata.scraped_at if doc.metadata else ""
+    raw_pt = (
+        str(new_fm.get("processed_timestamp") or "")
+        or (doc.metadata.modification_date if doc.metadata else "")
+        or (doc.metadata.scraped_at if doc.metadata else "")
     )
     repaired_pt = raw_pt if _is_valid_iso_timestamp(raw_pt) else now_iso
     if has_fm:
@@ -433,10 +438,17 @@ def _repair_single_document(
         filename=filename,
         content_type=repaired_ct,
         file_size=len(new_content.encode("utf-8")),
+        sender=doc.metadata.sender if doc.metadata else "",
+        subject=doc.metadata.subject if doc.metadata else "",
+        date=doc.metadata.date if doc.metadata else "",
+        is_attachment=doc.metadata.is_attachment if doc.metadata else False,
+        is_cached=doc.metadata.is_cached if doc.metadata else False,
+        is_local=doc.metadata.is_local if doc.metadata else False,
         resource_location=repaired_loc,
         scraped_at=repaired_pt,
         creation_date=repaired_ot,
         modification_date=repaired_pt,
+        duration_seconds=doc.metadata.duration_seconds if doc.metadata else 0,
         file_format=doc.metadata.file_format if doc.metadata else repaired_ct,
         origin_provider=doc.metadata.origin_provider if doc.metadata else "",
         origin_uri=doc.metadata.origin_uri if doc.metadata else "",

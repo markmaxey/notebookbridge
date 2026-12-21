@@ -8,6 +8,7 @@ import re
 import shutil
 import tempfile
 import threading
+from collections import Counter
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -214,9 +215,12 @@ def _collect_vacuum_target_hashes(
 
         for f in blobs_dir.glob("*.meta.json"):
             sha256 = f.name[:-10]
-            with suppress(json.JSONDecodeError, OSError, ValueError):
+            with suppress(json.JSONDecodeError, UnicodeDecodeError, OSError, ValueError):
                 meta_raw = json.loads(f.read_text(encoding="utf-8"))
-                meta = meta_raw.get("metadata", {})
+                if not isinstance(meta_raw, dict):
+                    continue
+                raw_meta = meta_raw.get("metadata")
+                meta = raw_meta if isinstance(raw_meta, dict) else {}
                 if (
                     meta.get("source_id") in source_id_set
                     or meta_raw.get("title") in source_id_set
@@ -283,7 +287,7 @@ def _matches_query(entry: SourceLibraryEntry, query_str: str) -> bool:
         return True
     try:
         return query_str in entry.path.read_text(encoding="utf-8").lower()
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         return False
 
 
@@ -378,6 +382,29 @@ class SourceLibraryService:
         return Path(path).read_text(encoding=encoding, errors=errors)
 
     @staticmethod
+    def _write_bytes_file_atomic(target: Path, data: bytes) -> Path:
+        """Atomically write bytes to target via a sibling temp file and os.replace."""
+        tmp_path: Path | None = None
+        replaced = False
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="wb",
+                dir=target.parent,
+                delete=False,
+                suffix=".tmp",
+            ) as tmp_file:
+                tmp_path = Path(tmp_file.name)
+                tmp_file.write(data)
+                tmp_file.flush()
+            tmp_path.replace(target)
+            replaced = True
+        finally:
+            if not replaced and tmp_path is not None:
+                with suppress(OSError):
+                    tmp_path.unlink()
+        return target
+
+    @staticmethod
     def write_text_file_atomic(
         path: Path | str,
         content: str,
@@ -388,6 +415,7 @@ class SourceLibraryService:
         target = Path(path)
         target.parent.mkdir(parents=True, exist_ok=True)
         tmp_path: Path | None = None
+        replaced = False
         try:
             with tempfile.NamedTemporaryFile(
                 mode="w",
@@ -400,11 +428,11 @@ class SourceLibraryService:
                 tmp_file.write(content)
                 tmp_file.flush()
             tmp_path.replace(target)
-        except Exception:
-            if tmp_path is not None:
+            replaced = True
+        finally:
+            if not replaced and tmp_path is not None:
                 with suppress(OSError):
                     tmp_path.unlink()
-            raise
         return target
 
     def compute_body_content_hash(self, raw_markdown: str) -> tuple[ContentHash, ContentHash]:
@@ -504,23 +532,7 @@ class SourceLibraryService:
         blobs_dir.mkdir(parents=True, exist_ok=True)
 
         blob_path = blobs_dir / sha256
-        tmp_blob: Path | None = None
-        try:
-            with tempfile.NamedTemporaryFile(
-                mode="wb",
-                dir=blobs_dir,
-                delete=False,
-                suffix=".tmp",
-            ) as tmp_file:
-                tmp_blob = Path(tmp_file.name)
-                tmp_file.write(body.encode("utf-8"))
-                tmp_file.flush()
-            tmp_blob.replace(blob_path)
-        except Exception:
-            if tmp_blob is not None:
-                with suppress(OSError):
-                    tmp_blob.unlink()
-            raise
+        self._write_bytes_file_atomic(blob_path, body.encode("utf-8"))
 
         meta_payload: dict[str, object] = {
             "source_id": source_id,
@@ -720,7 +732,7 @@ class SourceLibraryService:
         """Read and parse a single Markdown file into a base SourceLibraryEntry."""
         try:
             raw_text = file_path.read_text(encoding="utf-8")
-        except OSError:
+        except (OSError, UnicodeDecodeError):
             return None
 
         fm_data, body = _split_frontmatter(raw_text)
@@ -816,10 +828,10 @@ class SourceLibraryService:
                 except OSError:
                     continue
 
-                seen_keys.add(abs_key)
                 base_entry = self._get_or_parse_entry(file_path, ws_path, abs_key, stat)
                 if base_entry is None:
                     continue
+                seen_keys.add(abs_key)
 
                 linked_notebooks = self._resolve_linked_notebooks(base_entry.source_id, ledger)
                 entries.append(
@@ -863,6 +875,10 @@ class SourceLibraryService:
 
         entries = self.index_workspace(ws_path)
         active_hashes = {e.content_hash for e in entries}
+        refcounts: Counter[str] = Counter()
+        for bundle in active_ledger.bundles.values():
+            for member_hash in set(bundle.member_content_hashes.values()):
+                refcounts[member_hash] += 1
 
         records: list[BlobRefcountRecord] = []
         for file in sorted(blobs_dir.iterdir()):
@@ -873,11 +889,7 @@ class SourceLibraryService:
             ):
                 sha256 = file.name
                 meta_path = blobs_dir / f"{sha256}.meta.json"
-                refcount = sum(
-                    1
-                    for b in active_ledger.bundles.values()
-                    if sha256 in b.member_content_hashes.values()
-                )
+                refcount = refcounts.get(sha256, 0)
                 tombstoned = (sha256 not in active_hashes) and file.exists()
                 records.append(
                     BlobRefcountRecord(
@@ -909,6 +921,10 @@ class SourceLibraryService:
 
         active_entries = self.index_workspace(ws_path)
         active_hashes = {e.content_hash for e in active_entries}
+        refcounts: Counter[str] = Counter()
+        for bundle in active_ledger.bundles.values():
+            for member_hash in set(bundle.member_content_hashes.values()):
+                refcounts[member_hash] += 1
 
         target_hashes = _collect_vacuum_target_hashes(blobs_dir, source_ids, active_ledger)
 
@@ -918,12 +934,7 @@ class SourceLibraryService:
 
             blob_path = blobs_dir / sha256
             meta_path = blobs_dir / f"{sha256}.meta.json"
-            refcount = sum(
-                1
-                for b in active_ledger.bundles.values()
-                if sha256 in b.member_content_hashes.values()
-            )
-            if refcount == 0:
+            if refcounts.get(sha256, 0) == 0:
                 try:
                     blob_path.unlink()
                     deleted_paths.append(blob_path)

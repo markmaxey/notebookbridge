@@ -113,6 +113,9 @@ class ParallelExtractor:
 
         Isolates exceptions per document to prevent batch failures.
         """
+        if not payloads:
+            return BatchExtractionResult(total_processing_time=0.0)
+
         parser = parser_func or default_document_parser
         start_time = time.monotonic()
         successful_docs: list[SourceDocument] = []
@@ -165,6 +168,9 @@ class ParallelExtractor:
         http_client: httpx.AsyncClient | None = None,
     ) -> BatchExtractionResult:
         """Fetch multiple URLs asynchronously using httpx while enforcing domain crawl delays."""
+        if not urls:
+            return BatchExtractionResult(total_processing_time=0.0)
+
         start_time = time.monotonic()
         delays = crawl_delays or {}
         domain_locks: dict[str, asyncio.Lock] = {}

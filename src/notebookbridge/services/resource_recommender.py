@@ -1,6 +1,7 @@
 """Description & Context-Based Resource Recommender Service."""
 
 import logging
+import math
 import re
 from collections import Counter
 from collections.abc import Callable, Sequence
@@ -347,8 +348,10 @@ class ResourceRecommendationEngine:
         seen_urls: set[str] = set()
 
         for item in raw_candidates:
+            if not isinstance(item, dict):
+                continue
             url = item.get("url", "")
-            if not url or url in seen_urls:
+            if not isinstance(url, str) or not url or url in seen_urls:
                 continue
 
             if self._is_blacklisted(url, active_blacklist):
@@ -358,12 +361,18 @@ class ResourceRecommendationEngine:
                 continue
 
             seen_urls.add(url)
-            title = item.get("title", url)
-            snippet = item.get("snippet", "")
+            raw_title = item.get("title", url)
+            title = raw_title if isinstance(raw_title, str) else url
+            raw_snippet = item.get("snippet", "")
+            snippet = raw_snippet if isinstance(raw_snippet, str) else ""
 
             raw_score = item.get("relevance_score")
-            if isinstance(raw_score, int | float) and not isinstance(raw_score, bool):
-                rel_score = float(raw_score)
+            if (
+                isinstance(raw_score, int | float)
+                and not isinstance(raw_score, bool)
+                and math.isfinite(raw_score)
+            ):
+                rel_score = min(1.0, max(0.0, float(raw_score)))
             else:
                 rel_score = self._compute_relevance(query_keywords, f"{title} {snippet}")
 

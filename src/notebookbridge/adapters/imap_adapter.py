@@ -209,7 +209,7 @@ class IMAPEmailAdapter:
 
         for part in msg.walk():
             content_type = part.get_content_type()
-            disposition = str(part.get("Content-Disposition", ""))
+            disposition = str(part.get("Content-Disposition", "")).lower()
 
             if part.is_multipart():
                 continue

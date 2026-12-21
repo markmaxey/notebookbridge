@@ -1,5 +1,6 @@
 """Recursive document URL link scraper with loop protection and depth controls."""
 
+import ipaddress
 import logging
 import re
 import socket
@@ -8,7 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from http import HTTPStatus
 from typing import Literal, Protocol
-from urllib.parse import parse_qsl, urlencode, urljoin, urlparse, urlunparse
+from urllib.parse import parse_qsl, urlencode, urljoin, urlparse, urlsplit, urlunparse
 
 import httpx
 from bs4 import BeautifulSoup
@@ -18,6 +19,55 @@ from notebookbridge.domain.models import ContextMetadata, SourceDocument
 from notebookbridge.services.policy import EthicalCrawlingPolicy
 
 logger = logging.getLogger(__name__)
+
+_ASCII_SPACE = 0x20
+_ASCII_DEL = 0x7F
+_MAX_REDIRECTS = 10
+_REDIRECT_STATUS_CODES = frozenset({301, 302, 303, 307, 308})
+_BLOCKED_HOSTNAMES = frozenset({"localhost", "metadata.google.internal"})
+
+
+def _has_control_chars(value: str) -> bool:
+    return any(ord(ch) < _ASCII_SPACE or ord(ch) == _ASCII_DEL for ch in value)
+
+
+def _is_disallowed_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return (
+        ip.is_loopback
+        or ip.is_link_local
+        or ip.is_unspecified
+        or ip.is_private
+        or ip.is_multicast
+        or ip.is_reserved
+    )
+
+
+def _validate_crawl_url(url: str, *, allow_local: bool = False) -> str | None:
+    """Return an error message if a crawl target URL is unsafe or an SSRF target, else None."""
+    if not url or _has_control_chars(url):
+        return "Invalid crawl URL: empty or contains control characters"
+    try:
+        parsed = urlsplit(url)
+    except ValueError:
+        return "Invalid crawl URL: malformed"
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
+        return f"Disallowed crawl URL scheme or missing host: {parsed.scheme!r}"
+    if allow_local:
+        return None
+    host = parsed.hostname.lower().rstrip(".")
+    error: str | None = None
+    if host in _BLOCKED_HOSTNAMES or host.endswith(".localhost"):
+        error = f"Disallowed crawl target host: {host!r}"
+    else:
+        try:
+            ip = ipaddress.ip_address(host)
+        except ValueError:
+            ip = None
+        if ip is not None and _is_disallowed_ip(ip):
+            error = f"Disallowed crawl target IP: {host!r}"
+    return error
 
 
 class SupportsIsSet(Protocol):
@@ -94,6 +144,8 @@ def canonicalize_url(url: str, base_url: str = "") -> str:
         return ""
 
     raw_url = url.strip()
+    if _has_control_chars(raw_url) or (base_url and _has_control_chars(base_url)):
+        return ""
     try:
         if base_url:
             raw_url = urljoin(base_url, raw_url)
@@ -106,7 +158,7 @@ def canonicalize_url(url: str, base_url: str = "") -> str:
     if scheme not in ("http", "https"):
         return ""
 
-    netloc = parsed.netloc.lower()
+    netloc = parsed.netloc.rsplit("@", 1)[-1].lower()
     if not netloc:
         return ""
 
@@ -188,6 +240,8 @@ class RecursiveUrlCrawler:
         max_depth: int = 2,
         fetcher: Callable[[str], SourceDocument | str | None] | None = None,
         policy: EthicalCrawlingPolicy | None = None,
+        *,
+        allow_local: bool = False,
     ) -> None:
         if max_pages_per_domain < 1:
             msg = f"max_pages_per_domain must be at least 1, got {max_pages_per_domain}"
@@ -200,6 +254,7 @@ class RecursiveUrlCrawler:
         self.max_depth = max_depth
         self.fetcher = fetcher or self._default_fetcher
         self.policy = policy or EthicalCrawlingPolicy()
+        self.allow_local = allow_local
 
     def _default_fetcher(self, url: str) -> SourceDocument | None:
         """Default HTTP fetcher using httpx."""
@@ -244,21 +299,71 @@ class RecursiveUrlCrawler:
     def _default_fetch_with_error(
         self, url: str
     ) -> tuple[SourceDocument | None, CrawlErrorRecord | None]:
-        """Default HTTP fetcher returning both optional SourceDocument and CrawlErrorRecord."""
+        """Default HTTP fetcher with SSRF validation and safe redirect handling."""
+        ssrf_err = _validate_crawl_url(url, allow_local=self.allow_local)
+        if ssrf_err is not None:
+            return None, CrawlErrorRecord(
+                url=url,
+                status_code=None,
+                reason="transport",
+                message=ssrf_err,
+            )
+
+        current_url = url
         try:
             headers = self.policy.get_headers()
-            response = httpx.get(url, headers=headers, follow_redirects=True, timeout=10.0)
-            if response.status_code != HTTPStatus.OK:
+            response: httpx.Response | None = None
+            for _ in range(_MAX_REDIRECTS + 1):
+                response = httpx.get(
+                    current_url,
+                    headers=headers,
+                    follow_redirects=False,
+                    timeout=10.0,
+                )
+                if response.status_code not in _REDIRECT_STATUS_CODES:
+                    break
+                location = response.headers.get("location", "")
+                if not location:
+                    break
+                next_url = canonicalize_url(location, current_url)
+                redirect_err = (
+                    f"Blocked unsafe redirect target: {location!r}"
+                    if not next_url
+                    else _validate_crawl_url(next_url, allow_local=self.allow_local)
+                )
+                if redirect_err is not None:
+                    return None, CrawlErrorRecord(
+                        url=url,
+                        status_code=response.status_code,
+                        reason="transport",
+                        message=redirect_err,
+                    )
+                current_url = next_url
+            else:
                 return None, CrawlErrorRecord(
                     url=url,
-                    status_code=response.status_code,
+                    status_code=response.status_code if response is not None else None,
+                    reason="transport",
+                    message=f"Exceeded maximum redirects ({_MAX_REDIRECTS}) while fetching {url}",
+                )
+
+            if response is None or response.status_code != HTTPStatus.OK:
+                code = response.status_code if response is not None else None
+                return None, CrawlErrorRecord(
+                    url=url,
+                    status_code=code,
                     reason="http_status",
-                    message=f"HTTP {response.status_code} while fetching {url}",
+                    message=f"HTTP {code} while fetching {url}",
                 )
             content = response.text
-            title = _extract_title(content, default=url)
-            meta = ContextMetadata(source_url=url, title=title)
-            return SourceDocument(url=url, title=title, content=content, metadata=meta), None
+            title = _extract_title(content, default=current_url)
+            meta = ContextMetadata(source_url=current_url, title=title)
+            return SourceDocument(
+                url=current_url,
+                title=title,
+                content=content,
+                metadata=meta,
+            ), None
         except (httpx.HTTPError, OSError) as exc:
             logger.warning("Failed to fetch URL %r: %s", url, exc)
             return None, self._classify_transport_error(url, exc)
@@ -361,6 +466,9 @@ class RecursiveUrlCrawler:
             domain = urlparse(current_url).netloc
 
             if state.domain_counts[domain] >= self.max_pages_per_domain:
+                continue
+
+            if not self.policy.can_fetch(current_url):
                 continue
 
             doc = self._fetch_and_wrap(current_url)

@@ -51,10 +51,44 @@ class ASTSecurityReport:
 class _ASTSecurityVisitor(ast.NodeVisitor):
     """AST visitor for detecting security vulnerabilities and anti-patterns."""
 
+    _TRACKED_MODULES = frozenset({"os", "subprocess", "tempfile", "builtins"})
+    _SUBPROCESS_FUNCS = frozenset(
+        {"run", "Popen", "call", "check_call", "check_output", "getoutput", "getstatusoutput"}
+    )
+    _SUBPROCESS_SHELL_FUNCS = frozenset({"getoutput", "getstatusoutput"})
+
     def __init__(self, filename: str = "", source_lines: list[str] | None = None) -> None:
         self.filename = filename
         self.source_lines = source_lines or []
         self.findings: list[ASTSecurityFinding] = []
+        self._module_aliases: dict[str, str] = {}
+        self._symbol_aliases: dict[str, tuple[str, str]] = {}
+
+    def visit_Import(self, node: ast.Import) -> None:
+        for alias in node.names:
+            if alias.name in self._TRACKED_MODULES:
+                bound = alias.asname or alias.name
+                self._module_aliases[bound] = alias.name
+        self.generic_visit(node)
+
+    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+        module = node.module or ""
+        if module in self._TRACKED_MODULES:
+            for alias in node.names:
+                bound = alias.asname or alias.name
+                self._symbol_aliases[bound] = (module, alias.name)
+        self.generic_visit(node)
+
+    def _resolve_call(self, func_node: ast.AST) -> tuple[str | None, str]:
+        """Resolve an AST call target to (canonical_module, attr_name)."""
+        if isinstance(func_node, ast.Name):
+            if func_node.id in self._symbol_aliases:
+                return self._symbol_aliases[func_node.id]
+            return None, func_node.id
+        if isinstance(func_node, ast.Attribute) and isinstance(func_node.value, ast.Name):
+            mod = self._module_aliases.get(func_node.value.id, func_node.value.id)
+            return mod, func_node.attr
+        return None, ""
 
     def _is_suppressed(self, line_number: int, rule_id: str) -> bool:
         if line_number < 1 or line_number > len(self.source_lines):
@@ -85,7 +119,10 @@ class _ASTSecurityVisitor(ast.NodeVisitor):
         self.generic_visit(node)
 
     def _check_eval_exec(self, node: ast.Call) -> None:
-        if isinstance(node.func, ast.Name) and node.func.id == "eval":
+        mod, name = self._resolve_call(node.func)
+        if mod not in (None, "builtins"):
+            return
+        if name == "eval":
             self._add_finding(
                 ASTSecurityFinding(
                     rule_id="S307",
@@ -97,7 +134,7 @@ class _ASTSecurityVisitor(ast.NodeVisitor):
                     filename=self.filename,
                 )
             )
-        elif isinstance(node.func, ast.Name) and node.func.id == "exec":
+        elif name == "exec":
             self._add_finding(
                 ASTSecurityFinding(
                     rule_id="S307",
@@ -109,16 +146,22 @@ class _ASTSecurityVisitor(ast.NodeVisitor):
                     filename=self.filename,
                 )
             )
+        elif name == "__import__":
+            self._add_finding(
+                ASTSecurityFinding(
+                    rule_id="S307",
+                    severity="high",
+                    message="Use of dynamic __import__() call detected",
+                    line_number=node.lineno,
+                    column=node.col_offset,
+                    remediable=False,
+                    filename=self.filename,
+                )
+            )
 
     def _check_tempfile(self, node: ast.Call) -> None:
-        is_tempfile_attr = (
-            isinstance(node.func, ast.Attribute)
-            and isinstance(node.func.value, ast.Name)
-            and node.func.value.id == "tempfile"
-            and node.func.attr == "mktemp"
-        )
-        is_mktemp_name = isinstance(node.func, ast.Name) and node.func.id == "mktemp"
-        if is_tempfile_attr or is_mktemp_name:
+        mod, name = self._resolve_call(node.func)
+        if name == "mktemp" and mod in ("tempfile", None):
             self._add_finding(
                 ASTSecurityFinding(
                     rule_id="S108",
@@ -132,27 +175,35 @@ class _ASTSecurityVisitor(ast.NodeVisitor):
             )
 
     def _check_system(self, node: ast.Call) -> None:
-        is_os_system = (
-            isinstance(node.func, ast.Attribute)
-            and isinstance(node.func.value, ast.Name)
-            and node.func.value.id == "os"
-            and node.func.attr == "system"
-        )
-        is_system_name = isinstance(node.func, ast.Name) and node.func.id == "system"
-        if is_os_system or is_system_name:
+        mod, name = self._resolve_call(node.func)
+        if (name == "system" and mod in ("os", None)) or (name == "popen" and mod == "os"):
             self._add_finding(
                 ASTSecurityFinding(
                     rule_id="S602",
                     severity="high",
-                    message="Unsafe os.system call detected; potential shell injection",
+                    message=f"Unsafe os.{name} call detected; potential shell injection",
                     line_number=node.lineno,
                     column=node.col_offset,
-                    remediable=True,
+                    remediable=name == "system",
                     filename=self.filename,
                 )
             )
 
     def _check_subprocess(self, node: ast.Call) -> None:
+        mod, name = self._resolve_call(node.func)
+        if mod == "subprocess" and name in self._SUBPROCESS_SHELL_FUNCS:
+            self._add_finding(
+                ASTSecurityFinding(
+                    rule_id="S602",
+                    severity="high",
+                    message=f"Subprocess shell helper subprocess.{name}() detected",
+                    line_number=node.lineno,
+                    column=node.col_offset,
+                    remediable=False,
+                    filename=self.filename,
+                )
+            )
+            return
         if self._is_subprocess_call(node.func):
             for kw in node.keywords:
                 if kw.arg == "shell" and self._is_truthy_node(kw.value):
@@ -169,13 +220,8 @@ class _ASTSecurityVisitor(ast.NodeVisitor):
                     )
 
     def _check_chmod(self, node: ast.Call) -> None:
-        is_chmod = (
-            isinstance(node.func, ast.Attribute)
-            and isinstance(node.func.value, ast.Name)
-            and node.func.value.id == "os"
-            and node.func.attr == "chmod"
-        )
-        if not is_chmod:
+        mod, name = self._resolve_call(node.func)
+        if mod != "os" or name != "chmod":
             return
         mode_node: ast.expr | None = None
         if len(node.args) >= REQUIRED_ARG_COUNT:
@@ -187,12 +233,19 @@ class _ASTSecurityVisitor(ast.NodeVisitor):
                     break
         if isinstance(mode_node, ast.Constant):
             mode_val = mode_node.value
-            if isinstance(mode_val, int) and mode_val == WORLD_WRITABLE_MODE:
+            if (
+                isinstance(mode_val, int)
+                and not isinstance(mode_val, bool)
+                and (mode_val == WORLD_WRITABLE_MODE or (mode_val & 0o002) != 0)
+            ):
                 self._add_finding(
                     ASTSecurityFinding(
                         rule_id="S108",
                         severity="high",
-                        message="Insecure world-writable file permissions (0o777) set via os.chmod",
+                        message=(
+                            f"Insecure world-writable file permissions ({oct(mode_val)}) "
+                            "set via os.chmod"
+                        ),
                         line_number=node.lineno,
                         column=node.col_offset,
                         remediable=True,
@@ -218,15 +271,8 @@ class _ASTSecurityVisitor(ast.NodeVisitor):
         self.generic_visit(node)
 
     def _is_subprocess_call(self, func_node: ast.AST) -> bool:
-        if isinstance(func_node, ast.Attribute) and isinstance(func_node.value, ast.Name):
-            return func_node.value.id == "subprocess" and func_node.attr in {
-                "run",
-                "Popen",
-                "call",
-                "check_call",
-                "check_output",
-            }
-        return False
+        mod, name = self._resolve_call(func_node)
+        return mod == "subprocess" and name in self._SUBPROCESS_FUNCS
 
     def _is_truthy_node(self, node: ast.AST) -> bool:
         if isinstance(node, ast.Constant):

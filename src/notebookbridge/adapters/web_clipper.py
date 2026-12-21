@@ -199,25 +199,38 @@ class WebClipperEndpoint:
         if self._is_running:
             return
 
-        self._server = WebClipperServer((self.host, self.port), WebClipperHandler, endpoint=self)
-        self.port = self._server.server_port
-        self._is_running = True
+        server = WebClipperServer((self.host, self.port), WebClipperHandler, endpoint=self)
+        try:
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+        except Exception:
+            server.server_close()
+            self._server = None
+            self._thread = None
+            self._is_running = False
+            raise
 
-        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
-        self._thread.start()
+        self._server = server
+        self._thread = thread
+        self.port = server.server_port
+        self._is_running = True
 
     def stop(self) -> None:
         """Stop background HTTP server."""
         if not self._is_running or self._server is None:
             return
 
-        self._server.shutdown()
-        self._server.server_close()
-        if self._thread and self._thread.is_alive():
-            self._thread.join(timeout=2.0)
-        self._server = None
-        self._thread = None
-        self._is_running = False
+        server = self._server
+        thread = self._thread
+        try:
+            server.shutdown()
+        finally:
+            server.server_close()
+            if thread and thread.is_alive():
+                thread.join(timeout=2.0)
+            self._server = None
+            self._thread = None
+            self._is_running = False
 
     def __enter__(self) -> Self:
         self.start()

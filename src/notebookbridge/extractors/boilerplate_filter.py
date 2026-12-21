@@ -18,6 +18,12 @@ class BoilerplateFilter:
                 "style",
                 "aside",
                 "noscript",
+                "svg",
+                "math",
+                "iframe",
+                "object",
+                "embed",
+                "template",
             ]
         )
 

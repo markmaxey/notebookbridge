@@ -64,8 +64,11 @@ class ContentDiffAnalyzer:
             body = "\n".join(current_lines).strip()
             if current_heading != "(root)" or body:
                 count = heading_counts.get(current_heading, 0) + 1
-                heading_counts[current_heading] = count
                 key = current_heading if count == 1 else f"{current_heading} ({count})"
+                while key in sections:
+                    count += 1
+                    key = f"{current_heading} ({count})"
+                heading_counts[current_heading] = count
                 sections[key] = body
 
         fence_char: str | None = None

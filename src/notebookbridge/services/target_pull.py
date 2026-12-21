@@ -699,36 +699,56 @@ class TargetPullService:
         )
 
         written_paths: list[Path] = []
-        for idx, audited_doc in enumerate(audited_docs):
-            _, target_subdir, _ = pending_writes[idx]
-            tags = tuple(audited_doc.metadata.tags) if audited_doc.metadata else ()
-            written_path = self.library_service.write_source(
-                audited_doc,
-                bundle.ws_path,
-                tags=tags,
-                relative_subdir=target_subdir,
-            )
-            written_paths.append(written_path)
-            raw_h, logical_h = _compute_remote_hashes(audited_doc)
-            w_sid = audited_doc.id or audited_doc.source_id
-            if w_sid not in linked_ids:
-                linked_ids.append(w_sid)
-            ledger_entries.append(
-                self._build_pull_ledger_entry(
-                    doc=audited_doc,
-                    raw_hash=raw_h,
-                    logical_hash=logical_h,
-                    bundle=bundle,
-                    now_iso=now_iso,
+        rollback_snapshots: dict[Path, bytes | None] = {}
+        try:
+            for idx, audited_doc in enumerate(audited_docs):
+                _, target_subdir, _ = pending_writes[idx]
+                target_dir = (
+                    (bundle.ws_path / target_subdir).resolve() if target_subdir else bundle.ws_path
                 )
-            )
+                expected_path = (target_dir / _derive_expected_filename(audited_doc)).resolve()
+                if expected_path not in rollback_snapshots:
+                    rollback_snapshots[expected_path] = (
+                        expected_path.read_bytes() if expected_path.is_file() else None
+                    )
+                tags = tuple(audited_doc.metadata.tags) if audited_doc.metadata else ()
+                written_path = self.library_service.write_source(
+                    audited_doc,
+                    bundle.ws_path,
+                    tags=tags,
+                    relative_subdir=target_subdir,
+                )
+                written_paths.append(written_path)
+                raw_h, logical_h = _compute_remote_hashes(audited_doc)
+                w_sid = audited_doc.id or audited_doc.source_id
+                if w_sid not in linked_ids:
+                    linked_ids.append(w_sid)
+                ledger_entries.append(
+                    self._build_pull_ledger_entry(
+                        doc=audited_doc,
+                        raw_hash=raw_h,
+                        logical_hash=logical_h,
+                        bundle=bundle,
+                        now_iso=now_iso,
+                    )
+                )
 
-        if ledger_entries:
-            self.ledger_service.commit_export_mapping(
-                notebook_slug=bundle.dest_slug,
-                target_type=bundle.target_type,
-                entries=ledger_entries,
-            )
+            if ledger_entries:
+                self.ledger_service.commit_export_mapping(
+                    notebook_slug=bundle.dest_slug,
+                    target_type=bundle.target_type,
+                    entries=ledger_entries,
+                )
+        except Exception:
+            for path, original_bytes in reversed(list(rollback_snapshots.items())):
+                try:
+                    if original_bytes is not None:
+                        path.write_bytes(original_bytes)
+                    elif path.exists():
+                        path.unlink(missing_ok=True)
+                except OSError:
+                    logger.warning("Failed to roll back pull file '%s'", path)
+            raise
 
         return PullExecutionResult(
             target_type=bundle.target_type,

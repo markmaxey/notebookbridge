@@ -550,6 +550,7 @@ def when_run_dynamic_and_recursive_crawl(context: dict[str, Any]) -> None:
     orig_init = RecursiveUrlCrawler.__init__
 
     def _guarded_crawler_init(self: Any, *args: Any, **kwargs: Any) -> None:
+        kwargs.setdefault("allow_local", True)
         orig_init(self, *args, **kwargs)
         orig_fetch = self.fetcher
 

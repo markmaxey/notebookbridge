@@ -69,10 +69,24 @@ class CISecurityGate:
             sanitized,
         )
 
-        # Redact tokens, passwords, secrets, api keys
+        # Redact Bearer tokens (space-separated headers such as Authorization: Bearer <tok>)
         sanitized = re.sub(
-            r"(?i)\b(api[_-]?key|token|secret|password|auth|bearer)\b"
-            r"(\s*[:=]\s*)(['\"]?)[A-Za-z0-9_\-\.~+/=]{8,}\3",
+            r"(?i)\bbearer\s+[A-Za-z0-9_\-\.~+/=]{4,}",
+            "Bearer [REDACTED]",
+            sanitized,
+        )
+
+        # Redact embedded URL userinfo credentials before host
+        sanitized = re.sub(
+            r"(https?://)[^/@\s]+:[^/@\s]+@",
+            r"\1[REDACTED_CRED]@",
+            sanitized,
+        )
+
+        # Redact tokens, passwords, secrets, api keys (including compound names & query strings)
+        sanitized = re.sub(
+            r"(?i)\b([A-Za-z0-9_-]*(?:api[_-]?key|token|secret|password|auth[_-]?header|auth))\b"
+            r"(\s*[:=]\s*)(['\"]?)[^'\"\s&;]{4,}\3",
             r"\1\2[REDACTED]",
             sanitized,
         )
@@ -285,9 +299,24 @@ class CISecurityGate:
                 }
             ]
 
+        if not isinstance(data, dict):
+            return [
+                {
+                    "cve_id": "BANDIT_EXECUTION_ERROR",
+                    "package": str(target_path),
+                    "severity": "HIGH",
+                    "remediated": False,
+                    "details": "Malformed Bandit JSON output: expected top-level object",
+                }
+            ]
+
         errors = data.get("errors")
         if errors:
             raw_log_lines.append(f"Bandit errors: {errors}")
+
+        results = data.get("results")
+        if not isinstance(results, list):
+            return []
 
         return [
             {
@@ -297,7 +326,8 @@ class CISecurityGate:
                 "remediated": False,
                 "details": str(item.get("issue_text") or ""),
             }
-            for item in data.get("results", [])
+            for item in results
+            if isinstance(item, dict)
         ]
 
     def run_project_security_scan(

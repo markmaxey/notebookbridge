@@ -1,9 +1,24 @@
 """DOM cleaner and RSS feed discovery using Trafilatura and BeautifulSoup."""
 
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 import trafilatura
 from bs4 import BeautifulSoup
+
+_UNSAFE_HTML_TAGS = (
+    "script",
+    "style",
+    "noscript",
+    "svg",
+    "math",
+    "iframe",
+    "object",
+    "embed",
+    "template",
+)
+_ALLOWED_FEED_SCHEMES = frozenset({"http", "https"})
+_ASCII_SPACE = 0x20
+_ASCII_DEL = 0x7F
 
 
 def clean_html_to_markdown(raw_html: str, url: str = "") -> str:
@@ -30,21 +45,32 @@ def clean_html_to_markdown(raw_html: str, url: str = "") -> str:
         return extracted
 
     soup = BeautifulSoup(raw_html, "html.parser")
-    for tag in soup(["script", "style", "noscript"]):
+    for tag in soup(list(_UNSAFE_HTML_TAGS)):
         tag.decompose()
     fallback_text = soup.get_text(separator="\n", strip=True)
     lines = [line.strip() for line in fallback_text.splitlines() if line.strip()]
     return "\n".join(lines)
 
 
+def _has_control_chars(value: str) -> bool:
+    return any(ord(ch) < _ASCII_SPACE or ord(ch) == _ASCII_DEL for ch in value)
+
+
 def _resolve_feed_url(base_url: str, href: str) -> str | None:
-    """Resolve feed href against base_url, returning None for malformed URLs."""
-    if not base_url:
-        return href
-    try:
-        return urljoin(base_url, href)
-    except ValueError:
-        return None
+    """Resolve feed href against base_url, rejecting unsafe schemes and control chars."""
+    result: str | None = None
+    if href and not _has_control_chars(href) and (not base_url or not _has_control_chars(base_url)):
+        try:
+            candidate = urljoin(base_url, href) if base_url else href
+            scheme = urlsplit(candidate).scheme.lower()
+        except ValueError:
+            return None
+        if base_url:
+            if scheme in _ALLOWED_FEED_SCHEMES:
+                result = candidate
+        elif not scheme or scheme in _ALLOWED_FEED_SCHEMES:
+            result = candidate
+    return result
 
 
 def discover_rss_feeds(raw_html: str, base_url: str = "") -> list[str]:

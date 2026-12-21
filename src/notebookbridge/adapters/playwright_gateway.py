@@ -631,17 +631,21 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway, SummarizationGatewayProtoco
 
         self.user_data_dir.mkdir(parents=True, exist_ok=True)
         self._playwright = sync_playwright().start()
-        resolver = self._runtime_resolver or BrowserRuntimeResolver()
-        self._context = resolver.launch_persistent_context(
-            self._playwright,
-            self.user_data_dir,
-            headless=self.headless,
-        )
-        pages = getattr(self._context, "pages", None)
-        if isinstance(pages, list) and pages:
-            self._page = pages[0]
-        else:
-            self._page = self._context.new_page()
+        try:
+            resolver = self._runtime_resolver or BrowserRuntimeResolver()
+            self._context = resolver.launch_persistent_context(
+                self._playwright,
+                self.user_data_dir,
+                headless=self.headless,
+            )
+            pages = getattr(self._context, "pages", None)
+            if isinstance(pages, list) and pages:
+                self._page = pages[0]
+            else:
+                self._page = self._context.new_page()
+        except Exception:
+            self.close()
+            raise
         return self._page
 
     def close(self) -> None:
@@ -1210,6 +1214,7 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway, SummarizationGatewayProtoco
             msg = f"Artifact output path escapes target directory for {handle.artifact_id!r}."
             raise ValidationError(msg)
 
+        prior_audio_bytes = audio_path.read_bytes() if audio_path.is_file() else None
         _atomic_write_bytes(audio_path, audio_bytes)
         transcript_payload = {
             "artifact_id": handle.artifact_id,
@@ -1217,10 +1222,19 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway, SummarizationGatewayProtoco
             "audio_url": handle.audio_url,
             "segments": [asdict(seg) for seg in segments],
         }
-        _atomic_write_bytes(
-            transcript_path,
-            json.dumps(transcript_payload, indent=2).encode("utf-8"),
-        )
+        try:
+            _atomic_write_bytes(
+                transcript_path,
+                json.dumps(transcript_payload, indent=2).encode("utf-8"),
+            )
+        except Exception:
+            if prior_audio_bytes is not None:
+                with contextlib.suppress(OSError):
+                    _atomic_write_bytes(audio_path, prior_audio_bytes)
+            else:
+                with contextlib.suppress(OSError):
+                    audio_path.unlink(missing_ok=True)
+            raise
         return audio_path, transcript_path, segments
 
     @staticmethod

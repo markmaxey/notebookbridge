@@ -1,5 +1,6 @@
 """Bundled Tesseract OCR & Pillow Image Preprocessing Adapter."""
 
+import hashlib
 import io
 import os
 import re
@@ -220,7 +221,10 @@ class OCREngineAdapter:
             metadata = ContextMetadata(title=default_title, source_url=default_url)
 
         title = metadata.title or default_title
-        doc_id = f"ocr_{hash(image) & 0xFFFFFFFF:08x}"
+        digest_input = (
+            str(Path(image).resolve()).encode("utf-8") if isinstance(image, str | Path) else image
+        )
+        doc_id = f"ocr_{hashlib.sha256(digest_input).hexdigest()[:8]}"
 
         return SourceDocument(
             id=doc_id,
