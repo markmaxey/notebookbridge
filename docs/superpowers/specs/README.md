@@ -2,6 +2,8 @@
 
 Goldfish-reviewed EGM design specifications ready for Stage C human PR review and Stage D execution:
 
+- **Capability 41 (`Planned`):**
+  - [2026-12-20-cap41-exhaustive-journey-verification-design.md](2026-12-20-cap41-exhaustive-journey-verification-design.md) — EGM Design Specification (`Features 41.1`–`41.5`, canonical journey catalog, fault corpus, CI evidence gates)
 - **Capability 40 (`Planned`):**
   - [2026-12-20-cap40-ux-contract.md](2026-12-20-cap40-ux-contract.md) — Approved UX Contract (`Features 40.1`–`40.5`, `Status: UX APPROVED`)
   - [2026-12-20-cap40-windows-ingestion-gui-hardening-design.md](2026-12-20-cap40-windows-ingestion-gui-hardening-design.md) — EGM Design Specification (`Features 40.1`–`40.5`, Issues `#16`, `#18`, `#19`, `#17` verify)

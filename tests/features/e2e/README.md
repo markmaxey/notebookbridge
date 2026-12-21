@@ -25,6 +25,8 @@ flowchart LR
     T2 --> GST["gui_staged_tree_and_all_view_polish.feature"]
     T2 --> GBP["gui_behavioral_parity_and_visual_qa.feature"]
     T2 --> C40["cap40_gui_hardening_and_e2e_parity.feature"]
+    T2 --> C41A["cap41_tier1_gui_journeys_and_regressions.feature"]
+    T2 --> C41B["cap41_tier2_fuzzing_and_issue_context.feature"]
 ```
 
 ## Tier 1: Primary Use-Case E2E Suites
@@ -64,3 +66,5 @@ Non-functional quality, harness readiness, session determinism, scale/performanc
 | [gui_behavioral_parity_and_visual_qa.feature](gui_behavioral_parity_and_visual_qa.feature) | Click-Every-Action GUI/CLI Parity, Frozen-Binary Probe & AI Visual QA Gate | 1 | Capability 39 (39.5) — Implemented | [test_gui_cold_start_and_faults_e2e.py](../../../tests/e2e/gui/test_gui_cold_start_and_faults_e2e.py) |
 | [gui_state_machine_invariants.feature](gui_state_machine_invariants.feature) | Stateful GUI Invariant Fuzzing | 1 | Hypothesis UI Invariant Gate | [test_gui_state_machine_invariants.py](../../step_defs/e2e/test_gui_state_machine_invariants.py) |
 | [cap40_gui_hardening_and_e2e_parity.feature](cap40_gui_hardening_and_e2e_parity.feature) | All-View GUI Hardening, Dark Mode Contrast, Resets, and Live E2E Parity | 4 | Capability 40 (40.5) — Planned | *Planned (Stage D)* |
+| [cap41_tier1_gui_journeys_and_regressions.feature](cap41_tier1_gui_journeys_and_regressions.feature) | Tier 1 GUI User Journeys and Issue Regression Backfill | 4 | Capability 41 (41.3) — Planned | *Planned (Stage D)* |
+| [cap41_tier2_fuzzing_and_issue_context.feature](cap41_tier2_fuzzing_and_issue_context.feature) | Tier 2 Adapter Matrix, Stateful Fuzzing, and Journey-Aware Bug Reporting | 2 | Capability 41 (41.4) — Planned | *Planned (Stage D)* |
