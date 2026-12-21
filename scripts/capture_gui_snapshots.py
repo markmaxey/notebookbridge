@@ -37,12 +37,12 @@ from tests.e2e.gui.flet_helpers import (  # noqa: E402
 )
 
 if TYPE_CHECKING:
-    from playwright.sync_api import Page
+    from playwright.sync_api import ConsoleMessage, Error, Page
 
-_DEFAULT_OUTPUT_DIR = Path("/tmp/opencode/gui-snapshots")  # noqa: S108
-_FALLBACK_OUTPUT_DIR = (
+_DEFAULT_OUTPUT_DIR = (
     Path(tempfile.gettempdir()) / f"opencode-{getpass.getuser()}" / "gui-snapshots"
 )
+_FALLBACK_OUTPUT_DIR = Path("/tmp/opencode/gui-snapshots")  # noqa: S108
 _DEFAULT_VIEWPORTS: tuple[tuple[int, int], ...] = ((1280, 720), (960, 640))
 _DEFAULT_THEMES: tuple[str, ...] = ("Light", "Dark")
 
@@ -50,8 +50,13 @@ _DEFAULT_THEMES: tuple[str, ...] = ("Light", "Dark")
 _LONG_DIR_SPLIT_INDEX = 8
 
 
+def _to_ascii(text: str) -> str:
+    """Force ASCII-only output for Windows cp1252 console parity."""
+    return text.encode("ascii", errors="replace").decode("ascii")
+
+
 def _resolve_output_dir(requested: Path | None) -> Path:
-    """Resolve a writable snapshot output directory, preferring /tmp/opencode/gui-snapshots."""
+    """Resolve a writable snapshot dir, preferring /tmp/opencode-$USER/gui-snapshots."""
     candidates = (
         [requested] if requested is not None else [_DEFAULT_OUTPUT_DIR, _FALLBACK_OUTPUT_DIR]
     )
@@ -262,6 +267,8 @@ def _capture(  # noqa: PLR0913
     state: str,
     destination: str,
     notes: str = "",
+    page_errors: list[str] | None = None,
+    console_errors: list[str] | None = None,
 ) -> None:
     """Capture one viewport-sized PNG and record metadata in the manifest."""
     _dismiss_tooltips(page)
@@ -272,6 +279,8 @@ def _capture(  # noqa: PLR0913
     page.screenshot(path=str(out_path), full_page=False)
     overflow = bool(page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth"))
     size_bytes = out_path.stat().st_size if out_path.is_file() else 0
+    recorded_page_errors = list(page_errors) if page_errors is not None else []
+    recorded_console_errors = list(console_errors) if console_errors is not None else []
     manifest.append(
         {
             "filename": filename,
@@ -285,9 +294,11 @@ def _capture(  # noqa: PLR0913
             "size_bytes": size_bytes,
             "horizontal_overflow": overflow,
             "notes": notes,
+            "page_errors": recorded_page_errors,
+            "console_errors": recorded_console_errors,
         }
     )
-    print(f"[CAPTURE] {filename} ({size_bytes} bytes, overflow={overflow})")
+    print(_to_ascii(f"[CAPTURE] {filename} ({size_bytes} bytes, overflow={overflow})"))
 
 
 def _set_theme(page: Page, theme: str) -> None:
@@ -313,15 +324,19 @@ def _try_click_button(page: Page, pattern: str) -> bool:
     return False
 
 
-def _capture_empty_matrix(
+def _capture_empty_matrix(  # noqa: PLR0913
     page: Page,
     output_dir: Path,
     manifest: list[dict[str, Any]],
     *,
     viewport: tuple[int, int],
     theme: str,
+    capture_failures: list[str],
+    page_errors: list[str],
+    console_errors: list[str],
 ) -> None:
     """Capture all 5 destinations plus Connections & Health panels in empty state."""
+    w, h = viewport
     destinations = [
         ("view1_add_sync", "Add & Sync Sources", "Step 1 of 3: Choose Sources"),
         ("view2_source_library", "Source Library", "Stage Selected Sources"),
@@ -342,14 +357,22 @@ def _capture_empty_matrix(
             theme=theme,
             state="empty",
             destination=nav_label,
+            page_errors=page_errors,
+            console_errors=console_errors,
         )
 
     # Settings & Tools: Connections & Auth panel
     if _try_click_button(page, r"Connections & Auth"):
-        with contextlib.suppress(Exception):
+        try:
             _semantic_by_text(page, "Connections & Authentication").first.wait_for(
                 state="visible", timeout=10_000
             )
+        except Exception as exc:  # noqa: BLE001
+            msg = _to_ascii(
+                f"empty_matrix [{theme} {w}x{h}]: Connections & Auth panel wait failed: {exc}"
+            )
+            capture_failures.append(msg)
+            print(f"[WARN] {msg}")
         _capture(
             page,
             output_dir,
@@ -359,14 +382,26 @@ def _capture_empty_matrix(
             theme=theme,
             state="empty",
             destination="Settings & Tools -> Connections & Auth",
+            page_errors=page_errors,
+            console_errors=console_errors,
         )
+    else:
+        msg = _to_ascii(f"empty_matrix [{theme} {w}x{h}]: Connections & Auth button not found")
+        capture_failures.append(msg)
+        print(f"[WARN] {msg}")
 
     # Settings & Tools: Diagnostics / System Health Check panel
     if _try_click_button(page, r"Diagnostics & Bug Report"):
-        with contextlib.suppress(Exception):
+        try:
             _semantic_by_text(page, "System Health Check").first.wait_for(
                 state="visible", timeout=10_000
             )
+        except Exception as exc:  # noqa: BLE001
+            msg = _to_ascii(
+                f"empty_matrix [{theme} {w}x{h}]: System Health Check panel wait failed: {exc}"
+            )
+            capture_failures.append(msg)
+            print(f"[WARN] {msg}")
         _capture(
             page,
             output_dir,
@@ -376,18 +411,30 @@ def _capture_empty_matrix(
             theme=theme,
             state="empty",
             destination="Settings & Tools -> System Health Check",
+            page_errors=page_errors,
+            console_errors=console_errors,
         )
+    else:
+        msg = _to_ascii(
+            f"empty_matrix [{theme} {w}x{h}]: Diagnostics & Bug Report button not found"
+        )
+        capture_failures.append(msg)
+        print(f"[WARN] {msg}")
 
 
-def _capture_error_banner(
+def _capture_error_banner(  # noqa: PLR0913
     page: Page,
     output_dir: Path,
     manifest: list[dict[str, Any]],
     *,
     viewport: tuple[int, int],
     theme: str,
+    capture_failures: list[str],
+    page_errors: list[str],
+    console_errors: list[str],
 ) -> None:
     """Trigger and capture the active error banner on Step 1."""
+    w, h = viewport
     bad_path = (
         r"C:\Users\alex.johnson\OneDrive - Contoso Corporation"
         r"\Shared Research Documents\Copy of Missing_Folder_404"
@@ -402,7 +449,11 @@ def _capture_error_banner(
         )
         _settle_frames(page, wait_ms=350)
     except Exception as exc:  # noqa: BLE001
-        print(f"[WARN] Error banner did not appear before capture: {exc}")
+        msg = _to_ascii(
+            f"error_banner [{theme} {w}x{h}]: Error banner did not appear before capture: {exc}"
+        )
+        capture_failures.append(msg)
+        print(f"[WARN] {msg}")
     _capture(
         page,
         output_dir,
@@ -413,6 +464,8 @@ def _capture_error_banner(
         state="error",
         destination="Add & Sync Sources -> Error Banner + 1-Click GitHub Bug Report",
         notes="Active plain-English error banner triggered by missing OneDrive path",
+        page_errors=page_errors,
+        console_errors=console_errors,
     )
     _try_click_button(page, r"^Dismiss$")
 
@@ -425,8 +478,12 @@ def _capture_stressed_matrix(  # noqa: PLR0913
     viewport: tuple[int, int],
     theme: str,
     corpus_dir: Path,
+    capture_failures: list[str],
+    page_errors: list[str],
+    console_errors: list[str],
 ) -> None:
     """Capture wizard steps 1-3, Review Staged modal, Source Preview, and error banner."""
+    w, h = viewport
     _click_nav_destination(page, "Add & Sync Sources")
     _semantic_by_text(page, "Step 1 of 3: Choose Sources").first.wait_for(
         state="visible", timeout=_UI_ACTION_TIMEOUT_MS
@@ -448,6 +505,8 @@ def _capture_stressed_matrix(  # noqa: PLR0913
         state="stressed",
         destination="Add & Sync Sources -> Step 1",
         notes="15+ staged items, long OneDrive-style filenames, multi-page + low-yield PDFs",
+        page_errors=page_errors,
+        console_errors=console_errors,
     )
 
     # Open Review Staged Sources modal (Preview & Confirm style dialog).
@@ -465,6 +524,8 @@ def _capture_stressed_matrix(  # noqa: PLR0913
         theme=theme,
         state="stressed",
         destination="Modal -> Review Staged Sources",
+        page_errors=page_errors,
+        console_errors=console_errors,
     )
     _click_flet_button(page, "Done")
     _semantic_by_text(page, "Review Staged Sources").first.wait_for(
@@ -487,6 +548,8 @@ def _capture_stressed_matrix(  # noqa: PLR0913
         theme=theme,
         state="stressed",
         destination="Add & Sync Sources -> Source Preview (Multi-Page PDF)",
+        page_errors=page_errors,
+        console_errors=console_errors,
     )
 
     # Step 2: Clean, Compact & Inspect
@@ -505,6 +568,8 @@ def _capture_stressed_matrix(  # noqa: PLR0913
             theme=theme,
             state="stressed",
             destination="Add & Sync Sources -> Step 2",
+            page_errors=page_errors,
+            console_errors=console_errors,
         )
 
         # Build & verify bundles before advancing to Step 3.
@@ -529,6 +594,8 @@ def _capture_stressed_matrix(  # noqa: PLR0913
             theme=theme,
             state="stressed",
             destination="Add & Sync Sources -> Step 3",
+            page_errors=page_errors,
+            console_errors=console_errors,
         )
 
         # Return to Step 1 to trigger active plain-English error + GitHub Bug Report CTA
@@ -538,10 +605,55 @@ def _capture_stressed_matrix(  # noqa: PLR0913
             state="visible", timeout=20_000
         )
     except Exception as exc:  # noqa: BLE001
-        print(f"[WARN] Wizard Steps 2/3 capture skipped: {exc}")
+        msg = _to_ascii(
+            f"stressed_matrix [{theme} {w}x{h}]: Wizard Steps 2/3 capture skipped: {exc}"
+        )
+        capture_failures.append(msg)
+        print(f"[WARN] {msg}")
 
     # Trigger active error banner via nonexistent Windows OneDrive-style path.
-    _capture_error_banner(page, output_dir, manifest, viewport=viewport, theme=theme)
+    _capture_error_banner(
+        page,
+        output_dir,
+        manifest,
+        viewport=viewport,
+        theme=theme,
+        capture_failures=capture_failures,
+        page_errors=page_errors,
+        console_errors=console_errors,
+    )
+
+
+def _attach_error_listeners(  # noqa: PLR0913
+    page: Page,
+    *,
+    theme: str,
+    viewport: tuple[int, int],
+    strict: bool,
+    page_errors: list[str],
+    console_errors: list[str],
+    capture_failures: list[str],
+) -> None:
+    """Attach Playwright pageerror and console.error listeners for one page context."""
+    w, h = viewport
+
+    def _on_pageerror(err: Error) -> None:
+        msg = _to_ascii(f"pageerror [{theme} {w}x{h}]: {err}")
+        page_errors.append(msg)
+        if strict:
+            capture_failures.append(msg)
+        print(f"[PAGEERROR] {msg}")
+
+    def _on_console(msg: ConsoleMessage) -> None:
+        if msg.type == "error":
+            text = _to_ascii(f"console.error [{theme} {w}x{h}]: {msg.text}")
+            console_errors.append(text)
+            if strict:
+                capture_failures.append(text)
+            print(f"[CONSOLE_ERROR] {text}")
+
+    page.on("pageerror", _on_pageerror)
+    page.on("console", _on_console)
 
 
 def run_capture(
@@ -550,9 +662,11 @@ def run_capture(
     viewports: list[tuple[int, int]],
     themes: list[str],
     states: list[str],
-) -> list[dict[str, Any]]:
+    strict: bool = False,
+) -> tuple[list[dict[str, Any]], list[str]]:
     """Launch an ephemeral Flet web server and capture the snapshot matrix."""
     manifest: list[dict[str, Any]] = []
+    capture_failures: list[str] = []
     with tempfile.TemporaryDirectory(prefix="nb_vision_snap_") as tmp_root:
         tmp_path = Path(tmp_root)
         corpus_dir = _create_stressed_fixtures(tmp_path)
@@ -592,6 +706,17 @@ def run_capture(
                     for theme in themes:
                         ctx = browser.new_context(viewport={"width": w, "height": h})
                         page = ctx.new_page()
+                        context_page_errors: list[str] = []
+                        context_console_errors: list[str] = []
+                        _attach_error_listeners(
+                            page,
+                            theme=theme,
+                            viewport=viewport,
+                            strict=strict,
+                            page_errors=context_page_errors,
+                            console_errors=context_console_errors,
+                            capture_failures=capture_failures,
+                        )
                         try:
                             _enable_flet_accessibility(page, base_url, width=w, height=h)
                             _semantic_by_text(page, "Add & Sync Sources").first.wait_for(
@@ -601,7 +726,14 @@ def run_capture(
 
                             if "empty" in states:
                                 _capture_empty_matrix(
-                                    page, output_dir, manifest, viewport=viewport, theme=theme
+                                    page,
+                                    output_dir,
+                                    manifest,
+                                    viewport=viewport,
+                                    theme=theme,
+                                    capture_failures=capture_failures,
+                                    page_errors=context_page_errors,
+                                    console_errors=context_console_errors,
                                 )
                             if "stressed" in states:
                                 _capture_stressed_matrix(
@@ -611,6 +743,9 @@ def run_capture(
                                     viewport=viewport,
                                     theme=theme,
                                     corpus_dir=corpus_dir,
+                                    capture_failures=capture_failures,
+                                    page_errors=context_page_errors,
+                                    console_errors=context_console_errors,
                                 )
                         finally:
                             with contextlib.suppress(Exception):
@@ -622,9 +757,11 @@ def run_capture(
 
     manifest_path = output_dir / "manifest.json"
     manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-    print(f"[DONE] Captured {len(manifest)} snapshot(s) to {output_dir}")
-    print(f"[MANIFEST] {manifest_path}")
-    return manifest
+    print(_to_ascii(f"[DONE] Captured {len(manifest)} snapshot(s) to {output_dir}"))
+    print(_to_ascii(f"[MANIFEST] {manifest_path}"))
+    if capture_failures:
+        print(_to_ascii(f"[FAILURES] Recorded {len(capture_failures)} capture failure(s)"))
+    return manifest, capture_failures
 
 
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -635,7 +772,10 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--output-dir",
         type=Path,
         default=None,
-        help="Destination directory for PNGs (defaults to /tmp/opencode/gui-snapshots).",
+        help=(
+            "Destination directory for PNGs "
+            f"(defaults to {_DEFAULT_OUTPUT_DIR}, falling back to {_FALLBACK_OUTPUT_DIR})."
+        ),
     )
     parser.add_argument(
         "--viewports",
@@ -657,6 +797,15 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=["empty", "stressed"],
         help="UI states to capture.",
     )
+    parser.add_argument(
+        "--strict",
+        action="store_true",
+        default=False,
+        help=(
+            "Fail with exit code 1 if any capture step, panel wait, error banner check, "
+            "uncaught pageerror, or console.error occurs."
+        ),
+    )
     return parser.parse_args(argv)
 
 
@@ -668,12 +817,21 @@ def main(argv: list[str] | None = None) -> int:
         w_str, h_str = raw.lower().split("x", maxsplit=1)
         viewports.append((int(w_str), int(h_str)))
 
-    manifest = run_capture(
+    manifest, capture_failures = run_capture(
         output_dir=output_dir,
         viewports=viewports,
         themes=list(args.themes),
         states=list(args.states),
+        strict=args.strict,
     )
+    if args.strict and capture_failures:
+        print(
+            _to_ascii(f"[STRICT] Failing run due to {len(capture_failures)} recorded failure(s):"),
+            file=sys.stderr,
+        )
+        for idx, failure in enumerate(capture_failures, start=1):
+            print(_to_ascii(f"  {idx}. {failure}"), file=sys.stderr)
+        return 1
     return 0 if manifest else 1
 
 

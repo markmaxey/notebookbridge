@@ -9,6 +9,7 @@
 - [Product Purpose](#product-purpose)
 - [Positioning](#positioning)
 - [Operating Context](#operating-context)
+- [Golden Journeys (Functional Priority Order)](#golden-journeys-functional-priority-order)
 - [Capabilities and Constraints](#capabilities-and-constraints)
 - [Product Principles](#product-principles)
 - [Accessibility & Inclusion](#accessibility--inclusion)
@@ -37,6 +38,15 @@ NotebookBridge complements—and never duplicates or proxies—[Google NotebookL
 - **5 Primary Destinations** inside the Material 3 shell: **Add & Sync Sources** (3-screen wizard), **Source Library**, **Compact a Notebook**, **Merge Notebooks**, and **Settings & Tools**.
 - **Runtime Artifacts:** Local uncompacted Markdown sources and sync tracking via `sync_ledger.json`, local preferences in `config.json`, and diagnostic exports in `diagnostics.zip`.
 - **Verification & Support:** Guided GUI flows backed by [Playwright](https://playwright.dev) E2E suites under [tests/e2e/gui/](tests/e2e/gui/) and 1-click GitHub issue diagnostics.
+
+## Golden Journeys (Functional Priority Order)
+
+1. **Tier 1 (Must work 100% end-to-end with persisted state before lower-tier polish):**
+   - Local Folder / Files → Stage → Clean & Bundle → Lossless Verify → Sync to NotebookLM / Obsidian / Local Disk
+   - Source Library → Inspect / Filter / Re-sync / Delete with ledger integrity
+   - First-Run Setup & Auth (default OS browser / `preferred_browser`, connection check, 1-click diagnostics)
+2. **Tier 2:** Web Crawl (+ cancel), Bookmarks import, Compact a Notebook, Merge Notebooks
+3. **Tier 3:** Cloud Browser, Media Search/Extract, IMAP Scan, Resource Discovery, Secondary Settings & Theme toggles
 
 ## Capabilities and Constraints
 

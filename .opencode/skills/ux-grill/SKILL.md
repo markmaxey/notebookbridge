@@ -25,7 +25,7 @@ Small copy-only typo fixes and internal refactors with zero behavior or layout c
 
 ## Step 1: Inspect Existing Views First
 
-Before asking a single question, read the target module(s) under `src/notebookbridge/gui/views/` (and `universal_app.py`, `wizard.py`, or `state.py` as needed) to ground every question in what actually exists:
+Before asking a single question, map the target module(s) under `src/notebookbridge/gui/views/` (and `universal_app.py`, `wizard.py`, or `state.py` as needed) to ground every question in what actually exists. When `graphify-out/graph.json` exists, start with **`graphify` first**—run `graphify outline <view>`, `graphify callers <service_method>`, or `graphify query "<flow>" --budget 1500` to map handlers, services, and blast radius before reading raw monolith view files (`50–177 KB`). Then read only the targeted lines for:
 - Current container hierarchy, scroll mode, and sticky vs. scrolling actions
 - Existing controls, labels, `semantics_label` values, and `.update()` boundaries
 - Headless service calls and background task wiring (`PipelineCoordinator.run_background_task`)
@@ -73,15 +73,25 @@ Side-by-side or stacked ASCII wireframes at both `1280x720` and `960x640` explic
 
 ### 3. Control, Semantics & Reset Contract Table
 
-| `control_id` | Flet 1.1.4 Class *(verified via `flet-mcp`)* | Unique `semantics_label` | Layout / Width Rule | `disabled_when` | `resets_when` | Targeted `.update()` Target |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `...` | `ft.FilledButton` | `"..."` | `4/8/16/24/32` M3 scale, wrap/width rule | condition or `never` | trigger or `none` | exact control/container |
+| `control_id` | Flet 1.1.4 Class *(verified via `flet-mcp`)* | Unique `semantics_label` | Layout / Width Rule | `disabled_when` | `resets_when` | Targeted `.update()` Target | User Action | Visible Effect (Sync / Async) | Persisted / Backend Effect | Error / Empty / Cancel Behavior |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `...` | `ft.FilledButton` | `"..."` | `4/8/16/24/32` M3 scale, wrap/width rule | condition or `never` | trigger or `none` | exact control/container | click / Enter / toggle / submit | exact UI state change, spinner → reset | `config.json` / `sync_ledger.json` / disk / session state, or `UI-only` | plain-English message, recovery, `ProgressBar(value=0.0)` |
 
 Rules enforced in this table:
 - Every **new or modified** interactive control (plus any touched sibling control in the same card/row) has a **unique** `semantics_label` (no collisions between a `TextField` label and its submit `Button`). Unrelated legacy rows do not require unrelated backfill in the same PR.
 - No bare clickable `ft.Container(on_click=...)` without `semantics_label` and `tooltip`.
 - Every `ft.ProgressBar` resets to `value=0.0` on idle, completion, error, and switch.
 - No `expand=True` directly inside `ft.Row(wrap=True)`.
+
+### 3a. State Transition & Navigation Matrix
+
+| Transition Scenario | Expected UI & State Behavior | Guard / Reset Contract |
+| :--- | :--- | :--- |
+| Tab switch mid-flight (async task running → switch destination → return) | ... | Safe mounted `.update()` check; task completes cleanly without crashing or clobbering active view |
+| Back/Next round-trip invalidation (Step 1 → 2 → 3 → Back → edit input → Next) | ... | Stale previews, confirmations, and error banners cleared when upstream input changes |
+| Cancel / Dismiss / Retry recovery | ... | Buttons re-enabled; `ProgressBar(value=0.0)`; clear recovery state for clean retry |
+| Restart persistence (save setting / create destination / sync → restart app) | ... | Exact persisted artifact reloaded from `config.json` / `sync_ledger.json` / disk |
+| Double-click / Enter spam debounce | ... | In-flight guard ignores duplicate triggers; no duplicate rows, writes, or task collisions |
 
 ### 4. Plain-English Copy Table
 
