@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import threading
+from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, cast
 
@@ -27,6 +29,7 @@ from notebookbridge.gui.theme import (
     SPACING_S,
     SPACING_XS,
     get_semantic_palette,
+    resolve_is_dark,
 )
 from notebookbridge.services.notebook_sync_coordinator import NotebookSyncCoordinator
 from notebookbridge.services.source_library import (
@@ -147,6 +150,7 @@ class SourceLibraryView:
             value="original_timestamp",
             options=[ft.dropdown.Option(k, v) for k, v in DATE_FIELDS],
             width=180,
+            on_select=self._on_filter_submitted,
         )
         self._date_error_text = ft.Text(
             "Start date cannot be after end date",
@@ -170,18 +174,21 @@ class SourceLibraryView:
                 ft.dropdown.Option("text/html", "Web HTML"),
             ],
             width=180,
+            on_select=self._on_filter_submitted,
         )
         self._linked_notebook_dd = ft.Dropdown(
             label="Linked Notebook",
             value="",
             options=[ft.dropdown.Option("", "All Notebooks")],
             width=self._input_width(220, 200),
+            on_select=self._on_filter_submitted,
         )
         self._sort_by_dd = ft.Dropdown(
             label="Sort By",
             value="title",
             options=[ft.dropdown.Option(k, v) for k, v in SORT_COLUMNS],
             width=180,
+            on_select=self._on_filter_submitted,
         )
         self._sort_desc_chk = ft.Checkbox(
             label="Descending",
@@ -250,7 +257,11 @@ class SourceLibraryView:
         self._zero_match_container = ft.Container(
             content=ft.Column(
                 controls=[
-                    ft.Icon(ft.Icons.SEARCH_OFF, size=36, color=ft.Colors.GREY_500),
+                    ft.Icon(
+                        ft.Icons.SEARCH_OFF,
+                        size=36,
+                        color=get_semantic_palette(resolve_is_dark(self.page)).on_surface_variant,
+                    ),
                     self._zero_match_text,
                     ft.Text(
                         "Try clearing search queries or expanding timestamp and location filters.",
@@ -272,6 +283,8 @@ class SourceLibraryView:
             alignment=ft.Alignment(0, 0),
             visible=False,
         )
+        self._page_size: int = 50
+        self._current_page: int = 0
         self._table_column = ft.ListView(
             height=360, spacing=SPACING_XS, scroll=ft.ScrollMode.ALWAYS
         )
@@ -466,13 +479,33 @@ class SourceLibraryView:
     # --- Filtering and Sorting Logic ---
 
     def validate_date_range(self, start: str, end: str) -> bool:
-        """Validate that start_date <= end_date if both are populated."""
+        """Validate ISO YYYY-MM-DD format and ensure start_date <= end_date when populated."""
         s = start.strip()
         e = end.strip()
-        if s and e and s > e:
+        parsed_start: date | None = None
+        parsed_end: date | None = None
+        if s:
+            try:
+                parsed_start = date.fromisoformat(s)
+            except ValueError:
+                self._date_error_text.value = "Start date must use YYYY-MM-DD format."
+                self._date_error_text.visible = True
+                self._apply_mounted_update(self._date_error_text)
+                return False
+        if e:
+            try:
+                parsed_end = date.fromisoformat(e)
+            except ValueError:
+                self._date_error_text.value = "End date must use YYYY-MM-DD format."
+                self._date_error_text.visible = True
+                self._apply_mounted_update(self._date_error_text)
+                return False
+        if parsed_start is not None and parsed_end is not None and parsed_start > parsed_end:
+            self._date_error_text.value = "Start date cannot be after end date."
             self._date_error_text.visible = True
             self._apply_mounted_update(self._date_error_text)
             return False
+        self._date_error_text.value = ""
         self._date_error_text.visible = False
         self._apply_mounted_update(self._date_error_text)
         return True
@@ -544,7 +577,7 @@ class SourceLibraryView:
         """Resolve multi-target linkages via SyncLedgerService.get_linked_targets()."""
         cfg_store = getattr(self.app, "config_store", None)
         if cfg_store is not None:
-            with contextlib.suppress(Exception):
+            try:
                 st_dir = Path(cfg_store.load().state_dir)
                 ledger_svc = SyncLedgerService(st_dir)
                 records = ledger_svc.get_linked_targets(entry.source_id)
@@ -554,6 +587,12 @@ class SourceLibraryView:
                         f"{rec.target_destination_name or rec.target_destination_id}"
                         for rec in records
                     ]
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Failed reading sync ledger for %s: %s", entry.source_id, exc)
+                self._status_text.value = (
+                    f"Warning: could not read sync ledger ({exc}). Showing cached links."
+                )
+                self._apply_mounted_update(self._status_text)
         if entry.linked_notebooks:
             return [f"NotebookLM: {nb}" for nb in entry.linked_notebooks]
         return []
@@ -665,9 +704,14 @@ class SourceLibraryView:
         return dlg
 
     def _render_table_rows(self) -> None:
-        """Render selectable source items with metadata badges and multi-target links."""
+        """Render bounded page of selectable source items with metadata badges and links."""
         rows: list[ft.Control] = []
-        for entry in self._filtered_entries:
+        total = len(self._filtered_entries)
+        max_page = max(0, (total - 1) // self._page_size) if total else 0
+        self._current_page = min(self._current_page, max_page)
+        start = self._current_page * self._page_size
+        end = start + self._page_size
+        for entry in self._filtered_entries[start:end]:
             is_checked = entry.source_id in self._selected_entry_ids
 
             def _make_toggle(sid: str) -> Any:  # noqa: ANN401
@@ -879,12 +923,40 @@ class SourceLibraryView:
                 on_error=_on_error,
             )
         else:
-            try:
-                res = _worker()
-            except Exception as exc:  # noqa: BLE001
-                _on_error(exc)
+            self._dispatch_refresh_off_thread(_worker, _on_done, _on_error)
+
+    def _dispatch_refresh_off_thread(
+        self,
+        worker: Any,  # noqa: ANN401
+        on_done: Any,  # noqa: ANN401
+        on_error: Any,  # noqa: ANN401
+    ) -> None:
+        """Run refresh worker on a daemon thread and marshal completion safely."""
+        page = self.page
+
+        def _marshal(callback: Any, arg: Any) -> None:  # noqa: ANN401
+            run_task = getattr(page, "run_task", None) if page is not None else None
+            if callable(run_task):
+
+                async def _apply() -> None:
+                    callback(arg)
+
+                try:
+                    run_task(_apply)
+                except RuntimeError:
+                    callback(arg)
             else:
-                _on_done(res)
+                callback(arg)
+
+        def _threaded_refresh() -> None:
+            try:
+                res = worker()
+            except Exception as exc:  # noqa: BLE001
+                _marshal(on_error, exc)
+            else:
+                _marshal(on_done, res)
+
+        threading.Thread(target=_threaded_refresh, daemon=True).start()
 
     def _sync_cached_wizard_view(self) -> None:
         cached_views = getattr(self.app, "_cached_views", None)
@@ -954,7 +1026,7 @@ class SourceLibraryView:
     def _on_add_to_notebooks_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
         selected = [e for e in self._entries if e.source_id in self._selected_entry_ids]
         if not selected:
-            self._status_text.value = "[WARN] Select at least one source to add to wizard."
+            self._status_text.value = "Select at least one source to add to wizard."
             self._apply_mounted_update(self._status_text)
             return
 
@@ -1004,7 +1076,7 @@ class SourceLibraryView:
             return
         selected = [e for e in self._entries if e.source_id in self._selected_entry_ids]
         if not selected:
-            self._status_text.value = "[WARN] Select at least one source to delete."
+            self._status_text.value = "Select at least one source to delete."
             self._apply_mounted_update(self._status_text)
             return
 
@@ -1053,7 +1125,7 @@ class SourceLibraryView:
             self._progress_bar.value = 0.0
             self._progress_bar.visible = False
             self._selected_entry_ids.clear()
-            self._status_text.value = f"[OK] Deleted {deleted_count} source(s) locally."
+            self._status_text.value = f"Deleted {deleted_count} source(s) locally."
             self._sync_action_buttons()
             self._on_refresh_clicked()
 
@@ -1139,6 +1211,12 @@ class SourceLibraryView:
             self._is_mutating = False
             self._progress_bar.value = 0.0
             self._progress_bar.visible = False
+            removed_ids = {e.source_id for entries in notebook_map.values() for e in entries}
+            self._selected_entry_ids -= removed_ids
+            self._status_text.value = (
+                f"Removed {len(removed_ids)} source(s) from {len(notebook_map)} notebook(s)."
+            )
+            self._apply_mounted_update(self._status_text)
             self._sync_action_buttons()
             self._on_refresh_clicked()
 
@@ -1242,7 +1320,7 @@ class SourceLibraryView:
             return
         selected = [e for e in self._entries if e.source_id in self._selected_entry_ids]
         if not selected:
-            self._status_text.value = "[WARN] Select at least one source to remove from notebook."
+            self._status_text.value = "Select at least one source to remove from notebook."
             self._apply_mounted_update(self._status_text)
             return
 
@@ -1254,7 +1332,7 @@ class SourceLibraryView:
 
         if not notebook_to_sources:
             self._status_text.value = (
-                "[WARN] Selected sources are not linked to any active notebook in the ledger."
+                "Selected sources are not linked to any active notebook in the ledger."
             )
             self._apply_mounted_update(self._status_text)
             return

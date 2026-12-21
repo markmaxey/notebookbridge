@@ -19,7 +19,14 @@ from notebookbridge.gui.config import AppConfigStore
 from notebookbridge.gui.pipeline import PipelineCoordinator
 from notebookbridge.gui.state import FriendlyErrorTranslator, GuiWorkspaceState
 from notebookbridge.gui.targets import build_target_provider
-from notebookbridge.gui.theme import SPACING_M, SPACING_S, SPACING_XS
+from notebookbridge.gui.theme import (
+    SPACING_M,
+    SPACING_S,
+    SPACING_XS,
+    SemanticPalette,
+    get_semantic_palette,
+    resolve_is_dark,
+)
 from notebookbridge.services.auth_sessions import AuthSessionManager
 from notebookbridge.services.notebook_consolidation import (
     MultiNotebookConsolidationEngine,
@@ -105,14 +112,15 @@ class MergeNotebooksView:
             tooltip="Authenticate Google NotebookLM session",
             on_click=self._on_inline_signin_clicked,
         )
+        palette = self._palette()
         self._sign_in_prompt_container = ft.Container(
             content=ft.Row(
                 controls=[
-                    ft.Icon(ft.Icons.LOCK_OUTLINE, color=ft.Colors.AMBER_900),
+                    ft.Icon(ft.Icons.LOCK_OUTLINE, color=palette.warning),
                     ft.Text(
                         "Sign in to Google NotebookLM to browse live notebooks.",
                         size=13,
-                        color=ft.Colors.AMBER_900,
+                        color=palette.warning,
                     ),
                     self._sign_in_button,
                 ],
@@ -120,8 +128,8 @@ class MergeNotebooksView:
                 spacing=SPACING_S,
                 run_spacing=SPACING_S,
             ),
-            bgcolor=ft.Colors.AMBER_50,
-            border=ft.Border.all(1, ft.Colors.AMBER_300),
+            bgcolor=palette.warning_bg,
+            border=ft.Border.all(1, palette.warning),
             border_radius=8,
             padding=12,
             visible=False,
@@ -137,13 +145,13 @@ class MergeNotebooksView:
         self._source_checklist_column = ft.Column(spacing=6)
         self._selection_warning = ft.Text(
             f"Select at least {MINIMUM_SOURCE_NOTEBOOKS} notebooks to merge.",
-            color=ft.Colors.AMBER_800,
+            color=palette.warning,
             size=12,
             italic=True,
             visible=False,
         )
 
-        # --- 2. Destination Selector / + Create New ---
+        # --- 2. Destination Selector / Create New ---
         self._dest_dropdown = ft.Dropdown(
             label="Existing Destination (Optional)",
             options=[],
@@ -159,7 +167,7 @@ class MergeNotebooksView:
             on_submit=self._on_dest_name_submitted,
         )
         self._create_new_dest_button = ft.OutlinedButton(
-            "+ Create New",
+            "Create New",
             icon=ft.Icons.ADD,
             tooltip="Use a brand-new destination notebook name",
             on_click=self._on_create_new_dest_clicked,
@@ -201,11 +209,11 @@ class MergeNotebooksView:
                 controls=[
                     ft.Row(
                         controls=[
-                            ft.Icon(ft.Icons.WARNING_AMBER, color=ft.Colors.AMBER_800),
+                            ft.Icon(ft.Icons.WARNING_AMBER, color=palette.warning),
                             ft.Text(
                                 "Unextractable Source Warnings",
                                 weight=ft.FontWeight.BOLD,
-                                color=ft.Colors.AMBER_900,
+                                color=palette.warning,
                             ),
                         ],
                         spacing=SPACING_S,
@@ -214,8 +222,8 @@ class MergeNotebooksView:
                 ],
                 spacing=6,
             ),
-            bgcolor=ft.Colors.AMBER_50,
-            border=ft.Border.all(1, ft.Colors.AMBER_300),
+            bgcolor=palette.warning_bg,
+            border=ft.Border.all(1, palette.warning),
             border_radius=8,
             padding=12,
             visible=False,
@@ -513,7 +521,7 @@ class MergeNotebooksView:
         else:
             self.selected_source_ids.discard(notebook_id)
 
-        self._clear_preview()
+        self._reset_target_selection_state()
         self._render_source_checklist()
         self.refresh_unextractable_warnings()
         self.check_destination_collision()
@@ -523,7 +531,7 @@ class MergeNotebooksView:
         self.destination_notebook_name = name.strip() or DEFAULT_DESTINATION_NOTEBOOK
         if self._dest_name_field.value != self.destination_notebook_name:
             self._dest_name_field.value = self.destination_notebook_name
-        self._clear_preview()
+        self._reset_target_selection_state()
         self.check_destination_collision()
 
     def set_allow_overwrite(self, allow: bool) -> None:  # noqa: FBT001
@@ -569,6 +577,7 @@ class MergeNotebooksView:
                     self.state.live_notebooks = normalized
             except Exception as exc:  # noqa: BLE001
                 logger.warning("Failed to refresh live notebooks from provider: %s", exc)
+                self._set_status(f"Failed to refresh notebooks: {exc}", is_error=True)
 
         self._sync_inventory_from_state()
         self._sync_auth_prompt()
@@ -630,7 +639,9 @@ class MergeNotebooksView:
         else:
             self._selection_warning.visible = False
 
-        if dest_name in selected_titles and num_selected >= MINIMUM_SOURCE_NOTEBOOKS:
+        dest_lower = dest_name.lower()
+        selected_lower = {t.strip().lower() for t in selected_titles if t.strip()}
+        if dest_lower in selected_lower and num_selected >= MINIMUM_SOURCE_NOTEBOOKS:
             self._execute_merge_button.disabled = True
             self.suggested_destination_name = suggested
             warning_msg = (
@@ -686,6 +697,20 @@ class MergeNotebooksView:
         self.set_allow_overwrite(allow_overwrite)
         return self.run_merge(dry_run=dry_run)
 
+    def _palette(self) -> SemanticPalette:
+        return get_semantic_palette(resolve_is_dark(getattr(self.app, "_page", None)))
+
+    def _reset_target_selection_state(self) -> None:
+        """Reset destructive overwrite state, stale previews, and ProgressBar."""
+        self.allow_overwrite = False
+        self._preview_result = None
+        self._preview_confirm_container.visible = False
+        self._jit_collision_container.visible = False
+        self._jit_overwrite_confirm_checkbox.value = False
+        self._preview_bundle_viewer.value = ""
+        self._progress_bar.value = 0.0
+        self._progress_bar.visible = False
+
     def _clear_preview(self) -> None:
         self._preview_result = None
         self._preview_confirm_container.visible = False
@@ -713,7 +738,9 @@ class MergeNotebooksView:
         ]
         self._preview_bundle_viewer.value = "\n\n".join(chunks) or "(No merged text)"
 
-        dest_exists = dest_name in existing_titles
+        dest_exists = dest_name.strip().lower() in {
+            t.strip().lower() for t in existing_titles if t.strip()
+        }
         self._jit_collision_container.visible = dest_exists
         if dest_exists:
             self._jit_collision_text.value = (
@@ -751,7 +778,8 @@ class MergeNotebooksView:
             allow_overwrite=self.allow_overwrite,
         )
 
-        if dest_name in selected_titles:
+        selected_lower = {t.strip().lower() for t in selected_titles if t.strip()}
+        if dest_name.lower() in selected_lower:
             msg = (
                 f"Destination collision: '{dest_name}' matches a selected source. "
                 f"Suggested: '{suggested}'"
@@ -772,6 +800,8 @@ class MergeNotebooksView:
         dry_run: bool = False,
     ) -> MultiNotebookConsolidationResult | None:
         """Run multi-notebook merge with background dispatch via PipelineCoordinator."""
+        if self.merge_in_progress:
+            return None
         validated = self._validate_merge_inputs(dry_run=dry_run)
         if validated is None:
             return None
@@ -785,6 +815,7 @@ class MergeNotebooksView:
         self._progress_bar.visible = True
         self._execute_merge_button.disabled = True
         self._confirm_merge_button.disabled = True
+        self._cancel_preview_button.disabled = True
         self._set_status(
             f"Merging {len(selected_titles)} notebooks into '{dest_name}' (dry_run={dry_run})..."
         )
@@ -809,6 +840,7 @@ class MergeNotebooksView:
             self._progress_bar.visible = False
             self._progress_bar.value = 0.0
             self._confirm_merge_button.disabled = False
+            self._cancel_preview_button.disabled = False
             self.last_result = result
             self.unextractable_warnings = list(result.unextractable_warnings)
             self.skipped_unextractable = list(result.skipped_unextractable)
@@ -838,6 +870,7 @@ class MergeNotebooksView:
             self._progress_bar.visible = False
             self._progress_bar.value = 0.0
             self._confirm_merge_button.disabled = False
+            self._cancel_preview_button.disabled = False
             self.check_destination_collision()
             self._record_error(exc)
 
@@ -1083,6 +1116,7 @@ class MergeNotebooksView:
             raw_sources = provider.list_sources(matched_id)
         except Exception as exc:  # noqa: BLE001
             logger.warning("Failed listing sources for %s: %s", title, exc)
+            self._set_status(f"Failed loading sources for '{title}': {exc}", is_error=True)
             return None
 
         docs: list[SourceDocument] = []
@@ -1174,13 +1208,15 @@ class MergeNotebooksView:
 
         if self.export_cloud_backup_enabled and result.bundles:
             backup_root = Path(
-                self.cloud_backup_dir or cfg.cloud_backup_dir or (ws_dir / "cloud_backup")
+                self.cloud_backup_dir
+                or cfg.cloud_backup_dir
+                or (self.state.downloads_dir / "cloud_backups")
             )
             self.sync_coordinator.export_to_cloud_backup(
                 documents=result.bundles,
                 backup_dir=backup_root,
                 notebook_name=dest_name,
-                timestamped=False,
+                timestamped=True,
             )
 
     def _render_source_checklist(self) -> None:
@@ -1238,10 +1274,13 @@ class MergeNotebooksView:
     def _update_unextractable_banner(self) -> None:
         """Update unextractable warning banner visibility and items."""
         if self.unextractable_warnings:
+            palette = self._palette()
             self._unextractable_column.controls = [
-                ft.Text(f"- {w}", size=12, color=ft.Colors.AMBER_900)
+                ft.Text(f"- {w}", size=12, color=palette.warning)
                 for w in self.unextractable_warnings
             ]
+            self._unextractable_banner.bgcolor = palette.warning_bg
+            self._unextractable_banner.border = ft.Border.all(1, palette.warning)
             self._unextractable_banner.visible = True
         else:
             self._unextractable_column.controls = []
@@ -1316,10 +1355,10 @@ class MergeNotebooksView:
 
     def _on_create_new_dest_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
         self._dest_dropdown.value = None
-        existing = set(self._get_existing_titles())
+        existing_lower = {t.strip().lower() for t in self._get_existing_titles() if t.strip()}
         candidate = DEFAULT_DESTINATION_NOTEBOOK
         idx = 2
-        while candidate in existing:
+        while candidate.lower() in existing_lower:
             candidate = f"{DEFAULT_DESTINATION_NOTEBOOK} {idx}"
             idx += 1
         self.set_destination_name(candidate)
@@ -1329,7 +1368,7 @@ class MergeNotebooksView:
         if val is None:
             val = self._dest_name_field.value
         self.destination_notebook_name = (val or "").strip()
-        self._clear_preview()
+        self._reset_target_selection_state()
         self.check_destination_collision()
 
     def _on_dest_name_submitted(self, _e: Any = None) -> None:  # noqa: ANN401
@@ -1350,13 +1389,14 @@ class MergeNotebooksView:
     def _on_confirm_merge_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
         """Execute confirmed merge from Preview & Confirm."""
         dest_name = (self._dest_name_field.value or self.destination_notebook_name).strip()
-        existing_titles = self._get_existing_titles()
-        if dest_name in existing_titles and not bool(self._jit_overwrite_confirm_checkbox.value):
+        existing_lower = {t.strip().lower() for t in self._get_existing_titles() if t.strip()}
+        dest_exists = dest_name.lower() in existing_lower
+        if dest_exists and not bool(self._jit_overwrite_confirm_checkbox.value):
             msg = f"Confirm overwriting existing notebook '{dest_name}' before merging."
             self._set_status(msg, is_error=True)
             self.update_page()
             return
-        if dest_name in existing_titles:
+        if dest_exists:
             self.allow_overwrite = True
         self.execute_merge()
 

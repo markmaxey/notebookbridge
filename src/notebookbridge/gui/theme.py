@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Final
+from typing import Any, Final
 
 import flet as ft
 
@@ -68,6 +68,25 @@ _DARK_PALETTE: Final[SemanticPalette] = SemanticPalette(
 def get_semantic_palette(is_dark: bool) -> SemanticPalette:  # noqa: FBT001
     """Return WCAG AA-compliant SemanticPalette for light or dark mode."""
     return _DARK_PALETTE if is_dark else _LIGHT_PALETTE
+
+
+def resolve_is_dark(page: Any = None, config: Any = None) -> bool:  # noqa: ANN401
+    """Determine whether active theme renders dark surfaces."""
+    if page is not None:
+        theme_mode = getattr(page, "theme_mode", None)
+        if theme_mode == ft.ThemeMode.DARK:
+            return True
+        if theme_mode == ft.ThemeMode.LIGHT:
+            return False
+        if theme_mode == ft.ThemeMode.SYSTEM:
+            brightness = getattr(page, "platform_brightness", None)
+            if brightness == ft.Brightness.DARK:
+                return True
+            if brightness == ft.Brightness.LIGHT:
+                return False
+    return bool(
+        config is not None and str(getattr(config, "theme_mode", "")).strip().lower() == "dark"
+    )
 
 
 def resolve_flet_theme_mode(mode: str) -> ft.ThemeMode:

@@ -44,7 +44,7 @@ class ImportExportView(AddSyncWizardView):
         self.active_notebook_name = name
         self._notebook_field.value = name
         self.state.switch_notebook(name)
-        self._set_status(f"[OK] Switched active notebook to '{name}'")
+        self._set_status(f"Switched active notebook to '{name}'.")
         self._update_candidate_list()
         self._refresh_diff_view()
         self.update_page()

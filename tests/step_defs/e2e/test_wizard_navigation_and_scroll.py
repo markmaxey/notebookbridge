@@ -299,7 +299,7 @@ def assert_screen2_verify_gate_and_inspector(context: dict[str, Any]) -> None:
     assert "Review Audit Details" in "\n".join(context["s3_texts"])
     assert context["failed_sync_result"] == []
     assert context["failed_sync_error_recorded"] is True
-    assert "[WARN]" in context["failed_sync_feedback"]
+    assert "Unexpected Operation Error" in context["failed_sync_feedback"]
     assert context["failed_sync_progress_visible"] is False
 
 

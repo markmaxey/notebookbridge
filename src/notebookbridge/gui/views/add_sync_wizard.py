@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import inspect
 import logging
 import re
 import threading
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, cast
 
 import flet as ft
 
@@ -45,7 +46,14 @@ from notebookbridge.gui.state import (
     WizardState,
 )
 from notebookbridge.gui.targets import validate_destination_name
-from notebookbridge.gui.theme import SPACING_M, SPACING_S, SPACING_XS
+from notebookbridge.gui.theme import (
+    SPACING_M,
+    SPACING_S,
+    SPACING_XS,
+    SemanticPalette,
+    get_semantic_palette,
+    resolve_is_dark,
+)
 from notebookbridge.services.auth_sessions import AuthSessionManager, build_inline_signin_card
 from notebookbridge.services.consolidation import ConsolidationMode, ConsolidationService
 from notebookbridge.services.media_discovery import MediaDiscoveryService
@@ -100,6 +108,8 @@ _BOOKMARK_SNACK_DURATION_MS: Final[int] = 5000
 _MAX_SCAN_FILES: Final[int] = 200
 _COLLAPSE_GROUP_THRESHOLD: Final[int] = 20
 _NOTEBOOKLM_SOURCE_LIMIT: Final[int] = 50
+_INLINE_PREVIEW_LIMIT: Final[int] = 4000
+_MAX_TCP_PORT: Final[int] = 65535
 
 _STEP_MIN: Final[int] = 1
 _STEP_MAX: Final[int] = 3
@@ -253,7 +263,7 @@ class AddSyncWizardView:
 
     # --- Control Initialization ---
 
-    def _init_source_controls(self) -> None:
+    def _init_source_controls(self) -> None:  # noqa: PLR0915
         w = self._input_width()
         self._file_path_field = ft.TextField(
             label="Directory or File Path to Ingest",
@@ -265,7 +275,24 @@ class AddSyncWizardView:
             "Select a folder or press Enter to scan.", size=12, color=ft.Colors.ON_SURFACE_VARIANT
         )
         self._skipped_placeholders: list[Path] = []
-        self._onedrive_placeholder_banner = ft.Container(visible=False)
+        self._is_hydrating_placeholders: bool = False
+        self._skipped_files_tile = ft.ExpansionTile(
+            title=ft.Text("Skipped files (0)", weight=ft.FontWeight.W_600),
+            subtitle=ft.Text("Cloud-only or legacy files needing attention.", size=12),
+            expanded=False,
+            visible=False,
+            controls=[],
+        )
+        self._onedrive_placeholder_banner = ft.Container(
+            content=self._skipped_files_tile,
+            visible=False,
+        )
+        self._is_crawling: bool = False
+        self._is_extracting_media: bool = False
+        self._is_discovering: bool = False
+        self._is_building_bundles: bool = False
+        self._preview_raw_pdf_checkbox: ft.Checkbox | None = None
+        self._last_pull_and_stage_fn: Any = None
         self._web_url_field = ft.TextField(
             label="URL",
             hint_text="https://example.com/docs",
@@ -406,7 +433,9 @@ class AddSyncWizardView:
             border_radius=4,
         )
         self._candidate_container = ft.Container()
+        self._candidate_list_container = ft.Container()
         self._review_dialog_container: ft.Container | None = None
+        self._review_dialog_list_container: ft.Container | None = None
         self._review_dialog_filter_field: ft.TextField | None = None
         self._review_dialog_filter_query: str = ""
         self._active_review_dialog: ft.AlertDialog | None = None
@@ -455,22 +484,23 @@ class AddSyncWizardView:
             weight=ft.FontWeight.W_600,
             color=ft.Colors.ON_SURFACE_VARIANT,
         )
+        palette = self._palette()
         self._step2_bundle_limit_text = ft.Text(
             "",
             size=12,
-            color=ft.Colors.AMBER_900,
+            color=palette.warning,
         )
         self._step2_bundle_limit_advisory = ft.Container(
             content=ft.Row(
                 controls=[
-                    ft.Icon(ft.Icons.WARNING_AMBER_ROUNDED, color=ft.Colors.AMBER_900, size=18),
+                    ft.Icon(ft.Icons.WARNING_AMBER_ROUNDED, color=palette.warning, size=18),
                     self._step2_bundle_limit_text,
                 ],
                 spacing=SPACING_S,
                 wrap=True,
             ),
-            bgcolor=ft.Colors.AMBER_50,
-            border=ft.Border.all(1, ft.Colors.AMBER_300),
+            bgcolor=palette.warning_bg,
+            border=ft.Border.all(1, palette.warning),
             border_radius=8,
             padding=10,
             visible=False,
@@ -646,10 +676,11 @@ class AddSyncWizardView:
             on_submit=self._on_save_anythingllm_preferences_clicked,
         )
         self._anythingllm_key_field = ft.TextField(
-            label="AnythingLLM API Key",
+            label="AnythingLLM API Key (session-only)",
             value=self.state.target_api_key,
             password=True,
             can_reveal_password=True,
+            helper="Stored in memory for this session only (not written to config.json).",
             width=self._input_width(280, 220),
             on_submit=self._on_save_anythingllm_preferences_clicked,
         )
@@ -798,7 +829,7 @@ class AddSyncWizardView:
         clamped = max(_STEP_MIN, min(_STEP_MAX, step))
         if clamped == _STEP_MAX and not self.can_proceed_from_step2():
             self._set_status(
-                "[WARN] Lossless verification must pass before choosing destinations.",
+                "Lossless verification must pass before choosing destinations.",
                 is_error=True,
             )
             return
@@ -867,6 +898,9 @@ class AddSyncWizardView:
 
         self.update_page()
 
+    def _palette(self) -> SemanticPalette:
+        return get_semantic_palette(resolve_is_dark(self.page))
+
     def record_error(self, exc: BaseException, feedback: ft.Text | None = None) -> None:
         """Translate exception via FriendlyErrorTranslator and surface to user."""
         msg = str(exc).lower()
@@ -877,41 +911,52 @@ class AddSyncWizardView:
         if hasattr(self.app, "_last_error_exc") or hasattr(self.app, "_sync_error_banner"):
             with contextlib.suppress(Exception):
                 self.app._last_error_exc = exc  # noqa: SLF001
-        warning_str = f"[WARN] {report.title}: {report.user_guidance}"
+        warning_str = f"{report.title}: {report.user_guidance}"
         if feedback is not None:
             feedback.value = warning_str
-            feedback.color = ft.Colors.ERROR
-        self._set_status(f"[WARN] {report.title}", is_error=True)
+            feedback.color = self._palette().error
+        self._set_status(report.title, is_error=True)
 
+        palette = self._palette()
+        card_controls: list[ft.Control] = [
+            ft.Row(
+                controls=[
+                    ft.Icon(ft.Icons.ERROR_OUTLINE, color=palette.error, size=20),
+                    ft.Text(
+                        report.title,
+                        weight=ft.FontWeight.BOLD,
+                        size=14,
+                        color=palette.error,
+                    ),
+                ],
+                spacing=SPACING_S,
+            ),
+            ft.Text(report.user_guidance, size=13),
+        ]
+        detail_text = str(exc).strip()
+        if detail_text:
+            card_controls.append(
+                ft.ExpansionTile(
+                    title=ft.Text("Technical Details", size=12),
+                    controls=[
+                        ft.Container(
+                            content=ft.Text(
+                                detail_text,
+                                size=11,
+                                font_family="monospace",
+                                color=palette.on_surface,
+                            ),
+                            padding=SPACING_S,
+                            bgcolor=palette.surface_container,
+                            border_radius=4,
+                        )
+                    ],
+                )
+            )
         self._error_card_container.content = ft.Card(
             content=ft.Container(
                 content=ft.Column(
-                    controls=[
-                        ft.Row(
-                            controls=[
-                                ft.Icon(ft.Icons.ERROR_OUTLINE, color=ft.Colors.ERROR, size=20),
-                                ft.Text(
-                                    report.title,
-                                    weight=ft.FontWeight.BOLD,
-                                    size=14,
-                                    color=ft.Colors.ERROR,
-                                ),
-                            ],
-                            spacing=SPACING_S,
-                        ),
-                        ft.Text(report.user_guidance, size=13),
-                        ft.ExpansionTile(
-                            title=ft.Text("Technical Details", size=12),
-                            controls=[
-                                ft.Container(
-                                    content=ft.Text(str(exc), size=11, font_family="monospace"),
-                                    padding=SPACING_S,
-                                    bgcolor=ft.Colors.SURFACE_CONTAINER_HIGHEST,
-                                    border_radius=4,
-                                )
-                            ],
-                        ),
-                    ],
+                    controls=card_controls,
                     spacing=SPACING_S,
                 ),
                 padding=SPACING_M,
@@ -1165,10 +1210,108 @@ class AddSyncWizardView:
             cand.get("content") or cand.get("content_preview") or "No preview content available."
         )
         self._candidate_preview_title.value = f"Content Preview: {title}"
-        self._candidate_preview_text.value = preview[:4000]
+        if len(preview) > _INLINE_PREVIEW_LIMIT:
+            self._candidate_preview_text.value = (
+                f"{preview[:_INLINE_PREVIEW_LIMIT]}\n\n"
+                "... [Preview truncated — open full preview to read all.]"
+            )
+        else:
+            self._candidate_preview_text.value = preview
         self._apply_mounted_update(self._candidate_preview_title)
         self._apply_mounted_update(self._candidate_preview_text)
         self._apply_mounted_update(self._candidate_preview_container)
+
+    def _on_toggle_raw_pdf_passthrough(self, cand: dict[str, Any], e: Any) -> None:  # noqa: ANN401
+        val = bool(getattr(getattr(e, "control", e), "value", False))
+        cand["raw_pdf_passthrough"] = val
+        self.invalidate_compaction()
+        self.update_page()
+
+    def open_source_preview_dialog(self, cand: dict[str, Any]) -> ft.AlertDialog:
+        """Open full scrollable Source Preview AlertDialog sized via Container(width=880)."""
+        palette = self._palette()
+        title = str(cand.get("title") or cand.get("path_or_url") or "Source Preview")
+        full_text = str(
+            cand.get("content") or cand.get("content_preview") or "No preview content available."
+        )
+        word_count = len(full_text.split())
+        char_count = len(full_text)
+        is_pdf = str(cand.get("file_type") or "").lower() == "pdf" or str(
+            cand.get("path_or_url") or ""
+        ).lower().endswith(".pdf")
+        is_low_yield = bool(cand.get("low_yield_pdf"))
+
+        raw_pdf_chk = ft.Checkbox(
+            label="Upload original PDF directly",
+            value=bool(cand.get("raw_pdf_passthrough", False)),
+            disabled=not is_pdf,
+            semantics_label="Upload original PDF directly",
+            tooltip="Send the original PDF file directly instead of extracted text",
+            on_change=lambda e, c=cand: self._on_toggle_raw_pdf_passthrough(c, e),
+        )
+        self._preview_raw_pdf_checkbox = raw_pdf_chk
+
+        body_controls: list[ft.Control] = [
+            ft.Text(
+                f"{word_count} words | {char_count} characters",
+                size=12,
+                color=palette.on_surface_variant,
+            ),
+        ]
+        if is_low_yield:
+            body_controls.append(
+                ft.Container(
+                    content=ft.Column(
+                        controls=[
+                            ft.Text(
+                                "This PDF has very little selectable text (it may be scanned or "
+                                "image-based). Enable 'Upload original PDF directly' to preserve "
+                                "full visual layout.",
+                                size=12,
+                                color=palette.warning,
+                            ),
+                            raw_pdf_chk,
+                        ],
+                        spacing=SPACING_XS,
+                    ),
+                    bgcolor=palette.warning_bg,
+                    border=ft.Border.all(1, palette.warning),
+                    border_radius=6,
+                    padding=SPACING_S,
+                )
+            )
+        elif is_pdf:
+            body_controls.append(raw_pdf_chk)
+
+        body_controls.append(ft.Divider(height=1))
+        body_controls.append(ft.Text(full_text, size=13, selectable=True))
+
+        dlg_ref: list[ft.AlertDialog] = []
+
+        def _close(_e: Any = None) -> None:  # noqa: ANN401
+            if dlg_ref:
+                self._close_dialog(dlg_ref[0])
+
+        dlg = ft.AlertDialog(
+            title=ft.Text(f"Source Preview: {title}", weight=ft.FontWeight.BOLD),
+            semantics_label="Source Preview",
+            content=ft.Container(
+                width=880,
+                content=ft.Column(
+                    controls=body_controls,
+                    spacing=SPACING_S,
+                    scroll=ft.ScrollMode.ALWAYS,
+                    height=440,
+                ),
+            ),
+            actions=[
+                ft.TextButton("Close", on_click=_close),
+            ],
+            actions_alignment=ft.MainAxisAlignment.END,
+        )
+        dlg_ref.append(dlg)
+        self._open_dialog(dlg)
+        return dlg
 
     def _toggle_origin_group(self, group_name: str) -> None:
         """Toggle expand/collapse state for an origin_group in the staged tree."""
@@ -1199,9 +1342,8 @@ class AddSyncWizardView:
         self._update_candidate_list()
         self.update_page()
 
-    def _build_candidate_list_content(
+    def _build_candidate_tree_view(
         self,
-        filter_field: ft.TextField,
         filter_query: str,
         *,
         include_remove: bool = False,
@@ -1218,32 +1360,6 @@ class AddSyncWizardView:
                 padding=SPACING_S,
             )
 
-        selected_count = len([c for c in candidates if c.get("selected", True)])
-        header_row = ft.Row(
-            controls=[
-                ft.Text(
-                    f"Staged Candidate Sources ({selected_count} / {len(candidates)} selected)",
-                    weight=ft.FontWeight.BOLD,
-                    size=14,
-                ),
-                ft.Row(
-                    controls=[
-                        ft.TextButton(
-                            "Select All", on_click=self._on_select_all_candidates_clicked
-                        ),
-                        ft.TextButton(
-                            "Deselect All", on_click=self._on_deselect_all_candidates_clicked
-                        ),
-                        ft.TextButton("Clear Staged", on_click=self._on_clear_candidates_clicked),
-                    ],
-                    spacing=SPACING_XS,
-                    wrap=True,
-                ),
-            ],
-            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-            wrap=True,
-        )
-
         query = filter_query.strip().lower()
         grouped: dict[str, list[tuple[int, dict[str, Any]]]] = {}
         for idx, cand in enumerate(candidates):
@@ -1254,6 +1370,17 @@ class AddSyncWizardView:
                 continue
             group_name = str(cand.get("origin_group") or cand.get("file_type") or "other")
             grouped.setdefault(group_name, []).append((idx, cand))
+
+        if not grouped:
+            return ft.Container(
+                content=ft.Text(
+                    "No matching staged sources.",
+                    italic=True,
+                    size=12,
+                    color=ft.Colors.ON_SURFACE_VARIANT,
+                ),
+                padding=SPACING_S,
+            )
 
         items: list[ft.Control] = []
         for group_name, group_entries in grouped.items():
@@ -1288,18 +1415,25 @@ class AddSyncWizardView:
                 ftype = str(cand.get("file_type") or "file")
                 url = str(cand.get("path_or_url") or "")
                 is_sel = bool(cand.get("selected", True))
+                full_label = f"[{ftype}] {title}" + (f" ({url})" if url and url != title else "")
 
                 chk = ft.Checkbox(
-                    label=f"[{ftype}] {title}" + (f" ({url})" if url and url != title else ""),
+                    label=ft.Text(
+                        full_label,
+                        max_lines=1,
+                        overflow=ft.TextOverflow.ELLIPSIS,
+                        tooltip=full_label,
+                    ),
                     value=is_sel,
+                    expand=True,
                     on_change=lambda e, index=idx: self._on_toggle_candidate(index, e),
-                    tooltip=title,
+                    tooltip=full_label,
                 )
                 preview_btn = ft.IconButton(
                     icon=ft.Icons.PREVIEW,
                     icon_size=16,
                     tooltip=f"Preview {title}",
-                    on_click=lambda _e, c=cand: self._select_candidate_preview(c),
+                    on_click=lambda _e, c=cand: self.open_source_preview_dialog(c),
                 )
                 row_controls: list[ft.Control] = [chk, preview_btn]
                 if include_remove:
@@ -1322,14 +1456,51 @@ class AddSyncWizardView:
                     )
                 )
 
-        tree_view = ft.ListView(
+        return ft.ListView(
             controls=items,
             height=360,
             spacing=2,
             scroll=ft.ScrollMode.ALWAYS,
         )
+
+    def _build_candidate_header_row(self) -> ft.Row:
+        candidates = self.state.candidate_sources
+        selected_count = len([c for c in candidates if c.get("selected", True)])
+        return ft.Row(
+            controls=[
+                ft.Text(
+                    f"Staged Candidate Sources ({selected_count} / {len(candidates)} selected)",
+                    weight=ft.FontWeight.BOLD,
+                    size=14,
+                ),
+                ft.Row(
+                    controls=[
+                        ft.TextButton(
+                            "Select All", on_click=self._on_select_all_candidates_clicked
+                        ),
+                        ft.TextButton(
+                            "Deselect All", on_click=self._on_deselect_all_candidates_clicked
+                        ),
+                        ft.TextButton("Clear Staged", on_click=self._on_clear_candidates_clicked),
+                    ],
+                    spacing=SPACING_XS,
+                    wrap=True,
+                ),
+            ],
+            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+            wrap=True,
+        )
+
+    def _build_candidate_list_content(
+        self,
+        filter_field: ft.TextField,
+        filter_query: str,
+        *,
+        include_remove: bool = False,
+    ) -> ft.Control:
+        tree_view = self._build_candidate_tree_view(filter_query, include_remove=include_remove)
         col_controls: list[ft.Control] = [
-            header_row,
+            self._build_candidate_header_row(),
             filter_field,
             ft.Container(
                 content=tree_view,
@@ -1347,21 +1518,40 @@ class AddSyncWizardView:
 
     def _update_candidate_list(self) -> None:
         self._update_footer_counts()
-        self._candidate_container.content = self._build_candidate_list_content(
-            self._candidate_filter_field,
+        tree_view = self._build_candidate_tree_view(
             self._candidate_filter_field.value or "",
             include_remove=False,
         )
+        self._candidate_list_container.content = tree_view
+        if self._candidate_container.content is None:
+            self._candidate_container.content = ft.Column(
+                controls=[
+                    self._build_candidate_header_row(),
+                    self._candidate_filter_field,
+                    ft.Container(
+                        content=self._candidate_list_container,
+                        padding=SPACING_S,
+                        border=ft.Border.all(1, ft.Colors.OUTLINE_VARIANT),
+                        border_radius=4,
+                    ),
+                    self._candidate_preview_container,
+                ],
+                spacing=SPACING_S,
+            )
+        else:
+            col = self._candidate_container.content
+            if isinstance(col, ft.Column) and col.controls:
+                col.controls[0] = self._build_candidate_header_row()
+        self._apply_mounted_update(self._candidate_list_container)
 
     def _refresh_review_dialog_content(self) -> None:
-        if self._review_dialog_container is None or self._review_dialog_filter_field is None:
+        if self._review_dialog_list_container is None or self._review_dialog_filter_field is None:
             return
-        self._review_dialog_container.content = self._build_candidate_list_content(
-            self._review_dialog_filter_field,
+        self._review_dialog_list_container.content = self._build_candidate_tree_view(
             self._review_dialog_filter_query,
             include_remove=True,
         )
-        self._apply_mounted_update(self._review_dialog_container)
+        self._apply_mounted_update(self._review_dialog_list_container)
 
     def _sync_candidate_controls(self) -> None:
         self._update_candidate_list()
@@ -1369,7 +1559,7 @@ class AddSyncWizardView:
         self._refresh_review_dialog_content()
 
     def _build_candidate_dialog_content(self) -> ft.Control:
-        """Build fresh isolated controls for the Review Staged dialog."""
+        """Build isolated controls for Review Staged keeping filter_field outside rebuilt list."""
         filter_field = ft.TextField(
             label="Filter staged sources",
             hint_text="Search staged by title or path...",
@@ -1379,11 +1569,24 @@ class AddSyncWizardView:
             on_submit=self._on_review_dialog_filter_changed,
         )
         self._review_dialog_filter_field = filter_field
-        dialog_container = ft.Container(
-            content=self._build_candidate_list_content(
-                filter_field,
+        list_container = ft.Container(
+            content=self._build_candidate_tree_view(
                 self._review_dialog_filter_query,
                 include_remove=True,
+            ),
+            padding=SPACING_S,
+            border=ft.Border.all(1, ft.Colors.OUTLINE_VARIANT),
+            border_radius=4,
+        )
+        self._review_dialog_list_container = list_container
+        dialog_container = ft.Container(
+            content=ft.Column(
+                controls=[
+                    self._build_candidate_header_row(),
+                    filter_field,
+                    list_container,
+                ],
+                spacing=SPACING_S,
             ),
             width=520,
         )
@@ -1398,7 +1601,12 @@ class AddSyncWizardView:
 
     def _on_remove_candidate(self, index: int) -> None:
         if 0 <= index < len(self.state.candidate_sources):
-            self.state.candidate_sources.pop(index)
+            removed = self.state.candidate_sources.pop(index)
+            removed_id = str(removed.get("id") or "")
+            if removed_id:
+                self.state.extracted_documents = [
+                    d for d in self.state.extracted_documents if d.id != removed_id
+                ]
             self.invalidate_compaction()
             self._sync_candidate_controls()
             self.update_page()
@@ -1407,6 +1615,7 @@ class AddSyncWizardView:
         dlg = self._active_review_dialog
         self._active_review_dialog = None
         self._review_dialog_container = None
+        self._review_dialog_list_container = None
         self._review_dialog_filter_field = None
         if dlg is not None:
             self._close_dialog(dlg)
@@ -1493,7 +1702,7 @@ class AddSyncWizardView:
         self.state.extracted_documents.clear()
         self.invalidate_compaction()
         self._sync_candidate_controls()
-        self._set_status("[OK] Cleared staged candidate sources.")
+        self._set_status("Cleared staged candidate sources.")
         self._show_clear_undo_snack_bar()
         self.update_page()
 
@@ -1510,7 +1719,7 @@ class AddSyncWizardView:
             self.app._clear_staged_snapshot = None  # noqa: SLF001
             self.invalidate_compaction()
             self._sync_candidate_controls()
-            self._set_status("[OK] Restored staged sources.")
+            self._set_status("Restored staged sources.")
             self.update_page()
 
     # --- Source Intake Methods & Workers ---
@@ -1651,38 +1860,84 @@ class AddSyncWizardView:
 
     def _sync_onedrive_placeholder_banner(self) -> None:
         if not self._skipped_placeholders:
+            self._skipped_files_tile.visible = False
+            self._skipped_files_tile.controls = []
             self._onedrive_placeholder_banner.visible = False
-            self._onedrive_placeholder_banner.content = None
             return
+        palette = self._palette()
         count = len(self._skipped_placeholders)
+        self._skipped_files_tile.title = ft.Text(
+            f"Skipped files ({count})",
+            weight=ft.FontWeight.W_600,
+            color=palette.warning,
+        )
+        self._skipped_files_tile.subtitle = ft.Text(
+            f"Skipped {count} cloud-only OneDrive placeholder file(s). "
+            "Download locally to include them.",
+            size=12,
+            color=palette.warning,
+        )
+        self._skipped_files_tile.expanded = False
+        self._skipped_files_tile.visible = True
+        file_rows: list[ft.Control] = [
+            ft.Text(p.name, size=12, color=palette.on_surface_variant)
+            for p in self._skipped_placeholders
+        ]
+        file_rows.append(
+            ft.FilledButton(
+                "Retry OneDrive downloads",
+                icon=ft.Icons.CLOUD_DOWNLOAD,
+                disabled=self._is_hydrating_placeholders,
+                tooltip="Attempt to download skipped cloud-only files and re-scan",
+                on_click=self._on_retry_onedrive_placeholders_clicked,
+            )
+        )
+        self._skipped_files_tile.controls = file_rows
         self._onedrive_placeholder_banner.visible = True
-        self._onedrive_placeholder_banner.bgcolor = ft.Colors.AMBER_100
+        self._onedrive_placeholder_banner.bgcolor = palette.warning_bg
+        self._onedrive_placeholder_banner.border = ft.Border.all(1, palette.warning)
         self._onedrive_placeholder_banner.padding = ft.Padding.symmetric(horizontal=12, vertical=8)
         self._onedrive_placeholder_banner.border_radius = 6
-        self._onedrive_placeholder_banner.content = ft.Row(
-            controls=[
-                ft.Icon(ft.Icons.CLOUD_OFF, color=ft.Colors.AMBER_900),
-                ft.Text(
-                    f"Skipped {count} cloud-only OneDrive placeholder file(s). "
-                    "Download locally to include them.",
-                    color=ft.Colors.AMBER_900,
-                    expand=True,
-                ),
-                ft.FilledButton(
-                    "Download & Retry",
-                    icon=ft.Icons.CLOUD_DOWNLOAD,
-                    on_click=self._on_retry_onedrive_placeholders_clicked,
-                ),
-            ],
-            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-            vertical_alignment=ft.CrossAxisAlignment.CENTER,
-        )
+        self._onedrive_placeholder_banner.content = self._skipped_files_tile
 
     def _on_retry_onedrive_placeholders_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
-        for placeholder in list(self._skipped_placeholders):
-            with contextlib.suppress(OSError):
-                hydrate_cloud_placeholder(placeholder)
-        self._on_scan_files_clicked()
+        if self._is_hydrating_placeholders or not self._skipped_placeholders:
+            return
+        placeholders = list(self._skipped_placeholders)
+        self._is_hydrating_placeholders = True
+        self._sync_onedrive_placeholder_banner()
+        self._apply_mounted_update(self._skipped_files_tile)
+
+        def _worker() -> list[str]:
+            failures: list[str] = []
+            for placeholder in placeholders:
+                try:
+                    hydrate_cloud_placeholder(placeholder)
+                except OSError as exc:
+                    failures.append(f"{placeholder.name}: {exc}")
+            return failures
+
+        def _on_complete(failures: list[str]) -> None:
+            self._is_hydrating_placeholders = False
+            if failures:
+                self._set_status(
+                    f"Could not download {len(failures)} file(s): {'; '.join(failures[:3])}",
+                    is_error=True,
+                )
+            self._sync_onedrive_placeholder_banner()
+            self._on_scan_files_clicked()
+
+        def _on_error(exc: BaseException) -> None:
+            self._is_hydrating_placeholders = False
+            self._sync_onedrive_placeholder_banner()
+            self.record_error(exc, self._file_scan_status)
+
+        self.coordinator.run_background_task(
+            _worker,
+            page=getattr(self.app, "_page", None),
+            on_complete=_on_complete,
+            on_error=_on_error,
+        )
 
     def _crawl_web_worker(self, url: str, depth: int, max_pages: int) -> int:
         crawler = RecursiveUrlCrawler(
@@ -1738,7 +1993,7 @@ class AddSyncWizardView:
             self.invalidate_compaction()
             self._sync_onedrive_placeholder_banner()
             self._update_candidate_list()
-            msg = f"[OK] Scanned sources from {target} ({count} total staged)."
+            msg = f"Scanned sources from {target} ({count} total staged)."
             self._file_scan_status.value = msg
             self._set_status(msg)
             self.update_page()
@@ -1754,7 +2009,9 @@ class AddSyncWizardView:
             on_error=_on_error,
         )
 
-    def _on_crawl_web_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
+    def _on_crawl_web_clicked(self, _e: Any = None) -> None:  # noqa: ANN401, PLR0915
+        if self._is_crawling:
+            return
         url = (self._web_url_field.value or "").strip()
         if not url:
             self._web_url_field.error = "Enter a valid HTTP/HTTPS seed URL."
@@ -1762,12 +2019,32 @@ class AddSyncWizardView:
             return
         self._web_url_field.error = None
 
+        depth_raw = (self._crawl_depth_field.value or "2").strip()
+        pages_raw = (self._crawl_max_pages_field.value or "10").strip()
+        invalid_bounds = False
         try:
-            depth = int((self._crawl_depth_field.value or "2").strip())
-            max_pages = int((self._crawl_max_pages_field.value or "10").strip())
+            depth = int(depth_raw)
         except ValueError:
-            depth, max_pages = 2, 10
+            depth = -1
+        if depth < 0:
+            self._crawl_depth_field.error = "Enter an integer >= 0."
+            invalid_bounds = True
+        else:
+            self._crawl_depth_field.error = None
+        try:
+            max_pages = int(pages_raw)
+        except ValueError:
+            max_pages = 0
+        if max_pages < 1:
+            self._crawl_max_pages_field.error = "Enter an integer >= 1."
+            invalid_bounds = True
+        else:
+            self._crawl_max_pages_field.error = None
+        if invalid_bounds:
+            self.update_page()
+            return
 
+        self._is_crawling = True
         self._crawl_cancel_event = threading.Event()
         self._crawl_progress_bar.value = None
         self._crawl_progress_bar.visible = True
@@ -1776,6 +2053,7 @@ class AddSyncWizardView:
         self.update_page()
 
         def _on_complete(added: int) -> None:
+            self._is_crawling = False
             self._crawl_progress_bar.value = 0.0
             self._crawl_progress_bar.visible = False
             self._crawl_cancel_btn.visible = False
@@ -1784,13 +2062,14 @@ class AddSyncWizardView:
             msg = (
                 f"Crawl cancelled ({added} candidate(s) staged)."
                 if self._crawl_cancel_event.is_set()
-                else f"[OK] Crawled web resources from {url} ({added} candidate(s) added)."
+                else f"Crawled web resources from {url} ({added} candidate(s) added)."
             )
             self._crawl_status.value = msg
             self._set_status(msg)
             self.update_page()
 
         def _on_error(exc: BaseException) -> None:
+            self._is_crawling = False
             self._crawl_progress_bar.value = 0.0
             self._crawl_progress_bar.visible = False
             self._crawl_cancel_btn.visible = False
@@ -1811,7 +2090,7 @@ class AddSyncWizardView:
         items = load_bookmark_checklist(path_or_content)
         self._bookmark_items = list(items)
         self._update_bookmark_list()
-        self._set_status(f"[OK] Loaded {len(items)} bookmarks.")
+        self._set_status(f"Loaded {len(items)} bookmarks.")
         self.update_page()
         return self._bookmark_items
 
@@ -1842,6 +2121,8 @@ class AddSyncWizardView:
     def stage_selected_bookmarks(self) -> int:
         """Stage selected bookmarks into candidate_sources."""
         selected = get_selected_bookmarks(self._bookmark_items)
+        if not selected:
+            return 0
         candidates: list[dict[str, Any]] = []
         for item in selected:
             cid = item.id or f"bm_{hashlib.sha256(item.url.encode('utf-8')).hexdigest()[:8]}"
@@ -1859,7 +2140,7 @@ class AddSyncWizardView:
         added = self.state.merge_candidates(candidates)
         self.invalidate_compaction()
         self._update_candidate_list()
-        self._set_status(f"[OK] Staged {len(selected)} bookmarks ({added} new).")
+        self._set_status(f"Staged {len(selected)} bookmarks ({added} new).")
         self.update_page()
         return added
 
@@ -1874,7 +2155,7 @@ class AddSyncWizardView:
         def _on_complete(items: list[BookmarkSelectionItem]) -> None:
             self._bookmark_items = list(items)
             self._update_bookmark_list()
-            msg = f"[OK] Loaded {len(items)} bookmarks."
+            msg = f"Loaded {len(items)} bookmarks."
             self._bookmark_status.value = msg
             self._set_status(msg)
             self.update_page()
@@ -1912,7 +2193,7 @@ class AddSyncWizardView:
         )
         self.invalidate_compaction()
         self._update_candidate_list()
-        self._set_status("[OK] Queued cloud drive URL.")
+        self._set_status("Queued cloud drive URL.")
         self.update_page()
 
     def _on_open_cloud_browser_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
@@ -1973,7 +2254,7 @@ class AddSyncWizardView:
                 self.state.merge_candidates(list(selected_urls.values()))
                 self.invalidate_compaction()
                 self._update_candidate_list()
-                self._set_status(f"[OK] Staged {len(selected_urls)} cloud drive item(s).")
+                self._set_status(f"Staged {len(selected_urls)} cloud drive item(s).")
             self._close_dialog(dlg)
 
         dlg = ft.AlertDialog(
@@ -2017,7 +2298,12 @@ class AddSyncWizardView:
         try:
             max_items = int((self._media_max_items_field.value or "5").strip())
         except ValueError:
-            max_items = 5
+            max_items = 0
+        if max_items < 1:
+            self._media_max_items_field.error = "Enter an integer >= 1."
+            self.update_page()
+            return
+        self._media_max_items_field.error = None
 
         def _worker() -> list[Any]:
             svc = MediaDiscoveryService()
@@ -2066,21 +2352,26 @@ class AddSyncWizardView:
         self._on_extract_media_clicked()
 
     def _on_extract_media_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
+        if self._is_extracting_media:
+            return
         url = (self._media_url_field.value or "").strip()
         if not url:
             self._media_url_field.error = "Enter a media URL."
             self.update_page()
             return
         self._media_url_field.error = None
+        self._is_extracting_media = True
         waterfall = MediaTranscriptionWaterfall()
         extractor = MediaTranscriptExtractor()
 
-        def _worker() -> int:
+        def _worker() -> tuple[SourceDocument, dict[str, Any]] | None:
             try:
                 wf_res = waterfall.transcribe(url)
-                transcript = wf_res.markdown_body or wf_res.transcript or ""
+                transcript = (wf_res.markdown_body or wf_res.transcript or "").strip()
             except Exception:  # noqa: BLE001
-                transcript = extractor.extract_youtube_transcript(url) or ""
+                transcript = (extractor.extract_youtube_transcript(url) or "").strip()
+            if not transcript:
+                return None
             cid = f"media_{hashlib.sha256(url.encode('utf-8')).hexdigest()[:8]}"
             doc = SourceDocument(
                 id=cid,
@@ -2090,29 +2381,37 @@ class AddSyncWizardView:
                 content_hash=ContentHash.from_payload(transcript),
                 metadata=ContextMetadata(source_url=url, origin_group="media"),
             )
-            self.state.extracted_documents.append(doc)
-            return self.state.merge_candidates(
-                [
-                    {
-                        "id": cid,
-                        "title": f"Media: {url}",
-                        "file_type": "media",
-                        "path_or_url": url,
-                        "origin_group": "media",
-                        "content": transcript,
-                        "content_preview": transcript[:200],
-                        "selected": True,
-                    }
-                ]
-            )
+            cand = {
+                "id": cid,
+                "title": f"Media: {url}",
+                "file_type": "media",
+                "path_or_url": url,
+                "origin_group": "media",
+                "content": transcript,
+                "content_preview": transcript[:280],
+                "selected": True,
+            }
+            return doc, cand
 
-        def _on_complete(added: int) -> None:
+        def _on_complete(payload: tuple[SourceDocument, dict[str, Any]] | None) -> None:
+            self._is_extracting_media = False
+            if payload is None:
+                self._set_status(
+                    "No transcript could be extracted (empty transcript). Nothing was staged.",
+                    is_error=True,
+                )
+                self.update_page()
+                return
+            doc, cand = payload
+            self.state.extracted_documents.append(doc)
+            added = self.state.merge_candidates([cand])
             self.invalidate_compaction()
             self._update_candidate_list()
-            self._set_status(f"[OK] Extracted media transcript ({added} added).")
+            self._set_status(f"Extracted media transcript ({added} added).")
             self.update_page()
 
         def _on_error(exc: BaseException) -> None:
+            self._is_extracting_media = False
             self.record_error(exc)
 
         self.coordinator.run_background_task(
@@ -2124,21 +2423,62 @@ class AddSyncWizardView:
 
     def _on_save_imap_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
         email_val = (self._imap_user_field.value or "").strip()
+        if not email_val or not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email_val):
+            self._imap_user_field.error = "Enter a valid email address before saving."
+            self._set_status("Enter a valid email address before saving.", is_error=True)
+            self.update_page()
+            return
+        self._imap_user_field.error = None
         cfg = self.config_store.load()
         cfg.primary_email = email_val
         self.config_store.save(cfg)
-        self._set_status(f"[OK] Saved primary email to preferences: {email_val}")
+        self._set_status(f"Saved primary email to preferences: {email_val}")
+        self.update_page()
 
-    def _on_scan_imap_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
+    def _on_scan_imap_clicked(self, _e: Any = None) -> None:  # noqa: ANN401, C901, PLR0915
         user = (self._imap_user_field.value or "").strip()
         password = (self._imap_pass_field.value or "").strip()
-        host = (self._imap_host_field.value or "imap.gmail.com").strip()
-        try:
-            port = int((self._imap_port_field.value or "993").strip())
-        except ValueError:
-            port = 993
+        host = (self._imap_host_field.value or "").strip()
+        folder = (self._imap_folder_field.value or "").strip()
+        subject_query = (self._imap_subject_field.value or "").strip()
+        port_raw = (self._imap_port_field.value or "993").strip()
 
-        def _worker() -> int:
+        has_error = False
+        if not host:
+            self._imap_host_field.error = "IMAP host is required."
+            has_error = True
+        else:
+            self._imap_host_field.error = None
+        if not user:
+            self._imap_user_field.error = "IMAP email / username is required."
+            has_error = True
+        else:
+            self._imap_user_field.error = None
+        if not password:
+            self._imap_pass_field.error = "IMAP password or app password is required."
+            has_error = True
+        else:
+            self._imap_pass_field.error = None
+        if not folder:
+            self._imap_folder_field.error = "IMAP folder is required (e.g. INBOX)."
+            has_error = True
+        else:
+            self._imap_folder_field.error = None
+        try:
+            port = int(port_raw)
+        except ValueError:
+            port = 0
+        if port < 1 or port > _MAX_TCP_PORT:
+            self._imap_port_field.error = "Enter a port between 1 and 65535."
+            has_error = True
+        else:
+            self._imap_port_field.error = None
+        if has_error:
+            self._set_status("Fix the highlighted IMAP settings before scanning.", is_error=True)
+            self.update_page()
+            return
+
+        def _worker() -> tuple[list[SourceDocument], list[dict[str, Any]]]:
             adapter = IMAPEmailAdapter(
                 username=user,
                 password=password,
@@ -2148,29 +2488,40 @@ class AddSyncWizardView:
             )
             try:
                 adapter.connect()
-                msgs = adapter.search_inbox(subject_query=(self._imap_subject_field.value or ""))
+                search_kwargs: dict[str, Any] = {"subject_query": subject_query}
+                if "folder" in inspect.signature(adapter.search_inbox).parameters:
+                    search_kwargs["folder"] = folder
+                msgs = adapter.search_inbox(**search_kwargs)
                 docs = [d for m in msgs for d in adapter.convert_to_source_documents(m)]
-                candidates: list[dict[str, Any]] = []
-                for d in docs:
-                    self.state.extracted_documents.append(d)
-                    candidates.append(
-                        {
-                            "id": d.id,
-                            "title": d.title,
-                            "file_type": "email",
-                            "path_or_url": d.url,
-                            "content": d.content,
-                            "selected": True,
-                        }
-                    )
-                return self.state.merge_candidates(candidates)
+                candidates: list[dict[str, Any]] = [
+                    {
+                        "id": d.id,
+                        "title": d.title,
+                        "file_type": "email",
+                        "path_or_url": d.url,
+                        "content": d.content,
+                        "content_preview": d.content[:280],
+                        "selected": True,
+                    }
+                    for d in docs
+                ]
+                return docs, candidates
             finally:
                 adapter.disconnect()
 
-        def _on_complete(added: int) -> None:
+        def _on_complete(payload: tuple[list[SourceDocument], list[dict[str, Any]]]) -> None:
+            docs, candidates = payload
+            self.state.extracted_documents.extend(docs)
+            added = self.state.merge_candidates(candidates)
             self.invalidate_compaction()
             self._update_candidate_list()
-            self._set_status(f"[OK] Scanned IMAP emails ({added} candidate(s) added).")
+            if added == 0:
+                self._set_status(
+                    f"Scanned IMAP folder '{folder}' and found 0 new email(s).",
+                    is_error=True,
+                )
+            else:
+                self._set_status(f"Scanned IMAP emails ({added} candidate(s) added).")
             self.update_page()
 
         def _on_error(exc: BaseException) -> None:
@@ -2183,20 +2534,49 @@ class AddSyncWizardView:
             on_error=_on_error,
         )
 
-    def _on_discover_resources_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
+    def _on_discover_resources_clicked(self, _e: Any = None) -> None:  # noqa: ANN401, C901
+        if self._is_discovering:
+            return
         topic = (self._topic_field.value or "").strip()
+        notebook_title = self.state.active_notebook or "staged"
+        docs = self.collect_documents()
+        if not topic and not docs:
+            self._topic_field.error = "Enter a topic or stage at least one source first."
+            self.update_page()
+            return
+        self._topic_field.error = None
+
+        has_error = False
         try:
             max_recs = int((self._topic_max_field.value or "5").strip())
+        except ValueError:
+            max_recs = 0
+        if max_recs < 1:
+            self._topic_max_field.error = "Enter an integer >= 1."
+            has_error = True
+        else:
+            self._topic_max_field.error = None
+        try:
             min_rel = float((self._topic_rel_field.value or "0.6").strip())
         except ValueError:
-            max_recs, min_rel = 5, 0.6
+            min_rel = -1.0
+        if min_rel < 0.0 or min_rel > 1.0:
+            self._topic_rel_field.error = "Enter a value between 0.0 and 1.0."
+            has_error = True
+        else:
+            self._topic_rel_field.error = None
+        if has_error:
+            self.update_page()
+            return
+
+        self._is_discovering = True
 
         def _worker() -> list[dict[str, Any]]:
             engine = ResourceRecommendationEngine()
             recs = engine.recommend_resources(
                 {
-                    "title": self.state.active_notebook or "staged",
-                    "sources": self.collect_documents(),
+                    "title": notebook_title,
+                    "sources": docs,
                 },
                 user_description=topic,
                 max_results=max_recs,
@@ -2205,6 +2585,7 @@ class AddSyncWizardView:
             items: list[dict[str, Any]] = []
             for r in recs:
                 cid = f"rec_{hashlib.sha256(r.url.encode('utf-8')).hexdigest()[:8]}"
+                snippet = str(r.snippet or "")
                 items.append(
                     {
                         "id": cid,
@@ -2212,19 +2593,22 @@ class AddSyncWizardView:
                         "file_type": "discovery",
                         "path_or_url": r.url,
                         "origin_group": "discover",
-                        "content_preview": r.snippet,
+                        "content": snippet,
+                        "content_preview": snippet[:280],
                         "selected": True,
                     }
                 )
             return items
 
         def _on_complete(items: list[dict[str, Any]]) -> None:
+            self._is_discovering = False
             self._discover_results = items
             self._render_discover_preview_checklist()
-            self._set_status(f"[OK] Found {len(items)} similar resource(s) to preview.")
+            self._set_status(f"Found {len(items)} similar resource(s) to preview.")
             self.update_page()
 
         def _on_error(exc: BaseException) -> None:
+            self._is_discovering = False
             self.record_error(exc)
 
         self.coordinator.run_background_task(
@@ -2262,7 +2646,7 @@ class AddSyncWizardView:
         added = self.state.merge_candidates(chosen)
         self.invalidate_compaction()
         self._update_candidate_list()
-        self._set_status(f"[OK] Staged {added} discovered resource(s).")
+        self._set_status(f"Staged {added} discovered resource(s).")
         self.update_page()
 
     def _update_existing_notebooks_options(self) -> None:
@@ -2311,14 +2695,14 @@ class AddSyncWizardView:
             pass
         return docs
 
-    def _on_import_existing_notebook_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
+    def _on_import_existing_notebook_clicked(self, _e: Any = None) -> None:  # noqa: ANN401, C901, PLR0912
         source_nb = (self._existing_notebooks_dd.value or "").strip()
         if not source_nb:
-            self._set_status("[WARN] Select a folder or connected notebook to import.")
+            self._set_status("Select a folder or connected notebook to import.")
             return
         source_slug = sanitize_notebook_slug(source_nb)
         if self.state.active_notebook and source_slug == self.state.active_notebook_slug:
-            self._set_status("[WARN] Select a different source to import from.")
+            self._set_status("Select a different source to import from.")
             return
 
         docs: list[SourceDocument] = []
@@ -2329,22 +2713,44 @@ class AddSyncWizardView:
         if not docs:
             gateway = getattr(self.app, "_target_gateway", None)
             if gateway is not None and hasattr(gateway, "list_sources"):
-                with contextlib.suppress(Exception):
-                    for item in gateway.list_sources(source_nb) or []:
-                        if item.get("extractable") == "true" and item.get("content"):
-                            content = str(item["content"])
-                            docs.append(
-                                SourceDocument(
-                                    id=str(item.get("id", "nb_src")),
-                                    title=str(item.get("title", "Notebook Source")),
-                                    content=content,
-                                    content_hash=ContentHash.from_payload(content),
-                                )
+                try:
+                    raw_items = gateway.list_sources(source_nb) or []
+                except Exception as exc:  # noqa: BLE001
+                    self._set_status(
+                        f"Could not import sources from '{source_nb}': {exc}",
+                        is_error=True,
+                    )
+                    self.update_page()
+                    return
+                for item in raw_items:
+                    if item.get("extractable") == "true" and item.get("content"):
+                        content = str(item["content"])
+                        docs.append(
+                            SourceDocument(
+                                id=str(item.get("id", "nb_src")),
+                                title=str(item.get("title", "Notebook Source")),
+                                content=content,
+                                content_hash=ContentHash.from_payload(content),
                             )
+                        )
+
+        if not docs:
+            self._set_status(
+                f"No extractable sources found in '{source_nb}' (0 sources imported).",
+                is_error=True,
+            )
+            self.update_page()
+            return
 
         candidates: list[dict[str, Any]] = []
+        existing_ids = {d.id for d in self.state.extracted_documents}
         for doc in docs:
+            if doc.id in existing_ids:
+                self.state.extracted_documents = [
+                    d for d in self.state.extracted_documents if d.id != doc.id
+                ]
             self.state.extracted_documents.append(doc)
+            existing_ids.add(doc.id)
             candidates.append(
                 {
                     "id": doc.id,
@@ -2352,17 +2758,23 @@ class AddSyncWizardView:
                     "file_type": "markdown",
                     "path_or_url": doc.url or f"notebook://{source_nb}/{doc.id}",
                     "content": doc.content,
-                    "content_preview": doc.content[:200],
+                    "content_preview": doc.content[:280],
                     "selected": True,
                 }
             )
         added = self.state.merge_candidates(candidates)
         self.invalidate_compaction()
         self._update_candidate_list()
-        self._set_status(f"[OK] Imported {added} source(s) from '{source_nb}'.")
+        if added == 0:
+            self._set_status(
+                f"Imported 0 new source(s) from '{source_nb}' (all already staged).",
+                is_error=True,
+            )
+        else:
+            self._set_status(f"Imported {added} source(s) from '{source_nb}'.")
         self.update_page()
 
-    def _on_open_connected_pull_modal(self, _e: Any = None) -> None:  # noqa: ANN401
+    def _on_open_connected_pull_modal(self, _e: Any = None) -> None:  # noqa: ANN401, C901
         cfg = self.config_store.load()
         target_dd = ft.Dropdown(
             label="Connected App",
@@ -2435,27 +2847,40 @@ class AddSyncWizardView:
                 self.update_page()
                 return
             pull_svc = TargetPullService(state_dir=self.state.state_dir)
+            pulled_cache: list[SourceDocument] = []
+
+            class _CachingProvider:
+                """Proxy capturing pull_sources result once to avoid double remote pulls."""
+
+                def __getattr__(self, name: str) -> Any:  # noqa: ANN401
+                    return getattr(provider, name)
+
+                def pull_sources(self, destination_id: str) -> list[SourceDocument]:
+                    docs = list(provider.pull_sources(destination_id))
+                    pulled_cache.clear()
+                    pulled_cache.extend(docs)
+                    return docs
+
             try:
                 policy = PullConflictPolicy(
                     str(policy_dd.value or PullConflictPolicy.KEEP_BOTH.value)
                 )
                 res = pull_svc.execute_pull(
-                    provider,
+                    cast("Any", _CachingProvider()),
                     dest_id,
                     cfg.workspace_dir,
                     conflict_policy=policy,
                     auto_fix_metadata=True,
                 )
-                pulled_docs = provider.pull_sources(dest_id)
-                for doc in pulled_docs:
+                for doc in pulled_cache:
                     self._upsert_extracted_document(doc)
-                self._set_status(
-                    f"[OK] Pulled {len(res.written_paths)} file(s) from {res.target_type}."
-                )
+                self._set_status(f"Pulled {len(res.written_paths)} file(s) from {res.target_type}.")
                 self._close_dialog(dlg)
             except Exception as exc:  # noqa: BLE001
                 preview_txt.value = f"Pull failed: {exc}"
                 self.update_page()
+
+        self._last_pull_and_stage_fn = _pull_and_stage
 
         dlg = ft.AlertDialog(
             title=ft.Text("Pull from Connected Apps", weight=ft.FontWeight.BOLD),
@@ -2549,6 +2974,8 @@ class AddSyncWizardView:
 
     def build_and_verify_bundles(self) -> LosslessVerificationReport | None:
         """Consolidate staged sources losslessly and verify round-trip fidelity."""
+        if self._is_building_bundles:
+            return None
         docs = self.collect_documents()
         if not docs:
             self.invalidate_compaction()
@@ -2556,22 +2983,30 @@ class AddSyncWizardView:
                 "No sources staged. Return to Screen 1 to add sources."
             )
             self._verification_status_text.color = ft.Colors.ERROR
-            self._set_status("[WARN] Stage at least one source before compacting.", is_error=True)
+            self._set_status("Stage at least one source before compacting.", is_error=True)
             self.update_page()
             return None
 
+        max_words_val = self.max_words
+        if self._max_words_field.value:
+            try:
+                parsed = int(self._max_words_field.value.strip())
+            except ValueError:
+                parsed = 0
+            if parsed <= 0:
+                self._max_words_field.error = "Enter a positive integer for max words."
+                self._set_status("Enter a positive integer for max words.", is_error=True)
+                self.update_page()
+                return None
+            self._max_words_field.error = None
+            max_words_val = parsed
+
+        self._is_building_bundles = True
         self._step2_progress.value = None
         self._step2_progress.visible = True
         self._apply_mounted_update(self._step2_progress)
 
         try:
-            max_words_val = self.max_words
-            if self._max_words_field.value:
-                with contextlib.suppress(ValueError):
-                    parsed = int(self._max_words_field.value.strip())
-                    if parsed > 0:
-                        max_words_val = parsed
-
             cleaned_docs, diffs = self._clean_documents_with_diffs(docs)
             consolidator = ConsolidationService(default_max_words=max_words_val)
             bundles = consolidator.consolidate(
@@ -2608,6 +3043,7 @@ class AddSyncWizardView:
         else:
             return report
         finally:
+            self._is_building_bundles = False
             self._reset_step2_progress()
 
     def _render_step2_verification_details(
@@ -2618,16 +3054,16 @@ class AddSyncWizardView:
     ) -> None:
         if report.passed and bundles:
             self._verification_status_text.value = (
-                f"[OK] Lossless verification passed: {len(bundles)} bundle(s) verified "
+                f"Lossless verification passed: {len(bundles)} bundle(s) verified "
                 f"({report.uncompacted_count}/{report.input_count} sources round-tripped verbatim)."
             )
-            self._verification_status_text.color = ft.Colors.GREEN_700
+            self._verification_status_text.color = self._palette().success
             self._next_to_step3_btn.disabled = False
             self._set_status(self._verification_status_text.value)
         else:
             errs = "; ".join(report.errors) or "Verification failed."
-            self._verification_status_text.value = f"[WARN] Verification failed: {errs}"
-            self._verification_status_text.color = ft.Colors.ERROR
+            self._verification_status_text.value = f"Verification failed: {errs}"
+            self._verification_status_text.color = self._palette().error
             self._next_to_step3_btn.disabled = True
             self._set_status(self._verification_status_text.value, is_error=True)
 
@@ -2799,8 +3235,8 @@ class AddSyncWizardView:
         diff = self.state.preview_diff(docs)
         self.last_diff = diff
         summary_str = ", ".join(f"{k}={v}" for k, v in diff.items())
-        self._diff_summary_text.value = f"[OK] Dry-run diff: {summary_str}"
-        self._set_status(f"[OK] Dry-run diff preview: {summary_str}")
+        self._diff_summary_text.value = f"Dry-run diff: {summary_str}"
+        self._set_status(f"Dry-run diff preview: {summary_str}")
         self.update_page()
         return diff
 
@@ -2808,9 +3244,9 @@ class AddSyncWizardView:
         """Persist isolated markdown files under workspace storage (legacy compat)."""
         docs = self.collect_documents()
         if not docs:
-            msg = "[WARN] No candidate sources staged to process. Add sources in Step 1 first."
+            msg = "No candidate sources staged to process. Add sources in Step 1 first."
             self._process_feedback_text.value = msg
-            self._process_feedback_text.color = ft.Colors.AMBER_800
+            self._process_feedback_text.color = self._palette().warning
             self._set_status(msg, is_error=True)
             self.update_page()
             return []
@@ -2850,9 +3286,9 @@ class AddSyncWizardView:
         else:
             dest_dir = resolve_notebook_dir(ws_dir, self.state.active_notebook)
             self.last_processed_paths = list(written)
-            msg = f"[OK] Processed {len(written)} files to {dest_dir}"
+            msg = f"Processed {len(written)} files to {dest_dir}"
             self._process_feedback_text.value = msg
-            self._process_feedback_text.color = ft.Colors.GREEN_700
+            self._process_feedback_text.color = self._palette().success
             self._set_status(msg)
             self.update_page()
             return self.last_processed_paths
@@ -2948,23 +3384,24 @@ class AddSyncWizardView:
         return report
 
     def _render_audit_report(self, report: MetadataAuditReport) -> None:
+        palette = self._palette()
         if report.blocking_count > 0:
             self._audit_summary_text.value = (
-                f"[WARN] Metadata Audit found {report.blocking_count} blocking error(s) "
+                f"Metadata Audit found {report.blocking_count} blocking error(s) "
                 f"and {len(report.issues)} total issue(s)."
             )
-            self._audit_summary_text.color = ft.Colors.ERROR
+            self._audit_summary_text.color = palette.error
             self._sync_to_targets_btn.disabled = True
         elif report.issues:
             self._audit_summary_text.value = (
-                f"[WARN] Metadata Audit found {len(report.issues)} warning(s) "
+                f"Metadata Audit found {len(report.issues)} warning(s) "
                 f"({report.auto_fixable_count} auto-fixable)."
             )
-            self._audit_summary_text.color = ft.Colors.AMBER_800
+            self._audit_summary_text.color = palette.warning
             self._sync_to_targets_btn.disabled = False
         else:
-            self._audit_summary_text.value = "[OK] Metadata Audit passed with zero issues."
-            self._audit_summary_text.color = ft.Colors.GREEN_700
+            self._audit_summary_text.value = "Metadata Audit passed with zero issues."
+            self._audit_summary_text.color = palette.success
             self._sync_to_targets_btn.disabled = False
 
         self._auto_fix_audit_btn.visible = report.auto_fixable_count > 0
@@ -2973,7 +3410,7 @@ class AddSyncWizardView:
                 f"[{issue.severity.upper()}] {issue.source_id}: {issue.field_name} "
                 f"(expected {issue.expected_value})",
                 size=12,
-                color=ft.Colors.ERROR if issue.severity == "error" else ft.Colors.AMBER_900,
+                color=palette.error if issue.severity == "error" else palette.warning,
             )
             for issue in report.issues[:20]
         ]
@@ -2997,34 +3434,36 @@ class AddSyncWizardView:
             fix_approved=True,
         )
         self.state.extracted_documents = list(repaired)
+        self.invalidate_compaction()
         self.run_metadata_audit()
-        self._set_status("[OK] Applied metadata auto-fixes.")
+        self._set_status("Applied metadata auto-fixes.")
 
     def _open_metadata_audit_modal(self) -> ft.AlertDialog:
         """Open a modal AlertDialog summarizing Pre-Update Metadata Audit findings."""
+        palette = self._palette()
         report = self.wizard_state.audit_report or self.run_metadata_audit()
         if report.blocking_count > 0:
             summary_msg = (
-                f"[WARN] Metadata Audit found {report.blocking_count} blocking error(s) "
+                f"Metadata Audit found {report.blocking_count} blocking error(s) "
                 f"and {len(report.issues)} total issue(s)."
             )
-            summary_color = ft.Colors.ERROR
+            summary_color = palette.error
         elif report.issues:
             summary_msg = (
-                f"[WARN] Metadata Audit found {len(report.issues)} warning(s) "
+                f"Metadata Audit found {len(report.issues)} warning(s) "
                 f"({report.auto_fixable_count} auto-fixable)."
             )
-            summary_color = ft.Colors.AMBER_800
+            summary_color = palette.warning
         else:
-            summary_msg = "[OK] Metadata Audit passed with zero issues."
-            summary_color = ft.Colors.GREEN_700
+            summary_msg = "Metadata Audit passed with zero issues."
+            summary_color = palette.success
 
         issue_controls: list[ft.Control] = [
             ft.Text(
                 f"[{issue.severity.upper()}] {issue.source_id}: {issue.field_name} "
                 f"(expected {issue.expected_value}, got {issue.actual_value})",
                 size=12,
-                color=ft.Colors.ERROR if issue.severity == "error" else ft.Colors.AMBER_900,
+                color=palette.error if issue.severity == "error" else palette.warning,
             )
             for issue in report.issues
         ]
@@ -3033,7 +3472,7 @@ class AddSyncWizardView:
                 ft.Text(
                     "All staged sources passed pre-update metadata checks.",
                     size=12,
-                    color=ft.Colors.GREEN_700,
+                    color=palette.success,
                 )
             ]
 
@@ -3098,7 +3537,7 @@ class AddSyncWizardView:
         """Persist to Source Library and push to selected destinations."""
         if not self.can_proceed_from_step2():
             self._set_status(
-                "[WARN] Build and verify bundles on Screen 2 before syncing.",
+                "Build and verify bundles on Screen 2 before syncing.",
                 is_error=True,
             )
             return []
@@ -3106,7 +3545,7 @@ class AddSyncWizardView:
         report = self.run_metadata_audit()
         if report.blocking_count > 0:
             self._set_status(
-                "[WARN] Resolve blocking metadata audit errors before syncing.",
+                "Resolve blocking metadata audit errors before syncing.",
                 is_error=True,
             )
             return []
@@ -3249,32 +3688,55 @@ class AddSyncWizardView:
 
     def _on_save_obsidian_preferences_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
         vault_dir = (self._obsidian_dir_field.value or "").strip()
+        if not vault_dir:
+            self._obsidian_dir_field.error = "Enter a valid Obsidian vault directory path."
+            self._set_status("Enter a valid Obsidian vault directory path.", is_error=True)
+            self.update_page()
+            return
+        self._obsidian_dir_field.error = None
         cfg = self.config_store.load()
         cfg.obsidian_vault_dir = vault_dir
         self.config_store.save(cfg)
-        self._set_status(f"[OK] Saved Obsidian vault path: {vault_dir}")
+        self._set_status(f"Saved Obsidian vault path: {vault_dir}")
+        self.update_page()
 
     def _on_save_anythingllm_preferences_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
         endpoint = (self._anythingllm_endpoint_field.value or "").strip()
+        if not endpoint or not endpoint.startswith(("http://", "https://")):
+            self._anythingllm_endpoint_field.error = (
+                "Enter a valid http:// or https:// endpoint URL."
+            )
+            self._set_status("Enter a valid AnythingLLM endpoint URL.", is_error=True)
+            self.update_page()
+            return
+        self._anythingllm_endpoint_field.error = None
         api_key = (self._anythingllm_key_field.value or "").strip()
         self.state.target_endpoint = endpoint
         self.state.target_api_key = api_key
         cfg = self.config_store.load()
         cfg.target_endpoint = endpoint
         self.config_store.save(cfg)
-        self._set_status(f"[OK] Saved AnythingLLM endpoint: {endpoint}")
+        self._set_status(f"Saved AnythingLLM endpoint: {endpoint} (API key is session-only).")
+        self.update_page()
 
     def _on_save_cloud_preferences_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
         backup_dir = (self._cloud_backup_field.value or "").strip()
+        if not backup_dir:
+            self._cloud_backup_field.error = "Enter a valid Cloud Backup directory path."
+            self._set_status("Enter a valid Cloud Backup directory path.", is_error=True)
+            self.update_page()
+            return
+        self._cloud_backup_field.error = None
         cfg = self.config_store.load()
         cfg.cloud_backup_dir = backup_dir
         self.config_store.save(cfg)
-        self._set_status(f"[OK] Saved Cloud Backup path: {backup_dir}")
+        self._set_status(f"Saved Cloud Backup path: {backup_dir}")
+        self.update_page()
 
     def _export_to_obsidian(self, docs: list[SourceDocument], cfg: AppConfig) -> str:
         vault_path_str = (self._obsidian_dir_field.value or cfg.obsidian_vault_dir).strip()
         if not vault_path_str:
-            return "[WARN] Obsidian vault directory path is required."
+            return "Obsidian vault directory path is required."
         exporter = ObsidianExporter()
         docs_to_export: list[SourceDocument | ConsolidatedSource] = list(docs)
         folder_name = (
@@ -3285,12 +3747,12 @@ class AddSyncWizardView:
             vault_dir=Path(vault_path_str),
             notebook_name=folder_name,
         )
-        return f"Obsidian ({len(written)} files) [OK]"
+        return f"Obsidian ({len(written)} files)"
 
     def _export_to_cloud_backup(self, docs: list[SourceDocument], cfg: AppConfig) -> str:
         backup_path_str = (self._cloud_backup_field.value or cfg.cloud_backup_dir).strip()
         if not backup_path_str:
-            return "[WARN] Cloud backup directory path is required."
+            return "Cloud backup directory path is required."
         folder_slug = sanitize_notebook_slug(
             self.state.active_notebook or self.wizard_state.library_folder
         )
@@ -3303,7 +3765,7 @@ class AddSyncWizardView:
                 doc.content,
                 encoding="utf-8",
             )
-        return f"Cloud Backup ({len(docs)} files) [OK]"
+        return f"Cloud Backup ({len(docs)} files)"
 
     def _export_to_local_rag(self, docs: list[SourceDocument], cfg: AppConfig) -> str:
         coll = (self._local_rag_collection_field.value or "default_collection").strip()
@@ -3312,11 +3774,11 @@ class AddSyncWizardView:
             vault_dir=Path(cfg.workspace_dir) / "local_rag",
         )
         if provider is None:
-            return "[WARN] Local RAG provider unavailable."
+            return "Local RAG provider unavailable."
         dest_id = provider.ensure_notebook_exists(coll)
         for doc in docs:
             provider.upload_document(dest_id, doc)
-        return f"Local RAG ({len(docs)} files) [OK]"
+        return f"Local RAG ({len(docs)} files)"
 
     def _export_to_target_pipeline(
         self,
@@ -3350,11 +3812,15 @@ class AddSyncWizardView:
                     )
         except Exception as exc:  # noqa: BLE001
             logger.warning("Target export warning: %s", exc)
-            return f"{resolved_target} (Deferred) [WARN]"
+            return f"{resolved_target} (Deferred)"
         else:
             if provider:
-                return f"{resolved_target} [OK]"
-            return f"{resolved_target} (Staged/Mocked) [OK]"
+                return resolved_target
+            return f"{resolved_target} (Staged/Mocked)"
+
+    @staticmethod
+    def _is_export_warning(res: str) -> bool:
+        return res.endswith(("is required.", "unavailable.", "(Deferred)"))
 
     def _blocks_over_notebooklm_limit(self) -> bool:
         return (
@@ -3363,9 +3829,9 @@ class AddSyncWizardView:
             and not bool(self._nlm_over_50_confirm_chk.value)
         )
 
-    def _set_export_warning(self, msg: str, color: str = ft.Colors.AMBER_800) -> None:
+    def _set_export_warning(self, msg: str, color: str | None = None) -> None:
         self._export_feedback_text.value = msg
-        self._export_feedback_text.color = color
+        self._export_feedback_text.color = color or self._palette().warning
         self._set_status(msg, is_error=True)
         self.update_page()
 
@@ -3374,15 +3840,15 @@ class AddSyncWizardView:
         docs = self.collect_documents()
         if not docs:
             self._set_export_warning(
-                "[WARN] No sources available to export. Stage sources on Screen 1 first."
+                "No sources available to export. Stage sources on Screen 1 first."
             )
             return []
 
         if self._blocks_over_notebooklm_limit():
             self._set_export_warning(
-                f"[WARN] {len(self.wizard_state.compacted_bundles)} bundles exceed Google "
+                f"{len(self.wizard_state.compacted_bundles)} bundles exceed Google "
                 "NotebookLM's 50-source limit. Confirm the >50 bundle warning before syncing.",
-                color=ft.Colors.AMBER_900,
+                color=self._palette().warning,
             )
             return []
 
@@ -3390,19 +3856,19 @@ class AddSyncWizardView:
         results: list[str] = []
 
         if self.dest_disk_only:
-            results.append("Disk Only [OK]")
+            results.append("Disk Only")
 
         if self.dest_obsidian:
             res = self._export_to_obsidian(docs, cfg)
             results.append(res)
-            if res.startswith("[WARN]"):
+            if self._is_export_warning(res):
                 self._set_export_warning(res)
                 return results
 
         if self.dest_cloud_backup:
             res = self._export_to_cloud_backup(docs, cfg)
             results.append(res)
-            if res.startswith("[WARN]"):
+            if self._is_export_warning(res):
                 self._set_export_warning(res)
                 return results
 
@@ -3416,15 +3882,22 @@ class AddSyncWizardView:
             results.append(self._export_to_target_pipeline(docs, cfg, "AnythingLLM"))
 
         self._record_ledger_links(docs, results)
-        summary = f"[OK] Export completed: {', '.join(results)}"
+        has_warning = any(self._is_export_warning(r) for r in results)
+        summary = (
+            f"Export finished with warnings: {', '.join(results)}"
+            if has_warning
+            else f"Export completed: {', '.join(results)}"
+        )
         self._export_feedback_text.value = summary
-        self._export_feedback_text.color = ft.Colors.GREEN_700
-        self._set_status(summary)
+        self._export_feedback_text.color = (
+            self._palette().warning if has_warning else self._palette().success
+        )
+        self._set_status(summary, is_error=has_warning)
         self.update_page()
         return results
 
     def _record_ledger_links(self, docs: list[SourceDocument], results: list[str]) -> None:
-        if not any("[OK]" in r for r in results):
+        if not any(not self._is_export_warning(r) for r in results):
             return
         ledger_svc = SyncLedgerService(self.state.state_dir)
         dest_name = (
@@ -3435,11 +3908,11 @@ class AddSyncWizardView:
         dest_slug = sanitize_notebook_slug(dest_name)
         target_types: list[str] = []
         if self.dest_notebooklm and any(
-            r.startswith("NotebookLM") and "[OK]" in r for r in results
+            r.startswith("NotebookLM") and not self._is_export_warning(r) for r in results
         ):
             target_types.append("notebooklm")
         if self.dest_anythingllm and any(
-            r.startswith("AnythingLLM") and "[OK]" in r for r in results
+            r.startswith("AnythingLLM") and not self._is_export_warning(r) for r in results
         ):
             target_types.append("anythingllm")
         if not target_types:
@@ -3466,11 +3939,17 @@ class AddSyncWizardView:
                 for doc in docs
             ]
             if entries:
-                with contextlib.suppress(Exception):
+                try:
                     ledger_svc.commit_export_mapping(
                         notebook_slug=dest_slug,
                         target_type=target_type,
                         entries=entries,
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("Failed updating sync ledger for %s: %s", target_type, exc)
+                    self._set_status(
+                        f"Export succeeded, but sync ledger update failed for {target_type}: {exc}",
+                        is_error=True,
                     )
 
     def _on_execute_export_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
@@ -3495,9 +3974,9 @@ class AddSyncWizardView:
             self.record_error(exc, self._schedule_feedback_text)
             return None
         else:
-            msg = f"[OK] Auto-update schedule registered: {freq} via {adapter.backend_name}"
+            msg = f"Auto-update schedule registered: {freq} via {adapter.backend_name}"
             self._schedule_feedback_text.value = msg
-            self._schedule_feedback_text.color = ft.Colors.GREEN_700
+            self._schedule_feedback_text.color = self._palette().success
             self._set_status(msg)
             self.update_page()
             return status
@@ -3937,16 +4416,17 @@ class AddSyncWizardView:
         auth_mgr = AuthSessionManager(config_store=self.config_store)
         auth_status = auth_mgr.get_status("notebooklm")
         is_connected = auth_status.status == "connected" and not self.state.auth_required
+        palette = self._palette()
         auth_note = (
-            "[OK] NotebookLM session ready."
+            "NotebookLM session ready."
             if is_connected
-            else "[WARN] Sign in to Google NotebookLM before pushing."
+            else "Sign in to Google NotebookLM before pushing."
         )
         nlm_controls: list[ft.Control] = [
             ft.Text(
                 auth_note,
                 size=12,
-                color=ft.Colors.GREEN_700 if is_connected else ft.Colors.AMBER_900,
+                color=palette.success if is_connected else palette.warning,
             ),
         ]
         if not is_connected:
@@ -3969,7 +4449,7 @@ class AddSyncWizardView:
                                 controls=[
                                     ft.Icon(
                                         ft.Icons.WARNING_AMBER_ROUNDED,
-                                        color=ft.Colors.AMBER_900,
+                                        color=palette.warning,
                                         size=18,
                                     ),
                                     ft.Text(
@@ -3977,7 +4457,7 @@ class AddSyncWizardView:
                                         "bundles exceed the 50-source limit per notebook.",
                                         size=12,
                                         weight=ft.FontWeight.W_600,
-                                        color=ft.Colors.AMBER_900,
+                                        color=palette.warning,
                                     ),
                                 ],
                                 spacing=SPACING_S,
@@ -3987,8 +4467,8 @@ class AddSyncWizardView:
                         ],
                         spacing=SPACING_XS,
                     ),
-                    bgcolor=ft.Colors.AMBER_50,
-                    border=ft.Border.all(1, ft.Colors.AMBER_300),
+                    bgcolor=palette.warning_bg,
+                    border=ft.Border.all(1, palette.warning),
                     border_radius=6,
                     padding=8,
                 )

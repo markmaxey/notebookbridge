@@ -5,12 +5,14 @@
 from __future__ import annotations
 
 import os
+import threading
 from pathlib import Path
 from typing import Any
 
 import pytest
 from pytest_bdd import given, scenario, then, when
 
+from notebookbridge.gui.views.source_library import SourceLibraryView
 from notebookbridge.services.source_library import (
     SourceFilterCriteria,
     SourceLibraryEntry,
@@ -41,6 +43,14 @@ def test_reuse_cached_entry_metadata_when_unchanged() -> None:
 )
 def test_invalidate_modified_and_evict_deleted_files() -> None:
     """Scenario 2: Modified file is re-parsed and deleted file is evicted from cache."""
+
+
+@scenario(
+    FEATURE_FILE,
+    "Always dispatch GUI SourceLibraryView refresh off the UI thread",
+)
+def test_source_library_refresh_runs_off_ui_thread_without_coordinator() -> None:
+    """Scenario 3: Refresh uses a background worker thread even when coordinator is None."""
 
 
 @scenario(
@@ -314,3 +324,65 @@ def then_is_before_and_is_after_use_datetime_fromisoformat(ctx: dict[str, Any]) 
     assert _is_before("not-a-date-a", "not-a-date-b") is True
     assert _is_after("not-a-date-z", "not-a-date-b") is True
     assert [e.source_id for e in ctx["filtered_tz"]] == ["tz-later"]
+
+
+@given("a SourceLibraryView whose app has no coordinator attached")
+def given_source_library_view_without_coordinator(ctx: dict[str, Any]) -> None:
+    ws: Path = ctx["workspace_dir"]
+    ws.mkdir(parents=True, exist_ok=True)
+    _write_md(ws / "threaded.md", "source_id: src-thread\ntitle: Threaded Doc", "Body text.")
+
+    class _FakeConfigStore:
+        def load(self) -> Any:
+            class _Cfg:
+                workspace_dir = str(ws)
+                state_dir = str(ws.parent / "state")
+
+            return _Cfg()
+
+    class _FakeApp:
+        coordinator = None
+        config_store = _FakeConfigStore()
+
+    ctx["ui_thread_id"] = threading.get_ident()
+    ctx["worker_thread_ids"] = []
+    ctx["refresh_done"] = threading.Event()
+    view = SourceLibraryView(_FakeApp())
+
+    original_index = view.source_library_service.index_workspace
+
+    def tracking_index(workspace_dir: Path, ledger: Any = None) -> list[SourceLibraryEntry]:
+        ctx["worker_thread_ids"].append(threading.get_ident())
+        try:
+            return original_index(workspace_dir, ledger=ledger)
+        finally:
+            ctx["refresh_done"].set()
+
+    view.source_library_service.index_workspace = tracking_index  # type: ignore[method-assign]
+    ctx["sl_view"] = view
+
+
+@when("the user triggers Refresh in Source Library")
+def when_user_triggers_refresh_in_source_library(ctx: dict[str, Any]) -> None:
+    view: SourceLibraryView = ctx["sl_view"]
+    view._on_refresh_clicked()
+    assert ctx["refresh_done"].wait(timeout=5.0), "index_workspace did not complete in time"
+
+
+@then(
+    "index_workspace runs on a background worker thread rather than synchronously on the UI thread"
+)
+def then_index_workspace_ran_on_worker_thread(ctx: dict[str, Any]) -> None:
+    worker_ids: list[int] = ctx["worker_thread_ids"]
+    assert len(worker_ids) == 1
+    assert worker_ids[0] != ctx["ui_thread_id"]
+    view: SourceLibraryView = ctx["sl_view"]
+    # Wait briefly for daemon thread post-callback if still finishing.
+    deadline_event = threading.Event()
+    for _ in range(100):
+        if not view._is_refreshing:
+            break
+        deadline_event.wait(0.01)
+    assert view._is_refreshing is False
+    assert view._progress_bar.value == 0.0
+    assert view._progress_bar.visible is False

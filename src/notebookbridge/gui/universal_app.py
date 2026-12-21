@@ -41,7 +41,9 @@ from notebookbridge.gui.state import (
 from notebookbridge.gui.theme import (
     build_dark_theme,
     build_light_theme,
+    get_semantic_palette,
     resolve_flet_theme_mode,
+    resolve_is_dark,
 )
 from notebookbridge.utils.cloud_placeholders import is_cloud_only_placeholder
 from notebookbridge.utils.diagnostics import sanitize_pii
@@ -259,25 +261,27 @@ class NotebookBridgeUniversalApp:
                 self._reauth_banner_container.visible = False
                 self._reauth_banner_container.content = None
             else:
+                palette = get_semantic_palette(resolve_is_dark(self._page))
                 self._reauth_banner_container.visible = True
-                self._reauth_banner_container.bgcolor = ft.Colors.AMBER_100
+                self._reauth_banner_container.bgcolor = palette.warning_bg
+                self._reauth_banner_container.border = ft.Border.all(1, palette.warning)
                 self._reauth_banner_container.padding = ft.Padding.symmetric(
                     horizontal=16, vertical=10
                 )
                 self._reauth_banner_container.content = ft.Row(
                     controls=[
-                        ft.Icon(ft.Icons.LOCK_RESET, color=ft.Colors.AMBER_900),
+                        ft.Icon(ft.Icons.LOCK_RESET, color=palette.warning),
                         ft.Column(
                             controls=[
                                 ft.Text(
                                     "NotebookLM Session Authentication Required",
                                     weight=ft.FontWeight.BOLD,
-                                    color=ft.Colors.AMBER_900,
+                                    color=palette.warning,
                                 ),
                                 ft.Text(
                                     "Your target session is unauthenticated. "
                                     "Click 1-Click Re-Auth to reconnect.",
-                                    color=ft.Colors.AMBER_900,
+                                    color=palette.warning,
                                 ),
                             ],
                             spacing=2,
@@ -1412,20 +1416,36 @@ class NotebookBridgeUniversalApp:
             self._page.theme_mode = resolved
             self._page.theme = build_light_theme()
             self._page.dark_theme = build_dark_theme()
+            self._sync_reauth_banner(update_page=False)
+            self._sync_error_banner(update_page=False)
             self._page.update()
+
+    def _on_keyboard_event(self, e: Any = None) -> None:  # noqa: ANN401
+        """Dismiss the top-most open modal dialog when Escape is pressed."""
+        if getattr(e, "key", None) == "Escape" and self._dialog_stack:
+            self.close_dialog(self._dialog_stack[-1])
 
     def open_source_library_selection_in_update(
         self, entries: Sequence[SourceLibraryEntry]
     ) -> None:
         """Stage selected Source Library entries into Add & Sync Sources wizard."""
+        from notebookbridge.services.source_library import SourceLibraryService
+
         candidates: list[dict[str, Any]] = []
+        unreadable: list[str] = []
         for entry in entries:
             content = ""
             if entry.path and entry.path.is_file():
                 try:
-                    content = entry.path.read_text(encoding="utf-8")
-                except OSError:
-                    content = ""
+                    raw = SourceLibraryService.read_text_file(entry.path, encoding="utf-8")
+                    _, parsed_body = SourceLibraryService.split_frontmatter(raw)
+                    content = parsed_body.strip() if parsed_body != raw else parsed_body
+                except OSError as exc:
+                    logger.warning(
+                        "Skipping unreadable source library file %s: %s", entry.path, exc
+                    )
+                    unreadable.append(entry.title or entry.path.name)
+                    continue
             doc = SourceDocument(
                 id=entry.source_id,
                 title=entry.title,
@@ -1447,9 +1467,14 @@ class NotebookBridgeUniversalApp:
                     "file_type": "markdown",
                     "path_or_url": doc.metadata.resource_location or str(entry.path),
                     "content": doc.content,
-                    "content_preview": doc.content[:200],
+                    "content_preview": doc.content[:280],
                     "selected": True,
                 }
+            )
+        if unreadable:
+            self.set_status_bar(
+                f"Skipped {len(unreadable)} unreadable file(s): {', '.join(unreadable[:3])}",
+                progress=0.0,
             )
         if candidates:
             self.workspace_state.clear_staged_snapshot = None
@@ -1466,7 +1491,7 @@ class NotebookBridgeUniversalApp:
         self.navigate_to_view(UseCaseDestination.ADD_SYNC_SOURCES.value)
 
     def _on_page_resized(self, _e: Any = None) -> None:  # noqa: ANN401
-        """Track page.width via page.on_resize and evaluate responsive form_factor."""
+        """Track page.width via page.on_resize and swap shell across 600px breakpoint."""
         page = self._page
         if page is None:
             return
@@ -1479,6 +1504,9 @@ class NotebookBridgeUniversalApp:
                 for ctrl in self._cached_views.values():
                     if hasattr(ctrl, "on_form_factor_changed"):
                         ctrl.on_form_factor_changed(new_ff)
+                if hasattr(page, "clean"):
+                    cfg = self._load_config_resilient()
+                    self._mount_shell(page, cfg)
                 with contextlib.suppress(Exception):
                     page.update()
 
@@ -1492,6 +1520,7 @@ class NotebookBridgeUniversalApp:
         page.title = "NotebookBridge Universal"
         page.on_disconnect = self._shutdown_session
         page.on_resize = self._on_page_resized
+        page.on_keyboard_event = self._on_keyboard_event
         self.ensure_file_picker()
         page_width = getattr(page, "width", None)
         mobile_breakpoint = 600
@@ -1502,7 +1531,12 @@ class NotebookBridgeUniversalApp:
         page.dark_theme = build_dark_theme()
         cfg = self._load_config_resilient()
         page.theme_mode = resolve_flet_theme_mode(cfg.theme_mode)
+        self._mount_shell(page, cfg)
 
+    def _mount_shell(self, page: ft.Page, cfg: AppConfig) -> None:
+        """Mount DESKTOP NavigationRail or MOBILE NavigationBar preserving active view."""
+        if hasattr(page, "clean"):
+            page.clean()
         self._status_bar_container = self._build_unified_status_bar()
 
         active_index = (
@@ -1510,6 +1544,8 @@ class NotebookBridgeUniversalApp:
         )
 
         if self.get_navigation_style() == NAVIGATION_STYLE_SIDE_DRAWER:
+            page.navigation_bar = None
+            page.appbar = None
             brand_header = ft.Container(
                 content=ft.Row(
                     [
@@ -1600,6 +1636,7 @@ class NotebookBridgeUniversalApp:
             )
 
         else:
+            self._desktop_rail = None
             bar_destinations = [
                 ft.NavigationBarDestination(
                     label=name,
@@ -1973,6 +2010,7 @@ class NotebookBridgeUniversalApp:
                 self._error_details_expanded = False
             else:
                 self._resolve_banner_error_exc()
+                palette = get_semantic_palette(resolve_is_dark(self._page))
                 details_expanded = bool(getattr(self, "_error_details_expanded", False))
                 heading = err.title or "Unexpected Operation Error"
                 summary_text = err.user_guidance or "An unexpected operation error occurred."
@@ -1980,50 +2018,55 @@ class NotebookBridgeUniversalApp:
                     part for part in (err.technical_summary, err.traceback_text) if part
                 ).strip()
 
+                action_controls: list[ft.Control] = [
+                    ft.FilledButton(
+                        "Create GitHub Issue",
+                        icon=ft.Icons.BUG_REPORT,
+                        on_click=lambda _e: self.open_bug_report_modal_for_error(
+                            exc=self._resolve_banner_error_exc(),
+                            view_name=self._active_view,
+                        ),
+                    ),
+                ]
+                if tech_payload:
+                    action_controls.append(
+                        ft.OutlinedButton(
+                            "Technical Details",
+                            icon=(
+                                ft.Icons.EXPAND_LESS if details_expanded else ft.Icons.EXPAND_MORE
+                            ),
+                            on_click=self._toggle_error_details,
+                        )
+                    )
+                action_controls.append(
+                    ft.TextButton(
+                        "Dismiss",
+                        icon=ft.Icons.CLOSE,
+                        on_click=self._clear_error_banner,
+                    )
+                )
+
                 banner_col_controls: list[ft.Control] = [
                     ft.Row(
                         controls=[
-                            ft.Icon(ft.Icons.ERROR_OUTLINE, color=ft.Colors.ERROR),
+                            ft.Icon(ft.Icons.ERROR_OUTLINE, color=palette.error),
                             ft.Column(
                                 controls=[
                                     ft.Text(
                                         heading,
                                         weight=ft.FontWeight.BOLD,
-                                        color=ft.Colors.ON_ERROR_CONTAINER,
+                                        color=palette.error,
                                     ),
                                     ft.Text(
                                         summary_text,
-                                        color=ft.Colors.ON_ERROR_CONTAINER,
+                                        color=palette.on_surface,
                                     ),
                                 ],
                                 spacing=2,
                                 expand=True,
                             ),
                             ft.Row(
-                                controls=[
-                                    ft.FilledButton(
-                                        "Create GitHub Issue",
-                                        icon=ft.Icons.BUG_REPORT,
-                                        on_click=lambda _e: self.open_bug_report_modal_for_error(
-                                            exc=self._resolve_banner_error_exc(),
-                                            view_name=self._active_view,
-                                        ),
-                                    ),
-                                    ft.OutlinedButton(
-                                        "Technical Details",
-                                        icon=(
-                                            ft.Icons.EXPAND_LESS
-                                            if details_expanded
-                                            else ft.Icons.EXPAND_MORE
-                                        ),
-                                        on_click=self._toggle_error_details,
-                                    ),
-                                    ft.TextButton(
-                                        "Dismiss",
-                                        icon=ft.Icons.CLOSE,
-                                        on_click=self._clear_error_banner,
-                                    ),
-                                ],
+                                controls=action_controls,
                                 wrap=True,
                                 spacing=8,
                                 run_spacing=8,
@@ -2041,17 +2084,18 @@ class NotebookBridgeUniversalApp:
                                 tech_payload,
                                 size=12,
                                 selectable=True,
-                                color=ft.Colors.ON_ERROR_CONTAINER,
+                                color=palette.on_surface,
                             ),
-                            bgcolor=ft.Colors.SURFACE,
+                            bgcolor=palette.surface_container,
                             border_radius=6,
                             padding=8,
-                            border=ft.Border.all(1, ft.Colors.ERROR),
+                            border=ft.Border.all(1, palette.error),
                         )
                     )
 
                 self._error_banner_container.visible = True
-                self._error_banner_container.bgcolor = ft.Colors.ERROR_CONTAINER
+                self._error_banner_container.bgcolor = palette.error_bg
+                self._error_banner_container.border = ft.Border.all(1, palette.error)
                 self._error_banner_container.padding = ft.Padding.symmetric(
                     horizontal=16, vertical=10
                 )
