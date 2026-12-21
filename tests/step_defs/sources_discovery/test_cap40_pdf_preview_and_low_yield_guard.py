@@ -10,6 +10,7 @@ from xml.etree import ElementTree as ET
 import docx
 import openpyxl
 from openpyxl.comments import Comment
+from PIL import Image
 from pptx import Presentation
 from pptx.chart.data import CategoryChartData
 from pptx.enum.chart import XL_CHART_TYPE
@@ -58,8 +59,6 @@ class _FakePageImage:
     """Minimal stand-in for pdfplumber PageImage."""
 
     def __init__(self) -> None:
-        from PIL import Image
-
         self.original = Image.new("RGB", (64, 64), color=(255, 255, 255))
 
 

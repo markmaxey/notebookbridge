@@ -87,7 +87,7 @@ class _StubOCRAdapter:
         self.extracted_text = extracted_text
         self.received_payloads: list[bytes | Path] = []
 
-    def extract_text(self, image: bytes | Path) -> str:
+    def extract_text(self, image: bytes | Path, options: object = None) -> str:  # noqa: ARG002
         self.received_payloads.append(image)
         return self.extracted_text
 

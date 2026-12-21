@@ -18,7 +18,7 @@ from notebookbridge.services.transcription_waterfall import (
     TranscriptionTier,
 )
 
-FEATURE = "../../features/sources_discovery/cap40_pdf_preview_and_low_yield_guard.feature"
+FEATURE = "../../features/sources_discovery/cap40_media_and_contract.feature"
 
 
 @scenario(

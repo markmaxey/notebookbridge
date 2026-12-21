@@ -511,14 +511,18 @@ def when_traverse_setup_sources_process_and_targets(context: dict[str, Any]) -> 
         invoke_control_callback(docs_field, "submit", data=str(docs_dir), value=str(docs_dir))
     assert len(app.workspace_state.extracted_documents) == 3
 
-    checklist_checkboxes = [
-        c
+    checklist_labels = [
+        c.label.value if isinstance(c.label, ft.Text) else str(c.label)
         for c in walk_controls(page)
-        if isinstance(c, ft.Checkbox)
-        and c.label
-        and any(t in str(c.label) for t in ("architecture.txt", "Protocol Spec", "Field Notes"))
+        if isinstance(c, ft.Checkbox) and c.label
     ]
-    assert len(checklist_checkboxes) >= 3
+    assert (
+        sum(
+            any(t in lbl for lbl in checklist_labels)
+            for t in ("architecture.txt", "Protocol Spec", "Field Notes")
+        )
+        >= 3
+    )
 
     # Step 2: Process & Local Staging (Wizard Screen 2)
     _click_button(page, "Next: Clean & Inspect")

@@ -460,7 +460,9 @@ def then_verify_multiformat_candidates(context: dict[str, Any]) -> None:
         assert doc.metadata.file_format.startswith(".")
 
     checkbox_labels = [
-        str(c.label) for c in _walk_controls(page) if isinstance(c, ft.Checkbox) and c.label
+        c.label.value if isinstance(c.label, ft.Text) else str(c.label)
+        for c in _walk_controls(page)
+        if isinstance(c, ft.Checkbox) and c.label
     ]
     assert any("gamma" in lbl.lower() and "[pdf]" in lbl.lower() for lbl in checkbox_labels)
     assert any("eta_scan.png" in lbl for lbl in checkbox_labels)
