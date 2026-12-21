@@ -1109,12 +1109,15 @@ class SettingsToolsView:
         self._apply_mounted_update(self.health_check_button)
 
         if self.coordinator is not None and hasattr(self.coordinator, "run_background_task"):
-            self.coordinator.run_background_task(
-                self._health_check_worker,
-                page=self.page,
-                on_complete=self._on_health_check_complete,
-                on_error=self._on_health_check_error,
-            )
+            try:
+                self.coordinator.run_background_task(
+                    self._health_check_worker,
+                    page=self.page,
+                    on_complete=self._on_health_check_complete,
+                    on_error=self._on_health_check_error,
+                )
+            except Exception as exc:  # noqa: BLE001
+                self._on_health_check_error(exc)
         else:
             try:
                 rep = self._health_check_worker()
@@ -1707,12 +1710,15 @@ class SettingsToolsView:
                 self.update_page()
 
             if self.coordinator is not None and hasattr(self.coordinator, "run_background_task"):
-                self.coordinator.run_background_task(
-                    _worker,
-                    page=self.page,
-                    on_complete=_on_done,
-                    on_error=_on_err,
-                )
+                try:
+                    self.coordinator.run_background_task(
+                        _worker,
+                        page=self.page,
+                        on_complete=_on_done,
+                        on_error=_on_err,
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    _on_err(exc)
             else:
                 try:
                     _on_done(_worker())

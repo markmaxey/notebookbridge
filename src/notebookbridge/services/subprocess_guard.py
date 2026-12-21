@@ -61,11 +61,15 @@ class SubprocessExecutionError(SubprocessGuardError):
 class SubprocessGuard:
     """Thread-safe timeout-enforced execution guard for subprocess commands and calls."""
 
-    def __init__(self, default_timeout: float = 30.0) -> None:
-        if math.isnan(default_timeout) or default_timeout <= 0:
-            msg = "default_timeout must be positive"
+    @staticmethod
+    def _validate_timeout(value: float, name: str) -> float:
+        if isinstance(value, bool) or not math.isfinite(value) or value <= 0:
+            msg = f"{name} must be positive and finite"
             raise ValueError(msg)
-        self.default_timeout = default_timeout
+        return float(value)
+
+    def __init__(self, default_timeout: float = 30.0) -> None:
+        self.default_timeout = self._validate_timeout(default_timeout, "default_timeout")
 
     @staticmethod
     def _terminate_process_tree(pid: int) -> None:
@@ -127,7 +131,11 @@ class SubprocessGuard:
         **kwargs: Any,  # noqa: ANN401
     ) -> subprocess.CompletedProcess[Any]:
         """Execute a subprocess command with timeout enforcement and process-tree cleanup."""
-        effective_timeout = timeout if timeout is not None else self.default_timeout
+        effective_timeout = (
+            self._validate_timeout(timeout, "timeout")
+            if timeout is not None
+            else self.default_timeout
+        )
 
         stdin, stdout, stderr = self._prepare_stdio(
             kwargs,
@@ -218,7 +226,11 @@ class SubprocessGuard:
         **kwargs: Any,  # noqa: ANN401
     ) -> T:
         """Execute a function/callable with timeout enforcement and exception translation."""
-        effective_timeout = timeout if timeout is not None else self.default_timeout
+        effective_timeout = (
+            self._validate_timeout(timeout, "timeout")
+            if timeout is not None
+            else self.default_timeout
+        )
 
         executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
         future = executor.submit(func, *args, **kwargs)

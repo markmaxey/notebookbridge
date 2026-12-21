@@ -323,6 +323,12 @@ class ResourceRecommendationEngine:
 
         return candidates
 
+    @staticmethod
+    def _validate_similarity_threshold(similarity_threshold: float) -> None:
+        if isinstance(similarity_threshold, bool) or math.isnan(similarity_threshold):
+            msg = "similarity_threshold must not be a boolean or NaN"
+            raise ValueError(msg)
+
     def recommend_resources(
         self,
         target_notebook: Any,  # noqa: ANN401
@@ -332,6 +338,8 @@ class ResourceRecommendationEngine:
         domain_blacklist: list[str] | None = None,
     ) -> list[ResourceRecommendation]:
         """Discover, filter, rank, and recommend web resources based on context and prompt."""
+        self._validate_similarity_threshold(similarity_threshold)
+
         active_blacklist = set(self.domain_blacklist)
         if domain_blacklist:
             active_blacklist.update(
@@ -365,7 +373,6 @@ class ResourceRecommendationEngine:
             if item.get("is_disallowed_by_robots", False) or self._is_disallowed_by_policy(url):
                 continue
 
-            seen_urls.add(url)
             raw_title = item.get("title", url)
             title = raw_title if isinstance(raw_title, str) else url
             raw_snippet = item.get("snippet", "")
@@ -384,6 +391,7 @@ class ResourceRecommendationEngine:
             if rel_score < similarity_threshold:
                 continue
 
+            seen_urls.add(url)
             auto_approved = rel_score >= AUTO_APPROVE_THRESHOLD
             recommendations.append(
                 ResourceRecommendation(

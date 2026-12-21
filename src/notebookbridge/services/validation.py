@@ -122,7 +122,7 @@ class PreflightValidator:
     """Validates local environment health (disk space, environment readiness) and PII profiles."""
 
     def __init__(self, min_disk_gb: float = 1.0) -> None:
-        if not math.isfinite(min_disk_gb) or min_disk_gb <= 0:
+        if isinstance(min_disk_gb, bool) or not math.isfinite(min_disk_gb) or min_disk_gb <= 0:
             msg = f"min_disk_gb must be greater than 0, got {min_disk_gb}"
             raise ValidationError(msg)
         self.min_disk_gb = min_disk_gb
@@ -176,14 +176,22 @@ class PreflightValidator:
             ValidationResult containing health status and disk metrics.
         """
         threshold = min_disk_gb if min_disk_gb is not None else self.min_disk_gb
-        if not math.isfinite(threshold) or threshold <= 0:
+        if isinstance(threshold, bool) or not math.isfinite(threshold) or threshold <= 0:
             msg = f"min_disk_gb must be greater than 0, got {threshold}"
             raise ValidationError(msg)
 
         errors: list[str] = []
         warnings: list[str] = []
 
-        target_path = Path(path).resolve()
+        try:
+            target_path = Path(path).resolve()
+        except (OSError, ValueError) as exc:
+            errors.append(f"Invalid path for disk health check {path!r}: {exc}")
+            return ValidationResult(
+                is_valid=False,
+                errors=tuple(errors),
+                warnings=tuple(warnings),
+            )
         probe_path = target_path
         while not probe_path.exists() and probe_path.parent != probe_path:
             probe_path = probe_path.parent
@@ -265,6 +273,9 @@ class PreflightValidator:
         timeout: float = 0.5,
     ) -> ValidationResult:
         """Perform fast HTTP session health preflight check with latency and redirect metrics."""
+        if isinstance(timeout, bool) or not math.isfinite(timeout) or timeout <= 0:
+            msg = f"timeout must be a positive finite number, got {timeout!r}"
+            raise ValidationError(msg)
         user_path = (
             resolve_default_playwright_profile_dir()
             if user_data_dir is None

@@ -2,6 +2,7 @@
 
 import asyncio
 import concurrent.futures
+import math
 import multiprocessing
 import time
 from collections.abc import Callable
@@ -31,7 +32,11 @@ def default_document_parser(payload: dict[str, Any]) -> SourceDocument:
     content = str(payload.get("content", ""))
     file_format = str(payload.get("format", payload.get("file_format", "text/plain")))
     url = str(payload.get("url", ""))
-    delay = float(payload.get("delay", 0.0))
+    raw_delay = payload.get("delay", 0.0)
+    delay = float("nan") if isinstance(raw_delay, bool) else float(raw_delay)
+    if not math.isfinite(delay):
+        msg = f"Invalid delay for document '{doc_id}': {raw_delay!r}"
+        raise ValueError(msg)
 
     if delay > 0:
         time.sleep(delay)
@@ -88,7 +93,7 @@ class ParallelExtractor:
         use_process_pool: bool = True,
         mp_start_method: str | None = None,
     ) -> None:
-        if max_workers <= 0:
+        if isinstance(max_workers, bool) or max_workers <= 0:
             msg = f"max_workers must be greater than 0, got {max_workers}"
             raise ValidationError(msg)
         if mp_start_method is not None:
@@ -161,6 +166,22 @@ class ParallelExtractor:
             total_processing_time=total_time,
         )
 
+    def _resolve_crawl_delay(
+        self,
+        delays: dict[str, float],
+        target_url: str,
+        target_domain: str,
+    ) -> float:
+        value = (
+            delays[target_domain]
+            if target_domain in delays
+            else self.policy.get_crawl_delay(target_url)
+        )
+        if isinstance(value, bool) or not math.isfinite(value):
+            msg = f"Invalid crawl_delay for domain '{target_domain}': {value!r}"
+            raise ValueError(msg)
+        return max(0.0, float(value))
+
     async def fetch_urls_async(
         self,
         urls: list[str],
@@ -189,9 +210,7 @@ class ParallelExtractor:
 
             async with lock:
                 try:
-                    crawl_delay = (
-                        delays[domain] if domain in delays else self.policy.get_crawl_delay(url)
-                    )
+                    crawl_delay = self._resolve_crawl_delay(delays, url, domain)
                 except Exception as exc:  # noqa: BLE001
                     quarantined.append(
                         {
@@ -202,11 +221,10 @@ class ParallelExtractor:
                         }
                     )
                     return
-                last_time = last_request_times.get(domain, 0.0)
-                now = time.monotonic()
-                elapsed = now - last_time
-                if last_time > 0 and elapsed < crawl_delay:
-                    await asyncio.sleep(crawl_delay - elapsed)
+                if domain in last_request_times:
+                    elapsed = time.monotonic() - last_request_times[domain]
+                    if elapsed < crawl_delay:
+                        await asyncio.sleep(crawl_delay - elapsed)
 
                 fetch_ts = time.monotonic()
                 last_request_times[domain] = fetch_ts

@@ -51,7 +51,7 @@ def is_cloud_only_placeholder(path: Path) -> bool:
 
     try:
         stat_result = path.stat()
-    except OSError:
+    except (OSError, ValueError):
         return False
 
     file_attrs = int(getattr(stat_result, "st_file_attributes", 0) or 0)
@@ -90,13 +90,13 @@ def _precheck_placeholder(
     if not is_cloud_only_placeholder(path):
         try:
             is_ready = path.is_file()
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             return HydrationResult(
                 path=path,
                 hydrated=False,
                 status="error",
                 message=f"Could not inspect {path.name}: {exc}",
-                error=exc,
+                error=exc if isinstance(exc, OSError) else None,
             )
         return HydrationResult(
             path=path,
@@ -158,7 +158,7 @@ def _verify_hydrated_file(path: Path, *, raise_on_error: bool) -> HydrationResul
         )
     try:
         is_ready = path.is_file() and path.stat().st_size > 0
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         if raise_on_error:
             raise
         return HydrationResult(
@@ -166,7 +166,7 @@ def _verify_hydrated_file(path: Path, *, raise_on_error: bool) -> HydrationResul
             hydrated=False,
             status="error",
             message=f"Could not verify {path.name} after download: {exc}",
-            error=exc,
+            error=exc if isinstance(exc, OSError) else None,
         )
     return HydrationResult(
         path=path,
@@ -256,7 +256,7 @@ def scan_local_paths(
     for item in paths:
         try:
             is_regular_file = item.is_file()
-        except OSError:
+        except (OSError, ValueError):
             continue
         if not is_regular_file:
             continue
@@ -272,7 +272,7 @@ def scan_local_paths(
 
         try:
             size = item.stat().st_size
-        except OSError:
+        except (OSError, ValueError):
             continue
 
         candidates.append(
@@ -296,7 +296,7 @@ def _iter_folder_entries(folder: Path, *, recursive: bool) -> list[Path]:
     if not recursive:
         try:
             return sorted(folder.iterdir())
-        except OSError:
+        except (OSError, ValueError):
             return []
 
     collected: list[Path] = []
@@ -305,14 +305,14 @@ def _iter_folder_entries(folder: Path, *, recursive: bool) -> list[Path]:
         current = stack.pop()
         try:
             entries = sorted(current.iterdir())
-        except OSError:
+        except (OSError, ValueError):
             continue
         for entry in entries:
             collected.append(entry)
             try:
                 if entry.is_dir() and not entry.is_symlink():
                     stack.append(entry)
-            except OSError:
+            except (OSError, ValueError):
                 continue
     return sorted(collected)
 
@@ -329,7 +329,7 @@ def scan_local_folder(
     try:
         if not folder.is_dir():
             return FolderScanResult(candidates=[], skipped_placeholders=[])
-    except OSError:
+    except (OSError, ValueError):
         return FolderScanResult(candidates=[], skipped_placeholders=[])
 
     normalized_exts = (
@@ -342,7 +342,7 @@ def scan_local_folder(
     for entry in _iter_folder_entries(folder, recursive=recursive):
         try:
             is_regular_file = entry.is_file()
-        except OSError:
+        except (OSError, ValueError):
             continue
         if not is_regular_file:
             continue

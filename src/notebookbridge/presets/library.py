@@ -66,7 +66,7 @@ def _validate_preset_name(name: Any) -> str:  # noqa: ANN401
     if "\x00" in name or "/" in name or "\\" in name or stripped in {".", ".."}:
         msg = f"Preset name contains invalid path characters: {name!r}"
         raise ValueError(msg)
-    return name
+    return stripped
 
 
 class PresetLibrary:
@@ -94,6 +94,9 @@ class PresetLibrary:
     def register_preset(self, name: str, config: dict[str, Any]) -> None:
         """Register or update a preset in the library."""
         valid_name = _validate_preset_name(name)
+        if not isinstance(config, dict):
+            msg = f"Preset config must be a dict, got {type(config).__name__}."
+            raise ValueError(msg)  # noqa: TRY004
         preset_config = copy.deepcopy(config)
         if "name" not in preset_config:
             preset_config["name"] = valid_name
@@ -101,6 +104,9 @@ class PresetLibrary:
 
     def export_preset_json(self, name: str, file_path: Path | str) -> Path:
         """Export preset configuration to a JSON file atomically."""
+        if isinstance(file_path, str) and not file_path.strip():
+            msg = "Preset export path must not be empty."
+            raise ValueError(msg)
         preset = self.get_preset(name)
         path = Path(file_path)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -123,7 +129,7 @@ class PresetLibrary:
         if not path.is_file():
             msg = f"Preset file not found: {path}"
             raise FileNotFoundError(msg)
-        content = path.read_text(encoding="utf-8")
+        content = path.read_text(encoding="utf-8-sig")
         config: Any = json.loads(content)
         if not isinstance(config, dict):
             msg = f"Preset file must contain a JSON object: {path}"

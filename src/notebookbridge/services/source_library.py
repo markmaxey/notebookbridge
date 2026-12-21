@@ -247,7 +247,7 @@ def _collect_vacuum_target_hashes(
     if source_ids:
         source_id_set = set(source_ids)
         for entry in active_ledger.entries.values():
-            if entry.source_id in source_id_set:
+            if entry.source_id in source_id_set and HASH_HEX_REGEX.match(entry.content_hash):
                 target_hashes.add(entry.content_hash)
 
         for f in blobs_dir.glob("*.meta.json"):
@@ -658,13 +658,18 @@ class SourceLibraryService:
 
         migrated_count = 0
         for slug_dir in sorted(notebooks_dir.iterdir()):
-            if not slug_dir.is_dir():
+            if slug_dir.is_symlink() or not slug_dir.is_dir():
                 continue
             slug = slug_dir.name
+            slug_resolved = slug_dir.resolve()
             imported_dir = ws_path / "imported" / slug
 
             for file in sorted(slug_dir.glob("**/*.md")):
-                if not file.is_file():
+                if (
+                    file.is_symlink()
+                    or not file.is_file()
+                    or not file.resolve().is_relative_to(slug_resolved)
+                ):
                     continue
 
                 rel_under_slug = file.relative_to(slug_dir)
@@ -996,7 +1001,7 @@ class SourceLibraryService:
         target_hashes = _collect_vacuum_target_hashes(blobs_dir, source_ids, active_ledger)
 
         for sha256 in sorted(target_hashes):
-            if sha256 in active_hashes:
+            if not HASH_HEX_REGEX.match(sha256) or sha256 in active_hashes:
                 continue
 
             blob_path = blobs_dir / sha256
@@ -1029,8 +1034,13 @@ class SourceLibraryService:
             parsed = _parse_iso_datetime(raw)
             if parsed is None:
                 return (0, 0.0, raw)
-            aware = parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
-            return (1, aware.timestamp(), raw)
+            try:
+                aware = (
+                    parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
+                )
+                return (1, aware.timestamp(), raw)
+            except (OverflowError, OSError, ValueError):
+                return (0, 0.0, raw)
 
         def _sort_key(item: SourceLibraryEntry) -> str | int | tuple[int, float, str]:
             if criteria.sort_by == "title":

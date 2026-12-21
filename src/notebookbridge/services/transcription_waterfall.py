@@ -198,6 +198,7 @@ class MediaTranscriptionWaterfall:
         fetcher: Callable[[str], str] | None = None,
     ) -> TranscriptionWaterfallResult:
         """Execute the 4-tier Google-preferred transcription waterfall for a media URL."""
+        url = url.strip()
         try:
             native_text, auto_gen, native_warnings = self._try_native_captions(url, fetcher)
         except Exception as exc:  # noqa: BLE001

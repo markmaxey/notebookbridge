@@ -1495,12 +1495,15 @@ class CompactNotebookView:
             self.record_error(exc, self.status_text)
             self.update_page()
 
-        self.coordinator.run_background_task(
-            _task,
-            page=self._page(),
-            on_complete=_on_complete,
-            on_error=_on_error,
-        )
+        try:
+            self.coordinator.run_background_task(
+                _task,
+                page=self._page(),
+                on_complete=_on_complete,
+                on_error=_on_error,
+            )
+        except Exception as exc:  # noqa: BLE001
+            _on_error(exc)
 
     def _on_compact_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
         """Run Metadata Audit + lossless compaction and open Preview & Confirm."""
@@ -1539,12 +1542,15 @@ class CompactNotebookView:
             self._sync_target_name_collision()
             self.update_page()
 
-        self.coordinator.run_background_task(
-            _task,
-            page=self._page(),
-            on_complete=_on_complete,
-            on_error=_on_error,
-        )
+        try:
+            self.coordinator.run_background_task(
+                _task,
+                page=self._page(),
+                on_complete=_on_complete,
+                on_error=_on_error,
+            )
+        except Exception as exc:  # noqa: BLE001
+            _on_error(exc)
 
     def _on_confirm_compact_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
         """Execute confirmed remote mutation from Preview & Confirm."""
@@ -1594,12 +1600,15 @@ class CompactNotebookView:
             self._sync_target_name_collision()
             self.update_page()
 
-        self.coordinator.run_background_task(
-            _task,
-            page=self._page(),
-            on_complete=_on_complete,
-            on_error=_on_error,
-        )
+        try:
+            self.coordinator.run_background_task(
+                _task,
+                page=self._page(),
+                on_complete=_on_complete,
+                on_error=_on_error,
+            )
+        except Exception as exc:  # noqa: BLE001
+            _on_error(exc)
 
     def _on_cancel_preview_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
         if self.is_compacting:

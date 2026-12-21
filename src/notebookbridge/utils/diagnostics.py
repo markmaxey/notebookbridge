@@ -177,7 +177,7 @@ class DiagnosticExporter:
 
             raw_logs: str | None = None
             if log_file_path:
-                with contextlib.suppress(OSError):
+                with contextlib.suppress(OSError, ValueError):
                     if log_file_path.is_file():
                         raw_logs = _read_log_tail(
                             log_file_path,

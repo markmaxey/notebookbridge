@@ -120,7 +120,7 @@ def generate_pyinstaller_spec(output_path: str = "packaging/notebookbridge.spec"
     Returns:
         String content of the generated PyInstaller spec.
     """
-    if output_path:
+    if output_path and output_path.strip():
         path = Path(output_path)
         if path.parent and str(path.parent) != ".":
             path.parent.mkdir(parents=True, exist_ok=True)

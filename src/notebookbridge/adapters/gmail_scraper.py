@@ -72,6 +72,10 @@ class GmailAttachmentScraper:
                 self.disconnect()
             msg = f"Connection error during login: {exc}"
             raise GmailConnectionError(msg) from exc
+        except Exception:
+            if created_client:
+                self.disconnect()
+            raise
 
     def disconnect(self) -> None:
         """Close mailbox and logout from IMAP server."""
@@ -91,6 +95,10 @@ class GmailAttachmentScraper:
         Returns:
             True if folder selection succeeded, False otherwise.
         """
+        if any(c in folder_name for c in ("\r", "\n", "\x00")):
+            msg = "IMAP folder name cannot contain control characters or null bytes"
+            raise ValueError(msg)
+
         if self._client is None:
             self.connect()
 
@@ -98,10 +106,11 @@ class GmailAttachmentScraper:
             msg = "IMAP client connection could not be established."
             raise GmailConnectionError(msg)
 
+        escaped_folder = folder_name.replace("\\", "\\\\").replace('"', '\\"')
         formatted_folder = (
             folder_name
             if (folder_name.startswith('"') and folder_name.endswith('"'))
-            else f'"{folder_name}"'
+            else f'"{escaped_folder}"'
         )
 
         status, _ = self._client.select(formatted_folder)
@@ -139,6 +148,10 @@ class GmailAttachmentScraper:
         Returns:
             List of SourceDocument instances representing email body and attachments.
         """
+        if any(c in query for c in ("\r", "\n", "\x00")):
+            msg = "IMAP search query cannot contain control characters or null bytes"
+            raise ValueError(msg)
+
         if limit is not None and limit <= 0:
             return []
 
@@ -159,7 +172,7 @@ class GmailAttachmentScraper:
         documents: list[SourceDocument] = []
         for msg_id_bytes in msg_ids:
             msg_id = (
-                msg_id_bytes.decode("utf-8")
+                msg_id_bytes.decode("utf-8", errors="replace")
                 if isinstance(msg_id_bytes, bytes)
                 else str(msg_id_bytes)
             )
@@ -255,12 +268,17 @@ class GmailAttachmentScraper:
         return docs
 
     @staticmethod
-    def _decode_header(value: str) -> str:
+    def _decode_header(value: Any) -> str:  # noqa: ANN401
         """Decode RFC 2047 encoded-word headers with safe fallback for unknown charsets."""
         if not value:
             return ""
+        text = str(value)
+        try:
+            parts = decode_header(text)
+        except Exception:  # noqa: BLE001
+            return text
         chunks: list[str] = []
-        for fragment, charset in decode_header(value):
+        for fragment, charset in parts:
             if isinstance(fragment, bytes):
                 enc = charset or "utf-8"
                 try:

@@ -3,6 +3,7 @@
 import hashlib
 import io
 import logging
+import math
 import os
 import re
 import shutil
@@ -166,6 +167,15 @@ class OCREngineAdapter:
 
         if options.grayscale and img.mode != "L":
             img = img.convert("L")
+
+        if (
+            isinstance(options.contrast_factor, bool)
+            or not isinstance(options.contrast_factor, int | float)
+            or not math.isfinite(options.contrast_factor)
+            or options.contrast_factor < 0.0
+        ):
+            msg = "contrast_factor must be a finite non-negative number"
+            raise ValueError(msg)
 
         if options.contrast_factor != 1.0:
             if img.mode in ("P", "1"):

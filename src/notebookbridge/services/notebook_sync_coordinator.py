@@ -604,14 +604,16 @@ class NotebookSyncCoordinator:
 
     def _can_resolve_sibling(self, source_id: str, sha256: str, workspace_dir: Path) -> bool:
         """Check if surviving sibling can be resolved from local disk or CAS blob sidecar."""
+        ws_resolved = workspace_dir.resolve()
         norm_id = normalize_source_id_key(source_id)
         for ext in ("", ".md"):
-            candidate = workspace_dir / f"{source_id}{ext}"
-            if candidate.is_file():
-                return True
-            candidate_norm = workspace_dir / f"{norm_id}{ext}"
-            if candidate_norm.is_file():
-                return True
+            for name in (source_id, norm_id):
+                try:
+                    candidate = (ws_resolved / f"{name}{ext}").resolve()
+                    if candidate.is_relative_to(ws_resolved) and candidate.is_file():
+                        return True
+                except (OSError, ValueError):
+                    continue
 
         if sha256:
             doc = self.library_service.resolve_blob_document(sha256, workspace_dir)
@@ -623,17 +625,22 @@ class NotebookSyncCoordinator:
         self, source_id: str, sha256: str, workspace_dir: Path
     ) -> SourceDocument | None:
         """Resolve a surviving sibling SourceDocument from disk or CAS blob."""
+        ws_resolved = workspace_dir.resolve()
         norm_id = normalize_source_id_key(source_id)
         for ext in ("", ".md"):
             for name in (source_id, norm_id):
-                candidate = workspace_dir / f"{name}{ext}"
-                if candidate.is_file():
+                try:
+                    candidate = (ws_resolved / f"{name}{ext}").resolve()
+                    if not candidate.is_relative_to(ws_resolved) or not candidate.is_file():
+                        continue
                     content = candidate.read_text(encoding="utf-8")
                     return SourceDocument(
                         id=source_id,
                         title=candidate.stem,
                         content=content,
                     )
+                except (OSError, UnicodeDecodeError, ValueError):
+                    continue
 
         if sha256:
             return self.library_service.resolve_blob_document(sha256, workspace_dir)

@@ -6,6 +6,7 @@ import contextlib
 import hashlib
 import inspect
 import logging
+import math
 import re
 import threading
 from pathlib import Path
@@ -2132,7 +2133,7 @@ class AddSyncWizardView:
             on_error=_on_error,
         )
 
-    def _on_crawl_web_clicked(self, _e: Any = None) -> None:  # noqa: ANN401, PLR0915
+    def _on_crawl_web_clicked(self, _e: Any = None) -> None:  # noqa: ANN401, C901, PLR0915
         if self._is_crawling:
             return
         url = (self._web_url_field.value or "").strip()
@@ -2198,15 +2199,18 @@ class AddSyncWizardView:
             self._crawl_cancel_btn.visible = False
             self.record_error(exc, self._crawl_status)
 
-        self.coordinator.run_background_task(
-            self._crawl_web_worker,
-            url,
-            depth,
-            max_pages,
-            page=getattr(self.app, "_page", None),
-            on_complete=_on_complete,
-            on_error=_on_error,
-        )
+        try:
+            self.coordinator.run_background_task(
+                self._crawl_web_worker,
+                url,
+                depth,
+                max_pages,
+                page=getattr(self.app, "_page", None),
+                on_complete=_on_complete,
+                on_error=_on_error,
+            )
+        except Exception as exc:  # noqa: BLE001
+            _on_error(exc)
 
     def load_bookmarks(self, path_or_content: str | Path) -> list[BookmarkSelectionItem]:
         """Load browser bookmark export from file path or raw HTML/JSON string."""
@@ -2719,7 +2723,7 @@ class AddSyncWizardView:
             min_rel = float((self._topic_rel_field.value or "0.6").strip())
         except ValueError:
             min_rel = -1.0
-        if min_rel < 0.0 or min_rel > 1.0:
+        if not math.isfinite(min_rel) or min_rel < 0.0 or min_rel > 1.0:
             self._topic_rel_field.error = "Enter a value between 0.0 and 1.0."
             has_error = True
         else:
@@ -3418,7 +3422,9 @@ class AddSyncWizardView:
         max_words_val = self.max_words
         if self._max_words_field.value:
             with contextlib.suppress(ValueError):
-                max_words_val = int(self._max_words_field.value.strip())
+                parsed = int(self._max_words_field.value.strip())
+                if parsed > 0:
+                    max_words_val = parsed
 
         try:
             cfg = self.config_store.load()

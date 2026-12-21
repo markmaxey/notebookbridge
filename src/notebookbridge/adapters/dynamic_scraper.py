@@ -65,7 +65,11 @@ class DynamicWebScraper:
         self._last_request_by_domain[domain] = self._clock()
 
     def _validate_url(self, url: str) -> None:
-        if not url or any(ord(ch) < _ASCII_SPACE or ord(ch) == _ASCII_DEL for ch in url):
+        if (
+            not isinstance(url, str)
+            or not url
+            or any(ord(ch) < _ASCII_SPACE or ord(ch) == _ASCII_DEL for ch in url)
+        ):
             msg = f"URL is invalid or disallowed by policy: {url!r}"
             raise ValidationError(msg)
         try:
@@ -80,15 +84,14 @@ class DynamicWebScraper:
             or not host
             or host in ("localhost", "metadata.google.internal")
             or host.endswith(".localhost")
-            or not self.policy.can_fetch(url)
         ):
             msg = f"URL is invalid or disallowed by policy: {url!r}"
             raise ValidationError(msg)
         try:
             ip = ipaddress.ip_address(host)
         except ValueError:
-            return
-        if (
+            ip = None
+        if ip is not None and (
             ip.is_loopback
             or ip.is_link_local
             or ip.is_unspecified
@@ -96,6 +99,9 @@ class DynamicWebScraper:
             or ip.is_multicast
             or ip.is_reserved
         ):
+            msg = f"URL is invalid or disallowed by policy: {url!r}"
+            raise ValidationError(msg)
+        if not self.policy.can_fetch(url):
             msg = f"URL is invalid or disallowed by policy: {url!r}"
             raise ValidationError(msg)
 

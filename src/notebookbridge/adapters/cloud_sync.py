@@ -105,10 +105,12 @@ class CloudSyncGateway:
             )
 
         target_dir = profile.cloud_target_dir
-        target_dir.mkdir(parents=True, exist_ok=True)
-
         resolved_archive = profile.archive_dir.resolve()
         resolved_target = target_dir.resolve()
+        if resolved_target.is_relative_to(resolved_archive):
+            msg = "cloud_target_dir cannot be the same as or inside archive_dir."
+            raise ValueError(msg)
+        target_dir.mkdir(parents=True, exist_ok=True)
 
         synced_files: list[str] = []
         total_bytes = 0

@@ -11,7 +11,12 @@ _DRIVE_PREFIX_LEN = 2
 def _is_windows_style_path(raw: str) -> bool:
     return (
         raw.startswith("\\\\")
-        or (len(raw) >= _DRIVE_PREFIX_LEN and raw[0].isalpha() and raw[1] == ":")
+        or (
+            len(raw) >= _DRIVE_PREFIX_LEN
+            and raw[0].isascii()
+            and raw[0].isalpha()
+            and raw[1] == ":"
+        )
         or "\\" in raw
     )
 

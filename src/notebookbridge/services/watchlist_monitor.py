@@ -39,6 +39,48 @@ logger = logging.getLogger(__name__)
 
 HTTP_NOT_MODIFIED = 304
 HTTP_BAD_REQUEST = 400
+_ASCII_SPACE = 0x20
+_ASCII_DEL = 0x7F
+_IGNORED_LOCAL_EXTS = frozenset(
+    {
+        ".pyc",
+        ".pyo",
+        ".so",
+        ".dll",
+        ".exe",
+        ".whl",
+        ".zip",
+        ".tar",
+        ".gz",
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".gif",
+        ".webp",
+        ".ico",
+        ".pdf",
+        ".db",
+        ".sqlite",
+    }
+)
+
+
+def _collect_local_files(path: Path) -> list[Path]:
+    """Collect regular non-hidden files under path while blocking symlink escapes."""
+    root_resolved = path.resolve()
+    files: list[Path] = []
+    for candidate in sorted(path.rglob("*")):
+        if any(part.startswith(".") for part in candidate.relative_to(path).parts):
+            continue
+        if candidate.suffix.lower() in _IGNORED_LOCAL_EXTS:
+            continue
+        try:
+            resolved = candidate.resolve()
+        except OSError:
+            continue
+        if resolved.is_relative_to(root_resolved) and resolved.is_file():
+            files.append(candidate)
+    return files
 
 
 def _atomic_write_text(dest: Path, text: str) -> None:
@@ -147,6 +189,12 @@ class WatchlistMonitorService:
             WatchlistSourceKind.RSS_FEED,
             WatchlistSourceKind.MEDIA_CHANNEL,
         }:
+            if any(ord(c) < _ASCII_SPACE or ord(c) == _ASCII_DEL for c in target_uri):
+                msg = (
+                    f"Invalid target URI '{target_uri!r}' for {source_kind.value}. "
+                    "Must not contain control characters."
+                )
+                raise ValidationError(msg)
             parsed = urllib.parse.urlparse(target_uri)
             if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc.strip():
                 msg = (
@@ -287,43 +335,16 @@ class WatchlistMonitorService:
 
     def _read_local_content(self, path: Path) -> tuple[str | None, str]:
         """Read content from local file or directory, returning (content, error)."""
-        if not path.exists():
-            return None, f"Path not found: {path}"
-
         try:
+            if not path.exists():
+                return None, f"Path not found: {path}"
             if path.is_file():
                 if self._local_reader:
                     text = self._local_reader(path)
                 else:
                     text = path.read_text(encoding="utf-8")
             elif path.is_dir():
-                ignored_exts = {
-                    ".pyc",
-                    ".pyo",
-                    ".so",
-                    ".dll",
-                    ".exe",
-                    ".whl",
-                    ".zip",
-                    ".tar",
-                    ".gz",
-                    ".png",
-                    ".jpg",
-                    ".jpeg",
-                    ".gif",
-                    ".webp",
-                    ".ico",
-                    ".pdf",
-                    ".db",
-                    ".sqlite",
-                }
-                files = sorted(
-                    p
-                    for p in path.rglob("*")
-                    if p.is_file()
-                    and not any(part.startswith(".") for part in p.relative_to(path).parts)
-                    and p.suffix.lower() not in ignored_exts
-                )
+                files = _collect_local_files(path)
                 if not files:
                     return None, f"Directory is empty: {path}"
                 if self._local_reader:

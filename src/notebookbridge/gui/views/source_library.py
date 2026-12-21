@@ -982,7 +982,7 @@ class SourceLibraryView:
         for ctrl in (self._table_column, self._pagination_row):
             self._apply_mounted_update(ctrl)
 
-    def _on_reconcile_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
+    def _on_reconcile_clicked(self, _e: Any = None) -> None:  # noqa: ANN401, C901
         if self._is_mutating:
             return
         self._is_mutating = True
@@ -1039,12 +1039,15 @@ class SourceLibraryView:
 
         pipe_coord = getattr(self.app, "coordinator", None)
         if pipe_coord is not None:
-            pipe_coord.run_background_task(
-                _worker,
-                page=self.page,
-                on_complete=_on_done,
-                on_error=_on_error,
-            )
+            try:
+                pipe_coord.run_background_task(
+                    _worker,
+                    page=self.page,
+                    on_complete=_on_done,
+                    on_error=_on_error,
+                )
+            except Exception as exc:  # noqa: BLE001
+                _on_error(exc)
         else:
             self._dispatch_refresh_off_thread(_worker, _on_done, _on_error)
 
@@ -1131,12 +1134,15 @@ class SourceLibraryView:
 
         coord = getattr(self.app, "coordinator", None)
         if coord is not None:
-            coord.run_background_task(
-                _worker,
-                page=self.page,
-                on_complete=_on_done,
-                on_error=_on_error,
-            )
+            try:
+                coord.run_background_task(
+                    _worker,
+                    page=self.page,
+                    on_complete=_on_done,
+                    on_error=_on_error,
+                )
+            except Exception as exc:  # noqa: BLE001
+                _on_error(exc)
         else:
             self._dispatch_refresh_off_thread(_worker, _on_done, _on_error)
 
@@ -1395,12 +1401,15 @@ class SourceLibraryView:
 
         pipe_coord = getattr(self.app, "coordinator", None)
         if pipe_coord is not None:
-            pipe_coord.run_background_task(
-                _worker,
-                page=self.page,
-                on_complete=_on_done,
-                on_error=_on_error,
-            )
+            try:
+                pipe_coord.run_background_task(
+                    _worker,
+                    page=self.page,
+                    on_complete=_on_done,
+                    on_error=_on_error,
+                )
+            except Exception as exc:  # noqa: BLE001
+                _on_error(exc)
         else:
             try:
                 c = _worker()
@@ -1491,12 +1500,15 @@ class SourceLibraryView:
 
         coord = getattr(self.app, "coordinator", None)
         if coord is not None:
-            coord.run_background_task(
-                _worker,
-                page=self.page,
-                on_complete=_on_done,
-                on_error=_on_error,
-            )
+            try:
+                coord.run_background_task(
+                    _worker,
+                    page=self.page,
+                    on_complete=_on_done,
+                    on_error=_on_error,
+                )
+            except Exception as exc:  # noqa: BLE001
+                _on_error(exc)
         else:
             try:
                 _worker()

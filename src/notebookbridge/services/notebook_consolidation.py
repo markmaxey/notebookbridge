@@ -151,9 +151,14 @@ class MultiNotebookConsolidationEngine:
         extracted_docs: list[SourceDocument] = []
         for doc in docs:
             if isinstance(doc, dict):
-                ext_val = str(doc.get("extractable", "true")).strip().lower()
+                raw_ext = doc.get("extractable", True)
+                is_unextractable_flag = (
+                    raw_ext is False
+                    or (isinstance(raw_ext, int) and not isinstance(raw_ext, bool) and raw_ext == 0)
+                    or str(raw_ext).strip().lower() in {"false", "0"}
+                )
                 content_val = str(doc.get("content") or "").strip()
-                if ext_val == "false" or not content_val:
+                if is_unextractable_flag or not content_val:
                     name = str(doc.get("title") or doc.get("id") or "unextractable")
                     if name not in unextractable:
                         unextractable.append(name)
@@ -268,7 +273,7 @@ class MultiNotebookConsolidationEngine:
             msg = "No source documents found across provided source notebooks"
             raise ConsolidationError(msg)
 
-        aggregated_unextractable: list[str] = list(skipped_unextractable or [])
+        aggregated_unextractable: list[str] = list(dict.fromkeys(skipped_unextractable or []))
         for u in item_unextractable:
             if u not in aggregated_unextractable:
                 aggregated_unextractable.append(u)

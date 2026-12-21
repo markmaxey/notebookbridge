@@ -303,6 +303,17 @@ class PayloadCache:
                 logger.warning("Could not read JSON cache file %s: %s", json_path, err)
             else:
                 if isinstance(envelope, dict) and "payload" in envelope:
+                    stored_digest = envelope.get("digest")
+                    if "digest" in envelope and stored_digest != digest:
+                        logger.warning(
+                            "Evicting digest-mismatched JSON cache file %s (expected %s, got %s)",
+                            json_path,
+                            digest,
+                            stored_digest,
+                        )
+                        with suppress(OSError):
+                            json_path.unlink()
+                        return None
                     return envelope["payload"]
                 return envelope
 
