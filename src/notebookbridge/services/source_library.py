@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Literal
 
 import yaml
 
+from notebookbridge.adapters.atomic_json_state import atomic_replace_with_retry
 from notebookbridge.domain.exceptions import ValidationError
 from notebookbridge.domain.models import (
     HASH_HEX_REGEX,
@@ -49,7 +50,7 @@ __all__ = [
 FORBIDDEN_FOLDER_CHARS = frozenset('<>:"|?*')
 SHA256_HEX_LENGTH = 64
 ISO_DATE_ONLY_LENGTH = 10
-FRONTMATTER_OPEN_RE = re.compile(r"^---\r?\n")
+FRONTMATTER_OPEN_RE = re.compile(r"^---[ \t]*\r?\n")
 FRONTMATTER_CLOSE_RE = re.compile(r"^(?:---|\.\.\.)[ \t]*\r?$", re.MULTILINE)
 
 
@@ -148,7 +149,7 @@ def _split_frontmatter(raw_text: str) -> tuple[dict[str, object], str]:
 
         if isinstance(data, dict):
             return data, body
-        return {}, body
+        return {}, raw_text if isinstance(data, str) else body
 
     if first_body is not None:
         return {}, first_body
@@ -432,7 +433,7 @@ class SourceLibraryService:
                 tmp_path = Path(tmp_file.name)
                 tmp_file.write(data)
                 tmp_file.flush()
-            tmp_path.replace(target)
+            atomic_replace_with_retry(tmp_path, target)
             replaced = True
         finally:
             if not replaced and tmp_path is not None:
@@ -463,7 +464,7 @@ class SourceLibraryService:
                 tmp_path = Path(tmp_file.name)
                 tmp_file.write(content)
                 tmp_file.flush()
-            tmp_path.replace(target)
+            atomic_replace_with_retry(tmp_path, target)
             replaced = True
         finally:
             if not replaced and tmp_path is not None:
@@ -738,8 +739,11 @@ class SourceLibraryService:
         try:
             content = blob_path.read_text(encoding="utf-8")
             meta_json = json.loads(meta_path.read_text(encoding="utf-8"))
+            if not isinstance(meta_json, dict):
+                return None
             title = str(meta_json.get("title", ""))
-            meta_dict: dict[str, object] = meta_json.get("metadata", {})
+            raw_meta = meta_json.get("metadata")
+            meta_dict: dict[str, object] = raw_meta if isinstance(raw_meta, dict) else {}
 
             context_meta = ContextMetadata(
                 source_url=str(meta_dict.get("source_url", "")),

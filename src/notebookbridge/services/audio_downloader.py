@@ -12,6 +12,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
+from notebookbridge.adapters.atomic_json_state import atomic_replace_with_retry
 from notebookbridge.domain.audio_studio import (
     AudioDownloadArtifact,
     AudioOverviewArtifactHandle,
@@ -219,7 +220,9 @@ class AudioSTTFallbackPipeline:
             ) as tmp_file:
                 tmp_path = pathlib.Path(tmp_file.name)
                 tmp_file.write(audio_content)
-            tmp_path.replace(audio_path)
+                tmp_file.flush()
+                os.fsync(tmp_file.fileno())
+            atomic_replace_with_retry(tmp_path, audio_path)
         except MediaExtractionError:
             if tmp_path is not None:
                 tmp_path.unlink(missing_ok=True)
@@ -374,7 +377,7 @@ class AudioSTTFallbackPipeline:
                     tmp_file.write(transcript_text)
                     tmp_file.flush()
                     os.fsync(tmp_file.fileno())
-                tmp_path.replace(transcript_path)
+                atomic_replace_with_retry(tmp_path, transcript_path)
             finally:
                 if tmp_path is not None and tmp_path.exists():
                     tmp_path.unlink(missing_ok=True)

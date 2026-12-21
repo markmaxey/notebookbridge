@@ -21,6 +21,7 @@ from uuid import uuid4
 import httpx
 from playwright.sync_api import sync_playwright
 
+from notebookbridge.adapters.atomic_json_state import atomic_replace_with_retry
 from notebookbridge.domain.audio_studio import (
     AudioGenerationState,
     AudioOverviewArtifactHandle,
@@ -474,7 +475,7 @@ def _atomic_write_bytes(dest: Path, data: bytes) -> None:
             handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
-        temp_path.replace(dest)
+        atomic_replace_with_retry(temp_path, dest)
     finally:
         if temp_path.exists():
             with contextlib.suppress(OSError):

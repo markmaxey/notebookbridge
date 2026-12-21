@@ -34,7 +34,7 @@ class TrayScheduler:
         interval_seconds: float = 60.0,
         sync_callback: Callable[[], None] | None = None,
     ) -> None:
-        if math.isnan(interval_seconds) or interval_seconds <= 0:
+        if not math.isfinite(interval_seconds) or interval_seconds <= 0:
             msg = "interval_seconds must be a positive number"
             raise ValueError(msg)
         self.interval_seconds = interval_seconds

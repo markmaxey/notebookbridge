@@ -10,7 +10,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -37,6 +37,7 @@ _SECONDS_PER_HOUR = 3600
 _SECONDS_PER_MINUTE = 60
 _TIMESTAMP_PARTS_HMS = 3
 _TIMESTAMP_PARTS_MS = 2
+_MAX_CAPTION_RESPONSE_BYTES = 10 * 1024 * 1024  # 10 MiB
 
 
 def _format_seconds_timestamp(raw_seconds: float) -> str:
@@ -154,9 +155,10 @@ def parse_selection_indices(user_input: str, max_count: int) -> list[int]:
     for part in parts:
         if "-" in part:
             bounds = part.split("-", 1)
-            if bounds[0].isdigit() and bounds[1].isdigit():
-                start = max(0, int(bounds[0]) - 1)
-                end = min(max_count - 1, int(bounds[1]) - 1)
+            left, right = bounds[0].strip(), bounds[1].strip()
+            if left.isdigit() and right.isdigit():
+                start = max(0, int(left) - 1)
+                end = min(max_count - 1, int(right) - 1)
                 if start <= end:
                     selected_indices.update(range(start, end + 1))
         elif part.isdigit():
@@ -452,7 +454,7 @@ class MediaTranscriptExtractor:
             msg = f"Unsupported or invalid URL scheme for caption fetch: {target_url!r}"
             raise ValueError(msg)
         with urllib.request.urlopen(target_url, timeout=5) as response:
-            return response.read().decode("utf-8", errors="ignore")
+            return response.read(_MAX_CAPTION_RESPONSE_BYTES).decode("utf-8", errors="ignore")
 
     @staticmethod
     def _lookup_cached_caption(url: str, video_id: str | None, caption_data: dict[str, str]) -> str:
@@ -578,12 +580,12 @@ class MediaTranscriptExtractor:
         result = ""
         if "vtt" in mime_lower or stripped.startswith("WEBVTT"):
             result = self._parse_vtt(body, include_timestamps=include_timestamps)
-        elif "srt" in mime_lower or "subrip" in mime_lower or "-->" in body:
-            result = self._parse_srt(body, include_timestamps=include_timestamps)
         elif "json" in mime_lower or stripped.startswith(("{", "[")):
             result = self._parse_podcast_json_transcript(
                 body, include_timestamps=include_timestamps
             )
+        elif "srt" in mime_lower or "subrip" in mime_lower or "-->" in body:
+            result = self._parse_srt(body, include_timestamps=include_timestamps)
         elif "html" in mime_lower or "<p" in stripped.lower() or "<br" in stripped.lower():
             result = _html_show_notes_to_text(body)
         if result:
@@ -1066,7 +1068,7 @@ class MediaTranscriptExtractor:
             and max_episodes is not None
             and selection_filter.max_items is None
         ):
-            selection_filter.max_items = max_episodes
+            selection_filter = replace(selection_filter, max_items=max_episodes)
 
         if mock_items is not None:
             raw_urls = list(mock_items)
@@ -1113,7 +1115,7 @@ class MediaTranscriptExtractor:
             and max_episodes is not None
             and selection_filter.max_items is None
         ):
-            selection_filter.max_items = max_episodes
+            selection_filter = replace(selection_filter, max_items=max_episodes)
 
         raw_rss = rss_content
         if not raw_rss and url.strip().startswith(("<", "<?xml")):
@@ -1185,7 +1187,7 @@ class MediaTranscriptExtractor:
             and max_episodes is not None
             and selection_filter.max_items is None
         ):
-            selection_filter.max_items = max_episodes
+            selection_filter = replace(selection_filter, max_items=max_episodes)
 
         if mock_items is not None:
             raw_urls = list(mock_items)

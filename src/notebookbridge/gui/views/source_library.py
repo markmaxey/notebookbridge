@@ -662,7 +662,12 @@ class SourceLibraryView:
         ):
             self._apply_mounted_update(ctrl)
 
-    def _resolve_linked_targets(self, entry: SourceLibraryEntry) -> list[str]:
+    def _resolve_linked_targets(
+        self,
+        entry: SourceLibraryEntry,
+        *,
+        ledger_errors: list[Exception] | None = None,
+    ) -> list[str]:
         """Resolve multi-target linkages via SyncLedgerService.get_linked_targets()."""
         cfg_store = getattr(self.app, "config_store", None)
         if cfg_store is not None:
@@ -678,10 +683,13 @@ class SourceLibraryView:
                     ]
             except Exception as exc:  # noqa: BLE001
                 logger.warning("Failed reading sync ledger for %s: %s", entry.source_id, exc)
-                self._status_text.value = (
-                    f"Warning: could not read sync ledger ({exc}). Showing cached links."
-                )
-                self._apply_mounted_update(self._status_text)
+                if ledger_errors is not None:
+                    ledger_errors.append(exc)
+                else:
+                    self._status_text.value = (
+                        f"Warning: could not read sync ledger ({exc}). Showing cached links."
+                    )
+                    self._apply_mounted_update(self._status_text)
         if entry.linked_notebooks:
             return [f"NotebookLM: {nb}" for nb in entry.linked_notebooks]
         return []
@@ -805,6 +813,7 @@ class SourceLibraryView:
         self._next_page_btn.disabled = self._current_page >= max_page
         start = self._current_page * self._page_size
         end = start + self._page_size
+        ledger_errors: list[Exception] = []
         for entry in self._filtered_entries[start:end]:
             is_checked = entry.source_id in self._selected_entry_ids
 
@@ -838,7 +847,7 @@ class SourceLibraryView:
                 max_lines=1,
             )
 
-            linked_targets = self._resolve_linked_targets(entry)
+            linked_targets = self._resolve_linked_targets(entry, ledger_errors=ledger_errors)
             target_badges: list[ft.Control] = [
                 ft.Container(
                     content=ft.Text(lbl, size=11, color=ft.Colors.PRIMARY),
@@ -900,6 +909,18 @@ class SourceLibraryView:
             rows.append(row_card)
 
         self._table_column.controls = rows
+        if ledger_errors:
+            if len(ledger_errors) == 1:
+                self._status_text.value = (
+                    f"Warning: could not read sync ledger ({ledger_errors[0]}). "
+                    "Showing cached links."
+                )
+            else:
+                self._status_text.value = (
+                    f"Warning: could not read sync ledger for {len(ledger_errors)} sources "
+                    f"({ledger_errors[0]}). Showing cached links."
+                )
+            self._apply_mounted_update(self._status_text)
 
     def _sync_action_buttons(self) -> None:
         has_selection = bool([e for e in self._entries if e.source_id in self._selected_entry_ids])
@@ -1508,7 +1529,13 @@ class SourceLibraryView:
             st_dir = st_dir or (Path(loaded_cfg.state_dir) if loaded_cfg else Path("state"))
 
         nb_count = len(notebook_map)
-        if nb_count == 1:
+        if nb_count == 0:
+            dialog_title = "No Linked Notebooks to Remove From"
+            dialog_desc = (
+                f"None of the {len(active_selected)} selected source(s) are linked to any "
+                "notebook. Local files will remain intact."
+            )
+        elif nb_count == 1:
             single_nb = next(iter(notebook_map))
             dialog_title = f"Remove from '{single_nb}'?"
             dialog_desc = (
@@ -1549,6 +1576,7 @@ class SourceLibraryView:
                 "Confirm Removal",
                 on_click=_on_confirm,
                 tooltip="Confirm removal from notebook",
+                disabled=nb_count == 0,
             ),
         ]
         return dlg

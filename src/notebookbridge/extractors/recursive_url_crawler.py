@@ -26,6 +26,27 @@ _ASCII_DEL = 0x7F
 _MAX_REDIRECTS = 10
 _REDIRECT_STATUS_CODES = frozenset({301, 302, 303, 307, 308})
 _BLOCKED_HOSTNAMES = frozenset({"localhost", "metadata.google.internal"})
+_ALLOWED_TEXT_APPLICATION_TYPES = frozenset(
+    {
+        "application/xhtml+xml",
+        "application/json",
+        "application/xml",
+    }
+)
+
+
+def _is_text_content_type(content_type: str | None) -> bool:
+    """Return True when Content-Type is missing/empty or represents a textual payload."""
+    if not content_type or not content_type.strip():
+        return True
+    media_type = content_type.split(";", 1)[0].strip().lower()
+    if not media_type:
+        return True
+    return (
+        media_type.startswith("text/")
+        or media_type in _ALLOWED_TEXT_APPLICATION_TYPES
+        or media_type.endswith(("+xml", "+json"))
+    )
 
 
 def _has_control_chars(value: str) -> bool:
@@ -136,6 +157,27 @@ class CrawlErrorRecord:
     status_code: int | None
     reason: CrawlFailureReason
     message: str
+
+
+def _response_error(url: str, response: httpx.Response | None) -> CrawlErrorRecord | None:
+    """Return a structured error if the HTTP response status or Content-Type is unacceptable."""
+    if response is None or response.status_code != HTTPStatus.OK:
+        code = response.status_code if response is not None else None
+        return CrawlErrorRecord(
+            url=url,
+            status_code=code,
+            reason="http_status",
+            message=f"HTTP {code} while fetching {url}",
+        )
+    content_type = response.headers.get("content-type", "")
+    if not _is_text_content_type(content_type):
+        return CrawlErrorRecord(
+            url=url,
+            status_code=response.status_code,
+            reason="transport",
+            message=f"Skipped non-text Content-Type {content_type!r} while fetching {url}",
+        )
+    return None
 
 
 @dataclass(frozen=True)
@@ -401,14 +443,9 @@ class RecursiveUrlCrawler:
                     message=f"Exceeded maximum redirects ({_MAX_REDIRECTS}) while fetching {url}",
                 )
 
-            if response is None or response.status_code != HTTPStatus.OK:
-                code = response.status_code if response is not None else None
-                return None, CrawlErrorRecord(
-                    url=url,
-                    status_code=code,
-                    reason="http_status",
-                    message=f"HTTP {code} while fetching {url}",
-                )
+            resp_err = _response_error(url, response)
+            if resp_err is not None or response is None:
+                return None, resp_err
             content = response.text
             title = _extract_title(content, default=current_url)
             meta = ContextMetadata(source_url=current_url, title=title)

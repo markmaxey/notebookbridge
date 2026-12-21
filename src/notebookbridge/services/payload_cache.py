@@ -13,6 +13,8 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from notebookbridge.adapters.atomic_json_state import atomic_replace_with_retry
+
 logger = logging.getLogger(__name__)
 
 SHA256_HEX_LENGTH = 64
@@ -246,7 +248,7 @@ class PayloadCache:
                 handle.write(data)
                 handle.flush()
                 os.fsync(handle.fileno())
-            temp_path.replace(target_path)
+            atomic_replace_with_retry(temp_path, target_path)
         finally:
             if temp_path.exists():
                 with suppress(OSError):

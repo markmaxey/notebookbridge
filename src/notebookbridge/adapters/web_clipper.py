@@ -150,8 +150,13 @@ def _validate_clip_url(url: str) -> None:
     if any(ord(ch) < _ASCII_SPACE or ord(ch) == _ASCII_DEL for ch in url):
         msg = "Invalid payload: 'url' contains control characters"
         raise ValueError(msg)
-    parsed_url = urlsplit(url)
-    if parsed_url.scheme not in ("http", "https") or not parsed_url.netloc:
+    try:
+        parsed_url = urlsplit(url)
+        host = parsed_url.hostname
+    except ValueError as exc:
+        msg = f"Invalid payload: malformed URL: {url!r}"
+        raise ValueError(msg) from exc
+    if parsed_url.scheme not in ("http", "https") or not parsed_url.netloc or not host:
         msg = f"Invalid payload: disallowed URL scheme or host: {parsed_url.scheme!r}"
         raise ValueError(msg)
 
@@ -277,7 +282,9 @@ class WebClipperEndpoint:
                     header_token = token_header.strip()
 
             token = header_token or payload.auth_token
-            if not token or not hmac.compare_digest(token, self.auth_token):
+            if not token or not hmac.compare_digest(
+                token.encode("utf-8"), self.auth_token.encode("utf-8")
+            ):
                 msg = "Unauthorized: Invalid or missing authentication token"
                 raise PermissionError(msg)
 

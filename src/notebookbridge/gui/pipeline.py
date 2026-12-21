@@ -666,13 +666,15 @@ class PipelineCoordinator:
 
                 if ev_type == "pipeline_progress":
                     remote_pct = ev_payload.get("progress")
-                    if isinstance(remote_pct, int) and (
-                        remote_pct <= last_pct or remote_pct >= _REMOTE_PROGRESS_COMPLETE
+                    if (
+                        isinstance(remote_pct, int)
+                        and not isinstance(remote_pct, bool)
+                        and (remote_pct <= last_pct or remote_pct >= _REMOTE_PROGRESS_COMPLETE)
                     ):
                         ev_type = "remote_pipeline_stage"
                         ev_payload.pop("progress", None)
                         ev_payload["remote_progress"] = remote_pct
-                    elif isinstance(remote_pct, int):
+                    elif isinstance(remote_pct, int) and not isinstance(remote_pct, bool):
                         last_pct = remote_pct
 
                 self.event_hub.publish_sync(

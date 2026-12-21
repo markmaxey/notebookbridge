@@ -148,6 +148,8 @@ class OCREngineAdapter:
             img = img.convert("L")
 
         if options.contrast_factor != 1.0:
+            if img.mode in ("P", "1"):
+                img = img.convert("L" if options.binarize else "RGB")
             enhancer = ImageEnhance.Contrast(img)
             img = enhancer.enhance(options.contrast_factor)
 
@@ -212,7 +214,7 @@ class OCREngineAdapter:
         if isinstance(image, str | Path):
             image_path = Path(image)
             default_title = image_path.name
-            default_url = f"file://{image_path.resolve()}"
+            default_url = image_path.resolve().as_uri()
         else:
             default_title = "Scanned Document"
             default_url = "ocr://image"

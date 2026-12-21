@@ -16,6 +16,7 @@ from uuid import uuid4
 
 import httpx
 
+from notebookbridge.adapters.atomic_json_state import atomic_replace_with_retry
 from notebookbridge.adapters.tray_scheduler import SystemTrayAdapter, TrayScheduler
 from notebookbridge.domain.exceptions import ValidationError
 from notebookbridge.domain.models import SourceDocument
@@ -49,7 +50,7 @@ def _atomic_write_text(dest: Path, text: str) -> None:
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
-        temp_path.replace(dest)
+        atomic_replace_with_retry(temp_path, dest)
     finally:
         if temp_path.exists():
             with contextlib.suppress(OSError):

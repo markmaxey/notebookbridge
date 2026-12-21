@@ -7,6 +7,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from notebookbridge.adapters.atomic_json_state import atomic_replace_with_retry
+
 
 @dataclass
 class SessionCheckpoint:
@@ -84,17 +86,14 @@ class SessionRecoveryEngine:
         self.file_path.parent.mkdir(parents=True, exist_ok=True)
         tmp_path = self.file_path.with_suffix(f".tmp.{os.urandom(4).hex()}")
         data = asdict(checkpoint)
-        with tmp_path.open("w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2)
         try:
-            tmp_path.replace(self.file_path)
-        except OSError:
-            time.sleep(0.05)
-            try:
-                tmp_path.replace(self.file_path)
-            except OSError:
-                tmp_path.unlink(missing_ok=True)
-                raise
+            with tmp_path.open("w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2)
+                f.flush()
+                os.fsync(f.fileno())
+            atomic_replace_with_retry(tmp_path, self.file_path)
+        finally:
+            tmp_path.unlink(missing_ok=True)
 
     def create_checkpoint(self, session_id: str, config_data: dict[str, Any]) -> SessionCheckpoint:
         cfg_hash = _compute_config_hash(config_data)

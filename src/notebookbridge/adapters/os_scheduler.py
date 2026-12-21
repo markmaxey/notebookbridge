@@ -9,10 +9,12 @@ import shlex
 import subprocess
 import sys
 import tempfile
+from contextlib import suppress
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 
+from notebookbridge.adapters.atomic_json_state import atomic_replace_with_retry
 from notebookbridge.services.subprocess_guard import SubprocessExecutionError, SubprocessGuard
 
 CRON_BEGIN_MARKER = "# BEGIN NOTEBOOKBRIDGE SCHEDULE"
@@ -326,11 +328,14 @@ class OSSchedulerAdapter:
             ) as tmp_file:
                 tmp_path = Path(tmp_file.name)
                 tmp_file.write(plist_bytes)
-            tmp_path.replace(plist_path)
+                tmp_file.flush()
+                os.fsync(tmp_file.fileno())
+            atomic_replace_with_retry(tmp_path, plist_path)
             tmp_path = None
         finally:
             if tmp_path is not None:
-                tmp_path.unlink(missing_ok=True)
+                with suppress(OSError):
+                    tmp_path.unlink(missing_ok=True)
 
         load_res = self.guard.run(
             ["launchctl", "load", str(plist_path)],

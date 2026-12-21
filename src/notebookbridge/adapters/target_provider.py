@@ -332,7 +332,10 @@ class NotebookLMTargetProvider(TargetProvider):
                 continue
 
             fetched = self.fetch_source_content(destination_id, remote_id) if remote_id else {}
-            merged: dict[str, str] = {**item, **{k: str(v) for k, v in fetched.items() if v}}
+            merged: dict[str, str] = {
+                **item,
+                **{k: str(v) for k, v in fetched.items() if v is not None and v != ""},
+            }
             extractable = str(merged.get("extractable", "true")).strip().lower()
             content = str(merged.get("content") or "")
             if extractable == "false" or not content.strip():
@@ -398,10 +401,9 @@ class AnythingLLMProvider(TargetProvider):
         data = res.json()
         raw_workspace = data.get("workspace") if isinstance(data, dict) else None
         workspace = raw_workspace if isinstance(raw_workspace, dict) else {}
-        slug: str = (
+        return str(
             workspace.get("slug") or workspace.get("id") or valid_title.lower().replace(" ", "-")
         )
-        return slug
 
     def upload_document(self, notebook_id: str, document: SourceDocument) -> str:
         """Upload a source document to an AnythingLLM workspace."""
@@ -425,8 +427,7 @@ class AnythingLLMProvider(TargetProvider):
         data = res.json()
         raw_doc_info = data.get("document") if isinstance(data, dict) else None
         doc_info = raw_doc_info if isinstance(raw_doc_info, dict) else {}
-        doc_id: str = doc_info.get("id") or f"doc-{document.id}"
-        return doc_id
+        return str(doc_info.get("id") or f"doc-{document.id}")
 
     def list_notebooks(self) -> list[dict[str, str]]:
         """List available workspaces on AnythingLLM."""
@@ -438,15 +439,22 @@ class AnythingLLMProvider(TargetProvider):
         data = res.json()
         raw_workspaces = data.get("workspaces") if isinstance(data, dict) else None
         workspaces = raw_workspaces if isinstance(raw_workspaces, list) else []
-        return [
-            {
-                "id": str(ws.get("slug", ws.get("id", ""))),
-                "title": str(ws.get("name", "")),
-                "source_count": str(ws.get("source_count", len(ws.get("documents", [])))),
-            }
-            for ws in workspaces
-            if isinstance(ws, dict)
-        ]
+        results: list[dict[str, str]] = []
+        for ws in workspaces:
+            if not isinstance(ws, dict):
+                continue
+            raw_docs = ws.get("documents")
+            fallback_count = len(raw_docs) if isinstance(raw_docs, list) else 0
+            source_count = ws.get("source_count")
+            count_str = str(source_count if source_count is not None else fallback_count)
+            results.append(
+                {
+                    "id": str(ws.get("slug") or ws.get("id") or ""),
+                    "title": str(ws.get("name") or ""),
+                    "source_count": count_str,
+                }
+            )
+        return results
 
     def list_sources(self, notebook_id: str) -> list[dict[str, str]]:
         """List documents in an AnythingLLM workspace."""
@@ -569,10 +577,10 @@ class LocalRAGProvider(TargetProvider):
         res = self.client.post("/api/v1/rag/collections", json={"name": valid_title})
         res.raise_for_status()
         data = res.json()
-        collection_id: str = (
-            data.get("collection_id") if isinstance(data, dict) else None
-        ) or valid_title.lower().replace(" ", "_")
-        return collection_id
+        return str(
+            (data.get("collection_id") if isinstance(data, dict) else None)
+            or valid_title.lower().replace(" ", "_")
+        )
 
     def upload_document(self, notebook_id: str, document: SourceDocument) -> str:
         """Ingest source document chunks into designated vector collection."""
@@ -589,10 +597,9 @@ class LocalRAGProvider(TargetProvider):
         res = self.client.post(f"/api/v1/rag/collections/{notebook_id}/ingest", json=payload)
         res.raise_for_status()
         data = res.json()
-        doc_id: str = (
-            data.get("document_id") if isinstance(data, dict) else None
-        ) or f"doc-{document.id}"
-        return doc_id
+        return str(
+            (data.get("document_id") if isinstance(data, dict) else None) or f"doc-{document.id}"
+        )
 
     def list_notebooks(self) -> list[dict[str, str]]:
         """List available vector collections in Local RAG."""
@@ -601,15 +608,21 @@ class LocalRAGProvider(TargetProvider):
         data = res.json()
         raw_collections = data.get("collections") if isinstance(data, dict) else None
         collections = raw_collections if isinstance(raw_collections, list) else []
-        return [
-            {
-                "id": str(c.get("id", "")),
-                "title": str(c.get("title", c.get("name", ""))),
-                "source_count": str(c.get("document_count", c.get("source_count", "0"))),
-            }
-            for c in collections
-            if isinstance(c, dict)
-        ]
+        results: list[dict[str, str]] = []
+        for c in collections:
+            if not isinstance(c, dict):
+                continue
+            doc_count = c.get("document_count")
+            if doc_count is None:
+                doc_count = c.get("source_count")
+            results.append(
+                {
+                    "id": str(c.get("id") or ""),
+                    "title": str(c.get("title") or c.get("name") or ""),
+                    "source_count": str(doc_count if doc_count is not None else "0"),
+                }
+            )
+        return results
 
     def list_sources(self, notebook_id: str) -> list[dict[str, str]]:
         """List documents in a Local RAG vector collection."""

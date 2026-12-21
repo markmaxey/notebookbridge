@@ -40,6 +40,7 @@ from notebookbridge.services.browser_runtime import (
     _default_executable_finder,
     detect_os_default_browser,
 )
+from notebookbridge.utils.diagnostics import sanitize_pii
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
@@ -494,7 +495,7 @@ class AuthSessionManager:
         return ProviderConnectionStatus(
             provider=p_kind,
             status="cancelled",
-            message=f"Authentication error: {exc}",
+            message=f"Authentication error: {sanitize_pii(err_msg)}",
             profile_dir=profile_dir,
         )
 
@@ -560,8 +561,12 @@ class AuthSessionManager:
             )
 
         if hasattr(context, "storage_state") and callable(context.storage_state):
+            state_path = profile_dir / "storage_state.json"
             with contextlib.suppress(Exception):
-                context.storage_state(path=str(profile_dir / "storage_state.json"))
+                context.storage_state(path=str(state_path))
+                if os.name != "nt" and state_path.exists():
+                    with contextlib.suppress(OSError):
+                        state_path.chmod(0o600)
 
     def authenticate_browser_provider(
         self,
@@ -758,6 +763,7 @@ class AuthSessionManager:
             err_text = str(exc)
             if password:
                 err_text = err_text.replace(password, "***")
+            err_text = sanitize_pii(err_text)
             return ProviderConnectionStatus(
                 provider=ProviderKind.IMAP,
                 status="failed",
@@ -837,7 +843,7 @@ def _execute_signin_flow(  # noqa: PLR0913
         sign_in_btn.disabled = False
         progress_bar.value = 0.0
         progress_bar.visible = False
-        status_label.value = f"Sign-in error: {exc}"
+        status_label.value = f"Sign-in error: {sanitize_pii(str(exc))}"
         _safe_update_controls(sign_in_btn, progress_bar, status_label)
         if on_cancel is not None:
             on_cancel()

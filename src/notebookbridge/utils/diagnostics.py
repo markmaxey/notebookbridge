@@ -45,6 +45,55 @@ PEM_PRIVATE_KEY_REGEX = re.compile(
 )
 
 _MIN_PII_TOKEN_LEN = 2
+_LOG_TAIL_CHUNK_BYTES = 64 * 1024  # 64 KiB
+
+
+def _read_log_tail(log_file_path: Path, max_bytes: int, max_lines: int) -> str:
+    """Read at most the trailing max_bytes / max_lines from a log file without loading it whole."""
+    with log_file_path.open("rb") as fh:
+        fh.seek(0, os.SEEK_END)
+        file_size = fh.tell()
+        if file_size == 0 or max_bytes <= 0 or max_lines <= 0:
+            return ""
+
+        read_pos = file_size
+        remaining_bytes = max_bytes
+        chunks: list[bytes] = []
+        newline_count = 0
+
+        while read_pos > 0 and remaining_bytes > 0:
+            chunk_size = min(_LOG_TAIL_CHUNK_BYTES, read_pos, remaining_bytes)
+            read_pos -= chunk_size
+            fh.seek(read_pos)
+            chunk = fh.read(chunk_size)
+            chunks.append(chunk)
+            remaining_bytes -= len(chunk)
+            newline_count += chunk.count(b"\n")
+            if newline_count > max_lines:
+                break
+
+        raw_bytes = b"".join(reversed(chunks))
+
+    truncated_from_start = read_pos > 0
+    encoding = "utf-8" if truncated_from_start else "utf-8-sig"
+    text = raw_bytes.decode(encoding, errors="replace")
+
+    if truncated_from_start and "\n" in text:
+        text = text.split("\n", 1)[1]
+
+    lines = text.splitlines(keepends=True)
+    if len(lines) > max_lines:
+        lines = lines[-max_lines:]
+    capped_text = "".join(lines)
+
+    encoded = capped_text.encode("utf-8")
+    if len(encoded) > max_bytes:
+        encoded = encoded[-max_bytes:]
+        capped_text = encoded.decode("utf-8", errors="ignore")
+        if "\n" in capped_text:
+            capped_text = capped_text.split("\n", 1)[1]
+
+    return capped_text
 
 
 def sanitize_pii(text: str) -> str:
@@ -130,21 +179,14 @@ class DiagnosticExporter:
             if log_file_path:
                 with contextlib.suppress(OSError):
                     if log_file_path.is_file():
-                        raw_logs = log_file_path.read_text(encoding="utf-8-sig", errors="replace")
+                        raw_logs = _read_log_tail(
+                            log_file_path,
+                            max_bytes=self.MAX_LOG_BYTES,
+                            max_lines=self.MAX_LOG_LINES,
+                        )
 
             if raw_logs is not None:
-                lines = raw_logs.splitlines(keepends=True)
-                if len(lines) > self.MAX_LOG_LINES:
-                    lines = lines[-self.MAX_LOG_LINES :]
-                capped_text = "".join(lines)
-                raw_bytes = capped_text.encode("utf-8")
-                if len(raw_bytes) > self.MAX_LOG_BYTES:
-                    raw_bytes = raw_bytes[-self.MAX_LOG_BYTES :]
-                    capped_text = raw_bytes.decode("utf-8", errors="ignore")
-                    if "\n" in capped_text:
-                        capped_text = capped_text.split("\n", 1)[1]
-
-                sanitized_logs = sanitize_pii(capped_text)
+                sanitized_logs = sanitize_pii(raw_logs)
                 zf.writestr("errors.log", sanitized_logs.encode("utf-8"))
             else:
                 zf.writestr("errors.log", "No error log file recorded.\n")

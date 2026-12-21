@@ -9,7 +9,7 @@ import time
 from collections.abc import Callable
 from types import TracebackType
 from typing import Any, Self
-from urllib.parse import urlparse, urlsplit
+from urllib.parse import urlsplit
 
 from playwright.sync_api import sync_playwright
 
@@ -46,7 +46,7 @@ class DynamicWebScraper:
         self._playwright: Any = None
 
     def _apply_crawl_delay(self, url: str) -> None:
-        domain = urlparse(url).netloc.lower()
+        domain = (urlsplit(url).hostname or "").lower().rstrip(".")
         raw_delay = self.policy.get_crawl_delay(url)
         delay = (
             float(raw_delay)
@@ -68,8 +68,12 @@ class DynamicWebScraper:
         if not url or any(ord(ch) < _ASCII_SPACE or ord(ch) == _ASCII_DEL for ch in url):
             msg = f"URL is invalid or disallowed by policy: {url!r}"
             raise ValidationError(msg)
-        parsed = urlsplit(url)
-        host = (parsed.hostname or "").lower().rstrip(".")
+        try:
+            parsed = urlsplit(url)
+            host = (parsed.hostname or "").lower().rstrip(".")
+        except ValueError as exc:
+            msg = f"URL is invalid or disallowed by policy: {url!r}"
+            raise ValidationError(msg) from exc
         if (
             parsed.scheme not in ("http", "https")
             or not parsed.netloc
@@ -103,12 +107,16 @@ class DynamicWebScraper:
             self._page = self.page_factory()
             return self._page
 
-        self._playwright = sync_playwright().start()
-        self._browser = self._playwright.chromium.launch(
-            headless=True,
-            args=build_default_launch_args(),
-        )
-        self._page = self._browser.new_page()
+        try:
+            self._playwright = sync_playwright().start()
+            self._browser = self._playwright.chromium.launch(
+                headless=True,
+                args=build_default_launch_args(),
+            )
+            self._page = self._browser.new_page()
+        except Exception:
+            self.close()
+            raise
         return self._page
 
     def close(self) -> None:

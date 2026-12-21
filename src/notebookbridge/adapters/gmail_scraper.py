@@ -196,8 +196,8 @@ class GmailAttachmentScraper:
 
         sender = self._decode_header(msg.get("From", ""))
         subject = self._decode_header(msg.get("Subject", ""))
-        date_str = msg.get("Date", "")
-        msg_id = message_id or msg.get("Message-ID", "msg")
+        date_str = str(msg.get("Date") or "")
+        msg_id = message_id or str(msg.get("Message-ID") or "").strip() or "msg"
 
         body_text, body_html, attachment_parts = self._extract_parts(msg)
         docs: list[SourceDocument] = []

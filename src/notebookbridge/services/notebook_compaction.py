@@ -2,6 +2,7 @@
 
 import logging
 import math
+import os
 import re
 import shutil
 import tempfile
@@ -15,6 +16,7 @@ from typing import Any
 
 import yaml
 
+from notebookbridge.adapters.atomic_json_state import atomic_replace_with_retry
 from notebookbridge.domain.exceptions import (
     CompactionIntegrityError,
     NotebookCapacityExceededError,
@@ -89,7 +91,8 @@ def _write_text_atomic(target: Path, content: str) -> None:
             tmp_path = Path(tmp_file.name)
             tmp_file.write(content)
             tmp_file.flush()
-        tmp_path.replace(target)
+            os.fsync(tmp_file.fileno())
+        atomic_replace_with_retry(tmp_path, target)
         replaced = True
     finally:
         if not replaced and tmp_path is not None:

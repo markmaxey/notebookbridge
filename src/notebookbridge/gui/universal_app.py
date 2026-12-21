@@ -1855,11 +1855,16 @@ class NotebookBridgeUniversalApp:
         if pg is None:
             return
         svcs: Any = getattr(pg, "services", None)
+        if svcs is None:
+            svcs = getattr(pg, "_services", None)
         if isinstance(svcs, list):
             if service not in svcs:
                 svcs.append(service)
-        elif svcs is not None and hasattr(svcs, "register"):
-            svcs.register(service)
+        elif svcs is not None and hasattr(svcs, "register_service"):
+            existing = getattr(svcs, "_services", None)
+            if isinstance(existing, list) and any(s is service for s in existing):
+                return
+            svcs.register_service(service)
 
     def _launch_external_url(self, url: str) -> bool:
         """Open an external URL via Flet 1.1.4 UrlLauncher service."""
