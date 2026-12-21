@@ -1,6 +1,7 @@
 ---
 description: Live DAP Python debugger for tricky async Flet and pytest-bdd failures
 mode: subagent
+model: google-ai-plan/gemini-helium#high
 permissions:
   - action: "flet_*"
     resource: "*"
