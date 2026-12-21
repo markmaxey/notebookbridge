@@ -6,6 +6,7 @@ import json
 import logging
 import threading
 from dataclasses import dataclass, field
+from email.message import Message
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from types import TracebackType
 from typing import Any, Self, cast
@@ -77,6 +78,12 @@ class WebClipperHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         """Handle GET requests for health check."""
+        if not _is_valid_host_header(self.headers.get("Host"), self.endpoint.host):
+            self._send_json(
+                403,
+                {"status": "error", "message": "Forbidden: Invalid or untrusted Host header"},
+            )
+            return
         if self.path == "/api/health":
             self._send_json(200, {"status": "ok", "service": "web_clipper"})
         else:
@@ -84,6 +91,10 @@ class WebClipperHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         """Handle POST requests for web clipping."""
+        allowed, reason = _is_allowed_csrf_request(self.headers, self.endpoint.host)
+        if not allowed:
+            self._send_json(403, {"status": "error", "message": reason})
+            return
         if self.path == "/api/clip":
             self._handle_clip()
         else:
@@ -141,13 +152,107 @@ class WebClipperHandler(BaseHTTPRequestHandler):
 
 _ASCII_SPACE = 32
 _ASCII_DEL = 127
+_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+_EXTENSION_ORIGIN_SCHEMES = frozenset(
+    {"chrome-extension", "moz-extension", "safari-web-extension", "extension"}
+)
+_WILDCARD_HOSTS = frozenset({"", "0.0.0.0", "::"})  # noqa: S104  # nosec B104
+_FORBIDDEN_HOST_CHARS = frozenset({"/", "\\", "@", "?", "#", " ", "\t"})
+
+
+def _has_control_chars(value: str) -> bool:
+    return any(ord(ch) < _ASCII_SPACE or ord(ch) == _ASCII_DEL for ch in value)
+
+
+def _allowed_hosts(bound_host: str) -> frozenset[str]:
+    normalized = bound_host.strip().lower().strip("[]")
+    if normalized and normalized not in _WILDCARD_HOSTS:
+        return _LOOPBACK_HOSTS | {normalized}
+    return _LOOPBACK_HOSTS
+
+
+def _is_valid_host_header(host_header: str | None, bound_host: str) -> bool:
+    """Validate Host header to prevent DNS rebinding against the local endpoint."""
+    if host_header is None:
+        return True
+    if not host_header or _has_control_chars(host_header):
+        return False
+    if any(ch in host_header for ch in _FORBIDDEN_HOST_CHARS):
+        return False
+    try:
+        parsed = urlsplit(f"http://{host_header}")
+        hostname = parsed.hostname
+        _ = parsed.port
+    except ValueError:
+        return False
+    if (
+        not hostname
+        or parsed.path
+        or parsed.query
+        or parsed.fragment
+        or parsed.username is not None
+        or parsed.password is not None
+    ):
+        return False
+    return hostname.lower() in _allowed_hosts(bound_host)
+
+
+def _is_trusted_extension_origin(origin_header: str | None) -> bool:
+    if not origin_header or _has_control_chars(origin_header):
+        return False
+    try:
+        parsed = urlsplit(origin_header)
+    except ValueError:
+        return False
+    return parsed.scheme.lower() in _EXTENSION_ORIGIN_SCHEMES and bool(parsed.netloc)
+
+
+def _is_allowed_origin_header(origin_header: str | None, bound_host: str) -> bool:
+    """Allow omitted Origin (CLI/extensions) and loopback or extension origins only."""
+    if origin_header is None:
+        return True
+    stripped = origin_header.strip()
+    if _has_control_chars(origin_header) or not stripped or stripped.lower() == "null":
+        return False
+    try:
+        parsed = urlsplit(stripped)
+        hostname = parsed.hostname
+        _ = parsed.port
+    except ValueError:
+        return False
+    scheme = parsed.scheme.lower()
+    if scheme in _EXTENSION_ORIGIN_SCHEMES:
+        return bool(parsed.netloc)
+    return (
+        scheme in ("http", "https")
+        and bool(hostname)
+        and parsed.username is None
+        and parsed.password is None
+        and parsed.path in ("", "/")
+        and not parsed.query
+        and not parsed.fragment
+        and (hostname or "").lower() in _allowed_hosts(bound_host)
+    )
+
+
+def _is_allowed_csrf_request(headers: Message, bound_host: str) -> tuple[bool, str]:
+    """Check Host, Origin, and Sec-Fetch-Site headers for cross-origin CSRF/rebinding."""
+    if not _is_valid_host_header(headers.get("Host"), bound_host):
+        return False, "Forbidden: Invalid or untrusted Host header"
+    origin_header = headers.get("Origin")
+    if not _is_allowed_origin_header(origin_header, bound_host):
+        return False, "Forbidden: Untrusted Origin header"
+    sec_fetch_site = (headers.get("Sec-Fetch-Site") or "").strip().lower()
+    if sec_fetch_site == "cross-site" and not _is_trusted_extension_origin(origin_header):
+        return False, "Forbidden: Cross-site request blocked"
+    return True, ""
 
 
 def _validate_clip_url(url: str) -> None:
     if not url:
         msg = "Invalid payload: 'url' field is required"
         raise ValueError(msg)
-    if any(ord(ch) < _ASCII_SPACE or ord(ch) == _ASCII_DEL for ch in url):
+    if _has_control_chars(url):
         msg = "Invalid payload: 'url' contains control characters"
         raise ValueError(msg)
     try:

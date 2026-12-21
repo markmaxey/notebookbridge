@@ -69,9 +69,9 @@ class InterfaceDriftError(DomainError):
             "[SCRUBBED_EMAIL]",
             html,
         )
-        # Mask bearer tokens and secret strings
+        # Mask bearer tokens, query/attr token values, and long secret strings
         return re.sub(
-            r"(bearer\s+|token=|[a-zA-Z0-9_-]{32,})",
+            r"(bearer\s+[^\s\"'<>]+|token=[^\s&\"'<>]+|[a-zA-Z0-9_-]{32,})",
             "[SCRUBBED_TOKEN]",
             scrubbed,
             flags=re.IGNORECASE,

@@ -2,6 +2,7 @@
 
 import contextlib
 import email
+import email.header
 import imaplib
 import re
 from dataclasses import dataclass, field
@@ -102,6 +103,10 @@ class IMAPEmailAdapter:
                 self.disconnect()
             msg = f"IMAP connection error during login: {exc}"
             raise IMAPConnectionError(msg) from exc
+        except Exception:
+            if created_client:
+                self.disconnect()
+            raise
 
     def disconnect(self) -> None:
         """Close mailbox and logout."""
@@ -191,6 +196,27 @@ class IMAPEmailAdapter:
 
         return results
 
+    @staticmethod
+    def _decode_header_value(raw_value: Any) -> str:  # noqa: ANN401
+        if not raw_value:
+            return ""
+        text = str(raw_value)
+        try:
+            parts = email.header.decode_header(text)
+        except Exception:  # noqa: BLE001
+            return text
+        decoded: list[str] = []
+        for fragment, charset in parts:
+            if isinstance(fragment, bytes):
+                encoding = charset or "utf-8"
+                try:
+                    decoded.append(fragment.decode(encoding, errors="replace"))
+                except LookupError:
+                    decoded.append(fragment.decode("utf-8", errors="replace"))
+            else:
+                decoded.append(str(fragment))
+        return "".join(decoded)
+
     def parse_raw_mime(self, raw_mime: str | bytes, message_id: str = "") -> EmailMessageSummary:
         """Parse a raw MIME string or bytes into an EmailMessageSummary."""
         if isinstance(raw_mime, str):
@@ -198,10 +224,10 @@ class IMAPEmailAdapter:
         else:
             msg = email.message_from_bytes(raw_mime)
 
-        sender = msg.get("From", "")
-        subject = msg.get("Subject", "")
-        date_hdr = msg.get("Date", "")
-        msg_id = message_id or msg.get("Message-ID", "")
+        sender = self._decode_header_value(msg.get("From", ""))
+        subject = self._decode_header_value(msg.get("Subject", ""))
+        date_hdr = self._decode_header_value(msg.get("Date", ""))
+        msg_id = message_id or self._decode_header_value(msg.get("Message-ID", ""))
 
         body_text = ""
         body_html = ""
@@ -214,7 +240,7 @@ class IMAPEmailAdapter:
             if part.is_multipart():
                 continue
 
-            filename = part.get_filename()
+            filename = self._decode_header_value(part.get_filename()) or None
             payload = part.get_payload(decode=True)
             if not isinstance(payload, bytes):
                 continue

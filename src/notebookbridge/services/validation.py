@@ -75,7 +75,9 @@ def _extract_cookies_from_sqlite(user_data_dir: Path) -> dict[str, str]:
         if db_path.is_file():
             with (
                 contextlib.suppress(Exception),
-                contextlib.closing(sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)) as conn,
+                contextlib.closing(
+                    sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True)
+                ) as conn,
             ):
                 cursor = conn.cursor()
                 cursor.execute("SELECT name, value FROM cookies WHERE host_key LIKE '%google%'")

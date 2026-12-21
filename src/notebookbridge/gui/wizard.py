@@ -148,6 +148,8 @@ class SetupWizardController:
 
     def _ensure_writable_directory(self, target_dir: Path, label: str) -> tuple[bool, str]:
         if target_dir.exists():
+            if not target_dir.is_dir():
+                return False, f"{label} path is not a directory: {target_dir}"
             if not os.access(target_dir, os.W_OK):
                 return False, f"{label} directory is not writable: {target_dir}"
         else:

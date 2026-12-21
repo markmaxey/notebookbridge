@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+MAX_WS_QUEUE_SIZE = 256
 
 
 @router.websocket("/ws/status")
@@ -22,7 +23,7 @@ async def websocket_status(websocket: WebSocket) -> None:
     """WebSocket endpoint streaming real-time PipelineEvent payloads."""
     await websocket.accept()
     hub: EventHub = websocket.app.state.event_hub
-    queue: asyncio.Queue[PipelineEvent] = asyncio.Queue()
+    queue: asyncio.Queue[PipelineEvent] = asyncio.Queue(maxsize=MAX_WS_QUEUE_SIZE)
     hub.subscribe(queue)
     try:
         while True:

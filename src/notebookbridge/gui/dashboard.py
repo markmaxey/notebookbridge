@@ -81,7 +81,7 @@ class SourceInspectorDashboard:
     @staticmethod
     def _is_entry_synced(entry: StateEntry) -> bool:
         nb_id = entry.notebooklm_id
-        return bool(nb_id and nb_id.strip() and nb_id.lower() != "pending")
+        return bool(nb_id and nb_id.strip() and nb_id.strip().lower() != "pending")
 
     def get_stats(self) -> DashboardStats:
         """Compute sync statistics from active state."""
@@ -271,7 +271,7 @@ class SourceInspectorDashboard:
                 if entry
                 and entry.notebooklm_id
                 and entry.notebooklm_id.strip()
-                and entry.notebooklm_id.lower() != "pending"
+                and entry.notebooklm_id.strip().lower() != "pending"
                 else f"remote_{source_id}"
             )
 

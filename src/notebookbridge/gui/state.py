@@ -430,10 +430,13 @@ class GuiWorkspaceState:
         repo.save(self.active_session.ingestion_state)
         return target_file
 
-    def _load_or_seed_state(self, notebook_name: str) -> IngestionState:
+    def _load_or_seed_state(
+        self, notebook_name: str, *, state_dir: Path | None = None
+    ) -> IngestionState:
         """Load state from global state.json or legacy per-notebook state.json read-only."""
-        nb_file = self.notebook_state_file(notebook_name)
-        legacy_file = self.state_dir / "state.json"
+        base_dir = state_dir if state_dir is not None else self.state_dir
+        nb_file = resolve_notebook_dir(base_dir, notebook_name) / "state.json"
+        legacy_file = base_dir / "state.json"
         if legacy_file.is_file():
             return AtomicJsonStateRepository(legacy_file).load()
         if nb_file.is_file():
@@ -459,14 +462,8 @@ class GuiWorkspaceState:
         """Update state_dir and reload ingestion_state and watchlist_entries atomically."""
         prev_dir = self.state_dir.expanduser().resolve()
         resolved = Path(new_dir).expanduser().resolve()
-        self.state_dir = resolved
         dir_changed = resolved != prev_dir
-        if dir_changed:
-            active_slug = self.active_notebook_slug
-            self.sessions = {
-                slug: session for slug, session in self.sessions.items() if slug == active_slug
-            }
-        self.ingestion_state = self._load_or_seed_state(self.active_notebook)
+        loaded_state = self._load_or_seed_state(self.active_notebook, state_dir=resolved)
         watchlist_repo = AtomicWatchlistRepository(resolved / "watchlist.json")
         existing_wh_secrets = (
             {}
@@ -477,7 +474,7 @@ class GuiWorkspaceState:
                 if e.get("entry_id")
             }
         )
-        self.watchlist_entries = [
+        loaded_watchlist = [
             {
                 "entry_id": entry.entry_id,
                 "target_uri": entry.target_uri,
@@ -493,6 +490,14 @@ class GuiWorkspaceState:
             }
             for entry in watchlist_repo.load_entries()
         ]
+        self.state_dir = resolved
+        if dir_changed:
+            active_slug = self.active_notebook_slug
+            self.sessions = {
+                slug: session for slug, session in self.sessions.items() if slug == active_slug
+            }
+        self.ingestion_state = loaded_state
+        self.watchlist_entries = loaded_watchlist
 
     def register_watchlist_entry(  # noqa: PLR0913
         self,

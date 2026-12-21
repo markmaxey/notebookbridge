@@ -345,6 +345,35 @@ class ASTSecurityService:
         return self.analyze_code(code, filename=str(path))
 
     @staticmethod
+    def _insert_import_after_header(code: str, import_line: str) -> str:
+        """Insert import_line after shebang, encoding, docstring, and __future__ imports."""
+        try:
+            tree = ast.parse(code)
+        except SyntaxError:
+            return import_line + code
+        insert_after_line = 0
+        for idx, stmt in enumerate(tree.body):
+            is_docstring = (
+                idx == 0
+                and isinstance(stmt, ast.Expr)
+                and isinstance(stmt.value, ast.Constant)
+                and isinstance(stmt.value.value, str)
+            )
+            is_future_import = isinstance(stmt, ast.ImportFrom) and stmt.module == "__future__"
+            if is_docstring or is_future_import:
+                insert_after_line = stmt.end_lineno or stmt.lineno
+            else:
+                break
+        if insert_after_line <= 0:
+            return import_line + code
+        lines = code.splitlines(keepends=True)
+        prefix = "".join(lines[:insert_after_line])
+        if prefix and not prefix.endswith("\n"):
+            prefix += "\n"
+        suffix = "".join(lines[insert_after_line:])
+        return prefix + import_line + suffix
+
+    @staticmethod
     def _apply_fix_rule(
         code: str,
         replacements: tuple[tuple[str, str], ...],
@@ -358,7 +387,7 @@ class ASTSecurityService:
         if prefix_import is not None:
             import_line, markers = prefix_import
             if not any(m in updated for m in markers):
-                updated = import_line + updated
+                updated = ASTSecurityService._insert_import_after_header(updated, import_line)
         return updated, 1
 
     def auto_fix_code(self, code: str, filename: str = "<string>") -> tuple[str, ASTSecurityReport]:

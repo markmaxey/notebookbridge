@@ -31,6 +31,25 @@ class WatchlistSourceKind(StrEnum):
     CLOUD_FOLDER = "CLOUD_FOLDER"
 
 
+def _parse_enabled_flag(raw: object) -> bool:
+    """Parse a watchlist 'enabled' flag, handling string booleans safely."""
+    if isinstance(raw, str):
+        norm = raw.strip().lower()
+        if norm in {"true", "1", "yes"}:
+            return True
+        if norm in {"false", "0", "no", ""}:
+            return False
+        msg = f"Invalid watchlist 'enabled' value: {raw!r}"
+        raise ValidationError(msg)
+    return bool(raw)
+
+
+def _opt_str(data: dict[str, Any], key: str, default: str = "") -> str:
+    """Return a string value from data, substituting default when missing or None."""
+    val = data.get(key, default)
+    return default if val is None else str(val)
+
+
 @dataclass
 class WatchlistEntry:
     """Configured entry in the monitored source watchlist."""
@@ -53,17 +72,25 @@ class WatchlistEntry:
 
     def __post_init__(self) -> None:
         """Validate intervals and coerce source kind if necessary."""
-        if self.interval_seconds <= 0:
+        if (
+            isinstance(self.interval_seconds, bool)
+            or not isinstance(self.interval_seconds, int)
+            or self.interval_seconds <= 0
+        ):
             msg = (
-                f"Invalid interval_seconds: {self.interval_seconds}. "
-                "Polling interval must be greater than zero."
+                f"Invalid interval_seconds: {self.interval_seconds!r}. "
+                "Polling interval must be a positive integer."
             )
             raise ValidationError(msg)
 
         if isinstance(self.source_kind, str) and not isinstance(
             self.source_kind, WatchlistSourceKind
         ):
-            self.source_kind = WatchlistSourceKind(self.source_kind)
+            try:
+                self.source_kind = WatchlistSourceKind(self.source_kind)
+            except ValueError as exc:
+                msg = f"Invalid watchlist source_kind: {self.source_kind!r}"
+                raise ValidationError(msg) from exc
 
     def to_dict(self) -> dict[str, Any]:
         """Convert entry into serializable dictionary representation."""
@@ -126,19 +153,19 @@ class WatchlistEntry:
         return cls(
             entry_id=entry_id,
             target_uri=target_uri,
-            title=data.get("title", ""),
-            notebook_name=data.get("notebook_name", "default"),
+            title=_opt_str(data, "title"),
+            notebook_name=_opt_str(data, "notebook_name", "default"),
             source_kind=source_kind,
             interval_seconds=interval_seconds,
-            enabled=bool(data.get("enabled", True)),
-            etag=data.get("etag", ""),
-            last_modified=data.get("last_modified", ""),
-            last_content_hash=data.get("last_content_hash", ""),
-            last_checked_at=data.get("last_checked_at", ""),
-            baseline_snapshot_path=data.get("baseline_snapshot_path", ""),
-            last_summary_path=data.get("last_summary_path", ""),
-            webhook_url=data.get("webhook_url", ""),
-            webhook_secret_ref=data.get("webhook_secret_ref", ""),
+            enabled=_parse_enabled_flag(data.get("enabled", True)),
+            etag=_opt_str(data, "etag"),
+            last_modified=_opt_str(data, "last_modified"),
+            last_content_hash=_opt_str(data, "last_content_hash"),
+            last_checked_at=_opt_str(data, "last_checked_at"),
+            baseline_snapshot_path=_opt_str(data, "baseline_snapshot_path"),
+            last_summary_path=_opt_str(data, "last_summary_path"),
+            webhook_url=_opt_str(data, "webhook_url"),
+            webhook_secret_ref=_opt_str(data, "webhook_secret_ref"),
         )
 
 

@@ -11,8 +11,8 @@ from typing import Any, Self
 
 from notebookbridge.domain.exceptions import ValidationError
 
-EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-HASH_HEX_REGEX = re.compile(r"^[0-9a-f]{64}$")
+EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+\Z")
+HASH_HEX_REGEX = re.compile(r"^[0-9a-f]{64}\Z")
 
 
 class OriginProviderKind(StrEnum):

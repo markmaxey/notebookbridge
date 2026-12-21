@@ -963,15 +963,35 @@ class NotebookSyncCoordinator:
                 for slug in self.ledger_service.get_linked_notebooks(sid)
             }
         )
-        remote_res: SelectiveRemovalResult | None = None
+        deleted_remote_ids: list[str] = []
+        uploaded_bundle_ids: list[str] = []
+        skipped_missing_siblings: list[str] = []
+        pending_deletes_remaining = 0
         for slug in sorted(all_linked_slugs):
-            remote_res = self.remove_sources_from_notebook(
+            res = self.remove_sources_from_notebook(
                 notebook_slug=slug,
                 source_ids=deleted_source_ids,
                 workspace_dir=workspace_dir,
                 target_provider=target_provider,
             )
-        return remote_res
+            for rid in res.deleted_remote_ids:
+                if rid not in deleted_remote_ids:
+                    deleted_remote_ids.append(rid)
+            for bid in res.uploaded_bundle_ids:
+                if bid not in uploaded_bundle_ids:
+                    uploaded_bundle_ids.append(bid)
+            for sid in res.skipped_missing_siblings:
+                if sid not in skipped_missing_siblings:
+                    skipped_missing_siblings.append(sid)
+            pending_deletes_remaining += res.pending_deletes_remaining
+        if not all_linked_slugs:
+            return None
+        return SelectiveRemovalResult(
+            deleted_remote_ids=deleted_remote_ids,
+            uploaded_bundle_ids=uploaded_bundle_ids,
+            skipped_missing_siblings=skipped_missing_siblings,
+            pending_deletes_remaining=pending_deletes_remaining,
+        )
 
     @staticmethod
     def _record_deleted_ids(

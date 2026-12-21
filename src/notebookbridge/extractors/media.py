@@ -310,7 +310,41 @@ class MediaTranscriptExtractor:
         return None
 
     @staticmethod
-    def _extract_caption_tracks(html_body: str) -> list[dict[str, Any]]:
+    def _next_escaped_json_token(text: str, index: int) -> tuple[str, int]:
+        """Decode one outer JSON-string token at index without losing quote/backslash meaning."""
+        if text[index] == "\\" and index + 1 < len(text):
+            nxt = text[index + 1]
+            return (nxt if nxt in ('"', "\\") else "\x00"), 2
+        return text[index], 1
+
+    @classmethod
+    def _extract_balanced_escaped_json_array(cls, text: str, start: int) -> str | None:
+        """Extract a balanced [...] slice from a JSON-string-escaped snippet."""
+        depth = 0
+        in_string = False
+        escaped = False
+        i = start
+        while i < len(text):
+            decoded, step = cls._next_escaped_json_token(text, i)
+            if escaped:
+                escaped = False
+            elif in_string:
+                escaped = decoded == "\\"
+                if decoded == '"':
+                    in_string = False
+            elif decoded == '"':
+                in_string = True
+            elif decoded == "[":
+                depth += 1
+            elif decoded == "]":
+                depth -= 1
+                if depth == 0:
+                    return text[start : i + step]
+            i += step
+        return None
+
+    @classmethod
+    def _extract_caption_tracks(cls, html_body: str) -> list[dict[str, Any]]:
         """Extract captionTracks JSON array from YouTube watch page HTML."""
         for marker in ('"captionTracks":', '\\"captionTracks\\":'):
             idx = html_body.find(marker)
@@ -319,11 +353,15 @@ class MediaTranscriptExtractor:
             bracket_idx = html_body.find("[", idx + len(marker))
             if bracket_idx == -1:
                 continue
-            candidate = html_body[bracket_idx:]
-            if marker.startswith("\\"):
-                candidate = candidate.replace('\\"', '"').replace("\\\\", "\\")
             try:
-                tracks, _ = json.JSONDecoder().raw_decode(candidate)
+                if marker.startswith("\\"):
+                    raw_slice = cls._extract_balanced_escaped_json_array(html_body, bracket_idx)
+                    if raw_slice is None:
+                        continue
+                    unescaped = json.loads(f'"{raw_slice}"')
+                    tracks = json.loads(unescaped)
+                else:
+                    tracks, _ = json.JSONDecoder().raw_decode(html_body[bracket_idx:])
             except json.JSONDecodeError:
                 continue
             if isinstance(tracks, list):
@@ -1030,7 +1068,11 @@ class MediaTranscriptExtractor:
             filtered = _filter_by_episodes(filtered, selection_filter.include_episodes)
 
         if selection_filter.title_pattern:
-            pattern = re.compile(selection_filter.title_pattern, re.IGNORECASE)
+            try:
+                pattern = re.compile(selection_filter.title_pattern, re.IGNORECASE)
+            except re.error as err:
+                msg = f"Invalid title_pattern regex: '{selection_filter.title_pattern}': {err}"
+                raise ValueError(msg) from err
             filtered = [item for item in filtered if pattern.search(str(item.get("title") or ""))]
 
         if selection_filter.max_items is not None and selection_filter.max_items > 0:

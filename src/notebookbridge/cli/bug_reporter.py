@@ -275,7 +275,7 @@ class GitHubBugReporter:
             )
         except subprocess.TimeoutExpired:
             return False, f"GitHub CLI timed out after {timeout:.0f}s."
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             return False, _redact_journey_text(f"Failed to run GitHub CLI: {exc}")
 
         if proc.returncode == 0:

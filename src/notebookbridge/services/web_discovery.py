@@ -1,6 +1,7 @@
 """Web Resource Discovery Engine and interactive hyperlink checklist service."""
 
 import logging
+import math
 import re
 from collections import Counter
 from collections.abc import Callable, Sequence
@@ -176,7 +177,7 @@ class WebResourceDiscoveryService:
                 combined_candidate_text = f"{title} {snippet}"
                 rel_score = self.compute_relevance(keywords, combined_candidate_text)
 
-            if rel_score < min_relevance:
+            if not math.isfinite(rel_score) or rel_score < min_relevance:
                 continue
 
             auto_approved = rel_score >= auto_approve_threshold

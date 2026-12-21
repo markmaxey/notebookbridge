@@ -2,6 +2,7 @@
 
 import hashlib
 import io
+import logging
 import os
 import re
 import shutil
@@ -18,6 +19,8 @@ from notebookbridge.services.subprocess_guard import (
     SubprocessGuard,
     SubprocessTimeoutError,
 )
+
+logger = logging.getLogger(__name__)
 
 try:
     import pytesseract
@@ -94,7 +97,15 @@ def resolve_windows_tesseract_cmd(
 
 @dataclass
 class ImagePreprocessingOptions:
-    """Configuration options for OCR image preprocessing."""
+    """Configuration options for OCR image preprocessing.
+
+    Attributes:
+        grayscale: Convert image to grayscale (``L``) before enhancement.
+        binarize: Threshold image to pure black/white pixels.
+        deskew: Reserved for future skew correction; currently a no-op because
+            automatic deskewing is not implemented without a computer-vision dependency.
+        contrast_factor: Pillow contrast enhancement multiplier (1.0 leaves contrast unchanged).
+    """
 
     grayscale: bool = True
     binarize: bool = True
@@ -139,8 +150,17 @@ class OCREngineAdapter:
         image_bytes: bytes,
         options: ImagePreprocessingOptions | None = None,
     ) -> bytes:
-        """Apply grayscale, contrast enhancement, and binarization to image bytes."""
+        """Apply grayscale, contrast enhancement, and binarization to image bytes.
+
+        Note:
+            ``options.deskew`` is currently a reserved no-op; a warning is logged
+            when it is set to ``True``.
+        """
         options = options or ImagePreprocessingOptions()
+        if options.deskew:
+            logger.warning(
+                "ImagePreprocessingOptions.deskew=True is currently unsupported and ignored"
+            )
         with Image.open(io.BytesIO(image_bytes)) as opened:
             img = opened.copy()
 

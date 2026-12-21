@@ -1033,6 +1033,10 @@ class XlsxParser(BaseParser):
 def _decode_pdf_value(value: object) -> str:
     """Decode bytes or stringify a PDF annotation/outline text value."""
     if isinstance(value, bytes):
+        if value.startswith(b"\xfe\xff"):
+            return value[2:].decode("utf-16-be", errors="replace").strip()
+        if value.startswith(b"\xff\xfe"):
+            return value[2:].decode("utf-16-le", errors="replace").strip()
         return value.decode("utf-8", errors="replace").strip()
     if isinstance(value, str):
         return value.strip()
