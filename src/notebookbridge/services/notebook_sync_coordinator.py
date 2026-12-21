@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import logging
+import os
 import urllib.parse
 from collections.abc import Sequence
 from dataclasses import dataclass, field, is_dataclass, replace
@@ -259,14 +260,32 @@ class NotebookSyncCoordinator:
                         bundle.remote_source_id,
                     )
 
-            self.ledger_service.clear_pending_delete(target_type, notebook_slug, bundle.bundle_id)
+            try:
+                self.ledger_service.clear_pending_delete(
+                    target_type,
+                    notebook_slug,
+                    bundle.bundle_id,
+                )
+            except (PermissionError, OSError) as exc:
+                logger.warning(
+                    "Failed to clear pending_delete for '%s': %s",
+                    bk,
+                    exc,
+                )
 
         active_ledger = self.ledger_service.load_ledger()
-        self.library_service.tombstone_and_vacuum(
-            source_ids=[],
-            active_ledger=active_ledger,
-            workspace_dir=workspace_dir,
-        )
+        try:
+            self.library_service.tombstone_and_vacuum(
+                source_ids=[],
+                active_ledger=active_ledger,
+                workspace_dir=workspace_dir,
+            )
+        except (PermissionError, OSError) as exc:
+            logger.warning(
+                "Failed to vacuum tombstoned blobs in '%s': %s",
+                workspace_dir,
+                exc,
+            )
         return sum(1 for b in active_ledger.bundles.values() if b.pending_delete)
 
     def _run_audit_gate(  # noqa: PLR0913
@@ -863,6 +882,101 @@ class NotebookSyncCoordinator:
             linked_notebooks=linked_map,
         )
 
+    def _resolve_deletion_source_ids(self, path: Path) -> set[str]:
+        """Collect matching ledger source_id values from path and optional frontmatter."""
+        candidate_ids: set[str] = {path.stem, path.name}
+        try:
+            if path.is_file() and path.suffix.lower() == ".md":
+                raw_text = path.read_text(encoding="utf-8")
+                fm_data, _ = self.library_service.split_frontmatter(raw_text)
+                for key in ("source_id", "id"):
+                    val = fm_data.get(key)
+                    if val is not None:
+                        val_str = str(val).strip()
+                        if val_str:
+                            candidate_ids.add(val_str)
+        except (OSError, UnicodeDecodeError):
+            logger.debug("Could not read frontmatter from '%s' before deletion", path)
+        return candidate_ids
+
+    def _check_blobs_dir_writable(
+        self,
+        paths: Sequence[Path],
+        workspace_dir: Path | str,
+    ) -> dict[Path, str]:
+        """Return per-path errors if an existing CAS blobs directory is not writable."""
+        blobs_dir = Path(workspace_dir).resolve() / ".library" / "blobs"
+        if not paths or not blobs_dir.is_dir() or os.access(blobs_dir, os.W_OK | os.X_OK):
+            return {}
+        msg = f"Permission denied: blobs directory '{blobs_dir}' is not writable"
+        logger.warning("%s", msg)
+        return dict.fromkeys(paths, msg)
+
+    def _vacuum_after_deletion(
+        self,
+        deleted_paths: Sequence[Path],
+        deleted_source_ids: Sequence[str],
+        failed_paths: dict[Path, str],
+        workspace_dir: Path | str,
+    ) -> list[str]:
+        """Run CAS vacuum for deleted source IDs, capturing PermissionError/OSError."""
+        if not deleted_source_ids:
+            return []
+        try:
+            tombstoned = self.library_service.tombstone_and_vacuum(
+                source_ids=deleted_source_ids,
+                active_ledger=self.ledger_service.load_ledger(),
+                workspace_dir=workspace_dir,
+            )
+        except (PermissionError, OSError) as exc:
+            blobs_dir = Path(workspace_dir).resolve() / ".library" / "blobs"
+            logger.warning("Failed to vacuum tombstoned blobs in '%s': %s", blobs_dir, exc)
+            for path in deleted_paths:
+                failed_paths.setdefault(path, str(exc))
+            return []
+        return [str(p) for p in tombstoned]
+
+    def _prune_deleted_remote_sources(
+        self,
+        deleted_match_ids: Sequence[str],
+        deleted_source_ids: Sequence[str],
+        workspace_dir: Path | str,
+        target_provider: TargetProvider | None,
+    ) -> SelectiveRemovalResult | None:
+        """Remove deleted sources from all linked remote notebooks when requested."""
+        if target_provider is None or not deleted_match_ids:
+            return None
+        all_linked_slugs = {
+            slug
+            for sid in deleted_match_ids
+            for slug in self.ledger_service.get_linked_notebooks(sid)
+        }
+        remote_res: SelectiveRemovalResult | None = None
+        for slug in sorted(all_linked_slugs):
+            remote_res = self.remove_sources_from_notebook(
+                notebook_slug=slug,
+                source_ids=deleted_source_ids,
+                workspace_dir=workspace_dir,
+                target_provider=target_provider,
+            )
+        return remote_res
+
+    @staticmethod
+    def _record_deleted_ids(
+        path: Path,
+        match_ids: set[str],
+        deleted_source_ids: list[str],
+        deleted_match_ids: list[str],
+    ) -> None:
+        """Append path stem and resolved frontmatter IDs without duplicates."""
+        if path.stem not in deleted_source_ids:
+            deleted_source_ids.append(path.stem)
+        for mid in sorted(match_ids):
+            if mid not in deleted_match_ids:
+                deleted_match_ids.append(mid)
+            if mid != path.name and mid not in deleted_source_ids:
+                deleted_source_ids.append(mid)
+
     def delete_local_sources(
         self,
         paths: Sequence[Path],
@@ -872,51 +986,57 @@ class NotebookSyncCoordinator:
     ) -> LocalDeletionResult:
         """Safely delete local sources with permission capture, retaining CAS blobs."""
         deleted_paths: list[Path] = []
-        failed_paths: dict[Path, str] = {}
-        deleted_source_ids: list[str] = []
+        failed_paths: dict[Path, str] = self._check_blobs_dir_writable(paths, workspace_dir)
+        if failed_paths:
+            return LocalDeletionResult(
+                deleted_paths=[],
+                failed_paths=failed_paths,
+                tombstoned_blobs=[],
+                remote_result=None,
+            )
 
+        deleted_source_ids: list[str] = []
+        deleted_match_ids: list[str] = []
         ledger = self.ledger_service.load_ledger()
 
         for path in paths:
             try:
+                match_ids = self._resolve_deletion_source_ids(path)
                 if path.exists():
                     path.unlink()
                 deleted_paths.append(path)
-                source_id = path.stem
-                deleted_source_ids.append(source_id)
-
+                self._record_deleted_ids(path, match_ids, deleted_source_ids, deleted_match_ids)
                 for e in ledger.entries.values():
-                    if e.source_id in (path.stem, path.name):
+                    if e.source_id in match_ids:
                         e.locally_deleted = True
             except (PermissionError, OSError) as exc:
                 logger.warning("Failed to delete local file '%s': %s", path, exc)
                 failed_paths[path] = str(exc)
 
-        self.ledger_service.save_ledger(ledger)
+        if deleted_paths:
+            self.ledger_service.save_ledger(ledger)
 
-        remote_res: SelectiveRemovalResult | None = None
-        if remove_remote and target_provider is not None:
-            plan = self.plan_local_deletion(deleted_paths, workspace_dir)
-            all_linked_slugs = {slug for slugs in plan.linked_notebooks.values() for slug in slugs}
-            deleted_ids = [p.stem for p in deleted_paths]
-            for slug in sorted(all_linked_slugs):
-                remote_res = self.remove_sources_from_notebook(
-                    notebook_slug=slug,
-                    source_ids=deleted_ids,
-                    workspace_dir=workspace_dir,
-                    target_provider=target_provider,
-                )
-
-        tombstoned = self.library_service.tombstone_and_vacuum(
-            source_ids=deleted_source_ids,
-            active_ledger=self.ledger_service.load_ledger(),
-            workspace_dir=workspace_dir,
+        remote_res = (
+            self._prune_deleted_remote_sources(
+                deleted_match_ids,
+                deleted_source_ids,
+                workspace_dir,
+                target_provider,
+            )
+            if remove_remote
+            else None
+        )
+        tombstoned_blobs = self._vacuum_after_deletion(
+            deleted_paths,
+            deleted_source_ids,
+            failed_paths,
+            workspace_dir,
         )
 
         return LocalDeletionResult(
             deleted_paths=deleted_paths,
             failed_paths=failed_paths,
-            tombstoned_blobs=[str(p) for p in tombstoned],
+            tombstoned_blobs=tombstoned_blobs,
             remote_result=remote_res,
         )
 

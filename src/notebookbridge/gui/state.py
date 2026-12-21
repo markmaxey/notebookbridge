@@ -97,7 +97,10 @@ _ERROR_CATALOG: Final[dict[str, tuple[str, str]]] = {
     ),
     "StateError": (
         "Ingestion State File Error",
-        "Verify the configured state directory is writable and state.json is valid JSON.",
+        (
+            "Verify the configured state directory is writable and local state/ledger files "
+            "(state.json or sync_ledger.json) are valid JSON."
+        ),
     ),
     "ConsolidationError": (
         "Document Consolidation Failed",

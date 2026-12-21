@@ -28,6 +28,7 @@ SECRET_KEY_REGEX = re.compile(
     re.IGNORECASE,
 )
 GEMINI_KEY_REGEX = re.compile(r"\bAIza[0-9A-Za-z_-]{20,}\b")
+OPENAI_KEY_REGEX = re.compile(r"\bsk-[A-Za-z0-9_-]{12,}\b")
 
 _MIN_PII_TOKEN_LEN = 2
 
@@ -39,6 +40,7 @@ def sanitize_pii(text: str) -> str:
     sanitized = IP_REGEX.sub("[REDACTED_IP]", sanitized)
     sanitized = SECRET_KEY_REGEX.sub(r"\1[REDACTED_SECRET]", sanitized)
     sanitized = GEMINI_KEY_REGEX.sub("[REDACTED_SECRET]", sanitized)
+    sanitized = OPENAI_KEY_REGEX.sub("[REDACTED_SECRET]", sanitized)
 
     # Tokenize user data and config directories
     with contextlib.suppress(Exception):

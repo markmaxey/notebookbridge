@@ -129,6 +129,8 @@ def build_dark_theme() -> ft.Theme:
             surface=ft.Colors.SURFACE,
             on_surface=ft.Colors.ON_SURFACE,
             on_surface_variant=ft.Colors.ON_SURFACE_VARIANT,
+            outline="#94a3b8",
+            outline_variant="#64748b",
             primary=ft.Colors.PRIMARY,
             primary_container=ft.Colors.PRIMARY_CONTAINER,
             error=ft.Colors.ERROR,

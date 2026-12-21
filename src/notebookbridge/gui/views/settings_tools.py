@@ -198,18 +198,22 @@ class SettingsToolsView:
         """Resize explicit input widths when viewport crosses desktop/mobile threshold."""
         is_mobile = str(form_factor).strip().upper() == "MOBILE"
         w = 240 if is_mobile else 340
+        path_w = 240 if is_mobile else 380
         for ctrl in (
             self.profile_name_field,
             self.primary_email_field,
-            self.workspace_dir_field,
-            self.state_dir_field,
-            self.downloads_dir_field,
             self.theme_mode_dropdown,
             self.preferred_browser_dropdown,
             self.whisper_model_dropdown,
             self.gemini_api_key_field,
         ):
             ctrl.width = w
+        for ctrl in (
+            self.workspace_dir_field,
+            self.state_dir_field,
+            self.downloads_dir_field,
+        ):
+            ctrl.width = path_w
         bug_w = 260 if is_mobile else 380
         self.bug_error_field.width = bug_w
         self.bug_traceback_field.width = bug_w
@@ -319,7 +323,7 @@ class SettingsToolsView:
         )
         self._open_dialog(dlg)
 
-    def _make_field_row(
+    def _make_field_row(  # noqa: PLR0913
         self,
         control: ft.Control,
         label: str,
@@ -327,6 +331,7 @@ class SettingsToolsView:
         picker: ft.FilePicker | None = None,
         *,
         on_browse: Any = None,  # noqa: ANN401
+        wrap_row: bool = True,
     ) -> ft.Row:
         """Wrap control with Browse... button and companion '?' guidance modal trigger."""
         help_btn = ft.IconButton(
@@ -357,8 +362,8 @@ class SettingsToolsView:
             controls=row_controls,
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
             spacing=SPACING_S,
-            run_spacing=SPACING_S,
-            wrap=True,
+            run_spacing=SPACING_S if wrap_row else 0,
+            wrap=wrap_row,
         )
 
     def _init_controls(self) -> None:
@@ -369,6 +374,7 @@ class SettingsToolsView:
         self._downloads_picker: ft.FilePicker | None = None
 
         w = self._input_width(340, 240)
+        path_w = self._input_width(380, 240)
         bug_w = self._input_width(380, 260)
 
         # Preferences & Setup Controls
@@ -396,7 +402,7 @@ class SettingsToolsView:
             label="Workspace Folder",
             value=self.config.workspace_dir,
             tooltip="Directory where NotebookBridge workspace data and notebooks are stored.",
-            width=w,
+            width=path_w,
             on_submit=lambda _: self.complete_setup(),
         )
 
@@ -404,7 +410,7 @@ class SettingsToolsView:
             label="State Folder",
             value=self.config.state_dir,
             tooltip="Directory where state.json and runtime session files are stored.",
-            width=w,
+            width=path_w,
             on_submit=lambda _: self.complete_setup(),
         )
 
@@ -412,7 +418,7 @@ class SettingsToolsView:
             label="Downloads Folder",
             value=self.config.downloads_dir,
             tooltip="Directory where downloaded audio, transcripts, and export files are saved.",
-            width=w,
+            width=path_w,
             on_submit=lambda _: self.complete_setup(),
         )
 
@@ -1682,6 +1688,7 @@ class SettingsToolsView:
 
     def _build_setup_section(self) -> ft.Control:
         """Build Preferences & Storage Folders panel."""
+        is_mobile = str(getattr(self.app, "form_factor", "DESKTOP")).upper() == "MOBILE"
         return ft.Column(
             controls=[
                 ft.Text("Setup & Preferences", size=18, weight=ft.FontWeight.BOLD),
@@ -1706,6 +1713,7 @@ class SettingsToolsView:
                     on_browse=lambda: self._pick_directory_into(
                         self.workspace_dir_field, "Select Workspace Folder"
                     ),
+                    wrap_row=is_mobile,
                 ),
                 self._make_field_row(
                     self.state_dir_field,
@@ -1714,6 +1722,7 @@ class SettingsToolsView:
                     on_browse=lambda: self._pick_directory_into(
                         self.state_dir_field, "Select State Folder"
                     ),
+                    wrap_row=is_mobile,
                 ),
                 self._make_field_row(
                     self.downloads_dir_field,
@@ -1722,6 +1731,7 @@ class SettingsToolsView:
                     on_browse=lambda: self._pick_directory_into(
                         self.downloads_dir_field, "Select Downloads Folder"
                     ),
+                    wrap_row=is_mobile,
                 ),
                 self._make_field_row(
                     self.theme_mode_dropdown,

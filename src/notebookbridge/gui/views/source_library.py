@@ -30,6 +30,7 @@ from notebookbridge.gui.theme import (
     SPACING_XS,
     get_semantic_palette,
     resolve_is_dark,
+    with_semantics,
 )
 from notebookbridge.services.notebook_sync_coordinator import NotebookSyncCoordinator
 from notebookbridge.services.source_library import (
@@ -115,12 +116,15 @@ class SourceLibraryView:
         self._search_field.width = 200 if is_mobile else 240
         self._linked_notebook_dd.width = 200 if is_mobile else 220
         for ctrl in (
-            self._start_date_field,
-            self._end_date_field,
             self._date_field_dd,
-            self._location_field,
             self._content_type_dd,
             self._sort_by_dd,
+        ):
+            ctrl.width = 220 if is_mobile else 240
+        for ctrl in (
+            self._start_date_field,
+            self._end_date_field,
+            self._location_field,
         ):
             ctrl.width = 180
         if self._built_control is not None:
@@ -149,7 +153,7 @@ class SourceLibraryView:
             label="Date Filter By",
             value="original_timestamp",
             options=[ft.dropdown.Option(k, v) for k, v in DATE_FIELDS],
-            width=180,
+            width=self._input_width(240, 220),
             on_select=self._on_filter_submitted,
         )
         self._date_error_text = ft.Text(
@@ -173,7 +177,7 @@ class SourceLibraryView:
                 ft.dropdown.Option("application/pdf", "PDF (.pdf)"),
                 ft.dropdown.Option("text/html", "Web HTML"),
             ],
-            width=180,
+            width=self._input_width(240, 220),
             on_select=self._on_filter_submitted,
         )
         self._linked_notebook_dd = ft.Dropdown(
@@ -187,7 +191,7 @@ class SourceLibraryView:
             label="Sort By",
             value="title",
             options=[ft.dropdown.Option(k, v) for k, v in SORT_COLUMNS],
-            width=180,
+            width=self._input_width(240, 220),
             on_select=self._on_filter_submitted,
         )
         self._sort_desc_chk = ft.Checkbox(
@@ -240,6 +244,12 @@ class SourceLibraryView:
             value=False,
             tooltip="Delete entire compacted bundle if other sources in it are missing",
         )
+        self._reconcile_btn = ft.OutlinedButton(
+            "Reconcile",
+            icon=ft.Icons.SYNC,
+            on_click=self._on_reconcile_clicked,
+            tooltip="Reconcile pending notebook deletions and clean up unused blobs",
+        )
 
     def _init_table_controls(self) -> None:
         self._progress_bar = ft.ProgressBar(value=0.0, visible=False)
@@ -254,6 +264,19 @@ class SourceLibraryView:
             weight=ft.FontWeight.W_500,
             text_align=ft.TextAlign.CENTER,
         )
+        self._zero_match_hint_text = ft.Text(
+            "Try clearing search queries or expanding timestamp and location filters.",
+            size=12,
+            color=ft.Colors.ON_SURFACE_VARIANT,
+            text_align=ft.TextAlign.CENTER,
+        )
+        self._go_to_add_sync_btn = ft.FilledButton(
+            "Go to Add & Sync Sources",
+            icon=ft.Icons.ADD,
+            on_click=self._on_go_to_add_sync_clicked,
+            tooltip="Open Add & Sync Sources to import local files",
+            visible=False,
+        )
         self._zero_match_container = ft.Container(
             content=ft.Column(
                 controls=[
@@ -263,17 +286,22 @@ class SourceLibraryView:
                         color=get_semantic_palette(resolve_is_dark(self.page)).on_surface_variant,
                     ),
                     self._zero_match_text,
-                    ft.Text(
-                        "Try clearing search queries or expanding timestamp and location filters.",
-                        size=12,
-                        color=ft.Colors.ON_SURFACE_VARIANT,
-                    ),
+                    self._zero_match_hint_text,
                     ft.Container(height=SPACING_XS),
-                    ft.OutlinedButton(
-                        "Reset Filters",
-                        icon=ft.Icons.REFRESH,
-                        on_click=self._on_reset_filters_clicked,
-                        tooltip="Reset all filters to defaults",
+                    ft.Row(
+                        controls=[
+                            self._go_to_add_sync_btn,
+                            ft.OutlinedButton(
+                                "Reset Filters",
+                                icon=ft.Icons.REFRESH,
+                                on_click=self._on_reset_filters_clicked,
+                                tooltip="Reset all filters to defaults",
+                            ),
+                        ],
+                        alignment=ft.MainAxisAlignment.CENTER,
+                        spacing=SPACING_S,
+                        run_spacing=SPACING_S,
+                        wrap=True,
                     ),
                 ],
                 horizontal_alignment=ft.CrossAxisAlignment.CENTER,
@@ -285,6 +313,38 @@ class SourceLibraryView:
         )
         self._page_size: int = 50
         self._current_page: int = 0
+        self._prev_page_btn = ft.OutlinedButton(
+            "Previous Page",
+            icon=ft.Icons.CHEVRON_LEFT,
+            on_click=self._on_prev_page_clicked,
+            disabled=True,
+            tooltip="Show previous page of sources",
+        )
+        self._next_page_btn = ft.OutlinedButton(
+            "Next Page",
+            icon=ft.Icons.CHEVRON_RIGHT,
+            on_click=self._on_next_page_clicked,
+            disabled=True,
+            tooltip="Show next page of sources",
+        )
+        self._page_indicator_text = ft.Text(
+            "Page 1 of 1",
+            size=13,
+            weight=ft.FontWeight.W_500,
+        )
+        self._pagination_row = ft.Row(
+            controls=[
+                self._prev_page_btn,
+                self._page_indicator_text,
+                self._next_page_btn,
+            ],
+            alignment=ft.MainAxisAlignment.CENTER,
+            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            spacing=SPACING_S,
+            run_spacing=SPACING_S,
+            wrap=True,
+            visible=False,
+        )
         self._table_column = ft.ListView(
             height=360, spacing=SPACING_XS, scroll=ft.ScrollMode.ALWAYS
         )
@@ -344,13 +404,23 @@ class SourceLibraryView:
             controls=[
                 ft.Icon(ft.Icons.LIBRARY_BOOKS, size=24, color=ft.Colors.PRIMARY),
                 ft.Text("Source Library", size=22, weight=ft.FontWeight.BOLD),
-                ft.IconButton(
-                    icon=ft.Icons.REFRESH,
-                    tooltip="Refresh Source Library",
-                    on_click=self._on_refresh_clicked,
+                with_semantics(
+                    "Refresh Source Library",
+                    ft.IconButton(
+                        icon=ft.Icons.REFRESH,
+                        tooltip="Refresh Source Library",
+                        on_click=self._on_refresh_clicked,
+                    ),
+                ),
+                with_semantics(
+                    "Reconcile pending deletions",
+                    self._reconcile_btn,
                 ),
             ],
             spacing=SPACING_S,
+            run_spacing=SPACING_S,
+            wrap=True,
+            vertical_alignment=ft.CrossAxisAlignment.CENTER,
         )
         subtitle_text = ft.Text(
             "Search, filter, and organize local Markdown sources across notebooks.",
@@ -375,7 +445,7 @@ class SourceLibraryView:
                                 self._reset_filters_btn,
                             ],
                             spacing=SPACING_S,
-                            run_spacing=SPACING_S,
+                            run_spacing=SPACING_M,
                             wrap=True,
                         ),
                         ft.Row(
@@ -387,7 +457,7 @@ class SourceLibraryView:
                                 self._content_type_dd,
                             ],
                             spacing=SPACING_S,
-                            run_spacing=SPACING_S,
+                            run_spacing=SPACING_M,
                             wrap=True,
                         ),
                         self._date_error_text,
@@ -398,11 +468,11 @@ class SourceLibraryView:
                                 self._sort_desc_chk,
                             ],
                             spacing=SPACING_S,
-                            run_spacing=SPACING_S,
+                            run_spacing=SPACING_M,
                             wrap=True,
                         ),
                     ],
-                    spacing=SPACING_S,
+                    spacing=SPACING_M,
                 ),
                 padding=SPACING_M,
             ),
@@ -452,6 +522,7 @@ class SourceLibraryView:
                     self._status_text,
                     self._zero_match_container,
                     self._table_column,
+                    self._pagination_row,
                 ],
                 spacing=SPACING_S,
             ),
@@ -564,13 +635,30 @@ class SourceLibraryView:
             self._apply_mounted_update(self._date_error_text)
             return
 
+        self._current_page = 0
         is_empty = len(self._filtered_entries) == 0
+        is_library_empty = len(self._entries) == 0
+        if is_library_empty:
+            self._zero_match_hint_text.value = (
+                "Your Source Library is empty. Add & Sync Sources to import local Markdown sources."
+            )
+        else:
+            self._zero_match_hint_text.value = (
+                "Try clearing search queries or expanding timestamp and location filters."
+            )
+        self._go_to_add_sync_btn.visible = is_empty and is_library_empty
         self._zero_match_container.visible = is_empty
         self._table_column.visible = not is_empty
         self._render_table_rows()
         self._update_selection_totals()
 
-        for ctrl in (self._zero_match_container, self._table_column):
+        for ctrl in (
+            self._zero_match_hint_text,
+            self._go_to_add_sync_btn,
+            self._zero_match_container,
+            self._table_column,
+            self._pagination_row,
+        ):
             self._apply_mounted_update(ctrl)
 
     def _resolve_linked_targets(self, entry: SourceLibraryEntry) -> list[str]:
@@ -707,8 +795,13 @@ class SourceLibraryView:
         """Render bounded page of selectable source items with metadata badges and links."""
         rows: list[ft.Control] = []
         total = len(self._filtered_entries)
-        max_page = max(0, (total - 1) // self._page_size) if total else 0
-        self._current_page = min(self._current_page, max_page)
+        total_pages = max(1, (total + self._page_size - 1) // self._page_size)
+        max_page = total_pages - 1
+        self._current_page = max(0, min(self._current_page, max_page))
+        self._pagination_row.visible = total > self._page_size
+        self._page_indicator_text.value = f"Page {self._current_page + 1} of {total_pages}"
+        self._prev_page_btn.disabled = self._current_page <= 0
+        self._next_page_btn.disabled = self._current_page >= max_page
         start = self._current_page * self._page_size
         end = start + self._page_size
         for entry in self._filtered_entries[start:end]:
@@ -813,10 +906,12 @@ class SourceLibraryView:
         self._add_to_notebooks_btn.disabled = locked
         self._remove_from_notebook_btn.disabled = locked
         self._delete_locally_btn.disabled = locked
+        self._reconcile_btn.disabled = self._is_mutating
         for btn in (
             self._add_to_notebooks_btn,
             self._remove_from_notebook_btn,
             self._delete_locally_btn,
+            self._reconcile_btn,
         ):
             self._apply_mounted_update(btn)
 
@@ -841,6 +936,85 @@ class SourceLibraryView:
 
     def _on_sort_changed(self, _e: Any = None) -> None:  # noqa: ANN401
         self.apply_filters()
+
+    def _on_go_to_add_sync_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
+        nav_fn = getattr(self.app, "navigate_to_view", None)
+        if callable(nav_fn):
+            nav_fn(UseCaseDestination.ADD_SYNC_SOURCES.value)
+
+    def _on_prev_page_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
+        if self._current_page <= 0:
+            return
+        self._current_page -= 1
+        self._render_table_rows()
+        for ctrl in (self._table_column, self._pagination_row):
+            self._apply_mounted_update(ctrl)
+
+    def _on_next_page_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
+        total = len(self._filtered_entries)
+        max_page = max(0, (total - 1) // self._page_size) if total else 0
+        if self._current_page >= max_page:
+            return
+        self._current_page += 1
+        self._render_table_rows()
+        for ctrl in (self._table_column, self._pagination_row):
+            self._apply_mounted_update(ctrl)
+
+    def _on_reconcile_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
+        if self._is_mutating:
+            return
+        self._is_mutating = True
+        self._sync_action_buttons()
+        self._progress_bar.value = None
+        self._progress_bar.visible = True
+        self._status_text.value = "Reconciling pending deletions..."
+        for ctrl in (self._progress_bar, self._status_text):
+            self._apply_mounted_update(ctrl)
+
+        cfg_store = getattr(self.app, "config_store", None)
+        ws_dir = Path(cfg_store.load().workspace_dir) if cfg_store else Path("workspace")
+        st_dir = Path(cfg_store.load().state_dir) if cfg_store else Path("state")
+        sync_coord = self._resolve_sync_coordinator(st_dir)
+        target_provider = self._resolve_target_provider()
+
+        def _worker() -> int:
+            return sync_coord.reconcile_pending_deletes(
+                ws_dir,
+                target_provider=target_provider,
+            )
+
+        def _on_done(remaining: int) -> None:
+            self._is_mutating = False
+            self._progress_bar.value = 0.0
+            self._progress_bar.visible = False
+            if remaining == 0:
+                self._status_text.value = "Reconcile complete. No pending deletions remain."
+            else:
+                self._status_text.value = (
+                    f"Reconcile complete. {remaining} pending deletion(s) remain."
+                )
+            self._sync_action_buttons()
+            for ctrl in (self._progress_bar, self._status_text):
+                self._apply_mounted_update(ctrl)
+
+        def _on_error(exc: BaseException) -> None:
+            self._is_mutating = False
+            self._progress_bar.value = 0.0
+            self._progress_bar.visible = False
+            self._sync_action_buttons()
+            self.record_error(exc, self._status_text)
+            self._apply_mounted_update(self._progress_bar)
+
+        pipe_coord = getattr(self.app, "coordinator", None)
+        if pipe_coord is not None:
+            pipe_coord.run_background_task(
+                _worker,
+                page=self.page,
+                on_complete=_on_done,
+                on_error=_on_error,
+            )
+        else:
+            self._dispatch_refresh_off_thread(_worker, _on_done, _on_error)
 
     def _on_reset_filters_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
         self._search_field.value = ""
@@ -1115,18 +1289,32 @@ class SourceLibraryView:
         st_dir = Path(cfg_store.load().state_dir) if cfg_store else Path("state")
         paths = [e.path for e in selected if e.path.exists()]
         coord = self._resolve_sync_coordinator(st_dir)
+        target_provider = self._resolve_target_provider() if remove_remote else None
 
-        def _worker() -> int:
-            res = coord.delete_local_sources(paths, ws_dir, remove_remote=remove_remote)
-            return len(res.deleted_paths)
+        def _worker() -> Any:  # noqa: ANN401
+            return coord.delete_local_sources(
+                paths,
+                ws_dir,
+                remove_remote=remove_remote,
+                target_provider=target_provider,
+            )
 
-        def _on_done(deleted_count: int) -> None:
+        def _on_done(res: Any) -> None:  # noqa: ANN401
+            deleted_count = len(res.deleted_paths) if hasattr(res, "deleted_paths") else int(res)
+            failed_paths = getattr(res, "failed_paths", {}) or {}
             self._is_mutating = False
             self._progress_bar.value = 0.0
             self._progress_bar.visible = False
             self._selected_entry_ids.clear()
-            self._status_text.value = f"Deleted {deleted_count} source(s) locally."
             self._sync_action_buttons()
+            if failed_paths:
+                detail = "; ".join(f"{p.name}: {msg}" for p, msg in failed_paths.items())
+                self.record_error(PermissionError(detail), self._status_text)
+                self._apply_mounted_update(self._progress_bar)
+                if deleted_count > 0:
+                    self._on_refresh_clicked()
+                return
+            self._status_text.value = f"Deleted {deleted_count} source(s) locally."
             self._on_refresh_clicked()
 
         def _on_error(exc: BaseException) -> None:

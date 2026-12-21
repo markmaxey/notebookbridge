@@ -49,6 +49,7 @@ from notebookbridge.gui.targets import validate_destination_name
 from notebookbridge.gui.theme import (
     SPACING_M,
     SPACING_S,
+    SPACING_XL,
     SPACING_XS,
     SemanticPalette,
     get_semantic_palette,
@@ -922,23 +923,29 @@ class AddSyncWizardView:
         card_controls: list[ft.Control] = [
             ft.Row(
                 controls=[
-                    ft.Icon(ft.Icons.ERROR_OUTLINE, color=palette.error, size=20),
+                    ft.Icon(ft.Icons.ERROR_OUTLINE, color=palette.error, size=18),
                     ft.Text(
                         report.title,
                         weight=ft.FontWeight.BOLD,
-                        size=14,
+                        size=13,
                         color=palette.error,
+                        expand=True,
                     ),
                 ],
                 spacing=SPACING_S,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
             ),
-            ft.Text(report.user_guidance, size=13),
+            ft.Text(report.user_guidance, size=12),
         ]
         detail_text = str(exc).strip()
         if detail_text:
             card_controls.append(
                 ft.ExpansionTile(
                     title=ft.Text("Technical Details", size=12),
+                    dense=True,
+                    min_tile_height=32,
+                    tile_padding=ft.Padding.symmetric(horizontal=SPACING_S, vertical=0),
+                    controls_padding=ft.Padding.only(top=SPACING_XS),
                     controls=[
                         ft.Container(
                             content=ft.Text(
@@ -955,13 +962,14 @@ class AddSyncWizardView:
                 )
             )
         self._error_card_container.content = ft.Card(
+            margin=0,
             content=ft.Container(
                 content=ft.Column(
                     controls=card_controls,
-                    spacing=SPACING_S,
+                    spacing=SPACING_XS,
                 ),
-                padding=SPACING_M,
-            )
+                padding=ft.Padding.symmetric(horizontal=SPACING_M, vertical=SPACING_S),
+            ),
         )
         self._error_card_container.visible = True
         self.update_page()
@@ -4631,7 +4639,10 @@ class AddSyncWizardView:
                 ft.Divider(height=1),
                 self._stacked_panels_column,
                 ft.Divider(height=1),
-                self._candidate_container,
+                ft.Container(
+                    content=self._candidate_container,
+                    padding=ft.Padding.only(bottom=SPACING_XL),
+                ),
             ],
             spacing=SPACING_M,
             scroll=ft.ScrollMode.ALWAYS,
@@ -4861,33 +4872,36 @@ class AddSyncWizardView:
                         padding=SPACING_M,
                     )
                 ),
-                ft.Card(
-                    content=ft.Container(
-                        content=ft.Column(
-                            controls=[
-                                ft.Text(
-                                    "Auto-Update Background Schedule",
-                                    weight=ft.FontWeight.BOLD,
-                                    size=14,
-                                ),
-                                ft.Row(
-                                    controls=[
-                                        self._schedule_freq_dd,
-                                        ft.OutlinedButton(
-                                            "Register Auto-Update Schedule",
-                                            icon=ft.Icons.SCHEDULE,
-                                            on_click=self._on_register_schedule_clicked,
-                                        ),
-                                    ],
-                                    spacing=SPACING_S,
-                                    wrap=True,
-                                ),
-                                self._schedule_feedback_text,
-                            ],
-                            spacing=SPACING_S,
-                        ),
-                        padding=SPACING_M,
-                    )
+                ft.Container(
+                    content=ft.Card(
+                        content=ft.Container(
+                            content=ft.Column(
+                                controls=[
+                                    ft.Text(
+                                        "Auto-Update Background Schedule",
+                                        weight=ft.FontWeight.BOLD,
+                                        size=14,
+                                    ),
+                                    ft.Row(
+                                        controls=[
+                                            self._schedule_freq_dd,
+                                            ft.OutlinedButton(
+                                                "Register Auto-Update Schedule",
+                                                icon=ft.Icons.SCHEDULE,
+                                                on_click=self._on_register_schedule_clicked,
+                                            ),
+                                        ],
+                                        spacing=SPACING_S,
+                                        wrap=True,
+                                    ),
+                                    self._schedule_feedback_text,
+                                ],
+                                spacing=SPACING_S,
+                            ),
+                            padding=SPACING_M,
+                        )
+                    ),
+                    padding=ft.Padding.only(bottom=SPACING_XL),
                 ),
             ],
             spacing=SPACING_M,

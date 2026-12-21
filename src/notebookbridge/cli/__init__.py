@@ -1378,7 +1378,11 @@ def _handle_library_list(
     ledger_service: SyncLedgerService,
 ) -> int:
     """Handle library list subcommand."""
-    ledger = ledger_service.load_ledger()
+    try:
+        ledger = ledger_service.load_ledger()
+    except StateError as exc:
+        print(f"[ERROR] Failed to read sync ledger: {exc}", file=sys.stderr)
+        return 1
     entries = lib_service.index_workspace(workspace_dir=ws_dir, ledger=ledger)
     src_lib_mod = importlib.import_module("notebookbridge.services.source_library")
     criteria = src_lib_mod.SourceFilterCriteria(
