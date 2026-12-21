@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import re
+import subprocess
 import sys
 import tempfile
 from collections.abc import Callable, Mapping
@@ -555,6 +556,29 @@ def validate_wsl_profile_path(
         raise ValidationError(msg)
 
 
+def is_unauthenticated_url(url: str) -> bool:
+    """Return True when a NotebookLM navigation redirected to Google sign-in or trynow."""
+    lowered = (url or "").lower()
+    return "accounts.google.com" in lowered or "/trynow" in lowered
+
+
+def _is_page_closed_error(exc: Exception) -> bool:
+    lowered = str(exc).lower()
+    return (
+        "target page, context or browser has been closed" in lowered or "target closed" in lowered
+    )
+
+
+_AUTH_CANCELLED_MSG = (
+    "NotebookLM browser authentication cancelled: browser window was closed "
+    "before sign-in completed."
+)
+_AUTH_REDIRECT_MSG = (
+    "NotebookLM session is not authenticated (redirected to sign-in). "
+    "Run 'notebookbridge auth' and complete Google sign-in."
+)
+
+
 class PlaywrightNotebookLMGateway(NotebookLMGateway, SummarizationGatewayProtocol):
     """Adapter for interacting with Google NotebookLM via Playwright browser automation."""
 
@@ -662,26 +686,58 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway, SummarizationGatewayProtoco
             dom_snapshot=raw_dom,
         )
 
-    def authenticate(self, *, timeout_ms: int = 120_000) -> bool:
-        """Open NotebookLM, wait for authenticated selectors if headed, and persist session."""
+    def _launch_and_wait_unautomated(self, timeout_ms: int) -> None:
+        resolver = self._runtime_resolver or BrowserRuntimeResolver()
+        proc = resolver.launch_unautomated_browser(NOTEBOOKLM_BASE_URL, self.user_data_dir)
+        sys.stdout.write(
+            "Browser opened for Google NotebookLM sign-in. "
+            "Complete login, then close the browser window.\n"
+        )
+        sys.stdout.flush()
         try:
+            proc.wait(timeout=max(timeout_ms / 1000.0, 1.0))
+        except subprocess.TimeoutExpired as exc:
+            with contextlib.suppress(Exception):
+                proc.terminate()
+            msg = "NotebookLM browser authentication timed out waiting for browser window to close."
+            raise ValidationError(msg) from exc
+
+    def authenticate(self, *, timeout_ms: int = 120_000) -> bool:
+        """Open NotebookLM for sign-in (un-automated subprocess when headed) and persist session."""
+        try:
+            if not self.headless and self.page_factory is None:
+                self._launch_and_wait_unautomated(timeout_ms)
+
             page: Any = self._get_page(require_session=False)
             if hasattr(page, "goto"):
                 page.goto(NOTEBOOKLM_BASE_URL)
-            if not self.headless and hasattr(page, "wait_for_selector"):
+            if (
+                not self.headless
+                and self.page_factory is not None
+                and hasattr(page, "wait_for_selector")
+            ):
                 selector = ",".join(SELECTOR_FALLBACKS["select_notebook"])
                 page.wait_for_selector(selector, timeout=timeout_ms)
-            context = self._context if self._context is not None else getattr(page, "context", None)
-            if context is not None and hasattr(context, "storage_state"):
-                self.user_data_dir.mkdir(parents=True, exist_ok=True)
-                context.storage_state(path=str(self.user_data_dir / "storage_state.json"))
+            page_url = getattr(page, "url", "")
+            redirected = isinstance(page_url, str) and is_unauthenticated_url(page_url)
+            if not redirected:
+                context = (
+                    self._context if self._context is not None else getattr(page, "context", None)
+                )
+                if context is not None and hasattr(context, "storage_state"):
+                    self.user_data_dir.mkdir(parents=True, exist_ok=True)
+                    context.storage_state(path=str(self.user_data_dir / "storage_state.json"))
         except DomainError:
             raise
         except Exception as exc:
+            if _is_page_closed_error(exc):
+                raise ValidationError(_AUTH_CANCELLED_MSG) from exc
             msg = f"NotebookLM browser authentication failed: {exc}"
             raise ValidationError(msg) from exc
         finally:
             self.close()
+        if redirected:
+            raise ValidationError(_AUTH_REDIRECT_MSG)
         return True
 
     def create_notebook(self, name: str) -> str:
