@@ -23,7 +23,11 @@ if TYPE_CHECKING:
     from notebookbridge.adapters.ocr_engine import OCREngineAdapter
     from notebookbridge.extractors.parsers import CompositeDocumentParser
 
-from notebookbridge.domain.exceptions import StateError, ValidationError
+from notebookbridge.domain.exceptions import (
+    LegacyDocumentFormatError,
+    StateError,
+    ValidationError,
+)
 from notebookbridge.domain.models import (
     ContextMetadata,
     SourceDocument,
@@ -490,7 +494,22 @@ class NotebookBridgeUniversalApp:
             resource_location=file_meta.resource_location or file_path.as_posix(),
             file_format=file_meta.file_format or ext,
             is_local=True,
+            ocr_applied=parsed_doc.metadata.ocr_applied,
+            transcription_tier=parsed_doc.metadata.transcription_tier,
+            jit_fallback_notice=parsed_doc.metadata.jit_fallback_notice,
         )
+        for attr in (
+            "char_count",
+            "page_count",
+            "chars_per_page",
+            "low_yield_warning",
+            "low_yield_pdf",
+            "extraction_quality",
+            "fidelity_warnings",
+            "raw_pdf_passthrough",
+        ):
+            if hasattr(parsed_doc.metadata, attr):
+                object.__setattr__(merged_meta, attr, getattr(parsed_doc.metadata, attr))
         return SourceDocument(
             id=parsed_doc.id or f"local_{file_path.stem}",
             title=doc_title,
@@ -589,6 +608,60 @@ class NotebookBridgeUniversalApp:
                 source_path, update_ui=update_ui, max_depth=max_depth
             )
 
+    @staticmethod
+    def _is_legacy_doc_error(exc: BaseException, parser_error_cls: type[BaseException]) -> bool:
+        if isinstance(exc, LegacyDocumentFormatError):
+            return True
+        exc_msg = str(exc).lower()
+        return isinstance(exc, parser_error_cls) and (
+            ("legacy" in exc_msg and ".doc" in exc_msg) or "ole2" in exc_msg
+        )
+
+    @classmethod
+    def _build_local_candidate_entry(
+        cls, file_path: Path, enriched_doc: SourceDocument
+    ) -> dict[str, Any]:
+        ext = file_path.suffix.lower()
+        meta = enriched_doc.metadata
+        page_count = int(getattr(meta, "page_count", 0) or 0)
+        low_yield_pdf = bool(
+            getattr(meta, "low_yield_pdf", False) or getattr(meta, "low_yield_warning", False)
+        )
+        raw_warnings = getattr(meta, "fidelity_warnings", ()) or ()
+        if isinstance(raw_warnings, list | tuple):
+            fidelity_warnings = [str(w).strip() for w in raw_warnings if str(w).strip()]
+        elif str(raw_warnings).strip():
+            fidelity_warnings = [str(raw_warnings).strip()]
+        else:
+            fidelity_warnings = []
+        preview = " ".join(enriched_doc.content.split())[:280]
+        entry: dict[str, Any] = {
+            "id": enriched_doc.id,
+            "title": file_path.name if ext in _IMAGE_EXTENSIONS else enriched_doc.title,
+            "file_type": cls._classify_file_type(ext),
+            "word_count": enriched_doc.word_count,
+            "selected": True,
+            "is_mock": False,
+            "path_or_url": str(file_path),
+            "content": enriched_doc.content,
+            "content_preview": preview or f"Parsed content for {file_path.name}",
+            "low_yield_pdf": low_yield_pdf,
+            "fidelity_warnings": fidelity_warnings,
+        }
+        if page_count > 0:
+            entry["page_count"] = page_count
+        return entry
+
+    def _handle_local_parse_error(
+        self, file_path: Path, exc: BaseException, parser_error_cls: type[BaseException]
+    ) -> None:
+        if self._is_legacy_doc_error(exc, parser_error_cls):
+            logger.warning("Skipping legacy .doc source %s: %s", file_path, exc)
+            self._skipped_placeholders.append(file_path)
+            return
+        logger.warning("Skipping unreadable source %s: %s", file_path, exc)
+        self._report_error(exc)
+
     def load_candidate_sources_from_path(
         self,
         source_path: str,
@@ -631,28 +704,14 @@ class NotebookBridgeUniversalApp:
             if is_cloud_only_placeholder(file_path):
                 self._skipped_placeholders.append(file_path)
                 continue
-            ext = file_path.suffix.lower()
             try:
                 enriched_doc = self._parse_local_source_file(file_path, parser, ocr_adapter)
             except (ParserError, OCRError, OSError, ValidationError) as exc:
-                logger.warning("Skipping unreadable source %s: %s", file_path, exc)
-                self._report_error(exc)
+                self._handle_local_parse_error(file_path, exc, ParserError)
                 continue
 
             self._upsert_extracted_document(enriched_doc)
-            preview = " ".join(enriched_doc.content.split())[:280]
-            found_sources.append(
-                {
-                    "id": enriched_doc.id,
-                    "title": file_path.name if ext in _IMAGE_EXTENSIONS else enriched_doc.title,
-                    "file_type": self._classify_file_type(ext),
-                    "word_count": enriched_doc.word_count,
-                    "selected": True,
-                    "is_mock": False,
-                    "path_or_url": str(file_path),
-                    "content_preview": preview or f"Parsed content for {file_path.name}",
-                }
-            )
+            found_sources.append(self._build_local_candidate_entry(file_path, enriched_doc))
 
         if found_sources:
             self._merge_local_candidates(found_sources)

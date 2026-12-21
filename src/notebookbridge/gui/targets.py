@@ -259,6 +259,14 @@ class ObsidianTargetProvider(TargetProvider):
         return docs
 
 
+class _LocalDirectoryRAGProvider(ObsidianTargetProvider):
+    """Local filesystem TargetProvider fallback when LocalRAG has no remote URL."""
+
+    def target_name(self) -> str:
+        """Return the LocalRAG backend identifier."""
+        return "localrag"
+
+
 def build_target_provider(
     backend: str,
     *,
@@ -281,6 +289,8 @@ def build_target_provider(
         resolved_url = base_url.strip() or "http://localhost:3001"
         return AnythingLLMProvider(base_url=resolved_url, api_key=api_key or None)
     if normalized == "localrag":
+        if not base_url.strip() and vault_dir is not None:
+            return _LocalDirectoryRAGProvider(vault_dir=Path(vault_dir).expanduser())
         resolved_url = base_url.strip() or "http://localhost:8000"
         return LocalRAGProvider(base_url=resolved_url)
     if normalized == "obsidian":

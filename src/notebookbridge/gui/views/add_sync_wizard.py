@@ -53,6 +53,7 @@ from notebookbridge.gui.theme import (
     SemanticPalette,
     get_semantic_palette,
     resolve_is_dark,
+    with_semantics,
 )
 from notebookbridge.services.auth_sessions import AuthSessionManager, build_inline_signin_card
 from notebookbridge.services.consolidation import ConsolidationMode, ConsolidationService
@@ -1251,13 +1252,47 @@ class AddSyncWizardView:
         )
         self._preview_raw_pdf_checkbox = raw_pdf_chk
 
+        stats_parts = [f"{word_count} words", f"{char_count} characters"]
+        page_count = cand.get("page_count")
+        if page_count:
+            stats_parts.append(f"{page_count} pages")
+        transcription_tier = str(cand.get("transcription_tier") or "").strip()
+        if transcription_tier:
+            stats_parts.append(f"Tier: {transcription_tier}")
+        raw_warnings = cand.get("fidelity_warnings") or ()
+        fidelity_warnings = (
+            [str(w).strip() for w in raw_warnings if str(w).strip()]
+            if isinstance(raw_warnings, list | tuple)
+            else ([str(raw_warnings).strip()] if str(raw_warnings).strip() else [])
+        )
+
         body_controls: list[ft.Control] = [
             ft.Text(
-                f"{word_count} words | {char_count} characters",
+                " | ".join(stats_parts),
                 size=12,
                 color=palette.on_surface_variant,
             ),
         ]
+        if fidelity_warnings:
+            body_controls.append(
+                ft.Container(
+                    content=ft.Column(
+                        controls=[
+                            ft.Text(
+                                f"Fidelity warning: {warn}",
+                                size=12,
+                                color=palette.warning,
+                            )
+                            for warn in fidelity_warnings
+                        ],
+                        spacing=SPACING_XS,
+                    ),
+                    bgcolor=palette.warning_bg,
+                    border=ft.Border.all(1, palette.warning),
+                    border_radius=6,
+                    padding=SPACING_S,
+                )
+            )
         if is_low_yield:
             body_controls.append(
                 ft.Container(
@@ -1347,6 +1382,7 @@ class AddSyncWizardView:
         filter_query: str,
         *,
         include_remove: bool = False,
+        list_height: int = 360,
     ) -> ft.Control:
         candidates = self.state.candidate_sources
         if not candidates:
@@ -1418,24 +1454,32 @@ class AddSyncWizardView:
                 full_label = f"[{ftype}] {title}" + (f" ({url})" if url and url != title else "")
 
                 chk = ft.Checkbox(
-                    label=ft.Text(
+                    value=is_sel,
+                    semantics_label=full_label,
+                    on_change=lambda e, index=idx: self._on_toggle_candidate(index, e),
+                    tooltip=full_label,
+                )
+                label_txt = ft.Container(
+                    content=ft.Text(
                         full_label,
                         max_lines=1,
                         overflow=ft.TextOverflow.ELLIPSIS,
                         tooltip=full_label,
+                        size=13,
                     ),
-                    value=is_sel,
                     expand=True,
-                    on_change=lambda e, index=idx: self._on_toggle_candidate(index, e),
                     tooltip=full_label,
                 )
-                preview_btn = ft.IconButton(
-                    icon=ft.Icons.PREVIEW,
-                    icon_size=16,
-                    tooltip=f"Preview {title}",
-                    on_click=lambda _e, c=cand: self.open_source_preview_dialog(c),
+                preview_btn = with_semantics(
+                    f"Preview {title}",
+                    ft.IconButton(
+                        icon=ft.Icons.PREVIEW,
+                        icon_size=16,
+                        tooltip=f"Preview {title}",
+                        on_click=lambda _e, c=cand: self.open_source_preview_dialog(c),
+                    ),
                 )
-                row_controls: list[ft.Control] = [chk, preview_btn]
+                row_controls: list[ft.Control] = [chk, label_txt, preview_btn]
                 if include_remove:
                     row_controls.append(
                         ft.IconButton(
@@ -1449,7 +1493,7 @@ class AddSyncWizardView:
                     ft.Container(
                         content=ft.Row(
                             controls=row_controls,
-                            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                            spacing=SPACING_XS,
                             vertical_alignment=ft.CrossAxisAlignment.CENTER,
                         ),
                         padding=ft.Padding(16, 0, 0, 0),
@@ -1458,7 +1502,7 @@ class AddSyncWizardView:
 
         return ft.ListView(
             controls=items,
-            height=360,
+            height=list_height,
             spacing=2,
             scroll=ft.ScrollMode.ALWAYS,
         )
@@ -1550,6 +1594,7 @@ class AddSyncWizardView:
         self._review_dialog_list_container.content = self._build_candidate_tree_view(
             self._review_dialog_filter_query,
             include_remove=True,
+            list_height=240,
         )
         self._apply_mounted_update(self._review_dialog_list_container)
 
@@ -1573,10 +1618,12 @@ class AddSyncWizardView:
             content=self._build_candidate_tree_view(
                 self._review_dialog_filter_query,
                 include_remove=True,
+                list_height=240,
             ),
             padding=SPACING_S,
             border=ft.Border.all(1, ft.Colors.OUTLINE_VARIANT),
             border_radius=4,
+            clip_behavior=ft.ClipBehavior.HARD_EDGE,
         )
         self._review_dialog_list_container = list_container
         dialog_container = ft.Container(
@@ -1587,6 +1634,7 @@ class AddSyncWizardView:
                     list_container,
                 ],
                 spacing=SPACING_S,
+                tight=True,
             ),
             width=520,
         )
@@ -1872,8 +1920,9 @@ class AddSyncWizardView:
             color=palette.warning,
         )
         self._skipped_files_tile.subtitle = ft.Text(
-            f"Skipped {count} cloud-only OneDrive placeholder file(s). "
-            "Download locally to include them.",
+            f"Skipped {count} file(s) (legacy .doc files and/or cloud-only OneDrive "
+            "placeholders). Save legacy .doc files as .docx or download placeholders "
+            "locally to include them.",
             size=12,
             color=palette.warning,
         )
@@ -1958,17 +2007,45 @@ class AddSyncWizardView:
         )
         docs = outcome.documents
         candidates: list[dict[str, Any]] = []
+        seen_ids = {d.id for d in self.state.extracted_documents if d.id}
+        seen_urls = {
+            (d.url or (d.metadata.source_url if d.metadata else "")).strip()
+            for d in self.state.extracted_documents
+            if (d.url or (d.metadata.source_url if d.metadata else "")).strip()
+        }
         for doc in docs:
-            self.state.extracted_documents.append(doc)
+            canonical_url = (
+                doc.url or (doc.metadata.source_url if doc.metadata else "") or url
+            ).strip()
+            doc_id = (doc.id or "").strip()
+            if not doc_id:
+                doc_id = f"web_{hashlib.sha256(canonical_url.encode('utf-8')).hexdigest()[:12]}"
+                staged_doc = SourceDocument(
+                    id=doc_id,
+                    source_id=doc_id,
+                    title=doc.title,
+                    content=doc.content,
+                    metadata=doc.metadata,
+                    content_hash=doc.content_hash or ContentHash.from_payload(doc.content),
+                    url=canonical_url,
+                )
+            else:
+                staged_doc = doc
+            if doc_id in seen_ids or (canonical_url and canonical_url in seen_urls):
+                continue
+            seen_ids.add(doc_id)
+            if canonical_url:
+                seen_urls.add(canonical_url)
+            self.state.extracted_documents.append(staged_doc)
             candidates.append(
                 {
-                    "id": doc.id,
-                    "title": doc.title,
+                    "id": doc_id,
+                    "title": staged_doc.title,
                     "file_type": "web",
-                    "path_or_url": doc.url,
-                    "origin_group": doc.metadata.origin_group or "web",
-                    "content": doc.content,
-                    "content_preview": doc.content[:200],
+                    "path_or_url": canonical_url,
+                    "origin_group": staged_doc.metadata.origin_group or "web",
+                    "content": staged_doc.content,
+                    "content_preview": staged_doc.content[:280],
                     "selected": True,
                 }
             )
@@ -2237,7 +2314,15 @@ class AddSyncWizardView:
                                         "title": item_obj.name,
                                         "file_type": "cloud",
                                         "path_or_url": item_url,
-                                        "content_preview": f"Cloud item: {item_obj.path}",
+                                        "content": str(
+                                            getattr(item_obj, "content", "") or ""
+                                        ).strip(),
+                                        "content_preview": (
+                                            str(getattr(item_obj, "content", "") or "").strip()[
+                                                :280
+                                            ]
+                                            or f"Cloud item: {item_obj.path}"
+                                        ),
                                         "selected": True,
                                     },
                                 )
@@ -2365,23 +2450,40 @@ class AddSyncWizardView:
         extractor = MediaTranscriptExtractor()
 
         def _worker() -> tuple[SourceDocument, dict[str, Any]] | None:
+            transcription_tier = ""
+            fidelity_warnings: list[str] = []
             try:
                 wf_res = waterfall.transcribe(url)
                 transcript = (wf_res.markdown_body or wf_res.transcript or "").strip()
+                tier_used = getattr(wf_res, "tier_used", None)
+                transcription_tier = str(
+                    getattr(wf_res, "transcription_tier", "")
+                    or (getattr(tier_used, "value", tier_used) if tier_used else "")
+                ).strip()
+                raw_warnings = getattr(wf_res, "fidelity_warnings", ()) or ()
+                fidelity_warnings = [str(w).strip() for w in raw_warnings if str(w).strip()]
             except Exception:  # noqa: BLE001
                 transcript = (extractor.extract_youtube_transcript(url) or "").strip()
+                transcription_tier = "native_captions" if transcript else "unavailable"
             if not transcript:
                 return None
             cid = f"media_{hashlib.sha256(url.encode('utf-8')).hexdigest()[:8]}"
+            meta = ContextMetadata(
+                source_url=url,
+                origin_group="media",
+                transcription_tier=transcription_tier,
+            )
+            if fidelity_warnings:
+                object.__setattr__(meta, "fidelity_warnings", list(fidelity_warnings))
             doc = SourceDocument(
                 id=cid,
                 title=f"Media: {url}",
                 content=transcript,
                 url=url,
                 content_hash=ContentHash.from_payload(transcript),
-                metadata=ContextMetadata(source_url=url, origin_group="media"),
+                metadata=meta,
             )
-            cand = {
+            cand: dict[str, Any] = {
                 "id": cid,
                 "title": f"Media: {url}",
                 "file_type": "media",
@@ -2389,6 +2491,8 @@ class AddSyncWizardView:
                 "origin_group": "media",
                 "content": transcript,
                 "content_preview": transcript[:280],
+                "transcription_tier": transcription_tier,
+                "fidelity_warnings": fidelity_warnings,
                 "selected": True,
             }
             return doc, cand
@@ -3753,18 +3857,27 @@ class AddSyncWizardView:
         backup_path_str = (self._cloud_backup_field.value or cfg.cloud_backup_dir).strip()
         if not backup_path_str:
             return "Cloud backup directory path is required."
-        folder_slug = sanitize_notebook_slug(
-            self.state.active_notebook or self.wizard_state.library_folder
-        )
-        dest_cloud_dir = Path(backup_path_str) / folder_slug
-        dest_cloud_dir.mkdir(parents=True, exist_ok=True)
-        for doc in docs:
-            safe_id = sanitize_notebook_slug(doc.id or doc.title)
-            SourceLibraryService.write_text_file_atomic(
-                dest_cloud_dir / f"{safe_id}.md",
-                doc.content,
-                encoding="utf-8",
+        folder_name = self.state.active_notebook or self.wizard_state.library_folder or "default"
+        sync_coord = getattr(self.app, "sync_coordinator", None)
+        if sync_coord is None:
+            from notebookbridge.services.notebook_sync_coordinator import (
+                NotebookSyncCoordinator,
             )
+
+            lib_svc = getattr(self.app, "source_library_service", None) or SourceLibraryService()
+            ledger_svc = getattr(self.app, "sync_ledger_service", None) or SyncLedgerService(
+                self.state.state_dir
+            )
+            sync_coord = NotebookSyncCoordinator(
+                library_service=lib_svc,
+                ledger_service=ledger_svc,
+            )
+        sync_coord.export_to_cloud_backup(
+            docs,
+            Path(backup_path_str),
+            notebook_name=folder_name,
+            timestamped=True,
+        )
         return f"Cloud Backup ({len(docs)} files)"
 
     def _export_to_local_rag(self, docs: list[SourceDocument], cfg: AppConfig) -> str:

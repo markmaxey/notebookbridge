@@ -189,7 +189,37 @@ class CompactNotebookView:
             value="",
             hint_text="Blank defaults to '<name> (Compacted YYYY-MM-DD)'",
             width=input_w,
+            on_change=self._on_new_notebook_name_changed,
             on_submit=self._on_field_submitted,
+        )
+        self.target_name_collision_text = ft.Text(
+            "",
+            size=13,
+            color=ft.Colors.ON_ERROR_CONTAINER,
+        )
+        self.target_name_collision_banner = ft.Container(
+            content=ft.Column(
+                controls=[
+                    ft.Row(
+                        controls=[
+                            ft.Icon(ft.Icons.ERROR_OUTLINE, color=ft.Colors.ERROR),
+                            ft.Text(
+                                "Target Name Already Exists",
+                                weight=ft.FontWeight.BOLD,
+                                color=ft.Colors.ON_ERROR_CONTAINER,
+                            ),
+                        ],
+                        spacing=SPACING_S,
+                    ),
+                    self.target_name_collision_text,
+                ],
+                spacing=6,
+            ),
+            bgcolor=ft.Colors.ERROR_CONTAINER,
+            border=ft.Border.all(1, ft.Colors.ERROR),
+            border_radius=8,
+            padding=12,
+            visible=False,
         )
         self.unextractable_warning_column = ft.Column(spacing=SPACING_XS)
         self.unextractable_warning_container = ft.Container(
@@ -225,6 +255,7 @@ class CompactNotebookView:
         self.create_new_section = ft.Column(
             controls=[
                 self.new_notebook_name_field,
+                self.target_name_collision_banner,
                 self.unextractable_warning_container,
             ],
             spacing=SPACING_S,
@@ -561,8 +592,13 @@ class CompactNotebookView:
         elif titles and not self._selected_notebook_name:
             self._selected_notebook_name = titles[0]
             self.notebook_browser_group.value = titles[0]
+            self._sync_unextractable_warning_banner(
+                titles[0], self.get_unextractable_sources(titles[0])
+            )
         elif not titles:
             self.notebook_browser_group.value = None
+        if hasattr(self, "confirm_compact_button"):
+            self._sync_target_name_collision()
         if hasattr(self, "execute_button"):
             self.execute_button.disabled = (
                 not bool(self.get_selected_notebook_name())
@@ -807,6 +843,53 @@ class CompactNotebookView:
             vault_dir=vault_dir,
             gateway=gateway,
         )
+
+    def _find_existing_notebook_collision(self, target_name: str) -> str | None:
+        """Return matching existing notebook title if target_name collides case-insensitively."""
+        candidate = target_name.strip().casefold()
+        if not candidate:
+            return None
+        for nb in self.state.live_notebooks:
+            title = str(nb.get("title") or nb.get("name") or nb.get("id") or "").strip()
+            if title and title.casefold() == candidate:
+                return title
+        return None
+
+    def _sync_target_name_collision(self, candidate_name: str | None = None) -> str | None:
+        """Update inline collision warning and confirm button for target notebook name."""
+        if self.get_target_mode() != CompactionTargetMode.CREATE_NEW_NOTEBOOK:
+            self.new_notebook_name_field.error = None
+            self.target_name_collision_text.value = ""
+            self.target_name_collision_banner.visible = False
+            self.confirm_compact_button.disabled = self.is_compacting
+            return None
+
+        raw_name = (
+            candidate_name.strip()
+            if candidate_name is not None
+            else (
+                self.new_notebook_name_field.value.strip()
+                if self.new_notebook_name_field.value
+                else ""
+            )
+        )
+        matched_title = self._find_existing_notebook_collision(raw_name)
+        if matched_title is not None:
+            msg = (
+                f"A notebook named '{matched_title}' already exists. "
+                "Choose a different name or switch to Replace in Place."
+            )
+            self.new_notebook_name_field.error = msg
+            self.target_name_collision_text.value = msg
+            self.target_name_collision_banner.visible = True
+            self.confirm_compact_button.disabled = True
+            return matched_title
+
+        self.new_notebook_name_field.error = None
+        self.target_name_collision_text.value = ""
+        self.target_name_collision_banner.visible = False
+        self.confirm_compact_button.disabled = self.is_compacting
+        return None
 
     def _sync_unextractable_warning_banner(
         self, notebook_name: str, unextractable: list[str]
@@ -1072,11 +1155,25 @@ class CompactNotebookView:
         raw_new_name = (
             self.new_notebook_name_field.value.strip() if self.new_notebook_name_field.value else ""
         )
+        colliding_title: str | None = None
         if target_mode == CompactionTargetMode.CREATE_NEW_NOTEBOOK:
             today_str = datetime.now(UTC).strftime("%Y-%m-%d")
             dest_new_name = raw_new_name or f"{notebook_name} (Compacted {today_str})"
+            colliding_title = self._sync_target_name_collision(dest_new_name)
+            if colliding_title is not None and not dry_run:
+                msg = (
+                    f"Cannot create compacted notebook '{dest_new_name}': a notebook named "
+                    f"'{colliding_title}' already exists. Choose a different name or switch "
+                    "to Replace in Place."
+                )
+                err = ValidationError(msg)
+                self._set_status(msg, is_error=True)
+                self.record_error(err, self.status_text)
+                self.update_page()
+                raise err
         else:
             dest_new_name = ""
+            self._sync_target_name_collision()
 
         archive_root = self._resolve_archive_dir()
         provider = self._resolve_target_provider(dry_run=dry_run)
@@ -1214,6 +1311,27 @@ class CompactNotebookView:
 
     # --- UI Event Handlers ---
 
+    def _on_new_notebook_name_changed(self, e: Any = None) -> None:  # noqa: ANN401
+        val = getattr(getattr(e, "control", None), "value", None)
+        if val is not None:
+            self.new_notebook_name_field.value = str(val)
+        prev_error = self.new_notebook_name_field.error
+        prev_banner_visible = self.target_name_collision_banner.visible
+        prev_banner_text = self.target_name_collision_text.value
+        prev_confirm_disabled = self.confirm_compact_button.disabled
+
+        self._sync_target_name_collision()
+
+        if self.new_notebook_name_field.error != prev_error:
+            self._apply_mounted_update(self.new_notebook_name_field)
+        if (
+            self.target_name_collision_banner.visible != prev_banner_visible
+            or self.target_name_collision_text.value != prev_banner_text
+        ):
+            self._apply_mounted_update(self.target_name_collision_banner)
+        if self.confirm_compact_button.disabled != prev_confirm_disabled:
+            self._apply_mounted_update(self.confirm_compact_button)
+
     def _on_field_submitted(self, _e: Any = None) -> None:  # noqa: ANN401
         """Handle keyboard Enter on input fields by opening Preview & Confirm."""
         self._on_compact_clicked()
@@ -1296,6 +1414,7 @@ class CompactNotebookView:
         is_replace = mode == CompactionTargetMode.REPLACE_IN_PLACE
         self.replace_section.visible = is_replace
         self.create_new_section.visible = not is_replace
+        self._sync_target_name_collision()
         nb_name = self.get_selected_notebook_name()
         unextractable = self.get_unextractable_sources(nb_name)
         self._sync_unextractable_warning_banner(nb_name, unextractable)
@@ -1381,12 +1500,13 @@ class CompactNotebookView:
         def _task() -> CompactionResult:
             return self.preview_compaction()
 
-        def _on_complete(_res: CompactionResult) -> None:
+        def _on_complete(res: CompactionResult) -> None:
             self.is_compacting = False
             self.execute_button.disabled = not bool(self.get_selected_notebook_name())
             self.refresh_button.disabled = False
             self.progress_bar.value = 0.0
             self.progress_bar.visible = False
+            self._sync_target_name_collision(res.target_notebook_name or None)
             self.update_page()
 
         def _on_error(exc: BaseException) -> None:
@@ -1399,6 +1519,7 @@ class CompactNotebookView:
                 self._handle_content_loss_blocked(exc)
             else:
                 self.record_error(exc, self.status_text)
+            self._sync_target_name_collision()
             self.update_page()
 
         self.coordinator.run_background_task(
@@ -1415,6 +1536,7 @@ class CompactNotebookView:
         self.is_compacting = True
         self.execute_button.disabled = True
         self.confirm_compact_button.disabled = True
+        self.cancel_preview_button.disabled = True
         self.refresh_button.disabled = True
         self.progress_bar.value = None
         self.progress_bar.visible = True
@@ -1427,7 +1549,7 @@ class CompactNotebookView:
         def _on_complete(res: CompactionResult) -> None:
             self.is_compacting = False
             self.execute_button.disabled = not bool(self.get_selected_notebook_name())
-            self.confirm_compact_button.disabled = False
+            self.cancel_preview_button.disabled = False
             self.refresh_button.disabled = False
             self.progress_bar.value = 0.0
             self.progress_bar.visible = False
@@ -1438,12 +1560,13 @@ class CompactNotebookView:
                     self.target_mode = CompactionTargetMode.CREATE_NEW_NOTEBOOK
                     self.target_mode_radio.value = CompactionTargetMode.CREATE_NEW_NOTEBOOK.value
                     self._sync_mode_visibility()
+            self._sync_target_name_collision()
             self.update_page()
 
         def _on_error(exc: BaseException) -> None:
             self.is_compacting = False
             self.execute_button.disabled = not bool(self.get_selected_notebook_name())
-            self.confirm_compact_button.disabled = False
+            self.cancel_preview_button.disabled = False
             self.refresh_button.disabled = False
             self.progress_bar.value = 0.0
             self.progress_bar.visible = False
@@ -1451,6 +1574,7 @@ class CompactNotebookView:
                 self._handle_content_loss_blocked(exc)
             else:
                 self.record_error(exc, self.status_text)
+            self._sync_target_name_collision()
             self.update_page()
 
         self.coordinator.run_background_task(
@@ -1461,6 +1585,8 @@ class CompactNotebookView:
         )
 
     def _on_cancel_preview_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
+        if self.is_compacting:
+            return
         self._clear_preview()
         self._set_status("Compaction preview cancelled. No remote changes made.")
         self.update_page()

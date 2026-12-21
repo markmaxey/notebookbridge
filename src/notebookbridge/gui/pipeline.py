@@ -18,6 +18,7 @@ import httpx
 from notebookbridge.adapters.atomic_json_state import AtomicJsonStateRepository
 from notebookbridge.domain.exceptions import ValidationError
 from notebookbridge.domain.models import ContentHash, ContextMetadata, SourceDocument
+from notebookbridge.domain.state import normalize_source_id_key
 from notebookbridge.gui.targets import (
     ObsidianTargetProvider,
     build_target_provider,
@@ -244,11 +245,14 @@ class PipelineCoordinator:
             _handle_error if on_error is not None else None,
         )
 
-    def run_ingestion(
+    def run_ingestion(  # noqa: PLR0913
         self,
         workspace_state: GuiWorkspaceState,
         *,
         target_gateway: NotebookLMGateway | None = None,
+        target_provider: TargetProvider | None = None,
+        notebook_name: str | None = None,
+        documents: Sequence[SourceDocument] | None = None,
         progress_callback: Callable[[int, str], None] | None = None,
     ) -> dict[str, Any]:
         """Run preflight, checkpointing, consolidation, target upload, and atomic state save."""
@@ -256,6 +260,9 @@ class PipelineCoordinator:
             return self._run_ingestion_inner(
                 workspace_state,
                 target_gateway=target_gateway,
+                target_provider=target_provider,
+                notebook_name=notebook_name,
+                documents=documents,
                 progress_callback=progress_callback,
             )
         except BaseException as exc:
@@ -264,11 +271,14 @@ class PipelineCoordinator:
                 workspace_state.auth_required = True
             raise
 
-    def _run_ingestion_inner(
+    def _run_ingestion_inner(  # noqa: PLR0913
         self,
         workspace_state: GuiWorkspaceState,
         *,
         target_gateway: NotebookLMGateway | None = None,
+        target_provider: TargetProvider | None = None,
+        notebook_name: str | None = None,
+        documents: Sequence[SourceDocument] | None = None,
         progress_callback: Callable[[int, str], None] | None = None,
     ) -> dict[str, Any]:
         def _emit(
@@ -309,10 +319,12 @@ class PipelineCoordinator:
         )
 
         _emit(20, "Collecting selected documents")
-        documents = self._collect_documents(workspace_state)
+        collected_documents = (
+            list(documents) if documents is not None else self._collect_documents(workspace_state)
+        )
         state_file = workspace_state.state_dir / "state.json"
 
-        if not documents:
+        if not collected_documents:
             recovery.purge_checkpoint()
             _emit(100, "Ingestion complete", event_type="pipeline_completed", extra={"skipped": 1})
             return {
@@ -323,17 +335,16 @@ class PipelineCoordinator:
                 "state_file": str(state_file),
             }
 
-        for doc in documents:
+        for doc in collected_documents:
             recovery.record_progress(session_id, doc.id, "loaded")
 
         _emit(50, "Consolidating source bundles")
         consolidation = ConsolidationService(default_max_words=workspace_state.max_words)
         notebook_title = (
-            workspace_state.active_notebook.strip()
-            or f"NotebookBridge {workspace_state.target_backend}"
-        )
+            notebook_name or workspace_state.active_notebook or ""
+        ).strip() or f"NotebookBridge {workspace_state.target_backend}"
         bundles = consolidation.consolidate(
-            documents,
+            collected_documents,
             notebook_name=notebook_title,
             max_words=workspace_state.max_words,
             mode=workspace_state.consolidation_mode,
@@ -342,12 +353,16 @@ class PipelineCoordinator:
         recovery.record_progress(session_id, "consolidation", "consolidated")
 
         _emit(75, f"Uploading bundles to {workspace_state.target_backend}")
-        provider = build_target_provider(
-            workspace_state.target_backend,
-            base_url=workspace_state.target_endpoint,
-            api_key=workspace_state.target_api_key,
-            vault_dir=workspace_state.downloads_dir / "obsidian_vault",
-            gateway=target_gateway,
+        provider = (
+            target_provider
+            if target_provider is not None
+            else build_target_provider(
+                workspace_state.target_backend,
+                base_url=workspace_state.target_endpoint,
+                api_key=workspace_state.target_api_key,
+                vault_dir=workspace_state.downloads_dir / "obsidian_vault",
+                gateway=target_gateway,
+            )
         )
         registry = TargetProviderRegistry()
         registry.register(provider)
@@ -393,7 +408,7 @@ class PipelineCoordinator:
         )
         return {
             "status": "completed",
-            "documents_count": len(documents),
+            "documents_count": len(collected_documents),
             "bundles_count": len(bundles),
             "uploaded": uploaded,
             "state_file": str(state_file),
@@ -425,11 +440,31 @@ class PipelineCoordinator:
         title = (
             notebook_name or workspace_state.active_notebook or ""
         ).strip() or f"NotebookBridge {workspace_state.target_backend}"
+        added_ids = {
+            normalize_source_id_key(doc.id or doc.source_id)
+            for doc in added_or_updated
+            if doc.id or doc.source_id
+        }
+        ingestion_state = workspace_state.ingestion_state
+        registered_ids = (
+            {normalize_source_id_key(k) for k in ingestion_state.sources}
+            if ingestion_state is not None and hasattr(ingestion_state, "sources")
+            else set()
+        )
+        existing_sources = [
+            doc
+            for doc in workspace_state.extracted_documents
+            if (
+                not added_ids
+                or normalize_source_id_key(doc.id or doc.source_id) not in added_ids
+                or normalize_source_id_key(doc.id or doc.source_id) in registered_ids
+            )
+        ]
         return engine.apply_source_mutations(
             notebook_name=title,
             added_or_updated=added_or_updated,
             removed_source_ids=removed_source_ids,
-            existing_sources=workspace_state.extracted_documents,
+            existing_sources=existing_sources,
             target_provider=provider,
             archive_dir=workspace_state.downloads_dir / "archives",
             max_words=workspace_state.max_words,
@@ -459,7 +494,12 @@ class PipelineCoordinator:
                 obsolete_remote_ids=obsolete_remote_ids,
                 dry_run=dry_run,
             )
-        return self.run_ingestion(workspace_state)
+        return self.run_ingestion(
+            workspace_state,
+            target_provider=target_provider,
+            notebook_name=notebook_name,
+            documents=added_or_updated or None,
+        )
 
     @staticmethod
     def _collect_documents(workspace_state: GuiWorkspaceState) -> list[SourceDocument]:

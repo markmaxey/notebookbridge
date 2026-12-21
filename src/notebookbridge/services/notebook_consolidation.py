@@ -1,12 +1,12 @@
 """Multi-Notebook Consolidation and Compaction Engine."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any
 
 from notebookbridge.domain.exceptions import ConsolidationError
-from notebookbridge.domain.models import ConsolidatedSource, Notebook, SourceDocument
+from notebookbridge.domain.models import ConsolidatedSource, ContentHash, Notebook, SourceDocument
 from notebookbridge.services.consolidation import ConsolidationService
 from notebookbridge.services.notebook_compaction import SingleNotebookCompactionEngine
 from notebookbridge.services.redundancy_pruning import RedundancyPruningService
@@ -274,10 +274,19 @@ class MultiNotebookConsolidationEngine:
         # 1. Document-level near-duplicate pruning across notebooks
         pruned_docs = self.redundancy_pruning_service.prune_near_duplicates(raw_documents)
 
-        # 2. Paragraph-level redundancy deduplication across documents
-        compacted_docs = self.redundancy_pruning_service.deduplicate_paragraphs_across_documents(
+        # 2. Paragraph-level redundancy deduplication across documents.
+        # Refresh content_hash because dataclasses.replace(..., content=...)
+        # retains the stale pre-deduplication hash.
+        deduped_docs = self.redundancy_pruning_service.deduplicate_paragraphs_across_documents(
             pruned_docs
         )
+        compacted_docs: list[SourceDocument] = []
+        for doc in deduped_docs:
+            computed_hash = ContentHash.from_payload(doc.content)
+            if doc.content_hash != computed_hash:
+                compacted_docs.append(replace(doc, content_hash=computed_hash))
+            else:
+                compacted_docs.append(doc)
 
         compacted_word_count = sum(len(doc.content.split()) for doc in compacted_docs)
 

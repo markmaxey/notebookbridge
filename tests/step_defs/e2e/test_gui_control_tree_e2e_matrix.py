@@ -512,9 +512,9 @@ def when_traverse_setup_sources_process_and_targets(context: dict[str, Any]) -> 
     assert len(app.workspace_state.extracted_documents) == 3
 
     checklist_labels = [
-        c.label.value if isinstance(c.label, ft.Text) else str(c.label)
+        str(c.semantics_label or (c.label.value if isinstance(c.label, ft.Text) else c.label) or "")
         for c in walk_controls(page)
-        if isinstance(c, ft.Checkbox) and c.label
+        if isinstance(c, ft.Checkbox)
     ]
     assert (
         sum(

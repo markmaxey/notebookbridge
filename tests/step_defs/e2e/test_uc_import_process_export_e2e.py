@@ -799,7 +799,10 @@ def then_resources_processed_uploaded_and_mirrored(
 
     slug = view.state.active_notebook_slug
     local_nb_dir = resolve_notebook_dir(cfg.workspace_dir, view.state.active_notebook)
-    cloud_nb_dir = cloud_backup_dir / slug
+    cloud_matches = sorted(p for p in cloud_backup_dir.iterdir() if p.is_dir())
+    assert len(cloud_matches) == 1, f"Expected 1 timestamped backup for {slug}, got {cloud_matches}"
+    cloud_nb_dir = cloud_matches[0]
+    assert cloud_nb_dir.name.startswith(("default_", slug.replace("_", "-"), slug))
 
     assert local_nb_dir.exists()
     assert cloud_nb_dir.exists()
@@ -1244,7 +1247,12 @@ def then_changed_sources_reprocessed_and_exported(
 
     slug = view.state.active_notebook_slug
     local_nb_dir = resolve_notebook_dir(cfg.workspace_dir, view.state.active_notebook)
-    backup_nb_dir = backup_dir / slug
+    backup_matches = sorted(p for p in backup_dir.iterdir() if p.is_dir())
+    assert len(backup_matches) == 1, (
+        f"Expected 1 timestamped backup for {slug}, got {backup_matches}"
+    )
+    backup_nb_dir = backup_matches[0]
+    assert backup_nb_dir.name.startswith(("default_", slug.replace("_", "-"), slug))
 
     assert local_nb_dir.exists()
     assert backup_nb_dir.exists()

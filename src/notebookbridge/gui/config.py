@@ -124,8 +124,13 @@ class AppConfig:
             whisper_model_size = "medium"
         else:
             whisper_model_size = "base"
+        raw_schema = data.get("schema_version", 2)
+        try:
+            schema_version = int(raw_schema) if not isinstance(raw_schema, bool) else 2
+        except (TypeError, ValueError):
+            schema_version = 2
         return cls(
-            schema_version=int(data.get("schema_version", 2)),
+            schema_version=schema_version,
             profile_name=str(data.get("profile_name", "")),
             workspace_dir=str(data.get("workspace_dir") or _default_workspace_dir()),
             state_dir=str(data.get("state_dir") or _default_state_dir()),
@@ -167,7 +172,10 @@ class AppConfigStore:
         if not isinstance(data, dict):
             return AppConfig()
 
-        return AppConfig.from_dict(data)
+        try:
+            return AppConfig.from_dict(data)
+        except (ValueError, TypeError):
+            return AppConfig()
 
     def save(self, config: AppConfig) -> Path:
         """Persist AppConfig aggregate atomically via temporary file replacement."""
@@ -203,7 +211,7 @@ class AppConfigStore:
         """Auto-initialize configured storage directories and verify write access."""
         try:
             config = self.load()
-        except (OSError, StateError):
+        except (OSError, StateError, ValueError, TypeError):
             return False
 
         paths = [config.workspace_dir, config.state_dir, config.downloads_dir]
