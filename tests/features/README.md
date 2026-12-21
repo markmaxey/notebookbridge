@@ -20,7 +20,7 @@ flowchart LR
     WSJF --> Mon["monitoring_diagnostics/ (19)"]
     WSJF --> Sec["security_resilience/ (8)"]
     WSJF --> E2E["e2e/ (22)"]
-    WSJF --> Pkg["packaging_ci/ (19)"]
+    WSJF --> Pkg["packaging_ci/ (20)"]
 ```
 
 ## 9 Canonical Test Domains
@@ -35,7 +35,7 @@ flowchart LR
 | [monitoring_diagnostics/README.md](monitoring_diagnostics/README.md) | 19 | [step_defs/monitoring_diagnostics/](../step_defs/monitoring_diagnostics/README.md) | WebDashboard, WebSockets, system metrics, tray scheduler, OS background scheduling, source inspector, diagnostics, bug reporter, and webhooks. |
 | [security_resilience/README.md](security_resilience/README.md) | 8 | [step_defs/security_resilience/](../step_defs/security_resilience/README.md) | Retries, batch checkpoints, session recovery, subprocess guard, CVE audit, and AST security gates. |
 | [e2e/README.md](e2e/README.md) | 22 | [step_defs/e2e/](../step_defs/e2e/README.md) | End-to-end system integration, batch scale, benchmarks, Playwright browser E2E, 3-screen wizard, origin-tree polish, control-tree matrix, hybrid smoke, live acceptance, and per-use-case E2E specs. |
-| [packaging_ci/README.md](packaging_ci/README.md) | 19 | [step_defs/packaging_ci/](../step_defs/packaging_ci/README.md) | [PyInstaller](https://pyinstaller.org) packaging, `--onedir` installers, SBOM generation, SemVer sync, 100% BDD compliance, doc governance, and PR review gates. |
+| [packaging_ci/README.md](packaging_ci/README.md) | 20 | [step_defs/packaging_ci/](../step_defs/packaging_ci/README.md) | [PyInstaller](https://pyinstaller.org) packaging, `--onedir` installers, SBOM generation, SemVer sync, 100% BDD compliance, doc governance, and PR review gates. |
 
 ## Capability-to-Feature-to-Gherkin Matrix (Cap 0–39)
 
@@ -143,7 +143,7 @@ flowchart LR
 | Capability 27 | **27.1** Source Watchlist Scheduler & Conditional Change-Detection Engine (tray_scheduler.py, deduplication_service.py) | Completed (`feat/cap27-watchlist-diff-summarization`) | [source_watchlist_change_detection.feature](sources_discovery/source_watchlist_change_detection.feature) | [test_source_watchlist_change_detection.py](../step_defs/sources_discovery/test_source_watchlist_change_detection.py) |
 | Capability 27 | **27.2** Content Diff Analyzer & Delta Digest Packaging | Completed (`feat/cap27-watchlist-diff-summarization`) | [content_diff_delta_packaging.feature](processing_targets/content_diff_delta_packaging.feature) | [test_content_diff_delta_packaging.py](../step_defs/processing_targets/test_content_diff_delta_packaging.py) |
 | Capability 27 | **27.3** NotebookLM Change Summarization Gateway & Multi-Channel Alerts (playwright_gateway.py) | Completed (`feat/cap27-watchlist-diff-summarization`) | [notebooklm_change_summarization.feature](processing_targets/notebooklm_change_summarization.feature) | [test_notebooklm_change_summarization.py](../step_defs/processing_targets/test_notebooklm_change_summarization.py) |
-| Capability 28 | **28.1** Nightly MacBook Pro / macOS CI Workflow & Release Arch Alignment (ci_macos_nightly.yml, release.yml) | Completed (`feat/cap28-macos-nightly-ci` @ `98f2d5e`) | [macos_nightly_ci_workflow.feature](packaging_ci/macos_nightly_ci_workflow.feature) | [test_macos_nightly_ci_workflow.py](../step_defs/packaging_ci/test_macos_nightly_ci_workflow.py) |
+| Capability 28 | **28.1** Nightly MacBook Pro / macOS CI Workflow & Release Arch Alignment (ci_macos_nightly.yml, release.yml) | Completed (`feat/cap28-macos-nightly-ci` @ `98f2d5e`) | [macos_nightly_ci_workflow.feature](packaging_ci/macos_nightly_ci_workflow.feature)<br>[macos_nightly_smoke_path.feature](packaging_ci/macos_nightly_smoke_path.feature) | [test_macos_nightly_ci_workflow.py](../step_defs/packaging_ci/test_macos_nightly_ci_workflow.py)<br>[test_macos_nightly_smoke_path.py](../step_defs/packaging_ci/test_macos_nightly_smoke_path.py) |
 | Capability 28 | **28.2** Deterministic Flet Web Session Isolation & Wait Hardening (universal_app.py, tests/e2e/gui/) | Completed (`fix/cap28-e2e-determinism` @ `d596b36`) | [gui_session_determinism.feature](e2e/gui_session_determinism.feature) | [test_gui_session_determinism.py](../step_defs/e2e/test_gui_session_determinism.py) |
 | Capability 28 | **28.3** Cross-Platform Linux Parity Suite & Multi-Viewport Sweeps (parallel_extractor.py, test_gui_viewport_sweep_e2e.py) | Completed (`feat/cap28-cross-platform-parity` @ `b0c2a78`) | [cross_platform_linux_parity.feature](e2e/cross_platform_linux_parity.feature) | [test_cross_platform_linux_parity.py](../step_defs/e2e/test_cross_platform_linux_parity.py)<br>[test_gui_viewport_sweep_e2e.py](../../tests/e2e/gui/test_gui_viewport_sweep_e2e.py) |
 | Capability 29 | **29.1** Folder `README.md` Hierarchy, TOCs & Third-Party Product Hyperlinks (`scripts/verify_docs_integrity.py`) | Completed | [docs_navigation_and_toc_gate.feature](packaging_ci/docs_navigation_and_toc_gate.feature) | [test_docs_navigation_and_toc_gate.py](../step_defs/packaging_ci/test_docs_navigation_and_toc_gate.py) |
