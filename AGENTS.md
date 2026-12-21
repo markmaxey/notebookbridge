@@ -2,6 +2,13 @@
 
 **Brand & Package:** `# NotebookBridge: Universal Knowledge Ingestion Software Factory` (`markmaxey/notebookbridge`, documented in [README.md](README.md)) supporting [Google NotebookLM](https://notebooklm.google.com), [AnythingLLM](https://anythingllm.com), and Local RAG. Package code lives in [src/notebookbridge/](src/notebookbridge/) matching [pyproject.toml](pyproject.toml) (`notebookbridge` / `notebookbridge-gui`; legacy `notebooklm` namespace is retired).
 
+## Table of Contents
+
+- [Toolchain, BDD & CI Gates](#toolchain-bdd--ci-gates)
+- [Workflow & Skill Routing](#workflow--skill-routing)
+- [Issues, Triage & Domain Reference](#issues-triage--domain-reference)
+- [graphify](#graphify)
+
 ## Toolchain, BDD & CI Gates
 
 - **Python (`uv` exclusively):** Use [uv](https://docs.astral.sh/uv/) (`uv add`, `uv remove`, `uv sync`, `uv run`)—never bare `python`, `pip`, `pipx`, `poetry`, or `virtualenv`. Load `modern-python` before editing Python code or dependencies, and emit ASCII-only stdout in [src/](src/) and [scripts/](scripts/) for Windows `cp1252` parity.
