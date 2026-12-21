@@ -386,7 +386,13 @@ class PreflightValidator:
             Path(downloads_dir).resolve() if downloads_dir else Path.cwd() / "downloads",
         ]
         unwritable: list[str] = []
+        created_dirs: set[Path] = set()
         for p in paths_to_test:
+            missing_dirs: list[Path] = []
+            current = p
+            while not current.exists() and current != current.parent:
+                missing_dirs.append(current)
+                current = current.parent
             try:
                 p.mkdir(parents=True, exist_ok=True)
                 probe_file = p / f".probe_write_{uuid4().hex[:8]}"
@@ -394,6 +400,12 @@ class PreflightValidator:
                 probe_file.unlink(missing_ok=True)
             except Exception as exc:  # noqa: BLE001
                 unwritable.append(f"{p.name} ({exc})")
+            finally:
+                created_dirs.update(d for d in missing_dirs if d.exists())
+
+        for created_dir in sorted(created_dirs, key=lambda d: len(d.parts), reverse=True):
+            with contextlib.suppress(OSError):
+                created_dir.rmdir()
 
         if unwritable:
             write_status: Literal["PASS", "WARN", "FAIL"] = "FAIL"
