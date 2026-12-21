@@ -461,8 +461,8 @@ class GuiWorkspaceState:
             repo = AtomicJsonStateRepository(resolved / "state.json")
             self.ingestion_state = repo.load()
         watchlist_repo = AtomicWatchlistRepository(resolved / "watchlist.json")
-        existing_wh = {
-            e.get("entry_id"): (e.get("webhook_url", ""), e.get("webhook_secret", ""))
+        existing_wh_secrets = {
+            e.get("entry_id"): e.get("webhook_secret", "")
             for e in self.watchlist_entries
             if e.get("entry_id")
         }
@@ -476,8 +476,9 @@ class GuiWorkspaceState:
                 "source_kind": entry.source_kind.value,
                 "enabled": entry.enabled,
                 "last_summary_path": entry.last_summary_path,
-                "webhook_url": existing_wh.get(entry.entry_id, ("", ""))[0],
-                "webhook_secret": existing_wh.get(entry.entry_id, ("", ""))[1],
+                "webhook_url": entry.webhook_url,
+                "webhook_secret_ref": entry.webhook_secret_ref,
+                "webhook_secret": existing_wh_secrets.get(entry.entry_id, ""),
             }
             for entry in watchlist_repo.load_entries()
         ]
@@ -493,6 +494,7 @@ class GuiWorkspaceState:
         notebook_name: str = "default",
         webhook_url: str = "",
         webhook_secret: str = "",
+        webhook_secret_ref: str = "",
     ) -> dict[str, Any]:
         """Register a watchlist entry in GUI state and persist it atomically."""
         e_id = entry_id or f"wl_{hashlib.sha256(target_uri.encode('utf-8')).hexdigest()[:12]}"
@@ -509,6 +511,8 @@ class GuiWorkspaceState:
             source_kind=kind_enum,
             interval_seconds=interval_seconds,
             enabled=True,
+            webhook_url=webhook_url,
+            webhook_secret_ref=webhook_secret_ref,
         )
         repo = AtomicWatchlistRepository(file_path=self.state_dir / "watchlist.json")
         saved = repo.upsert_entry(entry)
@@ -521,7 +525,8 @@ class GuiWorkspaceState:
             "source_kind": saved.source_kind.value,
             "enabled": saved.enabled,
             "last_summary_path": saved.last_summary_path,
-            "webhook_url": webhook_url,
+            "webhook_url": saved.webhook_url,
+            "webhook_secret_ref": saved.webhook_secret_ref,
             "webhook_secret": webhook_secret,
         }
         existing = next(

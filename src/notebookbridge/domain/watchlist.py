@@ -47,6 +47,8 @@ class WatchlistEntry:
     last_checked_at: str = ""
     baseline_snapshot_path: str = ""
     last_summary_path: str = ""
+    webhook_url: str = ""
+    webhook_secret_ref: str = ""
 
     def __post_init__(self) -> None:
         """Validate intervals and coerce source kind if necessary."""
@@ -78,6 +80,8 @@ class WatchlistEntry:
             "last_checked_at": self.last_checked_at,
             "baseline_snapshot_path": self.baseline_snapshot_path,
             "last_summary_path": self.last_summary_path,
+            "webhook_url": self.webhook_url,
+            "webhook_secret_ref": self.webhook_secret_ref,
         }
 
     @classmethod
@@ -103,6 +107,8 @@ class WatchlistEntry:
             last_checked_at=data.get("last_checked_at", ""),
             baseline_snapshot_path=data.get("baseline_snapshot_path", ""),
             last_summary_path=data.get("last_summary_path", ""),
+            webhook_url=data.get("webhook_url", ""),
+            webhook_secret_ref=data.get("webhook_secret_ref", ""),
         )
 
 

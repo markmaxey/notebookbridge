@@ -228,15 +228,19 @@ _DASHBOARD_HTML_TEMPLATE = """<!DOCTYPE html>
                         payloadObj = { message: rawPayload };
                     }
                 }
-                const res = await fetch("/api/v1/events/emit", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ event_type: eventType, payload: payloadObj }),
-                });
-                if (res.ok) {
-                    emitFeedbackEl.textContent = "Published: " + eventType;
-                } else {
-                    emitFeedbackEl.textContent = "Publish failed (" + res.status + ")";
+                try {
+                    const res = await fetch("/api/v1/events/emit", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ event_type: eventType, payload: payloadObj }),
+                    });
+                    if (res.ok) {
+                        emitFeedbackEl.textContent = "Published: " + eventType;
+                    } else {
+                        emitFeedbackEl.textContent = "Publish failed (" + res.status + ")";
+                    }
+                } catch (_err) {
+                    emitFeedbackEl.textContent = "Publish failed (network error)";
                 }
             });
 
