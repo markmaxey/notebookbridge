@@ -32,6 +32,7 @@ flowchart TB
 | [HELP_GUI.md](HELP_GUI.md) | Plain-English in-app desktop Help Guide referenced by `Help` and `(i)` tooltips |
 | [QUICKSTART_CLI.md](QUICKSTART_CLI.md) | Quick start guide for developers, [uv](https://docs.astral.sh/uv/) environment setup, and CLI automation subcommands |
 | [USE_CASES_GUI.md](USE_CASES_GUI.md) | Standalone Desktop GUI use-case flows (`Add & Sync Sources`, `Source Library`, `Compact a Notebook`, `Merge Notebooks`, `Settings & Tools`) with [Mermaid](https://mermaid.js.org) diagrams |
+| [USER_JOURNEYS_GUI.md](USER_JOURNEYS_GUI.md) | Canonical GUI user journey catalog (`<WORKFLOW>-<CLASS><N>`) mapped 1:1 to `@journey:*` tests and many-to-one to strict visual snapshots |
 | [USE_CASES_CLI.md](USE_CASES_CLI.md) | CLI subcommands, chained `consolidate` flags, `pull` workflows, and call-sequence Mermaid diagrams |
 | [TARGET_IMPORT_EXPORT_GUIDE.md](TARGET_IMPORT_EXPORT_GUIDE.md) | Step-by-step push & pull workflows for [Google NotebookLM](https://notebooklm.google.com), [Obsidian](https://obsidian.md), [AnythingLLM](https://anythingllm.com), and Local RAG |
 | [USER_GUIDE.md](USER_GUIDE.md) | End-user installation, CLI subcommands, and GUI setup manual |

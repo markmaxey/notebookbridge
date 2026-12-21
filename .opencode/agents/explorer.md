@@ -1,6 +1,7 @@
 ---
 description: Fast read-only codebase explorer (zero MCP schema overhead)
 mode: subagent
+model: google-ai-plan/gemini-helium#low
 permissions:
   - action: "flet_*"
     resource: "*"

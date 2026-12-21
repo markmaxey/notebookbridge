@@ -32,6 +32,7 @@ flowchart LR
     Dom --> F17["git_optimal_test_corpus.feature"]
     Dom --> F18["docs_guides_and_real_e2e.feature"]
     Dom --> F19["fast_installer_and_system_browser_auth.feature"]
+    Dom --> F20["cap41_ci_evidence_and_snapshot_gate.feature"]
 ```
 
 ## Feature & Step Binding Matrix
@@ -59,3 +60,4 @@ flowchart LR
 | [docs_guides_and_real_e2e.feature](docs_guides_and_real_e2e.feature) | 38.4 Real-Input [Playwright](https://playwright.dev) E2E Gates and Documentation Refresh | 1 | Capability 38 (38.4) — Implemented | [test_docs_guides_and_real_e2e.py](../../step_defs/packaging_ci/test_docs_guides_and_real_e2e.py) |
 | [fast_installer_and_system_browser_auth.feature](fast_installer_and_system_browser_auth.feature) | Fast --onedir Installers, Lazy Imports & System-Browser JIT Auth | 2 | Capability 39 (39.1) — Planned | *Planned (Stage D)* |
 | [static_flet_ux_ast_gate.feature](static_flet_ux_ast_gate.feature) | Static [Flet](https://flet.dev) 1.1.4 UX AST Gate | 2 | TD-041 / Cap 38–39 Guardrails | [test_static_flet_ux_ast_gate.py](../../step_defs/packaging_ci/test_static_flet_ux_ast_gate.py) |
+| [cap41_ci_evidence_and_snapshot_gate.feature](cap41_ci_evidence_and_snapshot_gate.feature) | CI Failure Evidence Bundles, Strict Visual Snapshots, and cp1252 Encoding Gate | 3 | Capability 41 (41.5) — Planned | *Planned (Stage D)* |

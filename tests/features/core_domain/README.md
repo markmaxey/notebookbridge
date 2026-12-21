@@ -26,6 +26,7 @@ flowchart LR
     Dom --> F11["cli_use_case_parity.feature"]
     Dom --> F12["target_agnostic_ledger.feature"]
     Dom --> F13["cap40_flet_api_and_service_boundaries.feature"]
+    Dom --> F14["cap41_journey_coverage_gate.feature"]
 ```
 
 ## Feature & Step Binding Matrix
@@ -46,3 +47,4 @@ flowchart LR
 | [cli_use_case_parity.feature](cli_use_case_parity.feature) | 32.4 CLI Use-Case Parity across Setup, Recommend, Merge, Backup, and Chained Consolidate | 2 | Capability 32 (32.4) — Implemented | `Implemented` |
 | [target_agnostic_ledger.feature](target_agnostic_ledger.feature) | 36.1 Target-Agnostic Source Library and Generalized Sync Ledger | 3 | Capability 36 (36.1) — Implemented | [test_target_agnostic_ledger.py](../../step_defs/core_domain/test_target_agnostic_ledger.py) |
 | [cap40_flet_api_and_service_boundaries.feature](cap40_flet_api_and_service_boundaries.feature) | [Flet](https://flet.dev) 1.1.4 API Compliance, Headless Services, and Static AST Gate Zero | 4 | Capability 40 (40.4) — Planned | *Planned (Stage D)* |
+| [cap41_journey_coverage_gate.feature](cap41_journey_coverage_gate.feature) | Canonical Journey Catalog, Glossary Alignment, and Coverage Gate | 3 | Capability 41 (41.1) — Planned | *Planned (Stage D)* |

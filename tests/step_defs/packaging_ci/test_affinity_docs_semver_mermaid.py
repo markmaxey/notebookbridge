@@ -478,6 +478,7 @@ def when_running_semver_and_changelog_checks(
         "CHANGELOG.md",
         "docs/README.md",
         "docs/USER_GUIDE.md",
+        "docs/USER_JOURNEYS_GUI.md",
         "docs/USE_CASES_GUI.md",
         "docs/USE_CASES_CLI.md",
         "docs/USE_CASE_TRACEABILITY.md",

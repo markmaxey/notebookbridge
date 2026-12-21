@@ -8,53 +8,44 @@
 
 ## Use-Case Traceability Overview
 
-Every active Capability (`0`–`32`) and Feature in NotebookBridge is driven directly or indirectly by one of **3 Primary Use Cases** (`UC-1`–`UC-3`), an internal `Settings & Tools` helper (`ST-1`–`ST-3`), or a cross-cutting reliability, security, and packaging foundation supporting all use cases ([ADR 16](adr/0016-use-case-driven-desktop-gui-and-cli-parity.md)).
+Every active Capability (`0`–`41`) and Feature in NotebookBridge is aligned to one of the **5 Primary Workflows** defined in [GLOSSARY.md](../GLOSSARY.md) and enumerated in [USER_JOURNEYS_GUI.md](USER_JOURNEYS_GUI.md) (`ADD`, `LIB`, `CMP`, `MRG`, `SET`, plus shell `NAV`), or a cross-cutting foundation supporting all workflows ([ADR 16](adr/0016-use-case-driven-desktop-gui-and-cli-parity.md), [ADR 17](adr/0017-target-agnostic-source-library-bidirectional-sync-and-wizard-gui.md)). Legacy `UC-1`–`UC-3`, `ST-1`–`ST-3`, and `Update Notebook` labels are **retired** and retained only in the alias column below for historical reference.
 
 ```mermaid
 flowchart LR
-    subgraph PrimaryUC["Primary User Use Cases"]
-        UC1["UC-1: Import, Process and Export"]
-        UC2["UC-2: Compact a Notebook"]
-        UC3["UC-3: Merge Notebooks"]
+    subgraph PrimaryWorkflows["5 Primary Workflows (GLOSSARY.md)"]
+        ADD["ADD: Add and Sync Sources"]
+        LIB["LIB: Source Library"]
+        CMP["CMP: Compact a Notebook"]
+        MRG["MRG: Merge Notebooks"]
+        SET["SET: Settings and Tools"]
     end
 
-    subgraph InternalTools["Settings and Tools Menu"]
-        ST1["ST-1: Setup and Preferences (config.json + JIT)"]
-        ST2["ST-2: Activity Log and Metrics"]
-        ST3["ST-3: Diagnostics and Bug Report"]
+    subgraph Capabilities["Repository Capabilities 0-41"]
+        Ingest["Import, Clean, Bundle and Multi-Target Sync"]
+        Catalog["Cross-Notebook Library, Filter, Stage and Delete"]
+        Comp["Compact Existing Notebook: Replace or New"]
+        Merge["Merge Existing Notebooks"]
+        Ops["Preferences, Auth, Activity, Diagnostics and Bug Report"]
+        Found["Cross-Cutting: State, Security, CI, Docs and Cap 40-41 QA"]
     end
 
-    subgraph Capabilities["Repository Capabilities 0-32"]
-        Ingest["Step 1 Import: Files, URLs, Bookmarks, Media, Cloud, IMAP, Recommender, Notebooks (Cap 0-3, 6, 11-13, 15, 16.2, 27, 30)"]
-        Out["Steps 2-3 Process and Export: Clean, Dedup, Disk, Obsidian, NotebookLM, Cloud Backup (Cap 0-3, 9, 11, 20.3)"]
-        Comp["Compact Existing Notebook: Replace or New (Cap 9, 12.5, 16.3, 20.1, 30.2)"]
-        Merge["Merge Existing Notebooks (Cap 12.2, 16.1, 31.1)"]
-        Ops["Wizard, Tray, WebDashboard, Diagnostics, Bug Report (Cap 0.2, 2.3-2.4, 3.1-3.2, 5, 7, 11.6, 12.4, 18, 19.3, 24-25, 32)"]
-        Found["Cross-Cutting: State, Retries, Targets, Security, CI, Docs (Cap 0-1, 8, 10-11, 17, 19-22, 26, 28-29, 31-32)"]
-    end
-
-    Ingest --> UC1
-    Out --> UC1
-    Comp --> UC2
-    Merge --> UC3
-    Ops --> ST1
-    Ops --> ST2
-    Ops --> ST3
-    Found --> PrimaryUC
-    Found --> InternalTools
+    Ingest --> ADD
+    Catalog --> LIB
+    Comp --> CMP
+    Merge --> MRG
+    Ops --> SET
+    Found --> PrimaryWorkflows
 ```
 
 ## Primary Use Cases & Internal Helpers
 
-| ID | Name | Role | GUI Entry | Primary CLI Command(s) | E2E Feature Spec |
+| Prefix | Primary Workflow | Legacy Retired Alias | GUI Entry | Primary CLI Command(s) | Canonical Journey Catalog / E2E Spec |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **UC-1** | **Update Notebook** | Primary Destination (*3-Step Pipeline*) | Sidebar: *Update Notebook* | `notebookbridge consolidate` (with `--bookmarks`, `--to-disk`, `--to-obsidian`, `--backup-dir`), `notebookbridge recommend`, `notebookbridge extract-notebook`, `notebookbridge backup`, `notebookbridge watch` | [uc_import_process_export_e2e.feature](../tests/features/e2e/uc_import_process_export_e2e.feature) |
-| **UC-1b** | **Source Library** | Primary Destination | Sidebar: *Source Library* | `notebookbridge source-library` (cross-notebook source search, filter, and staging) | [gui_theme_and_navigation.feature](../tests/features/setup_presets/gui_theme_and_navigation.feature) |
-| **UC-2** | **Compact a Notebook** | Primary Use Case | Sidebar: *Compact a Notebook* | `notebookbridge consolidate --compact` | [uc_compact_notebook_e2e.feature](../tests/features/e2e/uc_compact_notebook_e2e.feature) |
-| **UC-3** | **Merge Notebooks** | Primary Use Case | Sidebar: *Merge Notebooks* | `notebookbridge merge` | [uc_merge_notebooks_e2e.feature](../tests/features/e2e/uc_merge_notebooks_e2e.feature) |
-| **ST-1** | **Setup & Preferences** | Settings & Tools Menu | *Settings & Tools* → *Setup & Preferences* | `notebookbridge setup`, `notebookbridge auth` | [uc_settings_tools_e2e.feature](../tests/features/e2e/uc_settings_tools_e2e.feature) |
-| **ST-2** | **Activity Log & Metrics** | Settings & Tools Menu | *Settings & Tools* → *Activity Log & Metrics* | `notebookbridge web-dashboard` | [uc_settings_tools_e2e.feature](../tests/features/e2e/uc_settings_tools_e2e.feature) |
-| **ST-3** | **Diagnostics & Bug Report** | Settings & Tools Menu | *Settings & Tools* → *Diagnostics & Bug Report* | `notebookbridge test-health`, `notebookbridge sync-state`, `notebookbridge bug-report` | [uc_settings_tools_e2e.feature](../tests/features/e2e/uc_settings_tools_e2e.feature) |
+| **ADD** | **Add & Sync Sources** | `UC-1` / *Update Notebook* | Sidebar: *Add & Sync Sources* | `notebookbridge consolidate` (with `--bookmarks`, `--to-disk`, `--to-obsidian`, `--backup-dir`), `notebookbridge recommend`, `notebookbridge extract-notebook`, `notebookbridge backup`, `notebookbridge watch` | [USER_JOURNEYS_GUI.md](USER_JOURNEYS_GUI.md) · [uc_import_process_export_e2e.feature](../tests/features/e2e/uc_import_process_export_e2e.feature) |
+| **LIB** | **Source Library** | `UC-1b` | Sidebar: *Source Library* | `notebookbridge library` (`list`, `prune`, `delete`, `reconcile`), `notebookbridge pull` | [USER_JOURNEYS_GUI.md](USER_JOURNEYS_GUI.md) · [gui_theme_and_navigation.feature](../tests/features/setup_presets/gui_theme_and_navigation.feature) |
+| **CMP** | **Compact a Notebook** | `UC-2` | Sidebar: *Compact a Notebook* | `notebookbridge consolidate --compact` | [USER_JOURNEYS_GUI.md](USER_JOURNEYS_GUI.md) · [uc_compact_notebook_e2e.feature](../tests/features/e2e/uc_compact_notebook_e2e.feature) |
+| **MRG** | **Merge Notebooks** | `UC-3` | Sidebar: *Merge Notebooks* | `notebookbridge merge` | [USER_JOURNEYS_GUI.md](USER_JOURNEYS_GUI.md) · [uc_merge_notebooks_e2e.feature](../tests/features/e2e/uc_merge_notebooks_e2e.feature) |
+| **SET** | **Settings & Tools** | `ST-1`–`ST-3` | Sidebar: *Settings & Tools* | `notebookbridge setup`, `notebookbridge auth`, `notebookbridge web-dashboard`, `notebookbridge health`, `notebookbridge test-health`, `notebookbridge sync-state`, `notebookbridge bug-report` | [USER_JOURNEYS_GUI.md](USER_JOURNEYS_GUI.md) · [uc_settings_tools_e2e.feature](../tests/features/e2e/uc_settings_tools_e2e.feature) |
 
 ## Capability-to-Use-Case Mapping (Cap 0–32)
 

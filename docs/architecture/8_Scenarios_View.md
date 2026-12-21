@@ -19,6 +19,7 @@ The +1 Scenarios View binds together the Logical, Process, Development, and Phys
   - [8.4 Capabilities 36–38: Target-Agnostic Library, Bidirectional Sync & 3-Screen Wizard](#84-capabilities-3638-target-agnostic-library-bidirectional-sync--3-screen-wizard)
   - [8.5 Capability 39: Fast Installer Packaging, Non-Technical Wizard UX, JIT Transcription Waterfall & Behavioral GUI QA (Planned)](#85-capability-39-fast-installer-packaging-non-technical-wizard-ux-jit-transcription-waterfall--behavioral-gui-qa-planned)
   - [8.6 Capability 40: Windows App, Ingestion Fidelity & GUI Hardening (Planned)](#86-capability-40-windows-app-ingestion-fidelity--gui-hardening-planned)
+  - [8.7 Capability 41: Exhaustive Journey Verification, Fault Corpus & CI Evidence Gates (Planned)](#87-capability-41-exhaustive-journey-verification-fault-corpus--ci-evidence-gates-planned)
 
 ## 1. Capability→Feature Affinity Atlas (Cap 0–35)
 
@@ -487,3 +488,14 @@ Per the UX-approved [Capability 40 UX Contract](../superpowers/specs/2026-12-20-
 | **40.3** Windows `UserChoice` Browser & Non-Automated Auth | Detect Windows `UserChoice` `ProgId`, `preferred_browser`, strip Linux sandbox flags, real subprocess sign-in (`#19`) | [cap40_browser_runtime_selection.feature](../../tests/features/security_resilience/cap40_browser_runtime_selection.feature) | Planned |
 | **40.4** [Flet](https://flet.dev) `1.1.4` API, Services & AST Gate Zero | Replace removed Flet APIs, `ft.Semantics`, clear all 10 `audit_ux_patterns.py` violations, harden `config.json` & modal stack | [cap40_flet_api_and_service_boundaries.feature](../../tests/features/core_domain/cap40_flet_api_and_service_boundaries.feature) | Planned |
 | **40.5** All-View Hardening, Dark Mode & Live E2E Parity | Migrate ~65+ light tokens to `SemanticPalette`, cross-notebook resets, fix `R8-04`, strict snapshots & Vision Goldfish | [cap40_gui_hardening_and_e2e_parity.feature](../../tests/features/e2e/cap40_gui_hardening_and_e2e_parity.feature) | Planned |
+
+### 8.7 Capability 41: Exhaustive Journey Verification, Fault Corpus & CI Evidence Gates (Planned)
+Per the canonical [USER_JOURNEYS_GUI.md](../USER_JOURNEYS_GUI.md) catalog, [Capability 41 Spec](../superpowers/specs/2026-12-20-cap41-exhaustive-journey-verification-design.md), and [ADR 0009](../adr/0009-wsjf-feature-prioritization-matrix.md), all 5 features below are planned (for joint `writing-plans` execution with Capability 40):
+
+| Feature | Summary | `.feature` File | Status |
+| :--- | :--- | :--- | :--- |
+| **41.1** Canonical Catalog & Coverage Gate | Glossary-aligned catalog + `scripts/verify_journey_coverage.py` in Step 1.5 (`cp1252`) | [cap41_journey_coverage_gate.feature](../../tests/features/core_domain/cap41_journey_coverage_gate.feature) | Planned |
+| **41.2** Fault Fixture Library & Parity Corpus | Deterministic bad-input/fault stubs + GUI-CLI persisted-output parity | [cap41_fault_fixtures_and_parity_corpus.feature](../../tests/features/sources_discovery/cap41_fault_fixtures_and_parity_corpus.feature) | Planned |
+| **41.3** Tier 1 `@journey:*` & Regression Backfill | 5-dimension offline Tier 1 click-through; backfill `#16`, `#18`, `#19` | [cap41_tier1_gui_journeys_and_regressions.feature](../../tests/features/e2e/cap41_tier1_gui_journeys_and_regressions.feature) | Planned |
+| **41.4** Tier 2 Matrix, Fuzzing & Issue Context | Fold all `R` triggers into invariant fuzzing + journey-aware `Create GitHub Issue` body | [cap41_tier2_fuzzing_and_issue_context.feature](../../tests/features/e2e/cap41_tier2_fuzzing_and_issue_context.feature) | Planned |
+| **41.5** CI Evidence, Snapshots & `cp1252` Gate | Upload `trace.zip`/logs on failure, path-filtered strict snapshots, `cp1252` smoke checks | [cap41_ci_evidence_and_snapshot_gate.feature](../../tests/features/packaging_ci/cap41_ci_evidence_and_snapshot_gate.feature) | Planned |

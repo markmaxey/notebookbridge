@@ -38,6 +38,7 @@ flowchart LR
     Dom --> F23["wizard_source_gathering_and_crawls.feature"]
     Dom --> F24["cap40_doc_and_onedrive_hydration.feature"]
     Dom --> F25["cap40_pdf_preview_and_low_yield_guard.feature"]
+    Dom --> F26["cap41_fault_fixtures_and_parity_corpus.feature"]
 ```
 
 ## Feature & Step Binding Matrix
@@ -70,3 +71,4 @@ flowchart LR
 | [wizard_source_gathering_and_crawls.feature](wizard_source_gathering_and_crawls.feature) | Single-Select Source Gathering, OneDrive/OCR Parsing, Bookmarks & Background URL Crawls | 3 | Capability 39 (39.2) — Planned | *Planned (Stage D)* |
 | [cap40_doc_and_onedrive_hydration.feature](cap40_doc_and_onedrive_hydration.feature) | Legacy .doc Magic-Byte Routing and Off-Thread OneDrive Hydration | 3 | Capability 40 (40.1) — Planned | *Planned (Stage D)* |
 | [cap40_pdf_preview_and_low_yield_guard.feature](cap40_pdf_preview_and_low_yield_guard.feature) | Full Source Content Preservation and Low-Yield PDF Guard | 4 | Capability 40 (40.2) — Planned | *Planned (Stage D)* |
+| [cap41_fault_fixtures_and_parity_corpus.feature](cap41_fault_fixtures_and_parity_corpus.feature) | Shared Fault-Injection Fixture Library and GUI-CLI Parity Corpus | 2 | Capability 41 (41.2) — Planned | *Planned (Stage D)* |
