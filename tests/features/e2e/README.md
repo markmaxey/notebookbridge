@@ -24,6 +24,7 @@ flowchart LR
     T2 --> GNP["gui_notebooklm_preview_and_issues.feature"]
     T2 --> GST["gui_staged_tree_and_all_view_polish.feature"]
     T2 --> GBP["gui_behavioral_parity_and_visual_qa.feature"]
+    T2 --> C40["cap40_gui_hardening_and_e2e_parity.feature"]
 ```
 
 ## Tier 1: Primary Use-Case E2E Suites
@@ -62,3 +63,4 @@ Non-functional quality, harness readiness, session determinism, scale/performanc
 | [gui_staged_tree_and_all_view_polish.feature](gui_staged_tree_and_all_view_polish.feature) | Origin-Tree Preview, Unified Modal/State Polish, Step 2/All-View UX & Help | 2 | Capability 39 (39.4) — Implemented | [test_gui_staged_tree_and_all_view_polish.py](../../step_defs/e2e/test_gui_staged_tree_and_all_view_polish.py) |
 | [gui_behavioral_parity_and_visual_qa.feature](gui_behavioral_parity_and_visual_qa.feature) | Click-Every-Action GUI/CLI Parity, Frozen-Binary Probe & AI Visual QA Gate | 1 | Capability 39 (39.5) — Implemented | [test_gui_cold_start_and_faults_e2e.py](../../../tests/e2e/gui/test_gui_cold_start_and_faults_e2e.py) |
 | [gui_state_machine_invariants.feature](gui_state_machine_invariants.feature) | Stateful GUI Invariant Fuzzing | 1 | Hypothesis UI Invariant Gate | [test_gui_state_machine_invariants.py](../../step_defs/e2e/test_gui_state_machine_invariants.py) |
+| [cap40_gui_hardening_and_e2e_parity.feature](cap40_gui_hardening_and_e2e_parity.feature) | All-View GUI Hardening, Dark Mode Contrast, Resets, and Live E2E Parity | 4 | Capability 40 (40.5) — Planned | *Planned (Stage D)* |

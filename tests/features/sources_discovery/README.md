@@ -36,6 +36,8 @@ flowchart LR
     Dom --> F21["cloud_drive_browser.feature"]
     Dom --> F22["bidirectional_target_pull.feature"]
     Dom --> F23["wizard_source_gathering_and_crawls.feature"]
+    Dom --> F24["cap40_doc_and_onedrive_hydration.feature"]
+    Dom --> F25["cap40_pdf_preview_and_low_yield_guard.feature"]
 ```
 
 ## Feature & Step Binding Matrix
@@ -66,3 +68,5 @@ flowchart LR
 | [cloud_drive_browser.feature](cloud_drive_browser.feature) | 37.2 Interactive Cloud Drive Browser | 2 | Capability 37 (37.2) — Implemented | [test_cloud_drive_browser.py](../../step_defs/sources_discovery/test_cloud_drive_browser.py) |
 | [bidirectional_target_pull.feature](bidirectional_target_pull.feature) | 37.3 Bidirectional Target Pull | 3 | Capability 37 (37.3) — Implemented | [test_bidirectional_target_pull.py](../../step_defs/sources_discovery/test_bidirectional_target_pull.py) |
 | [wizard_source_gathering_and_crawls.feature](wizard_source_gathering_and_crawls.feature) | Single-Select Source Gathering, OneDrive/OCR Parsing, Bookmarks & Background URL Crawls | 3 | Capability 39 (39.2) — Planned | *Planned (Stage D)* |
+| [cap40_doc_and_onedrive_hydration.feature](cap40_doc_and_onedrive_hydration.feature) | Legacy .doc Magic-Byte Routing and Off-Thread OneDrive Hydration | 3 | Capability 40 (40.1) — Planned | *Planned (Stage D)* |
+| [cap40_pdf_preview_and_low_yield_guard.feature](cap40_pdf_preview_and_low_yield_guard.feature) | Full Source Content Preservation and Low-Yield PDF Guard | 4 | Capability 40 (40.2) — Planned | *Planned (Stage D)* |

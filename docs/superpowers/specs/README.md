@@ -2,6 +2,8 @@
 
 Goldfish-reviewed EGM design specifications ready for Stage C human PR review and Stage D execution:
 
+- **Capability 40 (`Planned`):**
+  - [2026-12-20-cap40-windows-ingestion-gui-hardening-design.md](2026-12-20-cap40-windows-ingestion-gui-hardening-design.md) — EGM Design Specification (`Features 40.1`–`40.5`, Issues `#16`, `#18`, `#19`, `#17` verify)
 - **Capability 39 (`v3.11.0`):**
   - [2026-12-19-cap39-pre-mortem-audit.md](2026-12-19-cap39-pre-mortem-audit.md) — Stage B Pre-Mortem Fragility Audit (`PM-39-01`–`PM-39-09`)
   - [2026-12-19-cap39-gui-polish-packaging-spec.md](2026-12-19-cap39-gui-polish-packaging-spec.md) — EGM Technical Design Specification (`Features 39.1`–`39.5`)
