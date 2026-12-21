@@ -80,6 +80,11 @@ def resolve_flet_theme_mode(mode: str) -> ft.ThemeMode:
     return ft.ThemeMode.SYSTEM
 
 
+def with_semantics(label: str, control: ft.Control) -> ft.Semantics:
+    """Wrap a Flet control in ft.Semantics with an explicit accessibility label."""
+    return ft.Semantics(label=label, content=control)
+
+
 def build_light_theme() -> ft.Theme:
     """Construct Material 3 light theme definition with seeded color scheme."""
     return ft.Theme(
@@ -93,6 +98,7 @@ def build_light_theme() -> ft.Theme:
             error=ft.Colors.ERROR,
             error_container=ft.Colors.ERROR_CONTAINER,
         ),
+        scrollbar_theme=ft.ScrollbarTheme(thumb_visibility=True),
     )
 
 
@@ -109,4 +115,5 @@ def build_dark_theme() -> ft.Theme:
             error=ft.Colors.ERROR,
             error_container=ft.Colors.ERROR_CONTAINER,
         ),
+        scrollbar_theme=ft.ScrollbarTheme(thumb_visibility=True),
     )

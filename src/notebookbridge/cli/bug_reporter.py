@@ -1,6 +1,8 @@
 """1-Click PII-Scrubbed GitHub Bug Reporter module for NotebookLM CLI."""
 
 import platform
+import shutil
+import subprocess
 import sys
 import urllib.parse
 from pathlib import Path
@@ -154,6 +156,55 @@ class GitHubBugReporter:
             repo=repo,
             labels=labels,
         )
+
+    def submit_github_issue(
+        self,
+        title: str,
+        body: str,
+        repo: str = "markmaxey/notebookbridge",
+        labels: list[str] | None = None,
+        *,
+        timeout: float = 30.0,
+    ) -> tuple[bool, str]:
+        """Submit a GitHub issue via gh CLI using shutil.which, timeout, and redacted stderr."""
+        gh_path = shutil.which("gh")
+        if not gh_path:
+            return False, "GitHub CLI (gh) was not found on PATH."
+
+        cmd = [
+            gh_path,
+            "issue",
+            "create",
+            "--repo",
+            repo,
+            "--title",
+            title,
+            "--body",
+            body,
+        ]
+        if labels:
+            cmd.extend(["--label", ",".join(labels)])
+
+        try:
+            proc = subprocess.run(  # nosec B603 # noqa: S603
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            return False, f"GitHub CLI timed out after {timeout:.0f}s."
+        except OSError as exc:
+            return False, sanitize_pii(f"Failed to run GitHub CLI: {exc}")
+
+        if proc.returncode == 0:
+            return True, sanitize_pii((proc.stdout or "").strip())
+
+        redacted_err = sanitize_pii((proc.stderr or proc.stdout or "").strip())
+        if not redacted_err:
+            redacted_err = "unknown error"
+        return False, f"GitHub CLI exited with code {proc.returncode}: {redacted_err}"
 
     def export_report_file(
         self,
