@@ -180,7 +180,7 @@ def _validate_webhook_url(url: str, *, allow_local: bool = False) -> str | None:
 def compute_signature(data_to_sign: dict[str, Any], secret: str) -> str:
     """Compute HMAC-SHA256 signature for dictionary data."""
     encoded_secret = secret.encode("utf-8")
-    canonical_json = json.dumps(data_to_sign, sort_keys=True)
+    canonical_json = json.dumps(data_to_sign, sort_keys=True, allow_nan=False)
     return hmac.new(encoded_secret, canonical_json.encode("utf-8"), hashlib.sha256).hexdigest()
 
 

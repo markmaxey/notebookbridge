@@ -7,11 +7,12 @@ import tracemalloc
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
+import yaml
 from bs4 import BeautifulSoup
 
 from notebookbridge.domain.models import ContextMetadata, SourceDocument
+from notebookbridge.services.source_library import SourceLibraryService
 
-MIN_HEADER_PARTS = 3
 _YAML_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
@@ -96,13 +97,20 @@ class StreamingCompactor:
 
     def _split_frontmatter(self, content: str) -> tuple[str, str]:
         """Split document content into (yaml_header, body_content)."""
-        stripped = content.strip()
-        if stripped.startswith("---"):
-            parts = stripped.split("---", 2)
-            if len(parts) >= MIN_HEADER_PARTS:
-                header = f"---\n{parts[1].strip()}\n---"
-                body = parts[2].strip()
-                return header, body
+        normalized = content.replace("\r\n", "\n").replace("\r", "\n")
+        clean = normalized.lstrip("\ufeff")
+        fm_data, body = SourceLibraryService.split_frontmatter(normalized)
+        if fm_data:
+            if body and clean.endswith(body):
+                raw_header = clean[: len(clean) - len(body)].rstrip("\n")
+            elif not body:
+                raw_header = clean.rstrip("\n")
+            else:
+                dumped = yaml.safe_dump(fm_data, sort_keys=False, allow_unicode=True).rstrip("\n")
+                raw_header = f"---\n{dumped}\n---"
+            return raw_header, body.strip()
+        if body != normalized:
+            return "", body.strip()
         return "", content
 
     def _is_boilerplate(self, paragraph: str) -> bool:

@@ -8,6 +8,7 @@ import dataclasses
 import importlib
 import ipaddress
 import json
+import math
 import os
 import sys
 import threading
@@ -1396,13 +1397,17 @@ def handle_health(args: argparse.Namespace) -> int:
     validator = validation_mod.PreflightValidator()
     run_health_fn = getattr(validator, "run_health_check", None)
     if callable(run_health_fn):
-        report = run_health_fn(
-            workspace_dir=ws_dir,
-            state_dir=st_dir,
-            downloads_dir=dl_dir,
-            user_data_dir=user_data_dir,
-            network_timeout=net_timeout,
-        )
+        try:
+            report = run_health_fn(
+                workspace_dir=ws_dir,
+                state_dir=st_dir,
+                downloads_dir=dl_dir,
+                user_data_dir=user_data_dir,
+                network_timeout=net_timeout,
+            )
+        except (ValidationError, OSError) as exc:
+            print(f"[ERROR] Health check failed: {_ascii_safe(exc)}", file=sys.stderr)
+            return 1
         if getattr(args, "json", False):
             data = {
                 "passed": report.passed,
@@ -1422,7 +1427,11 @@ def handle_health(args: argparse.Namespace) -> int:
         return 0 if report.passed else 1
 
     # Compatibility fallback if Task 2.2 has not completed run_health_check yet
-    result = validator.check_environment_health(path=ws_dir or ".")
+    try:
+        result = validator.check_environment_health(path=ws_dir or ".")
+    except (ValidationError, OSError) as exc:
+        print(f"[ERROR] Health check failed: {_ascii_safe(exc)}", file=sys.stderr)
+        return 1
     if getattr(args, "json", False):
         data = {
             "passed": result.is_valid,
@@ -1451,10 +1460,14 @@ def _handle_library_list(
     """Handle library list subcommand."""
     try:
         ledger = ledger_service.load_ledger()
-    except StateError as exc:
+    except (StateError, OSError) as exc:
         print(f"[ERROR] Failed to read sync ledger: {_ascii_safe(exc)}", file=sys.stderr)
         return 1
-    entries = lib_service.index_workspace(workspace_dir=ws_dir, ledger=ledger)
+    try:
+        entries = lib_service.index_workspace(workspace_dir=ws_dir, ledger=ledger)
+    except (ValidationError, OSError) as exc:
+        print(f"[ERROR] Failed to index workspace: {_ascii_safe(exc)}", file=sys.stderr)
+        return 1
     src_lib_mod = importlib.import_module("notebookbridge.services.source_library")
     criteria = src_lib_mod.SourceFilterCriteria(
         query=getattr(args, "query", "") or "",
@@ -1660,6 +1673,9 @@ def handle_extract_notebook(args: argparse.Namespace) -> int:
         return 0
 
 
+_MAX_TCP_PORT = 65535
+
+
 def handle_gui(args: argparse.Namespace) -> int:
     """Handle gui subcommand execution by launching the universal GUI."""
     universal_app = importlib.import_module("notebookbridge.gui.universal_app")
@@ -1674,6 +1690,12 @@ def handle_gui(args: argparse.Namespace) -> int:
     is_web = bool(getattr(args, "web", False))
     host = str(getattr(args, "host", "127.0.0.1"))
     port = int(getattr(args, "port", 8550))
+    if not (1 <= port <= _MAX_TCP_PORT):
+        print(
+            f"[ERROR] Invalid port '{port}': must be between 1 and {_MAX_TCP_PORT}.",
+            file=sys.stderr,
+        )
+        return 1
     open_browser = not bool(getattr(args, "no_browser", False))
     desktop_smoke_timeout = getattr(args, "desktop_smoke_timeout", None)
     kwargs: dict[str, Any] = {
@@ -1684,7 +1706,14 @@ def handle_gui(args: argparse.Namespace) -> int:
         "open_browser": open_browser,
     }
     if desktop_smoke_timeout is not None:
-        kwargs["desktop_smoke_timeout"] = float(desktop_smoke_timeout)
+        timeout_val = float(desktop_smoke_timeout)
+        if not math.isfinite(timeout_val) or timeout_val <= 0:
+            print(
+                "[ERROR] Invalid desktop smoke timeout: must be a positive finite number.",
+                file=sys.stderr,
+            )
+            return 1
+        kwargs["desktop_smoke_timeout"] = timeout_val
     universal_app.run_universal_app(**kwargs)
     return 0
 
@@ -1694,6 +1723,12 @@ def handle_web_dashboard(args: argparse.Namespace) -> int:
     web_dashboard = importlib.import_module("notebookbridge.gui.web_dashboard")
     host = str(getattr(args, "host", "127.0.0.1"))
     port = int(getattr(args, "port", 8000))
+    if not (1 <= port <= _MAX_TCP_PORT):
+        print(
+            f"[ERROR] Invalid port '{port}': must be between 1 and {_MAX_TCP_PORT}.",
+            file=sys.stderr,
+        )
+        return 1
     timer: threading.Timer | None = None
     if not getattr(args, "no_browser", False):
         browser_host = "127.0.0.1" if host == str(ipaddress.IPv4Address(0)) else host
@@ -1711,13 +1746,20 @@ def handle_web_dashboard(args: argparse.Namespace) -> int:
 
 def handle_auth(args: argparse.Namespace) -> int:
     """Handle auth subcommand execution for NotebookLM browser authentication."""
+    timeout = float(args.timeout)
+    if not math.isfinite(timeout) or timeout <= 0:
+        print(
+            "[ERROR] Invalid timeout: must be a positive finite number.",
+            file=sys.stderr,
+        )
+        return 1
     gateway_module = importlib.import_module("notebookbridge.adapters.playwright_gateway")
     gateway = gateway_module.PlaywrightNotebookLMGateway(
         user_data_dir=args.user_data_dir,
         headless=bool(args.headless),
     )
     try:
-        gateway.authenticate(timeout_ms=int(args.timeout * 1000))
+        gateway.authenticate(timeout_ms=int(timeout * 1000))
     except DomainError as exc:
         print(f"Authentication failed: {_ascii_safe(exc)}", file=sys.stderr)
         return 1
@@ -2477,6 +2519,9 @@ def handle_pull(args: argparse.Namespace) -> int:
     ws_dir, st_dir, cfg = _resolve_pull_workspace_and_state(args)
     target_backend = str(getattr(args, "target", "notebooklm")).strip()
     source_dest = str(getattr(args, "source", "")).strip()
+    if not source_dest:
+        print("[ERROR] Source destination cannot be empty.", file=sys.stderr)
+        return 1
     folder = str(getattr(args, "folder", "") or "")
     dry_run = bool(getattr(args, "dry_run", False))
     auto_fix = bool(getattr(args, "auto_fix_metadata", False))

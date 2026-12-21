@@ -79,6 +79,10 @@ class ContentDiffAnalyzer:
             if fence_match:
                 marker, rest = fence_match.group(1), fence_match.group(2)
                 if fence_char is None:
+                    # CommonMark §4.5: backtick fence info strings cannot contain backticks.
+                    if marker[0] == "`" and "`" in rest:
+                        current_lines.append(line)
+                        continue
                     fence_char = marker[0]
                     fence_len = len(marker)
                 elif marker[0] == fence_char and len(marker) >= fence_len and not rest.strip():

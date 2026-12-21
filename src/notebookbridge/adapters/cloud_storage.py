@@ -23,6 +23,7 @@ from uuid import uuid4
 import httpx
 from bs4 import BeautifulSoup
 
+from notebookbridge.adapters.atomic_json_state import atomic_replace_with_retry
 from notebookbridge.domain.exceptions import ValidationError
 from notebookbridge.domain.models import ContextMetadata, SourceDocument
 
@@ -1249,7 +1250,7 @@ class CloudDriveBrowserService:
                 handle.write(raw_bytes)
                 handle.flush()
                 os.fsync(handle.fileno())
-            temp_path.replace(target_file)
+            atomic_replace_with_retry(temp_path, target_file)
         finally:
             if temp_path.exists():
                 with contextlib.suppress(OSError):
@@ -1266,7 +1267,7 @@ class CloudDriveBrowserService:
                 os.fsync(dst_handle.fileno())
             with contextlib.suppress(OSError):
                 shutil.copystat(src_path, temp_path)
-            temp_path.replace(target_file)
+            atomic_replace_with_retry(temp_path, target_file)
         finally:
             if temp_path.exists():
                 with contextlib.suppress(OSError):

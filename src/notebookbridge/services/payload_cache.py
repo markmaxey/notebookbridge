@@ -19,6 +19,15 @@ SHA256_HEX_LENGTH = 64
 _HEX_CHARS = frozenset(string.hexdigits)
 
 
+def _is_valid_digest(digest: str) -> bool:
+    """Return True when digest is a valid 64-character hexadecimal SHA-256 string."""
+    return (
+        isinstance(digest, str)
+        and len(digest) == SHA256_HEX_LENGTH
+        and all(ch in _HEX_CHARS for ch in digest)
+    )
+
+
 @dataclass
 class CacheLookupResult:
     """Dataclass representing the result of a payload cache lookup or processing operation."""
@@ -128,6 +137,8 @@ class PayloadCache:
 
     def invalidate_digest(self, digest: str) -> bool:
         """Invalidate a cache entry by digest, clearing in-memory index and disk store."""
+        if not _is_valid_digest(digest):
+            return False
         removed = False
         with self._lock:
             if digest in self._index:
@@ -165,11 +176,7 @@ class PayloadCache:
         self, content_or_digest: str | bytes, config: dict[str, Any] | None = None
     ) -> bool:
         """Invalidate cache entry for content payload or digest."""
-        if (
-            isinstance(content_or_digest, str)
-            and len(content_or_digest) == SHA256_HEX_LENGTH
-            and all(ch in _HEX_CHARS for ch in content_or_digest)
-        ):
+        if isinstance(content_or_digest, str) and _is_valid_digest(content_or_digest):
             return self.invalidate_digest(content_or_digest)
         digest = self.compute_digest(content_or_digest, config)
         return self.invalidate_digest(digest)
@@ -197,6 +204,10 @@ class PayloadCache:
 
             lookup = self.get(content, config)
             if lookup.hit and not was_invalidated:
+                if doc_id:
+                    self._doc_map[doc_id] = digest
+                    if config is not None:
+                        self._doc_config[doc_id] = config
                 return lookup
 
         # Miss or invalidated: re-parse fresh content outside lock
@@ -243,6 +254,8 @@ class PayloadCache:
 
     def _save_to_disk(self, digest: str, result: Any) -> None:  # noqa: ANN401
         """Save payload result to disk atomically as JSON or binary."""
+        if not _is_valid_digest(digest):
+            return
         if isinstance(result, bytes):
             bin_path = self.cache_dir / f"{digest}.bin"
             self._atomic_write_bytes(bin_path, result)
@@ -266,6 +279,8 @@ class PayloadCache:
 
     def _load_from_disk(self, digest: str) -> Any | None:  # noqa: ANN401
         """Load payload result from disk if present."""
+        if not _is_valid_digest(digest):
+            return None
         bin_path = self.cache_dir / f"{digest}.bin"
         if bin_path.exists():
             try:

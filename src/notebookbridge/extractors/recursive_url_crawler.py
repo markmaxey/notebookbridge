@@ -2,6 +2,7 @@
 
 import ipaddress
 import logging
+import posixpath
 import re
 import socket
 from collections import defaultdict, deque
@@ -44,6 +45,55 @@ def _is_disallowed_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool
     )
 
 
+_MAX_IPV4_PARTS = 4
+_MAX_IPV4_OCTET = 255
+_HEX_PREFIX_LEN = 2
+_HEX_DIGITS = frozenset("0123456789abcdefABCDEF")
+_OCTAL_DIGITS = frozenset("01234567")
+
+
+def _parse_ipv4_part(part: str) -> int | None:
+    result: int | None = None
+    if part.startswith(("0x", "0X")):
+        if len(part) > _HEX_PREFIX_LEN and all(ch in _HEX_DIGITS for ch in part[2:]):
+            result = int(part, 16)
+    elif part.startswith("0") and len(part) > 1:
+        if all(ch in _OCTAL_DIGITS for ch in part[1:]):
+            result = int(part, 8)
+    elif part.isdigit():
+        result = int(part, 10)
+    return result
+
+
+def _parse_ipv4_noncanonical(host: str) -> ipaddress.IPv4Address | None:
+    """Parse POSIX inet_aton-style IPv4 literals (decimal, hex, octal, 1-4 parts)."""
+    parts = host.split(".")
+    if not 1 <= len(parts) <= _MAX_IPV4_PARTS:
+        return None
+    parsed = [_parse_ipv4_part(part) for part in parts]
+    if any(v is None for v in parsed):
+        return None
+    values = [v for v in parsed if v is not None]
+    if any(v < 0 or v > _MAX_IPV4_OCTET for v in values[:-1]):
+        return None
+    shifts = (32, 24, 16, 8)
+    last_max = (1 << shifts[len(values) - 1]) - 1
+    if values[-1] < 0 or values[-1] > last_max:
+        return None
+    addr = values[-1]
+    for idx, val in enumerate(values[:-1]):
+        addr |= val << (24 - 8 * idx)
+    return ipaddress.IPv4Address(addr)
+
+
+def _parse_ip_literal(host: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    """Parse standard IPv4/IPv6 or non-canonical POSIX IPv4 host literals."""
+    try:
+        return ipaddress.ip_address(host)
+    except ValueError:
+        return _parse_ipv4_noncanonical(host)
+
+
 def _validate_crawl_url(url: str, *, allow_local: bool = False) -> str | None:
     """Return an error message if a crawl target URL is unsafe or an SSRF target, else None."""
     if not url or _has_control_chars(url):
@@ -61,10 +111,7 @@ def _validate_crawl_url(url: str, *, allow_local: bool = False) -> str | None:
     if host in _BLOCKED_HOSTNAMES or host.endswith(".localhost"):
         error = f"Disallowed crawl target host: {host!r}"
     else:
-        try:
-            ip = ipaddress.ip_address(host)
-        except ValueError:
-            ip = None
+        ip = _parse_ip_literal(host)
         if ip is not None and _is_disallowed_ip(ip):
             error = f"Disallowed crawl target IP: {host!r}"
     return error
@@ -109,12 +156,19 @@ class _CrawlState:
 
 
 def _normalize_path(path: str) -> str:
-    """Normalize URL path component."""
+    """Normalize URL path component including dot-segments and trailing slashes."""
     if not path:
         return "/"
-    if len(path) > 1 and path.endswith("/"):
-        return path.rstrip("/")
-    return path
+    normalized = posixpath.normpath(path)
+    if normalized == ".":
+        return "/"
+    if not normalized.startswith("/"):
+        normalized = f"/{normalized}"
+    if normalized.startswith("//"):
+        normalized = "/" + normalized.lstrip("/")
+    if len(normalized) > 1 and normalized.endswith("/"):
+        return normalized.rstrip("/")
+    return normalized
 
 
 def _normalize_query(query: str) -> str:
@@ -221,7 +275,7 @@ def extract_anchor_links(content: str, base_url: str = "") -> list[str]:
 
 def _extract_title(content: str, default: str = "") -> str:
     """Extract document title from HTML content if present."""
-    if "<title>" in content.lower():
+    if re.search(r"<title(?:\s|>)", content, re.IGNORECASE):
         try:
             soup = BeautifulSoup(content, "html.parser")
             if soup.title and soup.title.string:

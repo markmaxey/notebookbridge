@@ -8,6 +8,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
+from notebookbridge.adapters.atomic_json_state import atomic_replace_with_retry
+
 
 @dataclass
 class AccountProfile:
@@ -78,7 +80,7 @@ class CloudSyncGateway:
                 os.fsync(dst_handle.fileno())
             with suppress(OSError):
                 shutil.copystat(src_path, temp_path)
-            temp_path.replace(dest_path)
+            atomic_replace_with_retry(temp_path, dest_path)
         finally:
             if temp_path.exists():
                 with suppress(OSError):

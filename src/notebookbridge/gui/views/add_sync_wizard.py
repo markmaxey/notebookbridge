@@ -9,14 +9,14 @@ import logging
 import re
 import threading
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, cast
+from typing import Any, Final, cast
 
 import flet as ft
 
 from notebookbridge.adapters.cloud_storage import CloudDriveBrowserService
 from notebookbridge.adapters.imap_adapter import IMAPEmailAdapter, IMAPProvider
 from notebookbridge.adapters.os_scheduler import OSSchedulerAdapter
-from notebookbridge.domain.exceptions import ValidationError
+from notebookbridge.domain.exceptions import StateError, ValidationError
 from notebookbridge.domain.models import (
     ConsolidatedSource,
     ContentHash,
@@ -37,7 +37,7 @@ from notebookbridge.gui.bookmark_wizard import (
     toggle_bookmark,
     toggle_folder,
 )
-from notebookbridge.gui.config import AppConfigStore
+from notebookbridge.gui.config import AppConfig, AppConfigStore
 from notebookbridge.gui.pipeline import PipelineCoordinator, build_target_provider
 from notebookbridge.gui.state import (
     ClearStagedSnapshot,
@@ -84,9 +84,6 @@ from notebookbridge.utils.cloud_placeholders import (
     is_cloud_only_placeholder,
     scan_local_folder,
 )
-
-if TYPE_CHECKING:
-    from notebookbridge.gui.config import AppConfig
 
 logger = logging.getLogger(__name__)
 
@@ -261,6 +258,14 @@ class AddSyncWizardView:
         self.app.config_store = fallback
         return fallback
 
+    def _safe_load_config(self) -> AppConfig:
+        """Load AppConfig or fall back to defaults if config.json is unreadable."""
+        try:
+            return self.config_store.load()
+        except (StateError, OSError) as exc:
+            logger.warning("Failed loading config.json during wizard init: %s", exc)
+            return AppConfig()
+
     def _input_width(
         self, desktop: int = _DESKTOP_INPUT_WIDTH, mobile: int = _MOBILE_INPUT_WIDTH
     ) -> int:
@@ -366,7 +371,7 @@ class AddSyncWizardView:
         )
         self._imap_user_field = ft.TextField(
             label="IMAP Email / Username",
-            value=self.config_store.load().primary_email,
+            value=self._safe_load_config().primary_email,
             width=self._input_width(280, 220),
             on_submit=self._on_scan_imap_clicked,
         )
@@ -662,7 +667,7 @@ class AddSyncWizardView:
             value=False,
         )
 
-        loaded_cfg = self.config_store.load()
+        loaded_cfg = self._safe_load_config()
         self._obsidian_dir_field = ft.TextField(
             label="Obsidian Vault Directory",
             value=loaded_cfg.obsidian_vault_dir,
@@ -881,7 +886,8 @@ class AddSyncWizardView:
         """Refresh mounted Flet page if attached."""
         sync_fn = getattr(self.app, "_sync_error_banner", None)
         if callable(sync_fn):
-            sync_fn()
+            with contextlib.suppress(Exception):
+                sync_fn()
             return
         page = getattr(self.app, "_page", None)
         if page is not None:
@@ -1737,14 +1743,31 @@ class AddSyncWizardView:
         self.deselect_all_candidates()
 
     def _show_clear_undo_snack_bar(self) -> None:
+        show_fn = getattr(self.app, "show_snackbar", None)
+        if callable(show_fn):
+            with contextlib.suppress(Exception):
+                show_fn(
+                    "Staged sources cleared",
+                    action="Undo",
+                    on_action=lambda _e: self.undo_clear_staged(),
+                    duration=_BOOKMARK_SNACK_DURATION_MS,
+                )
+                return
         page = getattr(self.app, "_page", None)
+        if page is None:
+            return
         snack = ft.SnackBar(
             content=ft.Text("Staged sources cleared"),
             action="Undo",
             duration=_BOOKMARK_SNACK_DURATION_MS,
             on_action=lambda _e: self.undo_clear_staged(),
         )
-        if page is not None:
+        show_dialog = getattr(page, "show_dialog", None)
+        if callable(show_dialog):
+            with contextlib.suppress(Exception):
+                show_dialog(snack)
+            return
+        if hasattr(page, "snack_bar"):
             page.snack_bar = snack
             snack.open = True
             with contextlib.suppress(Exception):
@@ -2459,7 +2482,7 @@ class AddSyncWizardView:
         self._media_url_field.value = url
         self._on_extract_media_clicked()
 
-    def _on_extract_media_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
+    def _on_extract_media_clicked(self, _e: Any = None) -> None:  # noqa: ANN401, C901
         if self._is_extracting_media:
             return
         url = (self._media_url_field.value or "").strip()
@@ -2469,8 +2492,13 @@ class AddSyncWizardView:
             return
         self._media_url_field.error = None
         self._is_extracting_media = True
-        waterfall = MediaTranscriptionWaterfall()
-        extractor = MediaTranscriptExtractor()
+        try:
+            waterfall = MediaTranscriptionWaterfall()
+            extractor = MediaTranscriptExtractor()
+        except Exception as exc:  # noqa: BLE001
+            self._is_extracting_media = False
+            self.record_error(exc)
+            return
 
         def _worker() -> tuple[SourceDocument, dict[str, Any]] | None:
             transcription_tier = ""
@@ -2556,9 +2584,13 @@ class AddSyncWizardView:
             self.update_page()
             return
         self._imap_user_field.error = None
-        cfg = self.config_store.load()
-        cfg.primary_email = email_val
-        self.config_store.save(cfg)
+        try:
+            cfg = self.config_store.load()
+            cfg.primary_email = email_val
+            self.config_store.save(cfg)
+        except Exception as exc:  # noqa: BLE001
+            self.record_error(exc)
+            return
         self._set_status(f"Saved primary email to preferences: {email_val}")
         self.update_page()
 
@@ -2738,12 +2770,15 @@ class AddSyncWizardView:
             self._is_discovering = False
             self.record_error(exc)
 
-        self.coordinator.run_background_task(
-            _worker,
-            page=getattr(self.app, "_page", None),
-            on_complete=_on_complete,
-            on_error=_on_error,
-        )
+        try:
+            self.coordinator.run_background_task(
+                _worker,
+                page=getattr(self.app, "_page", None),
+                on_complete=_on_complete,
+                on_error=_on_error,
+            )
+        except Exception as exc:  # noqa: BLE001
+            _on_error(exc)
 
     def _render_discover_preview_checklist(self) -> None:
         if not self._discover_results:
@@ -2850,6 +2885,8 @@ class AddSyncWizardView:
                     self.update_page()
                     return
                 for item in raw_items:
+                    if not isinstance(item, dict):
+                        continue
                     if item.get("extractable") == "true" and item.get("content"):
                         content = str(item["content"])
                         docs.append(
@@ -3378,15 +3415,15 @@ class AddSyncWizardView:
             self.update_page()
             return []
 
-        cfg = self.config_store.load()
-        ws_dir = Path(cfg.workspace_dir)
-        exporter = LocalNotebookExporter()
         max_words_val = self.max_words
         if self._max_words_field.value:
             with contextlib.suppress(ValueError):
                 max_words_val = int(self._max_words_field.value.strip())
 
         try:
+            cfg = self.config_store.load()
+            ws_dir = Path(cfg.workspace_dir)
+            exporter = LocalNotebookExporter()
             src_lib_svc = (
                 getattr(self.app, "source_library_service", None) or SourceLibraryService()
             )
@@ -3988,7 +4025,11 @@ class AddSyncWizardView:
             )
             return []
 
-        cfg = self.config_store.load()
+        try:
+            cfg = self.config_store.load()
+        except Exception as exc:  # noqa: BLE001
+            self.record_error(exc, self._export_feedback_text)
+            return []
         results: list[str] = []
 
         if self.dest_disk_only:

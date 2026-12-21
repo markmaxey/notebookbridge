@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import logging
-import re
 import urllib.parse
-from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -20,6 +18,7 @@ from notebookbridge.domain.models import (
     SourceDocument,
 )
 from notebookbridge.domain.state import normalize_source_id_key
+from notebookbridge.services.source_library import SourceLibraryService
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -30,8 +29,6 @@ if TYPE_CHECKING:
     )
 
 logger = logging.getLogger(__name__)
-
-FRONTMATTER_PATTERN = re.compile(r"^---\s*\n(.*?)\n---\s*\n?(.*)$", re.DOTALL)
 
 __all__ = [
     "MetadataAuditReport",
@@ -64,16 +61,7 @@ class MetadataAuditReport:
 
 def _split_frontmatter(raw_text: str) -> tuple[dict[str, Any], str]:
     """Split raw markdown text into YAML frontmatter dict and body text."""
-    match = FRONTMATTER_PATTERN.match(raw_text)
-    if not match:
-        return {}, raw_text
-    fm_raw = match.group(1)
-    body = match.group(2)
-    with suppress(yaml.YAMLError, ValueError, TypeError):
-        data = yaml.safe_load(fm_raw)
-        if isinstance(data, dict):
-            return data, body
-    return {}, body
+    return SourceLibraryService.split_frontmatter(raw_text)
 
 
 def _is_valid_iso_timestamp(val: str) -> bool:

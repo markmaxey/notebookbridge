@@ -50,7 +50,7 @@ class AtomicWatchlistRepository:
         """Load and return all configured WatchlistEntry records."""
         with self._lock:
             try:
-                with self.file_path.open(encoding="utf-8") as f:
+                with self.file_path.open(encoding="utf-8-sig") as f:
                     data = json.load(f, parse_constant=reject_json_constant)
             except FileNotFoundError:
                 return []

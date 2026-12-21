@@ -419,7 +419,9 @@ class MergeNotebooksView:
     def selected_source_titles(self) -> list[str]:
         """Return titles of all currently selected source notebooks."""
         titles: list[str] = []
-        for nb in self.live_notebooks:
+        for nb in self.live_notebooks or ():
+            if not isinstance(nb, dict):
+                continue
             nb_id = nb.get("id") or nb.get("title", "")
             if nb_id in self.selected_source_ids:
                 titles.append(nb.get("title") or nb_id)
@@ -462,10 +464,14 @@ class MergeNotebooksView:
             return True
         if self.live_notebooks or self.state.live_notebooks:
             return True
-        return (
-            AuthSessionManager(config_store=self.config_store).get_status("notebooklm").status
-            == "connected"
-        )
+        try:
+            return (
+                AuthSessionManager(config_store=self.config_store).get_status("notebooklm").status
+                == "connected"
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Failed checking NotebookLM auth status: %s", exc)
+            return False
 
     def _sync_auth_prompt(self) -> None:
         self._sign_in_prompt_container.visible = not self._is_notebooklm_authenticated()
@@ -592,7 +598,7 @@ class MergeNotebooksView:
         groups = self._collect_source_groups(selected_titles)
         unext_items: list[str] = []
         for g in groups:
-            for u in g.get("skipped_unextractable", []):
+            for u in g.get("skipped_unextractable", None) or ():
                 if u not in unext_items:
                     unext_items.append(u)
 
@@ -1032,7 +1038,11 @@ class MergeNotebooksView:
 
     def _get_existing_titles(self) -> list[str]:
         """Return all existing notebook titles known to inventory or state."""
-        existing: list[str] = [nb.get("title", "") for nb in self.live_notebooks if nb.get("title")]
+        existing: list[str] = [
+            nb.get("title", "")
+            for nb in self.live_notebooks or ()
+            if isinstance(nb, dict) and nb.get("title")
+        ]
         for name in self._custom_source_groups:
             if name not in existing:
                 existing.append(name)
@@ -1105,8 +1115,8 @@ class MergeNotebooksView:
             return None
 
         matched_id = None
-        for nb in self.live_notebooks:
-            if nb.get("title") == title or nb.get("id") == title:
+        for nb in self.live_notebooks or ():
+            if isinstance(nb, dict) and (nb.get("title") == title or nb.get("id") == title):
                 matched_id = nb.get("id")
                 break
         if not matched_id:
@@ -1121,7 +1131,9 @@ class MergeNotebooksView:
 
         docs: list[SourceDocument] = []
         unext: list[str] = []
-        for s in raw_sources:
+        for s in raw_sources or ():
+            if not isinstance(s, dict):
+                continue
             is_ext = str(s.get("extractable", "true")).strip().lower() != "false"
             content = str(s.get("content", "")).strip()
             s_title = str(s.get("title") or s.get("id", "Untitled"))
@@ -1165,7 +1177,8 @@ class MergeNotebooksView:
                 vault_dir=vault_path,
                 gateway=gateway,
             )
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Failed to resolve target provider: %s", exc)
             return None
 
     def _persist_merged_outputs(
@@ -1232,7 +1245,9 @@ class MergeNotebooksView:
         else:
             self._empty_notebooks_text.visible = False
 
-        for nb in self.live_notebooks:
+        for nb in self.live_notebooks or ():
+            if not isinstance(nb, dict):
+                continue
             nb_id = nb.get("id") or nb.get("title", "")
             nb_title = nb.get("title") or nb_id
             count_str = nb.get("source_count", "0")
@@ -1367,7 +1382,7 @@ class MergeNotebooksView:
         val = getattr(getattr(e, "control", None), "value", None)
         if val is None:
             val = self._dest_name_field.value
-        self.destination_notebook_name = (val or "").strip()
+        self.destination_notebook_name = str(val or "").strip()
         self._reset_target_selection_state()
         self.check_destination_collision()
 

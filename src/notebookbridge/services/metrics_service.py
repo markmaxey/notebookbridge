@@ -45,13 +45,17 @@ class SystemMetricsCollector:
 
     def set_cpu_percent(self, percent: float) -> None:
         """Set manual override for CPU percentage."""
+        raw = float(percent)
+        sanitized = min(100.0, max(0.0, raw)) if math.isfinite(raw) else 0.0
         with self._lock:
-            self._manual_cpu_percent = percent
+            self._manual_cpu_percent = sanitized
 
     def set_ram_usage_mb(self, ram_mb: float) -> None:
         """Set manual override for RAM usage in MB."""
+        raw = float(ram_mb)
+        sanitized = raw if math.isfinite(raw) and raw >= 0.0 else 0.0
         with self._lock:
-            self._manual_ram_usage_mb = ram_mb
+            self._manual_ram_usage_mb = sanitized
 
     def collect_metrics(self) -> SystemMetrics:
         """Collect current snapshot of system metrics."""

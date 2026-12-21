@@ -18,7 +18,7 @@ import platformdirs
 from notebookbridge import __version__
 
 EMAIL_REGEX = re.compile(r"[a-zA-Z0-9_\-\.\+]+@[a-zA-Z0-9_\-\.]+\.[a-zA-Z]+")
-TOKEN_REGEX = re.compile(r"Bearer\s+[A-Za-z0-9_\-\.\+\/=%]+", re.IGNORECASE)
+TOKEN_REGEX = re.compile(r"(?:Bearer|Basic)\s+[A-Za-z0-9_\-\.\+\/=%]+", re.IGNORECASE)
 PATH_REGEX = re.compile(r"([A-Za-z]:[\\/][Uu]sers[\\/][^\s,;'\"]+|(?:/home|/Users)/[^\s,;'\"]+)")
 IP_REGEX = re.compile(r"\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b")
 SECRET_KEY_REGEX = re.compile(
@@ -126,8 +126,13 @@ class DiagnosticExporter:
                 sanitized_sys_info.encode("utf-8"),
             )
 
-            if log_file_path and log_file_path.exists():
-                raw_logs = log_file_path.read_text(encoding="utf-8-sig", errors="replace")
+            raw_logs: str | None = None
+            if log_file_path:
+                with contextlib.suppress(OSError):
+                    if log_file_path.is_file():
+                        raw_logs = log_file_path.read_text(encoding="utf-8-sig", errors="replace")
+
+            if raw_logs is not None:
                 lines = raw_logs.splitlines(keepends=True)
                 if len(lines) > self.MAX_LOG_LINES:
                     lines = lines[-self.MAX_LOG_LINES :]

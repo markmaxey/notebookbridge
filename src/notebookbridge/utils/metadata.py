@@ -22,6 +22,17 @@ def extract_file_metadata(path: Path | str) -> ContextMetadata:
     Populates filename, file_size, creation_date, modification_date, resource_location,
     and sets is_local=True. Returns a clean fallback if file stats cannot be read.
     """
+    if isinstance(path, str) and not path.strip():
+        return ContextMetadata(
+            filename="",
+            file_size=0,
+            creation_date="",
+            modification_date="",
+            resource_location="",
+            file_format="",
+            is_local=True,
+        )
+
     file_path = Path(path)
     if isinstance(path, str) and _is_windows_style_path(path):
         win_path = PureWindowsPath(path)
@@ -48,7 +59,7 @@ def extract_file_metadata(path: Path | str) -> ContextMetadata:
             modification_date = datetime.fromtimestamp(stat.st_mtime, tz=UTC).isoformat()
         except (OSError, ValueError, OverflowError):
             modification_date = ""
-    except OSError:
+    except (OSError, ValueError):
         pass
 
     return ContextMetadata(

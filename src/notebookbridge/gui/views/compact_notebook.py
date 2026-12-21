@@ -562,10 +562,14 @@ class CompactNotebookView:
         if self.state.live_notebooks:
             return True
         cfg_store = getattr(self.app, "config_store", None)
-        auth_mgr = AuthSessionManager(
-            config_store=cfg_store if isinstance(cfg_store, AppConfigStore) else None
-        )
-        return auth_mgr.get_status("notebooklm").status == "connected"
+        try:
+            auth_mgr = AuthSessionManager(
+                config_store=cfg_store if isinstance(cfg_store, AppConfigStore) else None
+            )
+            return auth_mgr.get_status("notebooklm").status == "connected"
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Failed checking NotebookLM auth status: %s", exc)
+            return False
 
     def _sync_auth_prompt(self) -> None:
         """Show inline NotebookLM sign-in prompt when session is unauthenticated."""
@@ -576,7 +580,9 @@ class CompactNotebookView:
         notebooks = self.state.live_notebooks
         controls: list[ft.Control] = []
         titles: list[str] = []
-        for nb in notebooks:
+        for nb in notebooks or ():
+            if not isinstance(nb, dict):
+                continue
             title = str(nb.get("title") or nb.get("name") or nb.get("id") or "Untitled")
             count_str = str(nb.get("source_count", "")).strip()
             label = f"{title} ({count_str} sources)" if count_str else title
@@ -680,7 +686,9 @@ class CompactNotebookView:
                 )
             else:
                 unext: list[str] = []
-                for item in raw_sources:
+                for item in raw_sources or ():
+                    if not isinstance(item, dict):
+                        continue
                     ext_val = str(item.get("extractable", "true")).strip().lower()
                     content = str(item.get("content", "")).strip()
                     if ext_val == "false" or not content:
@@ -727,7 +735,9 @@ class CompactNotebookView:
                 else:
                     ext_docs: list[SourceDocument] = []
                     unext_items: list[str] = []
-                    for item in raw_items:
+                    for item in raw_items or ():
+                        if not isinstance(item, dict):
+                            continue
                         ext_val = str(item.get("extractable", "true")).strip().lower()
                         content = str(item.get("content", "")).strip()
                         if ext_val == "false" or not content:
@@ -928,10 +938,11 @@ class CompactNotebookView:
         report: Any = getattr(exc, "audit_report", None)
         entities: list[str] = []
         if report is not None:
-            results = getattr(report, "results", [])
+            results = getattr(report, "results", None) or ()
             for r in results:
-                if getattr(r, "is_blocked", False) or getattr(r, "unique_entities", None):
-                    for ent in getattr(r, "unique_entities", []):
+                unique_ents = getattr(r, "unique_entities", None) or ()
+                if getattr(r, "is_blocked", False) or unique_ents:
+                    for ent in unique_ents:
                         if ent not in entities:
                             entities.append(ent)
         if not entities:
@@ -948,9 +959,10 @@ class CompactNotebookView:
         ]
         self.content_loss_banner.visible = True
 
+        preview_ents = ", ".join(str(e) for e in entities[:SUMMARY_ENTITIES_LIMIT])
         status_msg = (
             f"Content loss guardrail blocked compaction: {len(entities)} entity(ies) at risk "
-            f"({', '.join(entities[:SUMMARY_ENTITIES_LIMIT])}"
+            f"({preview_ents}"
             f"{'...' if len(entities) > SUMMARY_ENTITIES_LIMIT else ''}). "
             "Confirm force-prune to proceed."
         )

@@ -1018,60 +1018,68 @@ class SettingsToolsView:
         )
 
     def _on_health_check_complete(self, report: SystemHealthReport) -> None:
+        self._is_checking_health = False
+        self.health_check_button.disabled = False
         palette = self._palette()
         self._health_probes_column.controls.clear()
 
-        for probe in report.probes:
-            status = probe.status
-            if status == "PASS":
-                c_fg = palette.success
-                c_bg = palette.success_bg
-            elif status == "WARN":
-                c_fg = palette.warning
-                c_bg = palette.warning_bg
+        try:
+            for probe in getattr(report, "probes", None) or ():
+                status = probe.status
+                if status == "PASS":
+                    c_fg = palette.success
+                    c_bg = palette.success_bg
+                elif status == "WARN":
+                    c_fg = palette.warning
+                    c_bg = palette.warning_bg
+                else:
+                    c_fg = palette.error
+                    c_bg = palette.error_bg
+
+                badge = ft.Container(
+                    content=ft.Text(status, size=11, weight=ft.FontWeight.BOLD, color=c_fg),
+                    bgcolor=c_bg,
+                    border_radius=4,
+                    padding=ft.Padding.symmetric(horizontal=8, vertical=3),
+                )
+                latency_val = getattr(probe, "latency_ms", None)
+                latency_text = (
+                    f"{latency_val:.1f}ms" if isinstance(latency_val, int | float) else "N/A"
+                )
+                row = ft.Row(
+                    controls=[
+                        badge,
+                        ft.Text(probe.name, weight=ft.FontWeight.W_600, size=13),
+                        ft.Text(
+                            f"- {probe.message}",
+                            size=12,
+                            color=ft.Colors.ON_SURFACE_VARIANT,
+                        ),
+                        ft.Text(
+                            latency_text,
+                            size=11,
+                            color=palette.on_surface_variant,
+                        ),
+                    ],
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    spacing=SPACING_S,
+                    run_spacing=SPACING_S,
+                    wrap=True,
+                )
+                self._health_probes_column.controls.append(row)
+
+            if report.passed:
+                msg = f"Environment Healthy: System health check passed ({report.overall_status})."
+                self.health_status_text.value = msg
+                self.health_status_text.color = palette.success
             else:
-                c_fg = palette.error
-                c_bg = palette.error_bg
+                msg = f"Environment Issues: System health check failed ({report.overall_status})."
+                self.health_status_text.value = msg
+                self.health_status_text.color = palette.error
+        except Exception as exc:  # noqa: BLE001
+            self._on_health_check_error(exc)
+            return
 
-            badge = ft.Container(
-                content=ft.Text(status, size=11, weight=ft.FontWeight.BOLD, color=c_fg),
-                bgcolor=c_bg,
-                border_radius=4,
-                padding=ft.Padding.symmetric(horizontal=8, vertical=3),
-            )
-            row = ft.Row(
-                controls=[
-                    badge,
-                    ft.Text(probe.name, weight=ft.FontWeight.W_600, size=13),
-                    ft.Text(
-                        f"- {probe.message}",
-                        size=12,
-                        color=ft.Colors.ON_SURFACE_VARIANT,
-                    ),
-                    ft.Text(
-                        f"{probe.latency_ms:.1f}ms",
-                        size=11,
-                        color=palette.on_surface_variant,
-                    ),
-                ],
-                vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                spacing=SPACING_S,
-                run_spacing=SPACING_S,
-                wrap=True,
-            )
-            self._health_probes_column.controls.append(row)
-
-        if report.passed:
-            msg = f"Environment Healthy: System health check passed ({report.overall_status})."
-            self.health_status_text.value = msg
-            self.health_status_text.color = palette.success
-        else:
-            msg = f"Environment Issues: System health check failed ({report.overall_status})."
-            self.health_status_text.value = msg
-            self.health_status_text.color = palette.error
-
-        self._is_checking_health = False
-        self.health_check_button.disabled = False
         self.append_log(msg)
         self._apply_mounted_update(self._health_probes_column)
         self._apply_mounted_update(self.health_status_text)
@@ -1180,12 +1188,45 @@ class SettingsToolsView:
         dlg.actions = actions
         self._open_dialog(dlg)
 
+    def _register_page_service(self, pg: Any, service: Any) -> None:  # noqa: ANN401
+        svcs: Any = getattr(pg, "services", None)
+        if svcs is None:
+            return
+        with contextlib.suppress(Exception):
+            if hasattr(svcs, "register_service"):
+                svcs.register_service(service)
+            elif isinstance(svcs, list):
+                if service not in svcs:
+                    svcs.append(service)
+            elif hasattr(svcs, "register"):
+                svcs.register(service)
+
     def _open_issue_url(self, url: str) -> None:
+        app_launch = getattr(self.app, "_launch_external_url", None)
+        if callable(app_launch):
+            with contextlib.suppress(Exception):
+                if app_launch(url):
+                    return
         pg = self.page
+        if pg is None:
+            return
         launch_fn: Any = getattr(pg, "launch_url", None)
         if callable(launch_fn):
             with contextlib.suppress(Exception):
                 launch_fn(url)
+            return
+        run_task_fn: Any = getattr(pg, "run_task", None)
+        loop = getattr(pg, "loop", None)
+        if (
+            callable(run_task_fn)
+            and loop is not None
+            and hasattr(loop, "is_running")
+            and loop.is_running()
+        ):
+            with contextlib.suppress(Exception):
+                launcher = ft.UrlLauncher()
+                self._register_page_service(pg, launcher)
+                run_task_fn(launcher.launch_url, url)
 
     def _build_gh_submit_button(
         self,
@@ -1230,7 +1271,12 @@ class SettingsToolsView:
                         self.export_status_text.update()
 
             def _on_err(exc: Exception) -> None:
-                self.append_log(f"Failed to run gh CLI: {exc}")
+                msg = f"Failed to run gh CLI: {exc}"
+                self.append_log(msg)
+                self.export_status_text.value = msg
+                self.export_status_text.color = self._palette().error
+                self._apply_mounted_update(self.export_status_text)
+                self.show_warning(msg)
 
             if self.coordinator is not None and hasattr(self.coordinator, "run_background_task"):
                 self.coordinator.run_background_task(
@@ -1292,9 +1338,15 @@ class SettingsToolsView:
         traceback_str: str | None = None,
     ) -> tuple[str, str]:
         """Generate sanitized bug report markdown and GitHub issue URL via shared modal."""
-        err_msg = error_message or (self.bug_error_field.value or "Unexpected GUI Error").strip()
+        raw_field_err = (self.bug_error_field.value or "").strip()
+        err_msg = error_message or raw_field_err or "Unexpected GUI Error"
         tb = traceback_str or (self.bug_traceback_field.value or "").strip()
-        zip_path = self.export_diagnostic_bundle()
+        try:
+            zip_path = self.export_diagnostic_bundle()
+        except Exception as exc:  # noqa: BLE001
+            self.record_error(exc, self.export_status_text)
+            self.show_warning(f"Failed to export diagnostic bundle: {exc}")
+            return "", ""
         md_body = self.bug_reporter.generate_report_markdown(
             err_msg,
             tb,
@@ -1333,10 +1385,7 @@ class SettingsToolsView:
         pg = self.page
         if pg is not None:
             cb = ft.Clipboard()
-            svcs: Any = getattr(pg, "services", None)
-            if svcs is not None and hasattr(svcs, "register"):
-                with contextlib.suppress(Exception):
-                    svcs.register(cb)
+            self._register_page_service(pg, cb)
             loop = None
             with contextlib.suppress(Exception):
                 loop = getattr(pg, "loop", None)
@@ -1345,10 +1394,7 @@ class SettingsToolsView:
                 if callable(run_task_fn):
                     with contextlib.suppress(Exception):
                         run_task_fn(cb.set, md_body)
-            launch_url_fn: Any = getattr(pg, "launch_url", None)
-            if callable(launch_url_fn):
-                with contextlib.suppress(Exception):
-                    launch_url_fn(url)
+            self._open_issue_url(url)
 
         self._open_bug_report_modal(md_body, zip_path, url)
         self.update_page()
@@ -1580,7 +1626,11 @@ class SettingsToolsView:
 
     def _on_provider_disconnect_clicked(self, provider: ProviderKind) -> None:
         """Handle provider disconnection."""
-        status = self.auth_manager.disconnect_provider(provider)
+        try:
+            status = self.auth_manager.disconnect_provider(provider)
+        except Exception as exc:  # noqa: BLE001
+            self.show_warning(f"Disconnect failed: {exc}")
+            return
         self.show_status(status.message)
         self.content_area.content = self._render_section(self.active_section)
         self.update_page()

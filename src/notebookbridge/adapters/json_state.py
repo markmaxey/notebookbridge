@@ -7,7 +7,10 @@ from contextlib import suppress
 from pathlib import Path
 from uuid import uuid4
 
-from notebookbridge.adapters.atomic_json_state import reject_json_constant
+from notebookbridge.adapters.atomic_json_state import (
+    atomic_replace_with_retry,
+    reject_json_constant,
+)
 from notebookbridge.domain.exceptions import StateError
 from notebookbridge.domain.state import (
     IngestionState,
@@ -87,7 +90,7 @@ class JsonStateRepository(StateRepository):
                 json.dump(data, f, indent=2, allow_nan=False)
                 f.flush()
                 os.fsync(f.fileno())
-            temp_path.replace(self.file_path)
+            atomic_replace_with_retry(temp_path, self.file_path)
         finally:
             with suppress(OSError):
                 if temp_path.exists():

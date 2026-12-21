@@ -111,7 +111,7 @@ def discover_rss_feeds(raw_html: str, base_url: str = "") -> list[str]:
             continue
 
         type_val = link.get("type")
-        link_type = type_val.lower().strip() if isinstance(type_val, str) else ""
+        link_type = type_val.split(";", 1)[0].lower().strip() if isinstance(type_val, str) else ""
 
         href_val = link.get("href")
         href = href_val.strip() if isinstance(href_val, str) else ""

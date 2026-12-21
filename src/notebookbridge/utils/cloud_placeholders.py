@@ -88,7 +88,16 @@ def _precheck_placeholder(
             message=f"Batch download deadline reached before {path.name}.",
         )
     if not is_cloud_only_placeholder(path):
-        is_ready = path.is_file()
+        try:
+            is_ready = path.is_file()
+        except OSError as exc:
+            return HydrationResult(
+                path=path,
+                hydrated=False,
+                status="error",
+                message=f"Could not inspect {path.name}: {exc}",
+                error=exc,
+            )
         return HydrationResult(
             path=path,
             hydrated=is_ready,

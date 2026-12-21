@@ -973,10 +973,20 @@ class SourceLibraryView:
             self._apply_mounted_update(ctrl)
 
         cfg_store = getattr(self.app, "config_store", None)
-        ws_dir = Path(cfg_store.load().workspace_dir) if cfg_store else Path("workspace")
-        st_dir = Path(cfg_store.load().state_dir) if cfg_store else Path("state")
-        sync_coord = self._resolve_sync_coordinator(st_dir)
-        target_provider = self._resolve_target_provider()
+        try:
+            loaded_cfg = cfg_store.load() if cfg_store else None
+            ws_dir = Path(loaded_cfg.workspace_dir) if loaded_cfg else Path("workspace")
+            st_dir = Path(loaded_cfg.state_dir) if loaded_cfg else Path("state")
+            sync_coord = self._resolve_sync_coordinator(st_dir)
+            target_provider = self._resolve_target_provider()
+        except Exception as exc:  # noqa: BLE001
+            self._is_mutating = False
+            self._progress_bar.value = 0.0
+            self._progress_bar.visible = False
+            self._sync_action_buttons()
+            self.record_error(exc, self._status_text)
+            self._apply_mounted_update(self._progress_bar)
+            return
 
         def _worker() -> int:
             return sync_coord.reconcile_pending_deletes(
@@ -1065,8 +1075,17 @@ class SourceLibraryView:
         self._apply_mounted_update(self._status_text)
 
         cfg_store = getattr(self.app, "config_store", None)
-        ws_dir = Path(cfg_store.load().workspace_dir) if cfg_store else Path("workspace")
-        st_dir = Path(cfg_store.load().state_dir) if cfg_store else Path("state")
+        try:
+            loaded_cfg = cfg_store.load() if cfg_store else None
+            ws_dir = Path(loaded_cfg.workspace_dir) if loaded_cfg else Path("workspace")
+            st_dir = Path(loaded_cfg.state_dir) if loaded_cfg else Path("state")
+        except Exception as exc:  # noqa: BLE001
+            self._is_refreshing = False
+            self._progress_bar.value = 0.0
+            self._progress_bar.visible = False
+            self.record_error(exc, self._status_text)
+            self._apply_mounted_update(self._progress_bar)
+            return
 
         def _worker() -> list[SourceLibraryEntry]:
             ledger_svc = SyncLedgerService(st_dir)
@@ -1273,7 +1292,20 @@ class SourceLibraryView:
             return sync_coord
         return NotebookSyncCoordinator(self.source_library_service, SyncLedgerService(st_dir))
 
-    def _execute_local_deletion(
+    @staticmethod
+    def _existing_entry_paths(selected: Sequence[SourceLibraryEntry]) -> list[Path]:
+        paths: list[Path] = []
+        for entry in selected:
+            if entry.path is None:
+                continue
+            try:
+                if entry.path.exists():
+                    paths.append(entry.path)
+            except OSError:
+                continue
+        return paths
+
+    def _execute_local_deletion(  # noqa: C901, PLR0915
         self,
         selected: list[SourceLibraryEntry],
         remove_remote: bool,  # noqa: FBT001
@@ -1285,12 +1317,26 @@ class SourceLibraryView:
         self._progress_bar.value = None
         self._progress_bar.visible = True
         self._apply_mounted_update(self._progress_bar)
+
+        def _on_error(exc: BaseException) -> None:
+            self._is_mutating = False
+            self._progress_bar.value = 0.0
+            self._progress_bar.visible = False
+            self._sync_action_buttons()
+            self.record_error(exc, self._status_text)
+            self._apply_mounted_update(self._progress_bar)
+
         cfg_store = getattr(self.app, "config_store", None)
-        ws_dir = Path(cfg_store.load().workspace_dir) if cfg_store else Path("workspace")
-        st_dir = Path(cfg_store.load().state_dir) if cfg_store else Path("state")
-        paths = [e.path for e in selected if e.path.exists()]
-        coord = self._resolve_sync_coordinator(st_dir)
-        target_provider = self._resolve_target_provider() if remove_remote else None
+        try:
+            loaded_cfg = cfg_store.load() if cfg_store else None
+            ws_dir = Path(loaded_cfg.workspace_dir) if loaded_cfg else Path("workspace")
+            st_dir = Path(loaded_cfg.state_dir) if loaded_cfg else Path("state")
+            paths = self._existing_entry_paths(selected)
+            coord = self._resolve_sync_coordinator(st_dir)
+            target_provider = self._resolve_target_provider() if remove_remote else None
+        except Exception as exc:  # noqa: BLE001
+            _on_error(exc)
+            return
 
         def _worker() -> Any:  # noqa: ANN401
             return coord.delete_local_sources(
@@ -1301,7 +1347,12 @@ class SourceLibraryView:
             )
 
         def _on_done(res: Any) -> None:  # noqa: ANN401
-            deleted_count = len(res.deleted_paths) if hasattr(res, "deleted_paths") else int(res)
+            if hasattr(res, "deleted_paths"):
+                deleted_count = len(res.deleted_paths)
+            elif res is None:
+                deleted_count = 0
+            else:
+                deleted_count = int(res)
             failed_paths = getattr(res, "failed_paths", {}) or {}
             self._is_mutating = False
             self._progress_bar.value = 0.0
@@ -1309,7 +1360,10 @@ class SourceLibraryView:
             self._selected_entry_ids.clear()
             self._sync_action_buttons()
             if failed_paths:
-                detail = "; ".join(f"{p.name}: {msg}" for p, msg in failed_paths.items())
+                detail = "; ".join(
+                    f"{p.name if isinstance(p, Path) else str(p)}: {msg}"
+                    for p, msg in failed_paths.items()
+                )
                 self.record_error(PermissionError(detail), self._status_text)
                 self._apply_mounted_update(self._progress_bar)
                 if deleted_count > 0:
@@ -1317,14 +1371,6 @@ class SourceLibraryView:
                 return
             self._status_text.value = f"Deleted {deleted_count} source(s) locally."
             self._on_refresh_clicked()
-
-        def _on_error(exc: BaseException) -> None:
-            self._is_mutating = False
-            self._progress_bar.value = 0.0
-            self._progress_bar.visible = False
-            self._sync_action_buttons()
-            self.record_error(exc, self._status_text)
-            self._apply_mounted_update(self._progress_bar)
 
         pipe_coord = getattr(self.app, "coordinator", None)
         if pipe_coord is not None:
@@ -1383,9 +1429,22 @@ class SourceLibraryView:
         self._progress_bar.value = None
         self._progress_bar.visible = True
         self._apply_mounted_update(self._progress_bar)
+
+        def _on_error(exc: BaseException) -> None:
+            self._is_mutating = False
+            self._progress_bar.value = 0.0
+            self._progress_bar.visible = False
+            self._sync_action_buttons()
+            self.record_error(exc, self._status_text)
+            self._apply_mounted_update(self._progress_bar)
+
         delete_full_bundle = bool(self._delete_full_bundle_chk.value)
-        sync_coord = self._resolve_sync_coordinator(st_dir)
-        provider = self._resolve_target_provider()
+        try:
+            sync_coord = self._resolve_sync_coordinator(st_dir)
+            provider = self._resolve_target_provider()
+        except Exception as exc:  # noqa: BLE001
+            _on_error(exc)
+            return
 
         def _worker() -> None:
             self._run_batch_notebook_removal(
@@ -1408,14 +1467,6 @@ class SourceLibraryView:
             self._apply_mounted_update(self._status_text)
             self._sync_action_buttons()
             self._on_refresh_clicked()
-
-        def _on_error(exc: BaseException) -> None:
-            self._is_mutating = False
-            self._progress_bar.value = 0.0
-            self._progress_bar.visible = False
-            self._sync_action_buttons()
-            self.record_error(exc, self._status_text)
-            self._apply_mounted_update(self._progress_bar)
 
         coord = getattr(self.app, "coordinator", None)
         if coord is not None:
