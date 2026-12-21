@@ -438,8 +438,11 @@ class SourcePruningEngine:
         if not url or not self.domain_blacklist:
             return False
 
-        parsed = urlparse(url if "://" in url else f"http://{url}")
-        host = (parsed.hostname or parsed.netloc or parsed.path).lower()
+        try:
+            parsed = urlparse(url if "://" in url else f"http://{url}")
+            host = (parsed.hostname or parsed.netloc or parsed.path).lower()
+        except ValueError:
+            return False
 
         for blacklisted in self.domain_blacklist:
             if host == blacklisted or host.endswith(f".{blacklisted}"):

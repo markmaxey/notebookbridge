@@ -85,8 +85,10 @@ class OSSchedulerAdapter:
             msg = "Notebook name cannot contain newlines or null bytes"
             raise ValueError(msg)
 
-        if command is not None and any(c in command for c in ("\r", "\n", "\x00")):
-            msg = "Command cannot contain newlines or null bytes"
+        if command is not None and (
+            any(c in command for c in ("\r", "\n", "\x00")) or not command.strip()
+        ):
+            msg = "Command cannot be empty or contain newlines or null bytes"
             raise ValueError(msg)
 
         freq_str = (
@@ -181,7 +183,11 @@ class OSSchedulerAdapter:
             "weekly": "0 9 * * 1",
         }
         cron_expr = cron_expr_map.get(frequency, "0 9 * * *")
-        cron_cmd = re.sub(r"(?<!\\)%", r"\\%", cmd)
+        cron_cmd = re.sub(
+            r"(\\*)%",
+            lambda m: m.group(1) + (r"\%" if len(m.group(1)) % 2 == 0 else "%"),
+            cmd,
+        )
         block = f"{CRON_BEGIN_MARKER}\n{cron_expr} {cron_cmd}\n{CRON_END_MARKER}\n"
 
         existing = self._get_crontab_content()
@@ -384,12 +390,13 @@ class OSSchedulerAdapter:
                 frequency=freq,
                 command=cmd,
             )
-        except Exception:  # noqa: BLE001
+        except Exception as err:  # noqa: BLE001
             return ScheduleStatus(
                 installed=True,
                 backend="launchd",
                 frequency="daily",
                 command="",
+                warning=f"Failed to parse launchd plist: {err}",
             )
 
     # -----------------------------------------------------------------------

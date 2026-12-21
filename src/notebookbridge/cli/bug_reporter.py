@@ -21,7 +21,7 @@ _COOKIE_KV_REGEX = re.compile(
     r"(\b(?:SID|HSID|SSID|APISID|SAPISID|__Secure-[A-Za-z0-9_.-]+|sessionid|session_id|csrf(?:token)?)\s*=\s*)[^\s;,'\"]+",
     re.IGNORECASE,
 )
-_REPO_SLUG_REGEX = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+_REPO_SLUG_REGEX = re.compile(r"^[A-Za-z0-9_.][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+$")
 _EMBEDDED_KEY_REGEX = re.compile(
     r"(?<![A-Za-z0-9])(?:sk-[A-Za-z0-9_-]{12,}|AIza[0-9A-Za-z_-]{20,}|(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})"
 )
@@ -199,6 +199,10 @@ class GitHubBugReporter:
         final_url = f"https://github.com/{repo}/issues/new?{urllib.parse.urlencode(final_params)}"
         if len(final_url) > self.MAX_ISSUE_URL_CHARS:
             final_url = final_url[: self.MAX_ISSUE_URL_CHARS]
+            # Avoid leaving a truncated percent-encoding sequence (% or %X) at the end.
+            pct_idx = final_url.rfind("%", max(0, len(final_url) - 2))
+            if pct_idx != -1:
+                final_url = final_url[:pct_idx]
         return final_url
 
     def build_concise_issue_url(
@@ -235,6 +239,9 @@ class GitHubBugReporter:
         timeout: float = 30.0,
     ) -> tuple[bool, str]:
         """Submit a GitHub issue via gh CLI using shutil.which, timeout, and redacted stderr."""
+        if not _REPO_SLUG_REGEX.fullmatch(repo) or ".." in repo:
+            return False, f"Invalid GitHub repository slug: {repo!r}"
+
         gh_path = shutil.which("gh")
         if not gh_path:
             return False, "GitHub CLI (gh) was not found on PATH."
@@ -261,6 +268,8 @@ class GitHubBugReporter:
                 cmd,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=timeout,
                 check=False,
             )

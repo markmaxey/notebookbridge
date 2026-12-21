@@ -1755,6 +1755,7 @@ class AddSyncWizardView:
             candidate_sources=list(self.state.candidate_sources),
             extracted_documents=list(self.state.extracted_documents),
             consolidated_bundles=list(self.state.consolidated_bundles),
+            notebook_slug=self.state.active_notebook_slug,
         )
         self.state.clear_staged_snapshot = snapshot
         self.app._clear_staged_snapshot = snapshot  # noqa: SLF001
@@ -1772,6 +1773,9 @@ class AddSyncWizardView:
             self.app, "_clear_staged_snapshot", None
         )
         if isinstance(snapshot, ClearStagedSnapshot):
+            if snapshot.notebook_slug and snapshot.notebook_slug != self.state.active_notebook_slug:
+                self._set_status("Cannot undo clear from another notebook.")
+                return
             self.state.candidate_sources = list(snapshot.candidate_sources)
             self.state.extracted_documents = list(snapshot.extracted_documents)
             self.state.consolidated_bundles = list(snapshot.consolidated_bundles)

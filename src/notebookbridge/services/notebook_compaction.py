@@ -3,7 +3,10 @@
 import logging
 import math
 import re
+import shutil
+import tempfile
 from collections.abc import Sequence
+from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -41,6 +44,57 @@ logger = logging.getLogger(__name__)
 
 MAX_NOTEBOOK_SLOT_CAPACITY = 45
 MAX_BUNDLE_WORD_LIMIT = 450_000
+_MAX_FILENAME_BYTES = 240
+
+
+def _truncate_utf8_bytes(text: str, max_bytes: int) -> str:
+    """Truncate text to at most max_bytes in UTF-8 without splitting multibyte chars."""
+    encoded = text.encode("utf-8")
+    if len(encoded) <= max_bytes:
+        return text
+    return encoded[:max_bytes].decode("utf-8", errors="ignore").rstrip("._")
+
+
+def _allocate_safe_markdown_stem(
+    safe_base: str,
+    fallback: str,
+    used_names: set[str],
+    initial_idx: int,
+) -> str:
+    """Truncate and deduplicate a sanitized Markdown filename stem."""
+    base = _truncate_utf8_bytes(safe_base, _MAX_FILENAME_BYTES - 3) or fallback
+    candidate = base
+    suffix_num = initial_idx
+    while candidate in used_names:
+        suffix = f"_{suffix_num}"
+        max_base_bytes = max(1, _MAX_FILENAME_BYTES - len(suffix.encode("utf-8")) - 3)
+        candidate = f"{_truncate_utf8_bytes(base, max_base_bytes) or fallback}{suffix}"
+        suffix_num += 1
+    used_names.add(candidate)
+    return candidate
+
+
+def _write_text_atomic(target: Path, content: str) -> None:
+    """Atomically write UTF-8 text to target via a sibling temp file and replace."""
+    tmp_path: Path | None = None
+    replaced = False
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=target.parent,
+            delete=False,
+            suffix=".tmp",
+        ) as tmp_file:
+            tmp_path = Path(tmp_file.name)
+            tmp_file.write(content)
+            tmp_file.flush()
+        tmp_path.replace(target)
+        replaced = True
+    finally:
+        if not replaced and tmp_path is not None:
+            with suppress(OSError):
+                tmp_path.unlink()
 
 
 class CompactionTargetMode(StrEnum):
@@ -299,18 +353,21 @@ class SingleNotebookCompactionEngine:
         backup_dir.mkdir(parents=True, exist_ok=True)
 
         used_names: set[str] = set()
-        for idx, doc in enumerate(sources, 1):
-            raw_id = doc.id or f"source_{idx}"
-            base_id = raw_id.removesuffix(".md")
-            safe_id = re.sub(r"[^\w.-]", "_", base_id).strip("._") or f"source_{idx}"
-            safe_id = safe_id.replace("..", "_")
-            candidate = safe_id
-            if candidate in used_names:
-                candidate = f"{safe_id}_{idx}"
-            used_names.add(candidate)
-            file_path = backup_dir / f"{candidate}.md"
-            header = f"# {doc.title}\n\n" if doc.title and not doc.content.startswith("#") else ""
-            file_path.write_text(f"{header}{doc.content}", encoding="utf-8")
+        try:
+            for idx, doc in enumerate(sources, 1):
+                raw_id = doc.id or f"source_{idx}"
+                base_id = raw_id.removesuffix(".md")
+                safe_id = re.sub(r"[^\w.-]", "_", base_id).strip("._") or f"source_{idx}"
+                safe_id = safe_id.replace("..", "_")
+                candidate = _allocate_safe_markdown_stem(safe_id, f"source_{idx}", used_names, idx)
+                file_path = backup_dir / f"{candidate}.md"
+                header = (
+                    f"# {doc.title}\n\n" if doc.title and not doc.content.startswith("#") else ""
+                )
+                _write_text_atomic(file_path, f"{header}{doc.content}")
+        except OSError:
+            shutil.rmtree(backup_dir, ignore_errors=True)
+            raise
 
         if self.call_log is not None:
             self.call_log.append("local_backup_created")
@@ -1312,12 +1369,12 @@ class LocalNotebookExporter:
             used_names: set[str] = set()
             for idx, bundle in enumerate(bundles, 1):
                 bundle_id = (bundle.id or f"bundle_{idx}").removesuffix(".md")
-                clean_name = (
+                clean_base = (
                     re.sub(r"[^\w\s-]", "", bundle_id.lower()).replace(" ", "_") or f"bundle_{idx}"
                 )
-                if clean_name in used_names:
-                    clean_name = f"{clean_name}_{idx}"
-                used_names.add(clean_name)
+                clean_name = _allocate_safe_markdown_stem(
+                    clean_base, f"bundle_{idx}", used_names, idx
+                )
                 file_path = output_path / f"{clean_name}.md"
 
                 doc = SourceDocument(
@@ -1331,29 +1388,25 @@ class LocalNotebookExporter:
                     if bundle.title and not bundle.content.startswith("#")
                     else ""
                 )
-                file_path.write_text(
-                    f"{yaml_header}\n\n{content_header}{bundle.content}", encoding="utf-8"
-                )
+                _write_text_atomic(file_path, f"{yaml_header}\n\n{content_header}{bundle.content}")
                 written_files.append(file_path)
         else:
             used_names = set()
             for idx, doc in enumerate(input_sources, 1):
                 doc_id = (doc.id or f"source_{idx}").removesuffix(".md")
-                clean_name = (
+                clean_base = (
                     re.sub(r"[^\w\s-]", "", doc_id.lower()).replace(" ", "_") or f"source_{idx}"
                 )
-                if clean_name in used_names:
-                    clean_name = f"{clean_name}_{idx}"
-                used_names.add(clean_name)
+                clean_name = _allocate_safe_markdown_stem(
+                    clean_base, f"source_{idx}", used_names, idx
+                )
                 file_path = output_path / f"{clean_name}.md"
 
                 yaml_header = self.format_yaml_frontmatter(doc)
                 content_header = (
                     f"# {doc.title}\n\n" if doc.title and not doc.content.startswith("#") else ""
                 )
-                file_path.write_text(
-                    f"{yaml_header}\n\n{content_header}{doc.content}", encoding="utf-8"
-                )
+                _write_text_atomic(file_path, f"{yaml_header}\n\n{content_header}{doc.content}")
                 written_files.append(file_path)
 
         return written_files

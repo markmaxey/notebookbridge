@@ -1,6 +1,8 @@
 """Obsidian-compatible Markdown vault exporter with YAML front matter and wikilinks."""
 
 import re
+import tempfile
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +35,29 @@ def _truncate_utf8_bytes(text: str, max_bytes: int) -> str:
     return encoded[:max_bytes].decode("utf-8", errors="ignore").rstrip("_")
 
 
+def _write_text_atomic(target: Path, content: str) -> None:
+    """Atomically write UTF-8 text to target via a sibling temp file and replace."""
+    tmp_path: Path | None = None
+    replaced = False
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=target.parent,
+            delete=False,
+            suffix=".tmp",
+        ) as tmp_file:
+            tmp_path = Path(tmp_file.name)
+            tmp_file.write(content)
+            tmp_file.flush()
+        tmp_path.replace(target)
+        replaced = True
+    finally:
+        if not replaced and tmp_path is not None:
+            with suppress(OSError):
+                tmp_path.unlink()
+
+
 class ObsidianExporter:
     """Exporter for generating Obsidian-compatible Markdown files.
 
@@ -50,7 +75,8 @@ class ObsidianExporter:
             cleaned = "untitled_note"
         if cleaned in _WINDOWS_RESERVED_STEMS:
             cleaned = f"note_{cleaned}"
-        suffix = f"_{hash_prefix[:8]}" if hash_prefix else ""
+        safe_prefix = re.sub(r"[^\w-]", "", hash_prefix).strip("_")[:8] if hash_prefix else ""
+        suffix = f"_{safe_prefix}" if safe_prefix else ""
         max_stem_bytes = max(1, _MAX_FILENAME_BYTES - len(suffix.encode("utf-8")) - 3)
         cleaned = _truncate_utf8_bytes(cleaned, max_stem_bytes) or "untitled_note"
         return f"{cleaned}{suffix}.md"
@@ -155,7 +181,7 @@ class ObsidianExporter:
         file_path = vault_path / filename
 
         formatted_content = self.format_document(doc)
-        file_path.write_text(formatted_content, encoding="utf-8")
+        _write_text_atomic(file_path, formatted_content)
         return file_path
 
     def export_vault(
@@ -203,7 +229,7 @@ class ObsidianExporter:
                         candidate = f"{stem}{counter_suffix}.md"
                         counter += 1
                     file_path = vault_path / candidate
-                    file_path.write_text(self.format_document(doc), encoding="utf-8")
+                    _write_text_atomic(file_path, self.format_document(doc))
                     exported = file_path
                 else:
                     exported = self.export_document(doc, vault_path, hash_prefix=h_val)
@@ -220,7 +246,7 @@ class ObsidianExporter:
             )
             links = "\n".join(f"- [[{doc.title}]]" for doc in documents)
             index_content = f"---\n{index_front_matter}---\n\n# Vault Index\n\n{links}\n"
-            index_path.write_text(index_content, encoding="utf-8")
+            _write_text_atomic(index_path, index_content)
             exported_paths.append(index_path)
 
         return exported_paths

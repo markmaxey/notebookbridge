@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import logging
 import os
+import threading
 import urllib.parse
 from collections.abc import Sequence
 from dataclasses import dataclass, field, is_dataclass, replace
@@ -239,6 +240,7 @@ class NotebookSyncCoordinator:
             )
         )
         self.audit_service = metadata_audit_service or MetadataAuditService()
+        self._ledger_lock = threading.RLock()
 
     def reconcile_pending_deletes(
         self,
@@ -840,20 +842,21 @@ class NotebookSyncCoordinator:
             skipped_missing.extend(sk_missing)
 
         # Remove deleted entries for notebook_slug only
-        current_ledger = self.ledger_service.load_ledger()
-        keys_to_remove = [
-            k
-            for k, e in current_ledger.entries.items()
-            if e.target_type == target_type
-            and e.notebook_slug == notebook_slug
-            and (
-                e.source_id in norm_source_set
-                or normalize_source_id_key(e.source_id) in norm_source_set
-            )
-        ]
-        for k in keys_to_remove:
-            del current_ledger.entries[k]
-        self.ledger_service.save_ledger(current_ledger)
+        with self._ledger_lock:
+            current_ledger = self.ledger_service.load_ledger()
+            keys_to_remove = [
+                k
+                for k, e in current_ledger.entries.items()
+                if e.target_type == target_type
+                and e.notebook_slug == notebook_slug
+                and (
+                    e.source_id in norm_source_set
+                    or normalize_source_id_key(e.source_id) in norm_source_set
+                )
+            ]
+            for k in keys_to_remove:
+                del current_ledger.entries[k]
+            self.ledger_service.save_ledger(current_ledger)
 
         remaining = sum(1 for b in current_ledger.bundles.values() if b.pending_delete)
         return SelectiveRemovalResult(
@@ -1007,32 +1010,33 @@ class NotebookSyncCoordinator:
         deleted_source_ids: list[str] = []
         deleted_match_ids: list[str] = []
         linked_slugs_to_prune: set[str] = set()
-        ledger = self.ledger_service.load_ledger()
+        with self._ledger_lock:
+            ledger = self.ledger_service.load_ledger()
 
-        for path in paths:
-            try:
-                match_ids = self._resolve_deletion_source_ids(path)
-                if path.exists():
-                    path.unlink()
-                deleted_paths.append(path)
-                self._record_deleted_ids(path, match_ids, deleted_source_ids, deleted_match_ids)
-                for e in ledger.entries.values():
-                    if e.source_id in match_ids:
-                        if remove_remote and not e.locally_deleted:
-                            slug = (
-                                e.notebook_slug
-                                or e.target_destination_name
-                                or e.target_destination_id
-                            )
-                            if slug:
-                                linked_slugs_to_prune.add(slug)
-                        e.locally_deleted = True
-            except (PermissionError, OSError) as exc:
-                logger.warning("Failed to delete local file '%s': %s", path, exc)
-                failed_paths[path] = str(exc)
+            for path in paths:
+                try:
+                    match_ids = self._resolve_deletion_source_ids(path)
+                    if path.exists():
+                        path.unlink()
+                    deleted_paths.append(path)
+                    self._record_deleted_ids(path, match_ids, deleted_source_ids, deleted_match_ids)
+                    for e in ledger.entries.values():
+                        if e.source_id in match_ids:
+                            if remove_remote and not e.locally_deleted:
+                                slug = (
+                                    e.notebook_slug
+                                    or e.target_destination_name
+                                    or e.target_destination_id
+                                )
+                                if slug:
+                                    linked_slugs_to_prune.add(slug)
+                            e.locally_deleted = True
+                except (PermissionError, OSError) as exc:
+                    logger.warning("Failed to delete local file '%s': %s", path, exc)
+                    failed_paths[path] = str(exc)
 
-        if deleted_paths:
-            self.ledger_service.save_ledger(ledger)
+            if deleted_paths:
+                self.ledger_service.save_ledger(ledger)
 
         remote_res = (
             self._prune_deleted_remote_sources(

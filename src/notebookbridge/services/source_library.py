@@ -78,12 +78,12 @@ def validate_library_folder_name(name: str) -> str:
     if not name or not name.strip():
         return ""
     cleaned = name.strip()
-    if any(c in FORBIDDEN_FOLDER_CHARS for c in cleaned):
+    if "\x00" in cleaned or any(c in FORBIDDEN_FOLDER_CHARS for c in cleaned):
         msg = "Folder name contains unsupported characters"
         raise ValidationError(msg)
     norm = cleaned.replace("\\", "/")
     segments = [s for s in norm.split("/") if s]
-    if any(s == ".." for s in segments) or ".." in norm:
+    if any(s == ".." for s in segments):
         msg = "Folder name contains unsupported characters"
         raise ValidationError(msg)
     return "/".join(segments)

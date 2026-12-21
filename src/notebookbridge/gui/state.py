@@ -19,6 +19,7 @@ from notebookbridge.domain.watchlist import (
     WatchlistEntry,
     WatchlistSourceKind,
 )
+from notebookbridge.gui.config import resolve_default_storage_roots
 from notebookbridge.services.consolidation import ConsolidationMode
 from notebookbridge.services.deduplication_service import DeduplicationService
 from notebookbridge.utils.diagnostics import sanitize_pii
@@ -88,6 +89,7 @@ class ClearStagedSnapshot:
     candidate_sources: list[dict[str, Any]] = field(default_factory=list)
     extracted_documents: list[SourceDocument] = field(default_factory=list)
     consolidated_bundles: list[ConsolidatedSource] = field(default_factory=list)
+    notebook_slug: str = ""
 
 
 _ERROR_CATALOG: Final[dict[str, tuple[str, str]]] = {
@@ -214,11 +216,11 @@ class FriendlyErrorTranslator:
 
 
 def _default_state_dir() -> Path:
-    return Path.home() / ".notebookbridge" / "state"
+    return resolve_default_storage_roots()[1]
 
 
 def _default_downloads_dir() -> Path:
-    return Path.home() / ".notebookbridge" / "downloads"
+    return resolve_default_storage_roots()[2]
 
 
 def _default_subtabs() -> dict[str, int]:
@@ -455,20 +457,26 @@ class GuiWorkspaceState:
 
     def sync_state_dir(self, new_dir: Path | str) -> None:
         """Update state_dir and reload ingestion_state and watchlist_entries atomically."""
+        prev_dir = self.state_dir.expanduser().resolve()
         resolved = Path(new_dir).expanduser().resolve()
         self.state_dir = resolved
-        nb_file = resolve_notebook_dir(resolved, self.active_notebook) / "state.json"
-        if nb_file.is_file():
-            self.ingestion_state = AtomicJsonStateRepository(nb_file).load()
-        else:
-            repo = AtomicJsonStateRepository(resolved / "state.json")
-            self.ingestion_state = repo.load()
+        dir_changed = resolved != prev_dir
+        if dir_changed:
+            active_slug = self.active_notebook_slug
+            self.sessions = {
+                slug: session for slug, session in self.sessions.items() if slug == active_slug
+            }
+        self.ingestion_state = self._load_or_seed_state(self.active_notebook)
         watchlist_repo = AtomicWatchlistRepository(resolved / "watchlist.json")
-        existing_wh_secrets = {
-            e.get("entry_id"): e.get("webhook_secret", "")
-            for e in self.watchlist_entries
-            if e.get("entry_id")
-        }
+        existing_wh_secrets = (
+            {}
+            if dir_changed
+            else {
+                e.get("entry_id"): e.get("webhook_secret", "")
+                for e in self.watchlist_entries
+                if e.get("entry_id")
+            }
+        )
         self.watchlist_entries = [
             {
                 "entry_id": entry.entry_id,

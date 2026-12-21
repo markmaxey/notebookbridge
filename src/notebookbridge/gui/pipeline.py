@@ -191,6 +191,8 @@ class PipelineCoordinator:
     ) -> T | None:
         try:
             result = invoke()
+        except (asyncio.CancelledError, KeyboardInterrupt, SystemExit):
+            raise
         except BaseException as exc:
             if on_error is not None:
                 on_error(exc)
@@ -223,6 +225,8 @@ class PipelineCoordinator:
             async def _run_on_page_loop() -> None:
                 try:
                     result = await self._invoke_async(fn, *args, **kwargs)
+                except (asyncio.CancelledError, KeyboardInterrupt, SystemExit):
+                    raise
                 except BaseException as exc:  # noqa: BLE001
                     _handle_error(exc)
                     return
@@ -827,17 +831,21 @@ class PipelineCoordinator:
 
     def attach_tray_scheduler(self, scheduler: Any) -> None:  # noqa: ANN401
         """Register an active TrayScheduler instance for lifecycle shutdown cleanup."""
-        self._tray_scheduler = scheduler
+        with self._server_lock:
+            self._tray_scheduler = scheduler
 
     def shutdown(self) -> None:
         """Cleanly stop attached tray scheduler and in-process WebDashboard server."""
-        if self._tray_scheduler is not None:
+        with self._server_lock:
+            scheduler = self._tray_scheduler
+            self._tray_scheduler = None
+
+        if scheduler is not None:
             for method_name in ("stop", "shutdown", "cancel"):
-                stop_fn = getattr(self._tray_scheduler, method_name, None)
+                stop_fn = getattr(scheduler, method_name, None)
                 if callable(stop_fn):
                     with suppress(Exception):
                         stop_fn()
                     break
-            self._tray_scheduler = None
 
         self.stop_dashboard_server()

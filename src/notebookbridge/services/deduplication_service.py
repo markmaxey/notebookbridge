@@ -183,16 +183,11 @@ class DeduplicationService:
             return True
 
         # Legacy fallback when allow_url_update=False:
-        # check if any recorded source matches payload hash
+        # check if any recorded source matches logical, content, or raw payload hash
         target_hash = self.compute_hash(source.content)
+        logical_hash = result.logical_hash or ContentHash.from_logical_payload(source.content)
         entries = state.entries.values() if hasattr(state, "entries") else state.sources.values()
-        for recorded_source in entries:
-            rec_hash = getattr(recorded_source, "payload_hash", None) or (
-                str(recorded_source.content_hash)
-                if getattr(recorded_source, "content_hash", None)
-                else None
-            )
-            if rec_hash == target_hash:
-                return True
-
-        return False
+        return any(
+            _is_entry_hash_match(recorded_source, logical_hash, target_hash)
+            for recorded_source in entries
+        )
