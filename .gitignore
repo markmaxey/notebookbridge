@@ -53,3 +53,6 @@ worktrees/
 
 # Harness scratch & superpowers SDD workspaces
 .superpowers/
+
+# Graphify local knowledge graph index
+graphify-out/
