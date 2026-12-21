@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"
+     xmlns:content="http://purl.org/rss/1.0/modules/content/"
+     xmlns:podcast="https://podcastindex.org/namespace/1.0">
+  <channel>
+    <title>NotebookBridge Engineering Podcast</title>
+    <link>https://example.org/podcast</link>
+    <description>Golden fixture feed for Podcasting 2.0 transcript extraction parity.</description>
+    <item>
+      <title>Ep 1: Structured Transcripts</title>
+      <enclosure url="https://cdn.example.org/ep1.mp3" type="audio/mpeg" length="1024" />
+      <description><![CDATA[<p>Show notes paragraph one.</p><p>Show notes paragraph two.</p>]]></description>
+      <podcast:transcript url="https://cdn.example.org/ep1.vtt" type="text/vtt" />
+    </item>
+    <item>
+      <title>Ep 2: Show Notes Fallback</title>
+      <enclosure url="https://cdn.example.org/ep2.mp3" type="audio/mpeg" length="2048" />
+      <content:encoded><![CDATA[<p>Fallback paragraph alpha.</p><p>Fallback paragraph beta.</p>]]></content:encoded>
+    </item>
+  </channel>
+</rss>
