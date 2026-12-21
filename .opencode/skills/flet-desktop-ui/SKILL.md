@@ -132,27 +132,30 @@ Why: Giving both the `TextField` and the submit `Button` the same `"Create New"`
 
 ## E2E & Cross-OS Testing Guardrails (`tests/e2e/gui/`)
 
-- **Required co-loaded skills:** For any GUI design, implementation, E2E testing, or review under `src/notebookbridge/gui/` or `tests/e2e/gui/`, also load `ux-heuristics`, `refactoring-ui`, `ui-ux-pro-max`, `ux-writing`, `imperative-to-declarative-flet`, `playwright-best-practices`, and `webapp-testing`.
+- **Conditional companion skills (do NOT blanket-load all):** Always use `flet-desktop-ui` + `flet-mcp` for `src/notebookbridge/gui/`, and `playwright-best-practices` for `tests/e2e/gui/`. Load others **only** when triggered:
+  - `ux-grill`: mandatory Stage A.2 UX contract before Stage B/C on user-facing flows.
+  - `ux-writing`: only when authoring new multi-sentence copy, empty states, or onboarding flows not already locked in `.scratch/ux-spec-<slug>.md`.
+  - `refactoring-ui`: only when resolving a P1/P2 spacing, hierarchy, or contrast finding.
+  - `ui-ux-pro-max`: only when adding or revising design tokens in `DESIGN.md` (never browse generic style/palette catalogs during routine `Operate`-mode refinements).
+  - `imperative-to-declarative-flet`: only when explicitly building or porting `@ft.component` / `@ft.observable` modules (default NotebookBridge views use imperative targeted `.update()`).
+  - `webapp-testing`: only for ad-hoc standalone browser debugging scripts outside `tests/e2e/gui/`.
+  - `impeccable`: use only `Operate` mode plus `reference/shape.md`, `reference/harden.md`, and `reference/critique.md` rubrics. Do **not** invoke web-only commands (`impeccable live`, `generate`, `detect`, or `shot`) on Flet desktop views — use `uv run scripts/capture_gui_snapshots.py`.
 - **Real user interactions:** Use viewport-safe Playwright interactions (`scroll_into_view_if_needed()`, real clicks, real keyboard typing with value persistence checks) and assert non-zero `bounding_box()` dimensions. Never use `el.evaluate("el => el.click()")` bypasses or canvas-only `scrollWidth` overflow checks.
 - **Visual & cross-OS parity:** Inspect visual screenshots at desktop (`1280x720` / `1280x800`), compact (`960x640`), and mobile viewports. Use `Path.resolve()` with OS-agnostic path regex assertions and cross-platform temp-file replacement patterns.
-- **Blocking Vision Goldfish Gate (`verification-before-completion`):** Any change touching `src/notebookbridge/gui/` MUST run `uv run scripts/capture_gui_snapshots.py` to capture the multi-state, multi-viewport, Light+Dark matrix into `/tmp/opencode/gui-snapshots/` (falling back to `/tmp/opencode-$USER/gui-snapshots/` if `/tmp/opencode` is read-only) and dispatch a read-only Vision Goldfish subagent (via `dispatching-parallel-agents`) to inspect every PNG against `refactoring-ui`, `ux-heuristics`, `ui-ux-pro-max`, and `flet-desktop-ui`. Fail the gate on:
-  - grey/collapsed `<48px` inputs
-  - clipped buttons at `960x640` without visible scrollbar
-  - unreadable Dark Mode contrast (Flet 1.1 neutral `#121212` surfaces)
-  - truncated Source Preview panes
-  - overlapping modal controls
-  - leaked technical jargon or raw tracebacks
-- **Blocking Use-Case Journey & E2E Sync Gate (`verification-before-completion`):** Any change touching `src/notebookbridge/gui/` that adds or alters a user flow, modal, edge case, or exception/recovery path MUST:
-  1. Walk step-by-step as a user in live Playwright through every touched use case (happy path, key edge cases, and exceptional/recovery paths — verifying real clicks, persisted outcomes, plain-English error messages, and clean recovery, not just static pixels).
-  2. Update the matching `tests/e2e/gui/` BDD scenario and `scripts/capture_gui_snapshots.py` fixture/state so new flows and hostile/error states remain covered on future runs.
-  3. Include a compact traceability table before claiming completion: `Use Case / Edge / Exception` -> `BDD test` -> `Playwright E2E` -> `Vision Goldfish PNG(s)`. Fail completion if any row is missing or stale.
+- **Blocking Vision Goldfish Gate (`verification-before-completion` — Canonical Definition):** Any change touching `src/notebookbridge/gui/` MUST run `uv run scripts/capture_gui_snapshots.py` (1280x720 + 960x640, Light + Dark Material 3 themes, Empty + Stressed/Error states across all 5 destinations, 3 wizard steps, and open modals) writing into `/tmp/opencode-$USER/gui-snapshots/` (or an explicit `--output-dir` if needed; avoid assuming `/tmp/opencode/` is writable). Dispatch a read-only Vision Goldfish subagent (`dispatching-parallel-agents`) to inspect every PNG against `DESIGN.md` (`Operate` mode — refinement preserves existing layout identity, copy, and out-of-scope controls), `flet-desktop-ui`, and Impeccable's **P0–P3 Critique/Audit Rubric** (`.opencode/skills/impeccable/reference/critique.md`):
+  - **P0 (blocking):** broken flow, unreadable contrast (including Dark Mode `#121212` surfaces), clipped/inaccessible action, leaked technical jargon or raw tracebacks.
+  - **P1 (blocking):** grey/collapsed `<48px` inputs, clipped buttons at `960x640` without visible scrollbar, truncated Source Preview panes, overlapping modal controls, major layout/focus defect, or unrequested redesign drift.
+  - **P2 (non-blocking):** spacing/hierarchy/copy friction — log to `docs/backlog/tech-debt-register.md`.
+  - **P3 (non-blocking):** minor visual refinement — log to `docs/backlog/tech-debt-register.md`.
+  - Fail the gate on any **P0** or **P1** finding.
+- **Blocking Use-Case Journey & E2E Sync Gate (`verification-before-completion`):** Any change touching `src/notebookbridge/gui/` that adds or alters a user flow, modal, edge case, or exception/recovery path MUST: (1) walk step-by-step as a user in live Playwright through every touched use case (happy path, key edge cases, and exceptional/recovery paths — verifying real clicks, persisted outcomes, plain-English error messages, and clean recovery, not just static pixels); (2) update the matching `tests/e2e/gui/` BDD scenario and `scripts/capture_gui_snapshots.py` fixture/state; and (3) include a compact traceability table before claiming completion: `Use Case / Edge / Exception` -> `BDD test` -> `Playwright E2E` -> `Vision Goldfish PNG(s)`. Fail completion if any row is missing or stale.
 - **Local CI E2E recreation & parity disclosure:** Recreate GUI E2E failures locally with `uv run pytest -v --tb=short -m gui_e2e` (5x repeat via `-p randomly --count=5`). Before pushing changes to `tests/e2e/gui/`, disclose what passed locally vs. what relies on `windows-latest` / `macos-latest`.
 
-## Complementary UX/UI Skills
+## Conditional Companion Reference
 
-- Usability & cognitive walkthroughs: `ux-heuristics`
-- Visual hierarchy, spacing, & contrast polish: `refactoring-ui`
-- Design systems & accessibility checks: `ui-ux-pro-max`
-- Interface copy, labels, & error messages: `ux-writing`
-- Accessibility & visual testing: `playwright-best-practices`, `webapp-testing`
-- Declarative `@ft.component` / `@ft.observable` state patterns: `imperative-to-declarative-flet`
+- Visual hierarchy/spacing fixes (P1/P2 findings): `refactoring-ui`
+- Token/palette additions to `DESIGN.md` only: `ui-ux-pro-max`
+- New multi-sentence copy, empty states, or onboarding strings: `ux-writing`
+- E2E selector, a11y, and visual test rules: `playwright-best-practices`
+- Ad-hoc Playwright debugging outside `tests/e2e/gui/`: `webapp-testing`
+- Declarative `@ft.component` / `@ft.observable` porting only: `imperative-to-declarative-flet`

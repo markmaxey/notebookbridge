@@ -9,11 +9,11 @@ description: Use when a capability, feature, or non-trivial fix touches src/note
 
 Synthesizes structured discovery (`elicit`), failure cataloging (`deliver-edge-cases`), multiple-choice decision framing (`to-questionnaire`), usability rules (`ux-heuristics`), M3 visual hierarchy (`refactoring-ui`), Material 3 surface/contrast/accessibility token validation (`ui-ux-pro-max`), plain-English copy (`ux-writing`), `impeccable` (`Operate` mode, `shape`, `harden`), and NotebookBridge lessons from Capabilities 32–39 and Issues #16–#19.
 
-## Required Co-Loaded Context & Mode Guardrail
+## Required Context & Mode Guardrail
 
-Before running Step 1, co-load `ui-ux-pro-max` (for Material 3 surface/contrast/accessibility token validation, matching `.opencode/skills/flet-desktop-ui/SKILL.md`) and read `PRODUCT.md` and `DESIGN.md` when present.
+Before running Step 1, read `PRODUCT.md` and `DESIGN.md` when present (single source of truth for Material 3 Light/Dark tokens and WCAG AA `4.5:1` pairings). Do **not** load `ui-ux-pro-max` during routine feature refinements; load it only when proposing new or changed design tokens in `DESIGN.md`.
 
-- **`Operate` Mode & Refinement Law (`impeccable`):** NotebookBridge desktop/web surfaces operate strictly in **`Operate` mode** (task-completion utility, never `Persuade` marketing flair). Incremental refinements MUST preserve existing layout identity, confirmed copy, and out-of-scope controls—never silently redesign adjacent views.
+- **`Operate` Mode & Refinement Law (`impeccable`):** NotebookBridge desktop/web surfaces operate strictly in **`Operate` mode** (task-completion utility, never `Persuade` marketing flair). Incremental refinements MUST preserve existing layout identity, confirmed copy, and out-of-scope controls—never silently redesign adjacent views. Do **not** invoke web-only `impeccable` commands (`live`, `generate`, `detect`, or `shot`) on Flet desktop surfaces.
 
 ## When This Gate Applies
 
@@ -53,7 +53,7 @@ Cover all **five dimensions** whenever relevant to the touched flow (bundle rela
 | **d** | **Hostile Real-World Inputs (`harden` check)** | Behavior for legacy/unsupported formats (`.doc`), cloud-hydrating stubs (OneDrive/Google Drive/Dropbox), low-yield or scanned PDFs (Issue #18), rate-limited/blocked URLs, plus Impeccable `harden` extremes (long strings/filenames, empty/single-char inputs, emoji/RTL/non-ASCII, 1,000+ items, offline/timeout, permission errors, concurrent clicks). |
 | **e** | **Windows & macOS Native Parity** | Browser selection (`UserChoice` default vs. explicit override), frozen `--onedir` startup behavior, and OS path/permission prompts. |
 
-Before writing `.scratch/ux-spec-<slug>.md`, run a quick **`shape` + `harden` pre-code pass** (`.opencode/skills/impeccable/reference/shape.md` & `harden.md`): verify scope/non-goals ("what remains untouched?"), realistic min/typical/max data ranges, text overflow/wrapping behavior, error/timeout recovery, and `ui-ux-pro-max` WCAG AA (`4.5:1`) Light/Dark token pairing against `DESIGN.md` (`src/notebookbridge/gui/theme.py`).
+Before writing `.scratch/ux-spec-<slug>.md`, run a quick **`shape` + `harden` pre-code pass** (`.opencode/skills/impeccable/reference/shape.md` & `harden.md`): verify scope/non-goals ("what remains untouched?"), realistic min/typical/max data ranges, text overflow/wrapping behavior, error/timeout recovery, and WCAG AA (`4.5:1`) Light/Dark token pairing against `DESIGN.md` (`src/notebookbridge/gui/theme.py`).
 
 If a question depends on an unverified assumption about Flet `1.1.4` APIs, check it via `flet-mcp` before recommending an option.
 
