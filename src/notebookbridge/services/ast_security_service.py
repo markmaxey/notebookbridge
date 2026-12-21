@@ -175,9 +175,18 @@ class _ASTSecurityVisitor(ast.NodeVisitor):
             and node.func.value.id == "os"
             and node.func.attr == "chmod"
         )
-        has_required_args = len(node.args) >= REQUIRED_ARG_COUNT
-        if is_chmod and has_required_args and isinstance(node.args[1], ast.Constant):
-            mode_val = node.args[1].value
+        if not is_chmod:
+            return
+        mode_node: ast.expr | None = None
+        if len(node.args) >= REQUIRED_ARG_COUNT:
+            mode_node = node.args[1]
+        else:
+            for kw in node.keywords:
+                if kw.arg == "mode":
+                    mode_node = kw.value
+                    break
+        if isinstance(mode_node, ast.Constant):
+            mode_val = mode_node.value
             if isinstance(mode_val, int) and mode_val == WORLD_WRITABLE_MODE:
                 self._add_finding(
                     ASTSecurityFinding(
@@ -289,6 +298,23 @@ class ASTSecurityService:
         code = path.read_text(encoding="utf-8")
         return self.analyze_code(code, filename=str(path))
 
+    @staticmethod
+    def _apply_fix_rule(
+        code: str,
+        replacements: tuple[tuple[str, str], ...],
+        prefix_import: tuple[str, tuple[str, ...]] | None = None,
+    ) -> tuple[str, int]:
+        updated = code
+        for pattern, replacement in replacements:
+            updated = re.sub(pattern, replacement, updated)
+        if updated == code:
+            return code, 0
+        if prefix_import is not None:
+            import_line, markers = prefix_import
+            if not any(m in updated for m in markers):
+                updated = import_line + updated
+        return updated, 1
+
     def auto_fix_code(self, code: str, filename: str = "<string>") -> tuple[str, ASTSecurityReport]:
         """Automatically repair remediable AST security warnings in python code string.
 
@@ -298,60 +324,73 @@ class ASTSecurityService:
         if not initial_report.findings:
             return code, initial_report
 
+        rules: list[
+            tuple[
+                bool,
+                tuple[tuple[str, str], ...],
+                tuple[str, tuple[str, ...]] | None,
+            ]
+        ] = [
+            (
+                any(f.rule_id == "S108" and "mktemp" in f.message for f in initial_report.findings),
+                (
+                    (r"\btempfile\.mktemp\(\)", "tempfile.NamedTemporaryFile().name"),
+                    (r"\bmktemp\(\)", "tempfile.NamedTemporaryFile().name"),
+                ),
+                None,
+            ),
+            (
+                any(
+                    f.rule_id == "S108" and "Hardcoded" in f.message
+                    for f in initial_report.findings
+                ),
+                (
+                    (
+                        r"(['\"])/tmp/([a-zA-Z0-9_\-\.]+)\1",
+                        r"str(Path(tempfile.gettempdir()) / '\2')",
+                    ),
+                    (
+                        r"(['\"])/var/tmp/([a-zA-Z0-9_\-\.]+)\1",
+                        r"str(Path(tempfile.gettempdir()) / '\2')",
+                    ),
+                ),
+                None,
+            ),
+            (
+                any(f.rule_id == "S108" and "0o777" in f.message for f in initial_report.findings),
+                ((r"0o777", "0o700"),),
+                None,
+            ),
+            (
+                any(
+                    f.rule_id == "S602" and "shell=True" in f.message
+                    for f in initial_report.findings
+                ),
+                ((r"\bshell\s*=\s*True\b", "shell=False"),),
+                None,
+            ),
+            (
+                any(f.rule_id == "S307" and "eval" in f.message for f in initial_report.findings),
+                ((r"\beval\(", "ast.literal_eval("),),
+                ("import ast\n", ("import ast", "from ast import")),
+            ),
+            (
+                any(
+                    f.rule_id == "S602" and "os.system" in f.message
+                    for f in initial_report.findings
+                ),
+                ((r"\bos\.system\(([^)]+)\)", r"subprocess.run([\1], shell=False, check=True)"),),
+                ("import subprocess\n", ("import subprocess",)),
+            ),
+        ]
+
         repaired_code = code
         repaired_count = 0
-
-        # Repair tempfile.mktemp() -> tempfile.NamedTemporaryFile().name
-        if any(f.rule_id == "S108" and "mktemp" in f.message for f in initial_report.findings):
-            repaired_code = re.sub(
-                r"\btempfile\.mktemp\(\)", "tempfile.NamedTemporaryFile().name", repaired_code
-            )
-            repaired_code = re.sub(
-                r"\bmktemp\(\)", "tempfile.NamedTemporaryFile().name", repaired_code
-            )
-            repaired_count += 1
-
-        # Repair hardcoded /tmp/ or /var/tmp/ paths -> tempfile.gettempdir()
-        if any(f.rule_id == "S108" and "Hardcoded" in f.message for f in initial_report.findings):
-            repaired_code = re.sub(
-                r"(['\"])/tmp/([a-zA-Z0-9_\-\.]+)\1",
-                r"str(Path(tempfile.gettempdir()) / '\2')",
-                repaired_code,
-            )
-            repaired_code = re.sub(
-                r"(['\"])/var/tmp/([a-zA-Z0-9_\-\.]+)\1",
-                r"str(Path(tempfile.gettempdir()) / '\2')",
-                repaired_code,
-            )
-            repaired_count += 1
-
-        # Repair os.chmod(..., 0o777) -> os.chmod(..., 0o700)
-        if any(f.rule_id == "S108" and "0o777" in f.message for f in initial_report.findings):
-            repaired_code = re.sub(r"0o777", "0o700", repaired_code)
-            repaired_count += 1
-
-        # Repair shell=True -> shell=False
-        if any(f.rule_id == "S602" and "shell=True" in f.message for f in initial_report.findings):
-            repaired_code = re.sub(r"\bshell\s*=\s*True\b", "shell=False", repaired_code)
-            repaired_count += 1
-
-        # Repair unsafe eval(...) -> ast.literal_eval(...) if simple eval
-        if any(f.rule_id == "S307" and "eval" in f.message for f in initial_report.findings):
-            if "import ast" not in repaired_code and "from ast import" not in repaired_code:
-                repaired_code = "import ast\n" + repaired_code
-            repaired_code = re.sub(r"\beval\(", "ast.literal_eval(", repaired_code)
-            repaired_count += 1
-
-        # Repair os.system(...) -> subprocess.run(..., shell=False)
-        if any(f.rule_id == "S602" and "os.system" in f.message for f in initial_report.findings):
-            if "import subprocess" not in repaired_code:
-                repaired_code = "import subprocess\n" + repaired_code
-            repaired_code = re.sub(
-                r"\bos\.system\(([^)]+)\)",
-                r"subprocess.run([\1], shell=False, check=True)",
-                repaired_code,
-            )
-            repaired_count += 1
+        for applies, replacements, prefix_import in rules:
+            if not applies:
+                continue
+            repaired_code, delta = self._apply_fix_rule(repaired_code, replacements, prefix_import)
+            repaired_count += delta
 
         new_report = self.analyze_code(repaired_code, filename=filename)
         new_report.repaired_count = repaired_count

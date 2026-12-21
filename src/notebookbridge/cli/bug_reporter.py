@@ -144,8 +144,8 @@ class GitHubBugReporter:
         if labels is None:
             labels = ["bug", "needs-triage"]
 
-        safe_title = sanitize_pii(title)
-        safe_body = sanitize_pii(body)
+        safe_title = _redact_journey_text(title)
+        safe_body = _redact_journey_text(body)
         params = {
             "title": safe_title,
             "body": safe_body,
@@ -164,7 +164,7 @@ class GitHubBugReporter:
         while low <= high:
             mid = (low + high) // 2
             candidate_body = safe_body[:mid] + notice
-            test_params = {"title": title, "body": candidate_body, "labels": ",".join(labels)}
+            test_params = {"title": safe_title, "body": candidate_body, "labels": ",".join(labels)}
             test_url = f"https://github.com/{repo}/issues/new?{urllib.parse.urlencode(test_params)}"
             if len(test_url) <= self.MAX_ISSUE_URL_CHARS:
                 best_body = candidate_body
@@ -173,14 +173,14 @@ class GitHubBugReporter:
                 high = mid - 1
 
         if not best_body:
-            base_params = {"title": title, "labels": ",".join(labels)}
+            base_params = {"title": safe_title, "labels": ",".join(labels)}
             base_url = (
                 f"https://github.com/{repo}/issues/new?{urllib.parse.urlencode(base_params)}&body="
             )
             budget = max(0, self.MAX_ISSUE_URL_CHARS - len(base_url))
             best_body = notice[:budget]
 
-        final_params = {"title": title, "body": best_body, "labels": ",".join(labels)}
+        final_params = {"title": safe_title, "body": best_body, "labels": ",".join(labels)}
         final_url = f"https://github.com/{repo}/issues/new?{urllib.parse.urlencode(final_params)}"
         if len(final_url) > self.MAX_ISSUE_URL_CHARS:
             final_url = final_url[: self.MAX_ISSUE_URL_CHARS]

@@ -149,7 +149,7 @@ class ParallelExtractor:
                     )
 
         id_order = {str(p.get("id", "")): i for i, p in enumerate(payloads)}
-        successful_docs.sort(key=lambda d: id_order.get(d.id, 999))
+        successful_docs.sort(key=lambda d: id_order.get(d.id, len(payloads)))
 
         total_time = time.monotonic() - start_time
         return BatchExtractionResult(
@@ -182,7 +182,20 @@ class ParallelExtractor:
             lock = domain_locks.setdefault(domain, asyncio.Lock())
 
             async with lock:
-                crawl_delay = delays.get(domain, self.policy.get_crawl_delay(url))
+                try:
+                    crawl_delay = (
+                        delays[domain] if domain in delays else self.policy.get_crawl_delay(url)
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    quarantined.append(
+                        {
+                            "item_id": url,
+                            "error": str(exc),
+                            "exception_type": type(exc).__name__,
+                            "url": url,
+                        }
+                    )
+                    return
                 last_time = last_request_times.get(domain, 0.0)
                 now = time.monotonic()
                 elapsed = now - last_time

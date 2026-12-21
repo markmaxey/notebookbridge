@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
+import urllib.parse
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -321,8 +322,12 @@ def _audit_ledger_consistency(
                 )
 
     # Orphaned remote_source_id in ledger
+    bundle_prefix = (
+        f"{urllib.parse.quote(str(target_type), safe='')}::"
+        f"{urllib.parse.quote(str(target_destination_id), safe='')}::"
+    )
     for bk, bundle in ledger.bundles.items():
-        if bk.startswith(f"{target_type}::{target_destination_id}::") and bundle.remote_source_id:
+        if bk.startswith(bundle_prefix) and bundle.remote_source_id:
             has_active_members = any(
                 m in seen_source_ids or normalize_source_id_key(m) in seen_source_ids
                 for m in bundle.member_source_ids

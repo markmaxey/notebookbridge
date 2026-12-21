@@ -60,7 +60,7 @@ class CitationVerificationService:
             if best_match_score >= min_confidence and best_src_id is not None:
                 link_type = (
                     CitationLinkType.DIRECT_MATCH
-                    if best_match_score > DIRECT_MATCH_THRESHOLD
+                    if best_match_score >= DIRECT_MATCH_THRESHOLD
                     else CitationLinkType.PARAPHRASED
                 )
                 graph.add_edge(

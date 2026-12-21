@@ -23,7 +23,7 @@ Feature: Remaining JSON Stores Persistence and OS-Fault Fuzz Matrix
   Scenario: AtomicWatchlistRepository handles PermissionError on read
     Given an AtomicWatchlistRepository targeting a temporary watchlist.json
     When PermissionError occurs while reading watchlist.json
-    Then watchlist load should return an empty list cleanly
+    Then watchlist load should raise StateError instead of returning empty list
 
   Scenario: JsonStateRepository rejects truncated and empty JSON with StateError
     Given a JsonStateRepository targeting a temporary state.json

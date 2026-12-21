@@ -237,13 +237,7 @@ class TextParser(BaseParser):
         if metadata is None:
             metadata = ContextMetadata(title=title)
         elif metadata.title != title:
-            metadata = ContextMetadata(
-                source_url=metadata.source_url,
-                title=title,
-                author=metadata.author,
-                created_at=metadata.created_at,
-                breadcrumbs=metadata.breadcrumbs,
-            )
+            metadata = dataclasses.replace(metadata, title=title)
 
         doc_id = f"doc_{hashlib.sha256(cleaned_text.encode('utf-8')).hexdigest()[:12]}"
         return SourceDocument(
@@ -306,13 +300,7 @@ class HTMLParserStrategy(BaseParser):
         if metadata is None:
             metadata = ContextMetadata(source_url=source_url, title=title)
         elif metadata.title != title:
-            metadata = ContextMetadata(
-                source_url=metadata.source_url,
-                title=title,
-                author=metadata.author,
-                created_at=metadata.created_at,
-                breadcrumbs=metadata.breadcrumbs,
-            )
+            metadata = dataclasses.replace(metadata, title=title)
 
         doc_id = f"doc_{hashlib.sha256(sanitized_content.encode('utf-8')).hexdigest()[:12]}"
         return SourceDocument(
@@ -672,13 +660,7 @@ class DocxParser(BaseParser):
             if metadata is None:
                 metadata = ContextMetadata(title=title)
             elif metadata.title != title:
-                metadata = ContextMetadata(
-                    source_url=metadata.source_url,
-                    title=title,
-                    author=metadata.author,
-                    created_at=metadata.created_at,
-                    breadcrumbs=metadata.breadcrumbs,
-                )
+                metadata = dataclasses.replace(metadata, title=title)
 
             doc_id = f"doc_{hashlib.sha256(cleaned_text.encode('utf-8')).hexdigest()[:12]}"
             return SourceDocument(
@@ -862,13 +844,7 @@ class PptxParser(BaseParser):
             if metadata is None:
                 metadata = ContextMetadata(title=title)
             elif metadata.title != title:
-                metadata = ContextMetadata(
-                    source_url=metadata.source_url,
-                    title=title,
-                    author=metadata.author,
-                    created_at=metadata.created_at,
-                    breadcrumbs=metadata.breadcrumbs,
-                )
+                metadata = dataclasses.replace(metadata, title=title)
 
             doc_id = f"doc_{hashlib.sha256(cleaned_text.encode('utf-8')).hexdigest()[:12]}"
             return SourceDocument(
@@ -1022,13 +998,7 @@ class XlsxParser(BaseParser):
             if metadata is None:
                 metadata = ContextMetadata(title=title)
             elif metadata.title != title:
-                metadata = ContextMetadata(
-                    source_url=metadata.source_url,
-                    title=title,
-                    author=metadata.author,
-                    created_at=metadata.created_at,
-                    breadcrumbs=metadata.breadcrumbs,
-                )
+                metadata = dataclasses.replace(metadata, title=title)
 
             extraction_quality = "degraded" if fidelity_warnings else "full"
             object.__setattr__(metadata, "fidelity_warnings", fidelity_warnings)

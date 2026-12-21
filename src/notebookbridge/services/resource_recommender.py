@@ -126,11 +126,11 @@ class ResourceRecommendationEngine:
         return min(1.0, max(0.0, score))
 
     def _is_blacklisted(self, url: str, blacklist: set[str]) -> bool:
-        """Check if URL netloc matches any blacklisted domain."""
+        """Check if URL hostname matches any blacklisted domain."""
         if not blacklist or not url:
             return False
         parsed = urlparse(url)
-        domain = parsed.netloc.lower()
+        domain = (parsed.hostname or "").lower()
         if not domain:
             return False
 
@@ -361,8 +361,9 @@ class ResourceRecommendationEngine:
             title = item.get("title", url)
             snippet = item.get("snippet", "")
 
-            if "relevance_score" in item and isinstance(item["relevance_score"], int | float):
-                rel_score = float(item["relevance_score"])
+            raw_score = item.get("relevance_score")
+            if isinstance(raw_score, int | float) and not isinstance(raw_score, bool):
+                rel_score = float(raw_score)
             else:
                 rel_score = self._compute_relevance(query_keywords, f"{title} {snippet}")
 
@@ -383,4 +384,4 @@ class ResourceRecommendationEngine:
 
         recommendations.sort(key=lambda r: r.relevance_score, reverse=True)
 
-        return recommendations[:max_results]
+        return [] if max_results <= 0 else recommendations[:max_results]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -45,20 +46,22 @@ class AtomicWatchlistRepository:
     def load_entries(self) -> list[WatchlistEntry]:
         """Load and return all configured WatchlistEntry records."""
         with self._lock:
-            if not self.file_path.exists():
-                return []
-
             try:
                 with self.file_path.open(encoding="utf-8") as f:
                     data = json.load(f)
-            except json.JSONDecodeError as exc:
+            except FileNotFoundError:
+                return []
+            except (json.JSONDecodeError, UnicodeDecodeError) as exc:
                 msg = (
                     f"Watchlist repository file at {self.file_path} is corrupted "
                     f"or invalid JSON: {exc}"
                 )
                 raise StateError(msg) from exc
-            except OSError:
-                return []
+            except OSError as exc:
+                if exc.errno == errno.ENOENT:
+                    return []
+                msg = f"Failed to read watchlist repository file at {self.file_path}: {exc}"
+                raise StateError(msg) from exc
 
             if not isinstance(data, dict):
                 msg = (
@@ -156,9 +159,12 @@ class AtomicWatchlistRepository:
         with self._lock:
             filename = self._safe_entry_filename(entry_id)
             target_path = self.snapshots_dir / filename
-            if not target_path.exists():
-                return None
             try:
                 return target_path.read_text(encoding="utf-8")
-            except OSError:
+            except FileNotFoundError:
                 return None
+            except OSError as exc:
+                if exc.errno == errno.ENOENT:
+                    return None
+                msg = f"Failed to read watchlist baseline snapshot at {target_path}: {exc}"
+                raise StateError(msg) from exc

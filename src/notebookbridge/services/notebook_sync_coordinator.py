@@ -56,6 +56,14 @@ SPLIT_KEY_PARTS_MIN = 3
 _MERGE_DOC_KEYS = ("extracted_documents", "documents", "sources", "docs")
 
 
+def _bundle_key_prefix(target_type: str, notebook_slug: str) -> str:
+    """Build URL-encoded bundle key prefix matching SyncLedgerService.make_bundle_key."""
+    return (
+        f"{urllib.parse.quote(str(target_type), safe='')}::"
+        f"{urllib.parse.quote(str(notebook_slug), safe='')}::"
+    )
+
+
 def _extract_merge_candidate_docs(source_notebooks: Sequence[object]) -> list[SourceDocument]:
     """Collect SourceDocument instances across Notebook, dict, or sequence entries."""
     candidate_docs: list[SourceDocument] = []
@@ -442,11 +450,8 @@ class NotebookSyncCoordinator:
     ) -> None:
         """Execute single target export and commit ledger entries per target."""
         ledger = self.ledger_service.load_ledger()
-        existing_bundles = [
-            b
-            for bk, b in ledger.bundles.items()
-            if bk.startswith(f"{target.target_type}::{target.notebook_slug}::")
-        ]
+        bundle_prefix = _bundle_key_prefix(target.target_type, target.notebook_slug)
+        existing_bundles = [b for bk, b in ledger.bundles.items() if bk.startswith(bundle_prefix)]
 
         effective_max = self.compaction_engine.compute_slot_aware_max_words(
             existing_bundle_count=len(existing_bundles),
@@ -562,8 +567,9 @@ class NotebookSyncCoordinator:
         missing_siblings: list[str] = []
         ws_path = Path(workspace_dir).resolve()
 
+        bundle_prefix = _bundle_key_prefix(target_type, notebook_slug)
         for bk, bundle in ledger.bundles.items():
-            if not bk.startswith(f"{target_type}::{notebook_slug}::"):
+            if not bk.startswith(bundle_prefix):
                 continue
 
             matching_members = [
@@ -646,11 +652,9 @@ class NotebookSyncCoordinator:
             deleted.append(r_id)
 
         ledger = self.ledger_service.load_ledger()
+        bundle_prefix = _bundle_key_prefix(target_type, notebook_slug)
         for bk, bundle in list(ledger.bundles.items()):
-            if (
-                bk.startswith(f"{target_type}::{notebook_slug}::")
-                and bundle.remote_source_id in standalone_remote_ids
-            ):
+            if bk.startswith(bundle_prefix) and bundle.remote_source_id in standalone_remote_ids:
                 self.ledger_service.clear_pending_delete(
                     target_type, notebook_slug, bundle.bundle_id
                 )

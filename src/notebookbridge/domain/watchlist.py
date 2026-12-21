@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Literal
@@ -111,9 +112,14 @@ class WatchlistEntry:
         if isinstance(interval_raw, bool) or not isinstance(interval_raw, int | str | float):
             msg = "Watchlist entry 'interval_seconds' must be an integer."
             raise ValidationError(msg)
+        if isinstance(interval_raw, float) and (
+            not math.isfinite(interval_raw) or not interval_raw.is_integer()
+        ):
+            msg = "Watchlist entry 'interval_seconds' must be an integer."
+            raise ValidationError(msg)
         try:
             interval_seconds = int(interval_raw)
-        except (TypeError, ValueError) as exc:
+        except (TypeError, ValueError, OverflowError) as exc:
             msg = "Watchlist entry 'interval_seconds' must be an integer."
             raise ValidationError(msg) from exc
 

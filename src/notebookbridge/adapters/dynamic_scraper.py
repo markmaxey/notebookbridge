@@ -1,5 +1,6 @@
 """Dynamic web scraper adapter using Playwright and ethical crawl policy."""
 
+import contextlib
 import hashlib
 import math
 import threading
@@ -89,17 +90,20 @@ class DynamicWebScraper:
         """Close page, browser context, and stop Playwright process if active."""
         if self._page is not None:
             if hasattr(self._page, "close"):
-                self._page.close()
+                with contextlib.suppress(Exception):
+                    self._page.close()
             self._page = None
 
         if self._browser is not None:
             if hasattr(self._browser, "close"):
-                self._browser.close()
+                with contextlib.suppress(Exception):
+                    self._browser.close()
             self._browser = None
 
         if self._playwright is not None:
             if hasattr(self._playwright, "stop"):
-                self._playwright.stop()
+                with contextlib.suppress(Exception):
+                    self._playwright.stop()
             self._playwright = None
 
     def __enter__(self) -> Self:

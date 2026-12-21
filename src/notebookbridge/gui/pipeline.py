@@ -518,11 +518,16 @@ class PipelineCoordinator:
             content = str(item.get("content", "")).strip()
             is_local = False
 
-            if not content and raw_path:
+            if not content and raw_path and not raw_path.startswith(("http://", "https://")):
                 candidate_path = Path(raw_path)
-                if candidate_path.is_file():
-                    content = candidate_path.read_text(encoding="utf-8", errors="ignore").strip()
-                    is_local = True
+                try:
+                    if candidate_path.is_file():
+                        content = candidate_path.read_text(
+                            encoding="utf-8", errors="ignore"
+                        ).strip()
+                        is_local = True
+                except (OSError, ValueError):
+                    pass
 
             if not content:
                 content = str(item.get("content_preview", "")).strip() or title
@@ -610,7 +615,17 @@ class PipelineCoordinator:
             )
             raise ValidationError(msg)
 
-        result: dict[str, Any] = response.json()
+        try:
+            result = response.json()
+        except ValueError as exc:
+            msg = f"Remote ingestion returned invalid JSON from {normalized_endpoint}: {exc}"
+            raise ValidationError(msg) from exc
+        if not isinstance(result, dict):
+            msg = (
+                f"Remote ingestion returned unexpected JSON type "
+                f"{type(result).__name__} from {normalized_endpoint}."
+            )
+            raise ValidationError(msg)
         return result
 
     def _forward_remote_events(
@@ -619,7 +634,7 @@ class PipelineCoordinator:
         *,
         min_progress: int = 0,
     ) -> None:
-        with suppress(httpx.HTTPError):
+        with suppress(httpx.HTTPError, ValueError):
             events_resp = httpx.get(f"{normalized_endpoint}/api/v1/events", timeout=10.0)
             if events_resp.status_code != _REMOTE_HTTP_OK:
                 return
@@ -637,7 +652,8 @@ class PipelineCoordinator:
                 if not ev_type or ev_type == "pipeline_completed":
                     continue
                 ev_ts = str(item.get("timestamp", ""))
-                if (ev_type, ev_ts) in existing_keys:
+                original_key = (ev_type, ev_ts)
+                if original_key in existing_keys:
                     continue
                 raw_payload = item.get("payload")
                 ev_payload = dict(raw_payload) if isinstance(raw_payload, dict) else {}
@@ -660,6 +676,7 @@ class PipelineCoordinator:
                         timestamp=ev_ts or PipelineEvent(event_type=ev_type).timestamp,
                     )
                 )
+                existing_keys.add(original_key)
                 existing_keys.add((ev_type, ev_ts))
 
     def run_remote_ingestion(
@@ -780,7 +797,8 @@ class PipelineCoordinator:
 
             self._dashboard_server = server
             self._dashboard_thread = thread
-            self.dashboard_url = f"http://{host}:{actual_port}"
+            url_host = f"[{host}]" if ":" in host and not host.startswith("[") else host
+            self.dashboard_url = f"http://{url_host}:{actual_port}"
 
         with suppress(Exception):
             self.event_hub.publish_sync(

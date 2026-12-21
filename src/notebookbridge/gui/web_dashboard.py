@@ -360,6 +360,42 @@ class WebDashboard:
         )
 
 
+async def _run_ingest_job(
+    request: RemoteIngestRequest,
+    hub: EventHub,
+    executor: Callable[[RemoteIngestRequest], dict[str, Any]],
+) -> dict[str, Any]:
+    """Execute a remote ingestion job and publish lifecycle events to EventHub."""
+    await hub.publish_event(
+        "pipeline_progress",
+        {
+            "progress": 10,
+            "stage": f"Starting remote ingestion ({request.target_backend})",
+        },
+    )
+    try:
+        result = await asyncio.to_thread(executor, request)
+    except Exception as exc:
+        await hub.publish_event(
+            "pipeline_error",
+            {"stage": "Remote ingestion failed", "error": str(exc)},
+        )
+        if isinstance(exc, DomainError):
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise
+
+    await hub.publish_event(
+        "pipeline_completed",
+        {
+            "progress": 100,
+            "stage": "Ingestion complete",
+            "bundles_count": result.get("bundles_count", 0),
+            "status": result.get("status", "completed"),
+        },
+    )
+    return result
+
+
 def create_app(
     event_hub: EventHub | None = None,
     metrics_collector: SystemMetricsCollector | None = None,
@@ -444,33 +480,8 @@ def create_app(
     @app.post("/api/v1/jobs/ingest")
     async def ingest_job(request: RemoteIngestRequest) -> dict[str, Any]:
         """Execute a remote ingestion job via injected executor or standalone fallback."""
-        await hub.publish_event(
-            "pipeline_progress",
-            {
-                "progress": 10,
-                "stage": f"Starting remote ingestion ({request.target_backend})",
-            },
-        )
         executor = job_executor if job_executor is not None else _execute_standalone_ingest
-        try:
-            result = await asyncio.to_thread(executor, request)
-        except DomainError as exc:
-            await hub.publish_event(
-                "pipeline_error",
-                {"stage": "Remote ingestion failed", "error": str(exc)},
-            )
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-        await hub.publish_event(
-            "pipeline_completed",
-            {
-                "progress": 100,
-                "stage": "Ingestion complete",
-                "bundles_count": result.get("bundles_count", 0),
-                "status": result.get("status", "completed"),
-            },
-        )
-        return result
+        return await _run_ingest_job(request, hub, executor)
 
     @app.get("/", response_class=HTMLResponse)
     async def get_dashboard_html() -> str:

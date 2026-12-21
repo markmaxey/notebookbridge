@@ -276,7 +276,7 @@ class HelpLinker:
         """Return file URL with anchor tag (or GitHub HTTPS fallback) for specified topic."""
         doc_filename, anchor = self._resolve_target(topic)
         doc_path = self.docs_dir / doc_filename
-        if self.docs_dir.exists():
+        if doc_path.is_file():
             return f"{doc_path.resolve().as_uri()}#{anchor}"
         return (
             f"https://github.com/markmaxey/notebookbridge/blob/master/docs/{doc_filename}#{anchor}"

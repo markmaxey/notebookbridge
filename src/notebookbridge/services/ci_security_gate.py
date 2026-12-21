@@ -91,6 +91,15 @@ class CISecurityGate:
             sanitized,
         )
 
+    @staticmethod
+    def _is_remediated(value: object) -> bool:
+        """Interpret remediation flag safely so strings like 'false' do not pass."""
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, str):
+            return value.strip().lower() in {"true", "1", "yes"}
+        return bool(value)
+
     def evaluate_vulnerabilities(
         self,
         vulnerabilities: list[dict[str, Any]] | None = None,
@@ -114,7 +123,7 @@ class CISecurityGate:
         for vuln in vulns:
             cve_id = vuln.get("cve_id", "CVE-UNKNOWN")
             severity = str(vuln.get("severity", "LOW")).upper()
-            remediated = bool(vuln.get("remediated", False))
+            remediated = self._is_remediated(vuln.get("remediated", False))
             package = vuln.get("package", "unknown-package")
             details = vuln.get("details", "")
 
@@ -146,7 +155,7 @@ class CISecurityGate:
         exceeds_threshold = total_unremediated > 0 and any(
             SEVERITY_LEVELS.get(str(v.get("severity", "LOW")).upper(), 1) > self._max_level
             for v in vulns
-            if not v.get("remediated", False)
+            if not self._is_remediated(v.get("remediated", False))
         )
 
         failed = bool(

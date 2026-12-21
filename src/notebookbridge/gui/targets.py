@@ -88,7 +88,7 @@ class ObsidianTargetProvider(TargetProvider):
 
     def upload_document(self, notebook_id: str, document: SourceDocument) -> str:
         """Export a SourceDocument into the Obsidian vault notebook folder."""
-        target_dir = self.vault_dir / notebook_id if notebook_id else self.vault_dir
+        target_dir = self._resolve_notebook_dir(notebook_id)
         target_dir.mkdir(parents=True, exist_ok=True)
         hash_prefix = document.content_hash.hash_value[:8] if document.content_hash else ""
         exported_path = self.exporter.export_document(

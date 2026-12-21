@@ -94,7 +94,7 @@ def _traverse_json_bookmarks(
         if isinstance(roots, dict):
             for root_key, root_val in roots.items():
                 root_folder = (
-                    root_val.get("name", root_key) if isinstance(root_val, dict) else root_key
+                    (root_val.get("name") or root_key) if isinstance(root_val, dict) else root_key
                 )
                 _traverse_json_bookmarks(root_val, str(root_folder), bookmarks)
 

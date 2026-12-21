@@ -1143,8 +1143,14 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway, SummarizationGatewayProtoco
         """Download audio MP3 and structured JSON transcript into target_dir atomically."""
         self._ensure_authenticated_or_page_factory()
 
+        artifact_id = str(handle.artifact_id or "").strip()
+        if not artifact_id or "/" in artifact_id or "\\" in artifact_id or ".." in artifact_id:
+            msg = f"Invalid artifact_id for audio download: {handle.artifact_id!r}"
+            raise ValidationError(msg)
+
         resolved_dir = Path(target_dir)
         resolved_dir.mkdir(parents=True, exist_ok=True)
+        resolved_root = resolved_dir.resolve()
 
         segments: list[TranscriptSegment] = []
 
@@ -1153,12 +1159,13 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway, SummarizationGatewayProtoco
         else:
             page: Any = self._get_page()
             segments = _parse_transcript_segments(getattr(page, "transcript_segments", None))
-            audio_bytes = self._resolve_audio_bytes_from_page(
-                page, resolved_dir, handle.artifact_id
-            )
+            audio_bytes = self._resolve_audio_bytes_from_page(page, resolved_dir, artifact_id)
 
-        audio_path = resolved_dir / f"{handle.artifact_id}.mp3"
-        transcript_path = resolved_dir / f"{handle.artifact_id}_transcript.json"
+        audio_path = (resolved_dir / f"{artifact_id}.mp3").resolve()
+        transcript_path = (resolved_dir / f"{artifact_id}_transcript.json").resolve()
+        if resolved_root not in audio_path.parents or resolved_root not in transcript_path.parents:
+            msg = f"Artifact output path escapes target directory for {handle.artifact_id!r}."
+            raise ValidationError(msg)
 
         _atomic_write_bytes(audio_path, audio_bytes)
         transcript_payload = {

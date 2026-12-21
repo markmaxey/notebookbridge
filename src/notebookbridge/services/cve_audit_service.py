@@ -157,9 +157,13 @@ class CVEAuditService:
             return result
 
         upgraded: list[str] = []
+        seen_packages: set[str] = set()
         for vul in vulnerabilities:
             pkg_name = str(vul.get("name") or vul.get("package") or "unknown")
-            if pkg_name != "unknown" and self.upgrade_dependency_lock(pkg_name):
+            if pkg_name == "unknown" or pkg_name in seen_packages:
+                continue
+            seen_packages.add(pkg_name)
+            if self.upgrade_dependency_lock(pkg_name):
                 upgraded.append(pkg_name)
 
         result.upgraded_packages = upgraded

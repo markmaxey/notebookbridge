@@ -430,6 +430,10 @@ class MediaTranscriptExtractor:
         """Fetch text from target_url using optional custom fetcher or urllib."""
         if fetcher is not None:
             return fetcher(target_url)
+        parsed = urllib.parse.urlparse(target_url)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            msg = f"Unsupported or invalid URL scheme for caption fetch: {target_url!r}"
+            raise ValueError(msg)
         with urllib.request.urlopen(target_url, timeout=5) as response:
             return response.read().decode("utf-8", errors="ignore")
 

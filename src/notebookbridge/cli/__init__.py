@@ -1029,6 +1029,8 @@ def _load_consolidate_inputs(args: argparse.Namespace) -> tuple[list[SourceDocum
 def _run_compact_consolidate_cli(
     args: argparse.Namespace,
     documents: list[SourceDocument],
+    *,
+    force_dry_run: bool = False,
 ) -> tuple[CompactionResult | None, str, int]:
     """Run compaction-mode consolidate with pre-backup traversal and config validation."""
     cfg, cfg_err = _load_config_safe()
@@ -1040,6 +1042,7 @@ def _run_compact_consolidate_cli(
     new_notebook = getattr(args, "new_notebook", None)
     backup_dir = getattr(args, "backup_dir", None)
     workspace_dir = getattr(args, "workspace_dir", None)
+    is_dry_run = force_dry_run or not (replace_in_place and confirm)
 
     ws_root = workspace_dir or cfg.workspace_dir
     try:
@@ -1062,8 +1065,8 @@ def _run_compact_consolidate_cli(
             notebook_name=args.notebook_name,
             sources=documents,
             max_words=args.max_words,
-            dry_run=not (replace_in_place and confirm),
-            archive_dir=archive_root if (replace_in_place and confirm) else None,
+            dry_run=is_dry_run,
+            archive_dir=None if is_dry_run else archive_root,
             target_mode=target_mode,
             confirm_replace=confirm,
             new_notebook_name=new_notebook,
@@ -1231,22 +1234,28 @@ def handle_consolidate(args: argparse.Namespace) -> int:
         )
         return 1
 
-    new_notebook = getattr(args, "new_notebook", None)
-    if bool(getattr(args, "compact", False)):
-        result, effective_notebook, compact_err = _run_compact_consolidate_cli(args, documents)
-        if compact_err != 0 or result is None:
-            return compact_err
-    else:
-        effective_notebook = (new_notebook or "").strip() or args.notebook_name
-        result = _build_standard_consolidate_result(documents, effective_notebook, args.max_words)
-
     raw_mode = (
         str(getattr(args, "ingestion_mode", "full_sync") or "full_sync")
         .strip()
         .lower()
         .replace("-", "_")
     )
-    if raw_mode == "dry_run":
+    is_dry_run_mode = raw_mode == "dry_run"
+
+    new_notebook = getattr(args, "new_notebook", None)
+    if bool(getattr(args, "compact", False)):
+        result, effective_notebook, compact_err = _run_compact_consolidate_cli(
+            args,
+            documents,
+            force_dry_run=is_dry_run_mode,
+        )
+        if compact_err != 0 or result is None:
+            return compact_err
+    else:
+        effective_notebook = (new_notebook or "").strip() or args.notebook_name
+        result = _build_standard_consolidate_result(documents, effective_notebook, args.max_words)
+
+    if is_dry_run_mode:
         print(f"[OK] Dry run complete for notebook '{effective_notebook}' (no files exported).")
         return 0
 
@@ -1816,10 +1825,12 @@ def handle_watch(args: argparse.Namespace) -> int:  # noqa: C901, PLR0912
 
 
 def _format_safe_config_json(config_dict: dict[str, Any]) -> str:
-    """Format config.json dictionary safely with sensitive PII fields masked as ASCII."""
+    """Format config.json dictionary safely with sensitive PII/secret fields masked as ASCII."""
     safe = dict(config_dict)
     if safe.get("primary_email"):
         safe["primary_email"] = "[REDACTED]"
+    if safe.get("gemini_api_key"):
+        safe["gemini_api_key"] = "[REDACTED]"
     return json.dumps(safe, indent=2, ensure_ascii=True)
 
 

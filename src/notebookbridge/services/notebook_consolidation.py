@@ -32,6 +32,8 @@ def validate_merge_destination_name(
         is False, returns (False, f"{dest_name} (Merged YYYY-MM-DD)").
     """
     cleaned_dest = dest_name.strip()
+    if not cleaned_dest:
+        return False, ""
     if allow_overwrite:
         return True, cleaned_dest
 
@@ -246,6 +248,9 @@ class MultiNotebookConsolidationEngine:
                 allow_overwrite=bool(allow_overwrite),
             )
             if not is_valid:
+                if not suggested_name:
+                    msg = "Destination notebook name cannot be empty or whitespace-only."
+                    raise ConsolidationError(msg)
                 msg = (
                     f"Destination notebook name collision: '{target_notebook_name}' already exists "
                     f"or collides with source titles. Suggested: '{suggested_name}'. "

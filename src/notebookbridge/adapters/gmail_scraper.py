@@ -48,9 +48,11 @@ class GmailAttachmentScraper:
 
     def connect(self) -> None:
         """Establish IMAP SSL connection and authenticate with Gmail."""
+        created_client = False
         if self._client is None:
             try:
                 self._client = imaplib.IMAP4_SSL(self.host, self.port)
+                created_client = True
             except (imaplib.IMAP4.error, OSError) as exc:
                 msg = f"Failed to connect to IMAP server {self.host}:{self.port}"
                 raise GmailConnectionError(msg) from exc
@@ -59,9 +61,13 @@ class GmailAttachmentScraper:
             if hasattr(self._client, "login"):
                 self._client.login(self.username, self.password)
         except imaplib.IMAP4.error as exc:
+            if created_client:
+                self.disconnect()
             msg = f"Authentication failed for user {self.username}"
             raise GmailAuthenticationError(msg) from exc
         except OSError as exc:
+            if created_client:
+                self.disconnect()
             msg = f"Connection error during login: {exc}"
             raise GmailConnectionError(msg) from exc
 
@@ -210,10 +216,10 @@ class GmailAttachmentScraper:
                 )
             )
 
-        for idx, (att_name, c_type, payload) in enumerate(attachment_parts, start=1):
+        for idx, (att_name, c_type, payload, att_charset) in enumerate(attachment_parts, start=1):
             file_size = len(payload)
             att_content = (
-                payload.decode("utf-8", errors="replace")
+                self._decode_bytes(payload, att_charset)
                 if c_type.startswith("text/")
                 else f"Attachment binary content for {att_name} ({c_type}, {file_size} bytes)"
             )
@@ -276,11 +282,22 @@ class GmailAttachmentScraper:
             collected.append(current)
         return collected
 
+    @staticmethod
+    def _decode_bytes(payload: bytes, charset: str | None) -> str:
+        """Decode MIME byte payload using declared charset with UTF-8 fallback."""
+        enc = charset or "utf-8"
+        try:
+            return payload.decode(enc, errors="replace")
+        except LookupError:
+            return payload.decode("utf-8", errors="replace")
+
     @classmethod
-    def _extract_parts(cls, msg: Message) -> tuple[str, str, list[tuple[str, str, bytes]]]:
+    def _extract_parts(
+        cls, msg: Message
+    ) -> tuple[str, str, list[tuple[str, str, bytes, str | None]]]:
         body_text = ""
         body_html = ""
-        attachments: list[tuple[str, str, bytes]] = []
+        attachments: list[tuple[str, str, bytes, str | None]] = []
 
         for part in cls._iter_outer_parts(msg):
             content_type = part.get_content_type()
@@ -291,7 +308,7 @@ class GmailAttachmentScraper:
             if part.is_multipart():
                 if "attachment" in disposition or filename:
                     att_name = filename or "forwarded_message.eml"
-                    attachments.append((att_name, content_type, part.as_bytes()))
+                    attachments.append((att_name, content_type, part.as_bytes(), None))
                 continue
 
             payload = part.get_payload(decode=True)
@@ -302,18 +319,10 @@ class GmailAttachmentScraper:
                 att_name = filename or "attachment"
                 guessed_type, _ = mimetypes.guess_type(att_name)
                 c_type = content_type or guessed_type or "application/octet-stream"
-                attachments.append((att_name, c_type, payload))
+                attachments.append((att_name, c_type, payload, part.get_content_charset()))
             elif content_type == "text/plain" and not body_text:
-                charset = part.get_content_charset() or "utf-8"
-                try:
-                    body_text = payload.decode(charset, errors="replace")
-                except LookupError:
-                    body_text = payload.decode("utf-8", errors="replace")
+                body_text = cls._decode_bytes(payload, part.get_content_charset())
             elif content_type == "text/html" and not body_html:
-                charset = part.get_content_charset() or "utf-8"
-                try:
-                    body_html = payload.decode(charset, errors="replace")
-                except LookupError:
-                    body_html = payload.decode("utf-8", errors="replace")
+                body_html = cls._decode_bytes(payload, part.get_content_charset())
 
         return body_text, body_html, attachments

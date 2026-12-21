@@ -388,12 +388,16 @@ def when_watchlist_permission_error(context: dict[str, Any]) -> None:
     repo: AtomicWatchlistRepository = context["watchlist_repo"]
     file_path.write_text('{"entries": []}', encoding="utf-8")
     with patch.object(Path, "open", side_effect=PermissionError("denied")):
-        context["watchlist_entries"] = repo.load_entries()
+        try:
+            repo.load_entries()
+            context["watchlist_perm_error"] = None
+        except StateError as exc:
+            context["watchlist_perm_error"] = exc
 
 
-@then("watchlist load should return an empty list cleanly")
-def then_watchlist_returns_empty_list(context: dict[str, Any]) -> None:
-    assert context["watchlist_entries"] == []
+@then("watchlist load should raise StateError instead of returning empty list")
+def then_watchlist_perm_raises_state_error(context: dict[str, Any]) -> None:
+    assert isinstance(context["watchlist_perm_error"], StateError)
 
 
 # --- JsonStateRepository ---

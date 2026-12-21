@@ -92,7 +92,10 @@ class PresetLibrary:
             msg = f"Preset file not found: {path}"
             raise FileNotFoundError(msg)
         content = path.read_text(encoding="utf-8")
-        config: dict[str, Any] = json.loads(content)
+        config: Any = json.loads(content)
+        if not isinstance(config, dict):
+            msg = f"Preset file must contain a JSON object: {path}"
+            raise ValueError(msg)  # noqa: TRY004
         name = config.get("name") or path.stem
         config["name"] = name
         self.register_preset(name, config)
