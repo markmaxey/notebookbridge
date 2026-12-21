@@ -25,7 +25,7 @@ Build predictable, responsive, Playwright-testable [Flet](https://flet.dev) `1.1
 
 ### 0. Query `flet-mcp` Before Changing Flet APIs
 
-Before adding or modifying any Flet `1.1.4` control, service, dataclass, theme token, icon, or event signature, verify it against the project's registered `flet-mcp` server (`uv run flet mcp` with `FLET_MCP_ENABLE_EXAMPLES=1` in [opencode.json](../../../opencode.json)):
+Before adding or modifying any Flet `1.1.4` control, service, dataclass, theme token, icon, or event signature, verify it against the project's registered `flet-mcp` server (`uv run flet mcp` with `FLET_MCP_ENABLE_EXAMPLES=1`, `FLET_MCP_ENABLE_DOCS=0`, and `protocol: "legacy"` in [opencode.json](../../../opencode.json)):
 
 - Call `tools["flet"].get_api(name)` first via `execute` — it is the cheapest verifier, and a not-found result is definitive.
 - Methods marked `"async": true` in the `flet-mcp` response must be awaited inside an `async def` handler (or scheduled via `page.run_task`).

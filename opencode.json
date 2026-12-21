@@ -1,4 +1,5 @@
 {
+  "$schema": "https://opencode.ai/config.json",
   "mcp": {
     "servers": {
       "flet": {
@@ -9,9 +10,49 @@
           "flet",
           "mcp"
         ],
+        "protocol": "legacy",
         "environment": {
-          "FLET_MCP_ENABLE_EXAMPLES": "1"
+          "FLET_MCP_ENABLE_EXAMPLES": "1",
+          "FLET_MCP_ENABLE_DOCS": "0"
         }
+      },
+      "debug-py": {
+        "type": "local",
+        "disabled": true,
+        "command": [
+          "npx",
+          "-y",
+          "@debugmcp/mcp-debugger",
+          "stdio"
+        ],
+        "protocol": "legacy",
+        "environment": {
+          "PYTHON_PATH": ".venv/bin/python",
+          "DEBUG_MCP_VARIABLE_ACCESS": "explicit"
+        }
+      },
+      "chrome-devtools": {
+        "type": "local",
+        "disabled": true,
+        "command": [
+          "npx",
+          "-y",
+          "chrome-devtools-mcp@latest",
+          "--no-usage-statistics",
+          "--no-performance-crux",
+          "--browserUrl=http://127.0.0.1:9222"
+        ],
+        "protocol": "legacy"
+      },
+      "context7": {
+        "type": "local",
+        "disabled": true,
+        "command": [
+          "npx",
+          "-y",
+          "@upstash/context7-mcp"
+        ],
+        "protocol": "legacy"
       }
     }
   }
