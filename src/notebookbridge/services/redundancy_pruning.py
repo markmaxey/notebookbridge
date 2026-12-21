@@ -6,10 +6,21 @@ import re
 from collections.abc import Sequence
 from dataclasses import replace
 
-from notebookbridge.domain.models import SourceDocument
+from notebookbridge.domain.models import ContentHash, SourceDocument
 from notebookbridge.services.pruning_service import DEFAULT_STOP_WORDS
 
 logger = logging.getLogger(__name__)
+
+
+def _normalize_text(text: str) -> str:
+    """Normalize CRLF, bare CR, Unicode line separators to LF and strip BOM."""
+    return (
+        text.replace("\ufeff", "")
+        .replace("\r\n", "\n")
+        .replace("\r", "\n")
+        .replace("\u2028", "\n")
+        .replace("\u2029", "\n")
+    )
 
 
 class RedundancyPruningService:
@@ -80,7 +91,8 @@ class RedundancyPruningService:
         document: SourceDocument,
     ) -> SourceDocument:
         """Deduplicate repeated paragraphs within a single document while preserving structure."""
-        paragraphs = [p.strip() for p in re.split(r"\n\s*\n", document.content) if p.strip()]
+        normalized = _normalize_text(document.content)
+        paragraphs = [p.strip() for p in re.split(r"\n\s*\n", normalized) if p.strip()]
         if not paragraphs:
             return document
 
@@ -112,7 +124,11 @@ class RedundancyPruningService:
                 kept_paragraphs.append(p)
 
         new_content = "\n\n".join(kept_paragraphs)
-        return replace(document, content=new_content)
+        return replace(
+            document,
+            content=new_content,
+            content_hash=ContentHash.from_payload(new_content),
+        )
 
     def deduplicate_paragraphs_across_documents(
         self,
@@ -124,7 +140,8 @@ class RedundancyPruningService:
         result_docs: list[SourceDocument] = []
 
         for doc in documents:
-            paragraphs = [p.strip() for p in re.split(r"\n\s*\n", doc.content) if p.strip()]
+            normalized = _normalize_text(doc.content)
+            paragraphs = [p.strip() for p in re.split(r"\n\s*\n", normalized) if p.strip()]
             kept_paragraphs: list[str] = []
 
             for p in paragraphs:
@@ -149,6 +166,12 @@ class RedundancyPruningService:
                     kept_paragraphs.append(p)
 
             new_content = "\n\n".join(kept_paragraphs)
-            result_docs.append(replace(doc, content=new_content))
+            result_docs.append(
+                replace(
+                    doc,
+                    content=new_content,
+                    content_hash=ContentHash.from_payload(new_content),
+                )
+            )
 
         return result_docs

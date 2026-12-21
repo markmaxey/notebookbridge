@@ -4,6 +4,7 @@ import contextlib
 import email
 import imaplib
 import mimetypes
+from email.header import decode_header
 from email.message import Message
 from typing import Any
 
@@ -180,8 +181,8 @@ class GmailAttachmentScraper:
             else email.message_from_bytes(raw_mime)
         )
 
-        sender = msg.get("From", "")
-        subject = msg.get("Subject", "")
+        sender = self._decode_header(msg.get("From", ""))
+        subject = self._decode_header(msg.get("Subject", ""))
         date_str = msg.get("Date", "")
         msg_id = message_id or msg.get("Message-ID", "msg")
 
@@ -241,17 +242,56 @@ class GmailAttachmentScraper:
         return docs
 
     @staticmethod
-    def _extract_parts(msg: Message) -> tuple[str, str, list[tuple[str, str, bytes]]]:
+    def _decode_header(value: str) -> str:
+        """Decode RFC 2047 encoded-word headers with safe fallback for unknown charsets."""
+        if not value:
+            return ""
+        chunks: list[str] = []
+        for fragment, charset in decode_header(value):
+            if isinstance(fragment, bytes):
+                enc = charset or "utf-8"
+                try:
+                    chunks.append(fragment.decode(enc, errors="replace"))
+                except LookupError:
+                    chunks.append(fragment.decode("utf-8", errors="replace"))
+            else:
+                chunks.append(fragment)
+        return "".join(chunks)
+
+    @classmethod
+    def _iter_outer_parts(cls, msg: Message) -> list[Message]:
+        """Traverse MIME parts without descending into nested message/rfc822 bodies."""
+        collected: list[Message] = []
+        stack: list[Message] = [msg]
+        while stack:
+            current = stack.pop()
+            if current.is_multipart():
+                if current.get_content_type() == "message/rfc822":
+                    collected.append(current)
+                    continue
+                payload = current.get_payload()
+                if isinstance(payload, list):
+                    stack.extend(child for child in reversed(payload) if isinstance(child, Message))
+                continue
+            collected.append(current)
+        return collected
+
+    @classmethod
+    def _extract_parts(cls, msg: Message) -> tuple[str, str, list[tuple[str, str, bytes]]]:
         body_text = ""
         body_html = ""
         attachments: list[tuple[str, str, bytes]] = []
 
-        for part in msg.walk():
+        for part in cls._iter_outer_parts(msg):
             content_type = part.get_content_type()
-            disposition = str(part.get("Content-Disposition", ""))
-            filename = part.get_filename()
+            disposition = str(part.get("Content-Disposition", "")).lower()
+            raw_filename = part.get_filename()
+            filename = cls._decode_header(raw_filename) if raw_filename else None
 
             if part.is_multipart():
+                if "attachment" in disposition or filename:
+                    att_name = filename or "forwarded_message.eml"
+                    attachments.append((att_name, content_type, part.as_bytes()))
                 continue
 
             payload = part.get_payload(decode=True)
@@ -265,9 +305,15 @@ class GmailAttachmentScraper:
                 attachments.append((att_name, c_type, payload))
             elif content_type == "text/plain" and not body_text:
                 charset = part.get_content_charset() or "utf-8"
-                body_text = payload.decode(charset, errors="replace")
+                try:
+                    body_text = payload.decode(charset, errors="replace")
+                except LookupError:
+                    body_text = payload.decode("utf-8", errors="replace")
             elif content_type == "text/html" and not body_html:
                 charset = part.get_content_charset() or "utf-8"
-                body_html = payload.decode(charset, errors="replace")
+                try:
+                    body_html = payload.decode(charset, errors="replace")
+                except LookupError:
+                    body_html = payload.decode("utf-8", errors="replace")
 
         return body_text, body_html, attachments

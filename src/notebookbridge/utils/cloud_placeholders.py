@@ -245,7 +245,11 @@ def scan_local_paths(
     skipped_placeholders: list[Path] = []
 
     for item in paths:
-        if not item.is_file():
+        try:
+            is_regular_file = item.is_file()
+        except OSError:
+            continue
+        if not is_regular_file:
             continue
 
         if is_cloud_only_placeholder(item):
@@ -278,6 +282,32 @@ def scan_local_paths(
     )
 
 
+def _iter_folder_entries(folder: Path, *, recursive: bool) -> list[Path]:
+    """Enumerate folder entries while skipping directories that raise OSError."""
+    if not recursive:
+        try:
+            return sorted(folder.iterdir())
+        except OSError:
+            return []
+
+    collected: list[Path] = []
+    stack: list[Path] = [folder]
+    while stack:
+        current = stack.pop()
+        try:
+            entries = sorted(current.iterdir())
+        except OSError:
+            continue
+        for entry in entries:
+            collected.append(entry)
+            try:
+                if entry.is_dir() and not entry.is_symlink():
+                    stack.append(entry)
+            except OSError:
+                continue
+    return sorted(collected)
+
+
 def scan_local_folder(
     folder: Path,
     *,
@@ -287,7 +317,10 @@ def scan_local_folder(
     hydration_timeout: float = 15.0,
 ) -> FolderScanResult:
     """Scan *folder* for local files while skipping un-hydrated cloud placeholders."""
-    if not folder.is_dir():
+    try:
+        if not folder.is_dir():
+            return FolderScanResult(candidates=[], skipped_placeholders=[])
+    except OSError:
         return FolderScanResult(candidates=[], skipped_placeholders=[])
 
     normalized_exts = (
@@ -296,10 +329,13 @@ def scan_local_folder(
         else None
     )
 
-    iterator = folder.rglob("*") if recursive else folder.iterdir()
     matched_files: list[Path] = []
-    for entry in sorted(iterator):
-        if not entry.is_file():
+    for entry in _iter_folder_entries(folder, recursive=recursive):
+        try:
+            is_regular_file = entry.is_file()
+        except OSError:
+            continue
+        if not is_regular_file:
             continue
         if (
             normalized_exts is not None

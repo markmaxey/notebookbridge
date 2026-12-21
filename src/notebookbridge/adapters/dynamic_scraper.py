@@ -1,6 +1,7 @@
 """Dynamic web scraper adapter using Playwright and ethical crawl policy."""
 
 import hashlib
+import math
 import threading
 import time
 from collections.abc import Callable
@@ -41,7 +42,15 @@ class DynamicWebScraper:
 
     def _apply_crawl_delay(self, url: str) -> None:
         domain = urlparse(url).netloc.lower()
-        delay = self.policy.get_crawl_delay(url)
+        raw_delay = self.policy.get_crawl_delay(url)
+        delay = (
+            float(raw_delay)
+            if not isinstance(raw_delay, bool)
+            and isinstance(raw_delay, int | float)
+            and math.isfinite(raw_delay)
+            and raw_delay > 0
+            else 0.0
+        )
         last_request = self._last_request_by_domain.get(domain)
         if last_request is not None and delay > 0:
             elapsed = self._clock() - last_request

@@ -2062,11 +2062,23 @@ class NotebookBridgeUniversalApp:
         self._sync_reauth_banner(update_page=False)
         if self._error_banner_container is not None:
             err = self.workspace_state.last_error
+            active_ctrl = self._cached_views.get(self._active_view)
+            active_err_card = (
+                getattr(active_ctrl, "_error_card_container", None)
+                if active_ctrl is not None
+                else None
+            )
+            inline_error_visible = bool(
+                active_err_card is not None and getattr(active_err_card, "visible", False)
+            )
             if err is None:
                 self._last_error_exc = None
                 self._error_banner_container.visible = False
                 self._error_banner_container.content = None
                 self._error_details_expanded = False
+            elif inline_error_visible:
+                self._error_banner_container.visible = False
+                self._error_banner_container.content = None
             else:
                 self._resolve_banner_error_exc()
                 palette = get_semantic_palette(resolve_is_dark(self._page))

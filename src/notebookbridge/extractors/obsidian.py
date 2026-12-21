@@ -51,18 +51,34 @@ class ObsidianExporter:
         auto_link_phrases: bool = False,  # noqa: FBT001, FBT002
     ) -> str:
         """Convert breadcrumbs and chapter markers into Obsidian [[wikilink]] syntax."""
+        code_placeholders: list[str] = []
+
+        def _stash_code(match: re.Match[str]) -> str:
+            token = f"\x00CODE{len(code_placeholders)}\x00"
+            code_placeholders.append(match.group(0))
+            return token
+
+        # Protect fenced code blocks and inline code spans from link rewriting
+        masked = re.sub(r"```[\s\S]*?```|`[^`\n]+`", _stash_code, text)
+
         # Convert breadcrumbs like "Section A > Topic B" to "[[Section A]] > [[Topic B]]"
-        text = re.sub(
-            r"\b([A-Za-z0-9_-]+(?:\s+[A-Za-z0-9_-]+)*)\s*>\s*([A-Za-z0-9_-]+(?:\s+[A-Za-z0-9_-]+)*)\b",
+        # Require capitalized segment starts to avoid rewriting comparison prose
+        # such as latency or score thresholds
+        masked = re.sub(
+            r"\b([A-Z][A-Za-z0-9_-]*(?:\s+[A-Z0-9][A-Za-z0-9_-]*)*)\s*>\s*([A-Z][A-Za-z0-9_-]*(?:\s+[A-Z0-9][A-Za-z0-9_-]*)*)\b",
             r"[[\1]] > [[\2]]",
-            text,
+            masked,
         )
         pattern = (
             r"\bSee\s+(Chapter\s+\d+|Section\s+\d+|[A-Z][a-zA-Z0-9_]*(?:\s+[A-Z0-9][a-zA-Z0-9_]*)*)"
             if auto_link_phrases
             else r"\bSee\s+(Chapter\s+\d+|Section\s+\d+)"
         )
-        return re.sub(pattern, r"See [[\1]]", text)
+        masked = re.sub(pattern, r"See [[\1]]", masked)
+
+        for idx, original in enumerate(code_placeholders):
+            masked = masked.replace(f"\x00CODE{idx}\x00", original)
+        return masked
 
     def format_front_matter(self, doc: SourceDocument | ConsolidatedSource) -> str:
         """Format document metadata into YAML front matter block."""

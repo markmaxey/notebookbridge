@@ -24,23 +24,39 @@ PATH_REGEX = re.compile(
 )
 IP_REGEX = re.compile(r"\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b")
 SECRET_KEY_REGEX = re.compile(
-    r'((?:(?:"?\b(?:password|passwd|passphrase|pass_phrase|secret|gemini_api_key|api_key|apikey|user_key|private_key|key|token|pin|pin_number|pincode|auth|credential|creds)"?))\s*[:=]\s*)(?:"[^"]*"|\'[^\']*\'|[^\s,;]+)',
+    r'((?:(?:"?\b(?:password|passwd|passphrase|pass_phrase|secret|gemini_api_key|api_key|apikey|user_key|private_key|key|access_token|token|pin|pin_number|pincode|auth|credential|creds)"?))\s*[:=]\s*)(?:"[^"]*"|\'[^\']*\'|[^\s,;&]+)',
     re.IGNORECASE,
 )
 GEMINI_KEY_REGEX = re.compile(r"\bAIza[0-9A-Za-z_-]{20,}\b")
 OPENAI_KEY_REGEX = re.compile(r"\bsk-[A-Za-z0-9_-]{12,}\b")
+GITHUB_TOKEN_REGEX = re.compile(
+    r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b|\bgithub_pat_[A-Za-z0-9_]{20,}\b"
+)
+PROVIDER_TOKEN_REGEX = re.compile(
+    r"\b(?:"
+    r"glpat-[A-Za-z0-9_-]{20,}"
+    r"|xox[bpoas]-[A-Za-z0-9-]{10,}"
+    r"|AKIA[0-9A-Z]{16}"
+    r"|hf_[A-Za-z0-9]{20,}"
+    r"|npm_[A-Za-z0-9]{20,}"
+    r")\b"
+)
+CREDENTIALED_URL_REGEX = re.compile(r"([a-zA-Z][a-zA-Z0-9+.-]*://)([^/\s:@]+):([^/\s@]+)@")
 
 _MIN_PII_TOKEN_LEN = 2
 
 
 def sanitize_pii(text: str) -> str:
     """Scrub sensitive PII (emails, tokens, passwords, user home paths, IPs, env dirs) from text."""
-    sanitized = EMAIL_REGEX.sub("[REDACTED_EMAIL]", text)
+    sanitized = CREDENTIALED_URL_REGEX.sub(r"\1[REDACTED_SECRET]@", text)
+    sanitized = EMAIL_REGEX.sub("[REDACTED_EMAIL]", sanitized)
     sanitized = TOKEN_REGEX.sub("[REDACTED_TOKEN]", sanitized)
     sanitized = IP_REGEX.sub("[REDACTED_IP]", sanitized)
     sanitized = SECRET_KEY_REGEX.sub(r"\1[REDACTED_SECRET]", sanitized)
     sanitized = GEMINI_KEY_REGEX.sub("[REDACTED_SECRET]", sanitized)
     sanitized = OPENAI_KEY_REGEX.sub("[REDACTED_SECRET]", sanitized)
+    sanitized = GITHUB_TOKEN_REGEX.sub("[REDACTED_SECRET]", sanitized)
+    sanitized = PROVIDER_TOKEN_REGEX.sub("[REDACTED_SECRET]", sanitized)
 
     # Tokenize user data and config directories
     with contextlib.suppress(Exception):
@@ -100,9 +116,10 @@ class DiagnosticExporter:
         sys_info = self.collect_system_info()
 
         with zipfile.ZipFile(output_zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
+            sanitized_sys_info = sanitize_pii(json.dumps(sys_info, indent=2))
             zf.writestr(
                 "system_info.json",
-                json.dumps(sys_info, indent=2).encode("utf-8"),
+                sanitized_sys_info.encode("utf-8"),
             )
 
             if log_file_path and log_file_path.exists():

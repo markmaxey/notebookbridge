@@ -79,7 +79,11 @@ from notebookbridge.services.source_library import (
 from notebookbridge.services.sync_ledger import SyncLedgerEntry, SyncLedgerService
 from notebookbridge.services.target_pull import PullConflictPolicy, TargetPullService
 from notebookbridge.services.transcription_waterfall import MediaTranscriptionWaterfall
-from notebookbridge.utils.cloud_placeholders import hydrate_cloud_placeholder, scan_local_folder
+from notebookbridge.utils.cloud_placeholders import (
+    hydrate_cloud_placeholder,
+    is_cloud_only_placeholder,
+    scan_local_folder,
+)
 
 if TYPE_CHECKING:
     from notebookbridge.gui.config import AppConfig
@@ -1940,11 +1944,14 @@ class AddSyncWizardView:
             ft.Text(p.name, size=12, color=palette.on_surface_variant)
             for p in self._skipped_placeholders
         ]
+        retryable_placeholders = [
+            p for p in self._skipped_placeholders if is_cloud_only_placeholder(p)
+        ]
         file_rows.append(
             ft.FilledButton(
                 "Retry OneDrive downloads",
                 icon=ft.Icons.CLOUD_DOWNLOAD,
-                disabled=self._is_hydrating_placeholders,
+                disabled=self._is_hydrating_placeholders or not retryable_placeholders,
                 tooltip="Attempt to download skipped cloud-only files and re-scan",
                 on_click=self._on_retry_onedrive_placeholders_clicked,
             )
@@ -1960,7 +1967,9 @@ class AddSyncWizardView:
     def _on_retry_onedrive_placeholders_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
         if self._is_hydrating_placeholders or not self._skipped_placeholders:
             return
-        placeholders = list(self._skipped_placeholders)
+        placeholders = [p for p in self._skipped_placeholders if is_cloud_only_placeholder(p)]
+        if not placeholders:
+            return
         self._is_hydrating_placeholders = True
         self._sync_onedrive_placeholder_banner()
         self._apply_mounted_update(self._skipped_files_tile)
@@ -1981,6 +1990,8 @@ class AddSyncWizardView:
                     f"Could not download {len(failures)} file(s): {'; '.join(failures[:3])}",
                     is_error=True,
                 )
+                self._sync_onedrive_placeholder_banner()
+                return
             self._sync_onedrive_placeholder_banner()
             self._on_scan_files_clicked()
 

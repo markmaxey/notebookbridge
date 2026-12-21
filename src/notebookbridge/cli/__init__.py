@@ -918,7 +918,7 @@ def _load_config_safe() -> tuple[Any, int]:
     try:
         return _get_config_store().load(), 0
     except (StateError, OSError) as exc:
-        print(f"[ERROR] Invalid configuration: {exc}", file=sys.stderr)
+        print(f"[ERROR] Invalid configuration: {_ascii_safe(exc)}", file=sys.stderr)
         return None, 1
 
 
@@ -992,12 +992,15 @@ def _load_consolidate_inputs(args: argparse.Namespace) -> tuple[list[SourceDocum
     if args.source_file:
         path = Path(args.source_file)
         if not path.is_file():
-            print(f"[ERROR] Source file not found: {args.source_file}", file=sys.stderr)
+            print(
+                f"[ERROR] Source file not found: {_ascii_safe(args.source_file)}",
+                file=sys.stderr,
+            )
             return [], 1
         try:
             loaded_docs, _ = _load_documents_from_file(path)
         except ValidationError as exc:
-            print(f"[ERROR] {exc}", file=sys.stderr)
+            print(f"[ERROR] {_ascii_safe(exc)}", file=sys.stderr)
             return [], 1
         documents.extend(loaded_docs)
 
@@ -1005,7 +1008,10 @@ def _load_consolidate_inputs(args: argparse.Namespace) -> tuple[list[SourceDocum
     if bookmarks_arg:
         bm_path = Path(bookmarks_arg)
         if not bm_path.is_file():
-            print(f"[ERROR] Bookmarks file not found: {bookmarks_arg}", file=sys.stderr)
+            print(
+                f"[ERROR] Bookmarks file not found: {_ascii_safe(bookmarks_arg)}",
+                file=sys.stderr,
+            )
             return [], 1
         selected = _load_selected_bookmarks(bm_path)
         documents.extend(
@@ -1041,7 +1047,7 @@ def _run_compact_consolidate_cli(
         if new_notebook:
             resolve_notebook_dir(ws_root, new_notebook)
     except ValidationError as exc:
-        print(f"[ERROR] {exc}", file=sys.stderr)
+        print(f"[ERROR] {_ascii_safe(exc)}", file=sys.stderr)
         return None, "", 1
 
     compaction_mod = importlib.import_module("notebookbridge.services.notebook_compaction")
@@ -1063,7 +1069,7 @@ def _run_compact_consolidate_cli(
             new_notebook_name=new_notebook,
         )
     except ValidationError as exc:
-        print(f"[ERROR] {exc}", file=sys.stderr)
+        print(f"[ERROR] {_ascii_safe(exc)}", file=sys.stderr)
         return None, "", 1
 
     result.mutation_metrics = replace(result.mutation_metrics, added_count=len(documents))
@@ -1160,7 +1166,7 @@ def _audit_consolidate_docs_if_needed(
             auto_fix=auto_fix,
         )
     except MetadataAuditError as exc:
-        print(f"[ERROR] {exc}", file=sys.stderr)
+        print(f"[ERROR] {_ascii_safe(exc)}", file=sys.stderr)
         return [], 1
     return audited, 0
 
@@ -1257,7 +1263,7 @@ def handle_consolidate(args: argparse.Namespace) -> int:
             ),
         )
     except ValidationError as exc:
-        print(f"[ERROR] {exc}", file=sys.stderr)
+        print(f"[ERROR] {_ascii_safe(exc)}", file=sys.stderr)
         exit_code = 1
     else:
         exit_code = 0
@@ -1278,7 +1284,7 @@ def handle_sync_state(args: argparse.Namespace) -> int:
             notebooklm_id=args.notebooklm_id or f"nlm_{args.source_id}",
         )
         repo.save(state)
-        print(f"Saved state entry for source_id={args.source_id}")
+        print(f"Saved state entry for source_id={_ascii_safe(args.source_id)}")
     else:
         print(f"State loaded: {len(state.entries)} entries.")
 
@@ -1296,7 +1302,7 @@ def handle_bug_report(args: argparse.Namespace) -> int:
         diag_mod = importlib.import_module("notebookbridge.utils.diagnostics")
         exporter = diag_mod.DiagnosticExporter()
         exporter.export_bundle(zip_path)
-        print(f"[OK] Exported diagnostic bundle to {zip_path}")
+        print(f"[OK] Exported diagnostic bundle to {_ascii_safe(zip_path)}")
 
     bug_mod = importlib.import_module("notebookbridge.cli.bug_reporter")
     markdown_body, github_url = bug_mod.create_bug_report(
@@ -1305,8 +1311,8 @@ def handle_bug_report(args: argparse.Namespace) -> int:
         output_path=out_path,
     )
     print("Generated Bug Report:")
-    print(markdown_body)
-    print(f"\nGitHub Issue URL: {github_url}")
+    print(_ascii_safe(markdown_body))
+    print(f"\nGitHub Issue URL: {_ascii_safe(github_url)}")
     return 0
 
 
@@ -1371,6 +1377,11 @@ def handle_health(args: argparse.Namespace) -> int:
     return 0 if result.is_valid else 1
 
 
+def _ascii_safe(value: object) -> str:
+    """Return an ASCII-safe representation for Windows cp1252 stdout/stderr parity."""
+    return str(value).encode("ascii", errors="backslashreplace").decode("ascii")
+
+
 def _handle_library_list(
     args: argparse.Namespace,
     ws_dir: Path,
@@ -1381,7 +1392,7 @@ def _handle_library_list(
     try:
         ledger = ledger_service.load_ledger()
     except StateError as exc:
-        print(f"[ERROR] Failed to read sync ledger: {exc}", file=sys.stderr)
+        print(f"[ERROR] Failed to read sync ledger: {_ascii_safe(exc)}", file=sys.stderr)
         return 1
     entries = lib_service.index_workspace(workspace_dir=ws_dir, ledger=ledger)
     src_lib_mod = importlib.import_module("notebookbridge.services.source_library")
@@ -1412,8 +1423,9 @@ def _handle_library_list(
         for e in filtered:
             linked_str = ", ".join(e.linked_notebooks) if e.linked_notebooks else "none"
             print(
-                f"  - {e.source_id}: {e.title} "
-                f"({e.original_content_type}, {e.word_count} words) [Notebooks: {linked_str}]"
+                f"  - {_ascii_safe(e.source_id)}: {_ascii_safe(e.title)} "
+                f"({_ascii_safe(e.original_content_type)}, {e.word_count} words) "
+                f"[Notebooks: {_ascii_safe(linked_str)}]"
             )
     return 0
 
@@ -1428,7 +1440,10 @@ def _handle_library_prune(
     try:
         provider = _build_target_provider_lazy(target_type)
     except (ValidationError, OSError) as exc:
-        print(f"[ERROR] Target provider '{target_type}' unavailable: {exc}", file=sys.stderr)
+        print(
+            f"[ERROR] Target provider '{_ascii_safe(target_type)}' unavailable: {_ascii_safe(exc)}",
+            file=sys.stderr,
+        )
         return 1
     try:
         res = coordinator.remove_sources_from_notebook(
@@ -1441,12 +1456,12 @@ def _handle_library_prune(
             allow_quota_swap=getattr(args, "allow_quota_swap", False),
         )
     except (ValidationError, StateError, OSError) as exc:
-        print(f"[ERROR] Prune failed: {exc}", file=sys.stderr)
+        print(f"[ERROR] Prune failed: {_ascii_safe(exc)}", file=sys.stderr)
         return 1
     else:
         print(
-            f"[OK] Pruned {len(args.source_id)} source(s) from notebook '{args.notebook}' "
-            f"(deleted remote: {len(res.deleted_remote_ids)})"
+            f"[OK] Pruned {len(args.source_id)} source(s) from notebook "
+            f"'{_ascii_safe(args.notebook)}' (deleted remote: {len(res.deleted_remote_ids)})"
         )
         return 0
 
@@ -1476,7 +1491,8 @@ def _handle_library_delete(
             target_provider = _build_target_provider_lazy(target_type)
         except (ValidationError, OSError) as exc:
             print(
-                f"[ERROR] Remote target provider '{target_type}' unavailable: {exc}",
+                f"[ERROR] Remote target provider '{_ascii_safe(target_type)}' unavailable: "
+                f"{_ascii_safe(exc)}",
                 file=sys.stderr,
             )
             return 1
@@ -1488,7 +1504,7 @@ def _handle_library_delete(
             target_provider=target_provider,
         )
     except (ValidationError, StateError, OSError) as exc:
-        print(f"[ERROR] Delete failed: {exc}", file=sys.stderr)
+        print(f"[ERROR] Delete failed: {_ascii_safe(exc)}", file=sys.stderr)
         return 1
     else:
         print(
@@ -1515,7 +1531,7 @@ def _handle_library_reconcile(
             target_provider=reconcile_provider,
         )
     except (ValidationError, StateError, OSError) as exc:
-        print(f"[ERROR] Reconcile failed: {exc}", file=sys.stderr)
+        print(f"[ERROR] Reconcile failed: {_ascii_safe(exc)}", file=sys.stderr)
         return 1
     else:
         print(f"[OK] Reconciled pending deletions. Remaining pending: {remaining}")
@@ -1574,7 +1590,7 @@ def handle_extract_notebook(args: argparse.Namespace) -> int:
             max_words=args.max_words,
         )
     except ValidationError as exc:
-        print(f"Extraction failed: {exc}", file=sys.stderr)
+        print(f"Extraction failed: {_ascii_safe(exc)}", file=sys.stderr)
         return 1
     else:
         print(
@@ -1642,7 +1658,7 @@ def handle_auth(args: argparse.Namespace) -> int:
     try:
         gateway.authenticate(timeout_ms=int(args.timeout * 1000))
     except DomainError as exc:
-        print(f"Authentication failed: {exc}", file=sys.stderr)
+        print(f"Authentication failed: {_ascii_safe(exc)}", file=sys.stderr)
         return 1
     finally:
         gateway.close()
@@ -1721,7 +1737,7 @@ def _handle_watch_schedule_ops(args: argparse.Namespace) -> int | None:
                 print(f"Warning: {status.warning}")
             return 0
     except (guard_mod.SubprocessGuardError, OSError, ValueError) as exc:
-        print(f"Schedule operation failed: {exc}", file=sys.stderr)
+        print(f"Schedule operation failed: {_ascii_safe(exc)}", file=sys.stderr)
         return 1
 
     return None
@@ -1762,13 +1778,16 @@ def handle_watch(args: argparse.Namespace) -> int:  # noqa: C901, PLR0912
                 interval_seconds=args.interval,
                 notebook_name=args.notebook,
             )
-            print(f"Registered watchlist entry: id={entry.entry_id} uri={entry.target_uri}")
+            print(
+                f"Registered watchlist entry: id={_ascii_safe(entry.entry_id)} "
+                f"uri={_ascii_safe(entry.target_uri)}"
+            )
 
         if args.remove:
             if not service.remove_entry(args.remove):
-                print(f"Watchlist entry '{args.remove}' not found.", file=sys.stderr)
+                print(f"Watchlist entry '{_ascii_safe(args.remove)}' not found.", file=sys.stderr)
                 return 1
-            print(f"Removed watchlist entry: {args.remove}")
+            print(f"Removed watchlist entry: {_ascii_safe(args.remove)}")
 
         if args.list:
             entries = service.list_entries()
@@ -1778,8 +1797,9 @@ def handle_watch(args: argparse.Namespace) -> int:  # noqa: C901, PLR0912
                 print(f"Watchlist contains {len(entries)} entry/entries:")
                 for e in entries:
                     print(
-                        f"- [{e.entry_id}] {e.title} ({e.source_kind.value}) "
-                        f"-> {e.target_uri} (interval: {e.interval_seconds}s)"
+                        f"- [{_ascii_safe(e.entry_id)}] {_ascii_safe(e.title)} "
+                        f"({e.source_kind.value}) -> {_ascii_safe(e.target_uri)} "
+                        f"(interval: {e.interval_seconds}s)"
                     )
 
         if args.run_once:
@@ -1789,7 +1809,7 @@ def handle_watch(args: argparse.Namespace) -> int:  # noqa: C901, PLR0912
             entries = service.list_entries()
             print(f"Watchlist loaded: {len(entries)} entries. Use --help to view options.")
     except (ValidationError, StateError, DomainError, KeyError, ValueError) as exc:
-        print(f"Watchlist operation failed: {exc}", file=sys.stderr)
+        print(f"Watchlist operation failed: {_ascii_safe(exc)}", file=sys.stderr)
         return 1
     else:
         return 0
@@ -1815,7 +1835,10 @@ def _apply_setup_updates(config: Any, args: argparse.Namespace) -> tuple[bool, i
         if val is not None:
             resolved = _validate_writable_dir(str(val))
             if resolved is None:
-                print(f"[ERROR] Directory for {label} is not writable: {val}", file=sys.stderr)
+                print(
+                    f"[ERROR] Directory for {label} is not writable: {_ascii_safe(val)}",
+                    file=sys.stderr,
+                )
                 return False, 1
             setattr(config, attr, str(resolved))
             mutated = True
@@ -1832,7 +1855,7 @@ def _apply_setup_updates(config: Any, args: argparse.Namespace) -> tuple[bool, i
             if resolved is None:
                 print(
                     f"[ERROR] Required setup directory '{attr}' is not writable: "
-                    f"{getattr(config, attr)}",
+                    f"{_ascii_safe(getattr(config, attr))}",
                     file=sys.stderr,
                 )
                 return False, 1
@@ -1850,11 +1873,14 @@ def handle_setup(args: argparse.Namespace) -> int:
         try:
             reset_cfg = store.reset_non_destructive()
         except (StateError, OSError) as exc:
-            print(f"[ERROR] Failed to reset setup configuration: {exc}", file=sys.stderr)
+            print(
+                f"[ERROR] Failed to reset setup configuration: {_ascii_safe(exc)}",
+                file=sys.stderr,
+            )
             return 1
         print(
             "[OK] Reset config.json non-destructively "
-            f"(state.json and notebooks/ preserved): {store.config_path}"
+            f"(state.json and notebooks/ preserved): {_ascii_safe(store.config_path)}"
         )
         if bool(getattr(args, "show", False)):
             print(_format_safe_config_json(reset_cfg.to_dict()))
@@ -1863,7 +1889,7 @@ def handle_setup(args: argparse.Namespace) -> int:
     try:
         config = store.load()
     except (StateError, OSError) as exc:
-        print(f"[ERROR] Failed to load config.json: {exc}", file=sys.stderr)
+        print(f"[ERROR] Failed to load config.json: {_ascii_safe(exc)}", file=sys.stderr)
         return 1
 
     mutated, err_code = _apply_setup_updates(config, args)
@@ -1874,9 +1900,9 @@ def handle_setup(args: argparse.Namespace) -> int:
         try:
             saved_path = store.save(config)
         except (StateError, OSError) as exc:
-            print(f"[ERROR] Failed to save config.json: {exc}", file=sys.stderr)
+            print(f"[ERROR] Failed to save config.json: {_ascii_safe(exc)}", file=sys.stderr)
             return 1
-        print(f"[OK] Saved setup configuration to {saved_path}")
+        print(f"[OK] Saved setup configuration to {_ascii_safe(saved_path)}")
 
     if bool(getattr(args, "show", False)) or not mutated:
         print(_format_safe_config_json(config.to_dict()))
@@ -1920,12 +1946,12 @@ def handle_recommend(args: argparse.Namespace) -> int:
     if source_file:
         src_path = Path(source_file)
         if not src_path.is_file():
-            print(f"[ERROR] Source file not found: {source_file}", file=sys.stderr)
+            print(f"[ERROR] Source file not found: {_ascii_safe(source_file)}", file=sys.stderr)
             return 1
         try:
             documents, _ = _load_documents_from_file(src_path)
         except ValidationError as exc:
-            print(f"[ERROR] {exc}", file=sys.stderr)
+            print(f"[ERROR] {_ascii_safe(exc)}", file=sys.stderr)
             return 1
 
     if not topic and not documents and not seed_urls:
@@ -1970,12 +1996,15 @@ def _load_merge_sources(sources: list[str]) -> tuple[list[dict[str, Any]], int]:
     for raw_src in sources:
         src_path = Path(raw_src)
         if not src_path.exists():
-            print(f"[ERROR] Merge source not found: {raw_src}", file=sys.stderr)
+            print(f"[ERROR] Merge source not found: {_ascii_safe(raw_src)}", file=sys.stderr)
             return [], 1
         try:
             payloads.append(_load_notebook_payload(src_path))
         except (ValidationError, OSError) as exc:
-            print(f"[ERROR] Failed to read merge source '{raw_src}': {exc}", file=sys.stderr)
+            print(
+                f"[ERROR] Failed to read merge source '{_ascii_safe(raw_src)}': {_ascii_safe(exc)}",
+                file=sys.stderr,
+            )
             return [], 1
     return payloads, 0
 
@@ -2011,7 +2040,7 @@ def handle_merge(args: argparse.Namespace) -> int:  # noqa: C901
     try:
         dest_dir = resolve_notebook_dir(ws_root, dest_name)
     except ValidationError as exc:
-        print(f"[ERROR] {exc}", file=sys.stderr)
+        print(f"[ERROR] {_ascii_safe(exc)}", file=sys.stderr)
         return 1
 
     source_payloads, err_code = _load_merge_sources(sources)
@@ -2051,12 +2080,12 @@ def handle_merge(args: argparse.Namespace) -> int:  # noqa: C901
             existing_destination_titles=existing_titles,
         )
         print(
-            f"[OK] Merged {len(sources)} notebook(s) into '{dest_name}': "
+            f"[OK] Merged {len(sources)} notebook(s) into '{_ascii_safe(dest_name)}': "
             f"{len(result.original_documents)} source(s) -> {len(result.bundles)} bundle(s) "
             f"(saved {result.word_count_savings} words, dry_run={result.dry_run})."
         )
         for warning in result.unextractable_warnings:
-            print(f"[WARN] {warning}")
+            print(f"[WARN] {_ascii_safe(warning)}")
 
         if not args.dry_run:
             _export_chained_targets(
@@ -2070,7 +2099,7 @@ def handle_merge(args: argparse.Namespace) -> int:  # noqa: C901
                 ),
             )
     except (ConsolidationError, ValidationError, MetadataAuditError) as exc:
-        print(f"[ERROR] {exc}", file=sys.stderr)
+        print(f"[ERROR] {_ascii_safe(exc)}", file=sys.stderr)
         return 1
 
     return 0
@@ -2114,7 +2143,7 @@ def _load_backup_documents(
     try:
         documents = _collect_backup_documents(source_dir, source_file)
     except (ValidationError, OSError) as exc:
-        print(f"[ERROR] {exc}", file=sys.stderr)
+        print(f"[ERROR] {_ascii_safe(exc)}", file=sys.stderr)
         return [], 1
 
     if not documents:
@@ -2150,11 +2179,12 @@ def handle_backup(args: argparse.Namespace) -> int:
             isolate_notebook_dir=True,
         )
     except ValidationError as exc:
-        print(f"[ERROR] {exc}", file=sys.stderr)
+        print(f"[ERROR] {_ascii_safe(exc)}", file=sys.stderr)
         return 1
 
     print(
-        f"[OK] Backed up {len(written)} document(s) for notebook '{notebook_name}' to {target_dir}"
+        f"[OK] Backed up {len(written)} document(s) for notebook "
+        f"'{_ascii_safe(notebook_name)}' to {_ascii_safe(target_dir)}"
     )
 
     if bool(getattr(args, "to_obsidian", False)):
@@ -2186,7 +2216,7 @@ def _resolve_pull_conflict_policy(raw_policy: str) -> PullConflictPolicy:
 
 def _emit_cli_error(cause: str, next_step: str) -> None:
     """Emit standardized [ERROR] / [NEXT STEP] guidance to stderr."""
-    print(f"[ERROR] {cause}\n[NEXT STEP] {next_step}", file=sys.stderr)
+    print(f"[ERROR] {_ascii_safe(cause)}\n[NEXT STEP] {_ascii_safe(next_step)}", file=sys.stderr)
 
 
 def _prompt_jit_notebooklm_auth(user_data_dir: Path | str) -> bool:
@@ -2346,7 +2376,7 @@ def handle_pull(args: argparse.Namespace) -> int:
     try:
         policy = _resolve_pull_conflict_policy(str(getattr(args, "conflict_policy", "keep_both")))
     except ValueError as exc:
-        print(f"[ERROR] Invalid conflict policy: {exc}", file=sys.stderr)
+        print(f"[ERROR] Invalid conflict policy: {_ascii_safe(exc)}", file=sys.stderr)
         return 1
 
     normalized_target = target_backend.lower().replace("_", "").replace("-", "").replace(" ", "")
@@ -2407,7 +2437,7 @@ def handle_pull(args: argparse.Namespace) -> int:
         httpx_mod.HTTPError,
         pw_error,
     ) as exc:
-        print(f"[ERROR] Pull failed: {exc}", file=sys.stderr)
+        print(f"[ERROR] Pull failed: {_ascii_safe(exc)}", file=sys.stderr)
         return 1
     finally:
         if gateway is not None and hasattr(gateway, "close"):

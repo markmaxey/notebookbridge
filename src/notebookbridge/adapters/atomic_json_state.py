@@ -55,7 +55,20 @@ class AtomicJsonStateRepository(StateRepository):
         except OSError:
             return IngestionState()
 
+        if not isinstance(data, dict):
+            msg = (
+                f"State repository file at {self.file_path} is corrupted: "
+                "root JSON value must be an object."
+            )
+            raise StateError(msg)
+
         entries_raw = data.get("entries", {})
+        if not isinstance(entries_raw, dict):
+            msg = (
+                f"State repository file at {self.file_path} is corrupted: "
+                "'entries' must be a JSON object."
+            )
+            raise StateError(msg)
         entries: dict[str, StateEntry] = {}
         for source_id, raw_entry in entries_raw.items():
             if isinstance(raw_entry, dict):

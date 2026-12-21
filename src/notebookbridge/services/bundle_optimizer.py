@@ -10,8 +10,20 @@ logger = logging.getLogger(__name__)
 class BundleOptimizer:
     """Consolidates documents into optimal word-count capacity bundles for NotebookLM."""
 
+    @staticmethod
+    def _normalize_text(text: str) -> str:
+        return (
+            text.replace("\ufeff", "")
+            .replace("\r\n", "\n")
+            .replace("\r", "\n")
+            .replace("\u2028", "\n")
+            .replace("\u2029", "\n")
+        )
+
     def _format_document_entry(self, doc: SourceDocument) -> str:
-        return f"# {doc.title}\nSource URL: {doc.url or 'N/A'}\n\n{doc.content}"
+        title = self._normalize_text(doc.title)
+        content = self._normalize_text(doc.content)
+        return f"# {title}\nSource URL: {doc.url or 'N/A'}\n\n{content}"
 
     def _count_words(self, text: str) -> int:
         return len(text.split())

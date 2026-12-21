@@ -26,7 +26,15 @@ def clean_html_to_markdown(raw_html: str, url: str = "") -> str:
         include_links=True,
         include_images=True,
     )
-    return extracted or ""
+    if extracted and extracted.strip():
+        return extracted
+
+    soup = BeautifulSoup(raw_html, "html.parser")
+    for tag in soup(["script", "style", "noscript"]):
+        tag.decompose()
+    fallback_text = soup.get_text(separator="\n", strip=True)
+    lines = [line.strip() for line in fallback_text.splitlines() if line.strip()]
+    return "\n".join(lines)
 
 
 def discover_rss_feeds(raw_html: str, base_url: str = "") -> list[str]:

@@ -1309,16 +1309,16 @@ def when_scan_r1_and_retry(add_ctx: dict[str, Any]) -> None:
 
     _scan_path_via_enter(page, str(add_ctx["r1_dir"]))
     _wait_until(
-        lambda: len(wiz._skipped_placeholders) == 1,  # noqa: SLF001
-        message="Expected 1 OneDrive placeholder in skipped files card",
+        lambda: len(wiz._skipped_placeholders) == 2,  # noqa: SLF001
+        message="Expected 2 skipped entries (OneDrive placeholder + legacy .doc)",
     )
-    _semantic_by_text(page, "Skipped files (1)").last.wait_for(
+    _semantic_by_text(page, "Skipped files (2)").last.wait_for(
         state="visible", timeout=_UI_ACTION_TIMEOUT_MS
     )
-    tile = page.get_by_role("button", name=re.compile(r"Skipped files \(1\)")).last
+    tile = page.get_by_role("button", name=re.compile(r"Skipped files \(2\)")).last
     tile.wait_for(state="attached", timeout=_UI_ACTION_TIMEOUT_MS)
     _scroll_into_flutter_view(page, tile)
-    _assert_bounding_box_in_viewport(page, tile, label="Skipped files (1)")
+    _assert_bounding_box_in_viewport(page, tile, label="Skipped files (2)")
     _wait_for_locator_settled(tile)
     tile.click(timeout=_UI_ACTION_TIMEOUT_MS)
     _click_flet_button(page, "Retry OneDrive downloads")

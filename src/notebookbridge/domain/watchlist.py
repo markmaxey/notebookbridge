@@ -87,19 +87,43 @@ class WatchlistEntry:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> WatchlistEntry:
         """Create a WatchlistEntry from a raw dictionary."""
+        entry_id = data.get("entry_id")
+        target_uri = data.get("target_uri")
+        if not isinstance(entry_id, str) or not isinstance(target_uri, str):
+            msg = "Watchlist entry requires string 'entry_id' and 'target_uri' fields."
+            raise ValidationError(msg)
+
         source_kind_raw = data.get("source_kind", WatchlistSourceKind.WEB_PAGE)
-        source_kind = (
-            WatchlistSourceKind(source_kind_raw)
-            if isinstance(source_kind_raw, str)
-            else source_kind_raw
-        )
+        try:
+            source_kind = (
+                WatchlistSourceKind(source_kind_raw)
+                if isinstance(source_kind_raw, str)
+                else source_kind_raw
+            )
+            if not isinstance(source_kind, WatchlistSourceKind):
+                msg = f"Invalid watchlist source_kind: {source_kind_raw!r}"
+                raise ValidationError(msg)
+        except ValueError as exc:
+            msg = f"Invalid watchlist source_kind: {source_kind_raw!r}"
+            raise ValidationError(msg) from exc
+
+        interval_raw = data.get("interval_seconds", 3600)
+        if isinstance(interval_raw, bool) or not isinstance(interval_raw, int | str | float):
+            msg = "Watchlist entry 'interval_seconds' must be an integer."
+            raise ValidationError(msg)
+        try:
+            interval_seconds = int(interval_raw)
+        except (TypeError, ValueError) as exc:
+            msg = "Watchlist entry 'interval_seconds' must be an integer."
+            raise ValidationError(msg) from exc
+
         return cls(
-            entry_id=data["entry_id"],
-            target_uri=data["target_uri"],
+            entry_id=entry_id,
+            target_uri=target_uri,
             title=data.get("title", ""),
             notebook_name=data.get("notebook_name", "default"),
             source_kind=source_kind,
-            interval_seconds=int(data.get("interval_seconds", 3600)),
+            interval_seconds=interval_seconds,
             enabled=bool(data.get("enabled", True)),
             etag=data.get("etag", ""),
             last_modified=data.get("last_modified", ""),

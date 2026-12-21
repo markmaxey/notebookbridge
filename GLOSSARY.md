@@ -371,6 +371,16 @@ An extended system tray component (`src/notebookbridge/adapters/tray_scheduler.p
 
 An offline integration test suite (`tests/e2e/test_batch_scale.py` / `@pytest.mark.batch_scale`) generating 50+ multi-format synthetic fixtures (PDF, Word, Excel, HTML, audio stubs) to validate pipeline throughput, memory management, and non-crashing error quarantining without network dependencies.
 
+#### Synthetic Fidelity Corpus (Test Fixture Suite)
+
+The deterministic, in-repo multi-format fixture suite under `tests/fixtures/fidelity/` (synthesized on demand with zero large committed binaries) used for offline regression testing of extraction fidelity and GUI–CLI parity.
+_Avoid_: `External Golden Corpus`
+
+#### External Golden Corpus (Test Fixture Suite)
+
+A manifest-driven catalog of permissively licensed, real-world internet files (fetched on demand with SHA-256 verification and cached outside git) exercising nominal, edge, and exceptional extraction paths across all supported and legacy file formats to uncover real parser and ingestion bugs.
+_Avoid_: `Synthetic Fidelity Corpus`
+
 #### Multi-Backend Contract Test Suite (Domain Service / Test Suite)
 
 Executable BDD Gherkin specifications (`tests/features/53_multi_backend_contracts.feature`) verifying REST/WebSocket API schema contracts and filesystem structures for AnythingLLM, Local RAG, and Obsidian vault exporters.

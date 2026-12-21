@@ -12,6 +12,11 @@ from pathlib import Path
 from typing import Any, ClassVar, Protocol
 from xml.etree import ElementTree as ET
 
+try:
+    from charset_normalizer import from_bytes as _detect_bytes_encoding
+except ImportError:  # pragma: no cover - optional runtime fallback
+    _detect_bytes_encoding = None  # type: ignore[assignment]
+
 import docx.document
 import openpyxl
 import pdfplumber
@@ -72,6 +77,14 @@ _KNOWN_FILE_EXTENSIONS = frozenset(
 )
 
 
+def _is_existing_file(path_obj: Path) -> bool:
+    """Return True if *path_obj* exists and is a regular file, guarding OS/null-byte errors."""
+    try:
+        return path_obj.is_file()
+    except (OSError, ValueError):
+        return False
+
+
 def _looks_like_file_path(value: str) -> bool:
     """Return True if *value* looks like a local filesystem path rather than inline text."""
     stripped = value.strip()
@@ -85,7 +98,7 @@ def _looks_like_file_path(value: str) -> bool:
         or "://" in stripped
     ):
         return False
-    if stripped.startswith(("/", "./", "../", "~/")) or _WIN_DRIVE_PATH_RE.match(stripped):
+    if stripped.startswith(("/", "./", "../", "~/", "\\\\")) or _WIN_DRIVE_PATH_RE.match(stripped):
         return True
     if any(ch.isspace() for ch in stripped):
         return False
@@ -106,13 +119,25 @@ def _sanitize_extracted_text(text: str) -> str:
     return re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", text)
 
 
+def _decode_text_bytes(raw: bytes) -> str:
+    """Decode raw text/HTML bytes trying UTF-8, detected legacy charset, then replacement."""
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        if _detect_bytes_encoding is not None:
+            best = _detect_bytes_encoding(raw).best()
+            if best is not None:
+                return str(best)
+        return raw.decode("utf-8", errors="replace")
+
+
 def _read_str_source_content(source: str) -> tuple[str, str | None]:
     """Read a string source as a local file when it resolves or looks like a path."""
     if len(source) < _MAX_PATH_LEN and "\n" not in source:
         path_obj = Path(source)
-        if path_obj.is_file():
+        if _is_existing_file(path_obj):
             try:
-                return path_obj.read_text(encoding="utf-8"), path_obj.stem
+                return _decode_text_bytes(path_obj.read_bytes()), path_obj.stem
             except Exception as exc:
                 msg = f"Failed to read file from path {source}"
                 raise DocumentCorruptedError(msg) from exc
@@ -126,7 +151,7 @@ def _read_source_content(source: bytes | str | Path) -> tuple[str, str | None]:
     """Helper to read source input as text string and optional file stem."""
     if isinstance(source, Path):
         try:
-            content = source.read_text(encoding="utf-8")
+            content = _decode_text_bytes(source.read_bytes())
         except Exception as exc:
             msg = f"Failed to read file from path {source}"
             raise DocumentCorruptedError(msg) from exc
@@ -135,9 +160,9 @@ def _read_source_content(source: bytes | str | Path) -> tuple[str, str | None]:
 
     if isinstance(source, bytes):
         try:
-            return source.decode("utf-8"), None
+            return _decode_text_bytes(source), None
         except Exception as exc:
-            msg = "Failed to decode bytes as UTF-8 text"
+            msg = "Failed to decode bytes as text"
             raise DocumentCorruptedError(msg) from exc
 
     if isinstance(source, str):
@@ -171,9 +196,11 @@ class TextParser(BaseParser):
         "txt",
         "md",
         "markdown",
+        "json",
         "text",
         "text/plain",
         "text/markdown",
+        "application/json",
     }
 
     def supports(self, fmt: str) -> bool:
@@ -301,7 +328,15 @@ def _format_markdown_table(rows: list[list[str]]) -> str:
     if not rows:
         return ""
     cleaned_rows = [
-        [cell.strip().replace("\n", " ").replace("|", r"\|") for cell in row] for row in rows
+        [
+            cell.strip()
+            .replace("\r\n", " ")
+            .replace("\r", " ")
+            .replace("\n", " ")
+            .replace("|", r"\|")
+            for cell in row
+        ]
+        for row in rows
     ]
     non_empty_rows = [r for r in cleaned_rows if any(cell for cell in r)]
     if not non_empty_rows:
@@ -333,13 +368,16 @@ def _get_binary_stream_and_stem(source: bytes | str | Path) -> tuple[io.BytesIO,
     if isinstance(source, str):
         if len(source) < _MAX_PATH_LEN and "\n" not in source:
             path_obj = Path(source)
-            if path_obj.is_file():
+            if _is_existing_file(path_obj):
                 try:
                     data = path_obj.read_bytes()
                 except Exception as exc:
                     msg = f"Failed to read file from path {source}"
                     raise DocumentCorruptedError(msg) from exc
                 return io.BytesIO(data), path_obj.stem
+            if _looks_like_file_path(source):
+                msg = f"File not found: {source}"
+                raise FileNotFoundError(msg)
         return io.BytesIO(source.encode("latin-1")), None
 
     msg = f"Unsupported source type: {type(source)}"
@@ -962,8 +1000,11 @@ class XlsxParser(BaseParser):
         metadata: ContextMetadata | None = None,
     ) -> SourceDocument:
         stream, stem = _get_binary_stream_and_stem(source)
+        raw_bytes = stream.read()
+        if raw_bytes.startswith(_OLE2_MAGIC):
+            msg = "XLSX workbook is encrypted or password-protected"
+            raise DocumentCorruptedError(msg)
         try:
-            raw_bytes = stream.read()
             wb = openpyxl.load_workbook(io.BytesIO(raw_bytes), data_only=True)
             wb_formulas = openpyxl.load_workbook(io.BytesIO(raw_bytes), data_only=False)
             raw_text, first_sheet_title, fidelity_warnings = _extract_xlsx_content(
@@ -1352,6 +1393,10 @@ class PDFParser(BaseParser):
         except ParserError:
             raise
         except Exception as exc:
+            cause_text = f"{type(exc).__name__} {exc!r} {exc.__cause__!r}"
+            if "PDFPasswordIncorrect" in cause_text or "PDFEncryptionError" in cause_text:
+                msg = "PDF document is encrypted or password-protected"
+                raise DocumentCorruptedError(msg) from exc
             msg = "Failed to parse PDF document"
             raise DocumentCorruptedError(msg) from exc
 
@@ -1396,7 +1441,7 @@ class CompositeDocumentParser(BaseParser):
 
         if isinstance(source, str) and len(source) < _MAX_PATH_LEN and "\n" not in source:
             path_obj = Path(source)
-            if path_obj.suffix and path_obj.is_file():
+            if path_obj.suffix and _is_existing_file(path_obj):
                 return path_obj.suffix.lstrip(".")
 
         return None

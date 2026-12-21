@@ -257,10 +257,34 @@ class ASTSecurityService:
         visitor.visit(tree)
         return ASTSecurityReport(findings=visitor.findings)
 
+    def _safe_existing_file(self, filepath: str | Path) -> Path | None:
+        """Return a regular file Path or None for blank, missing, or invalid paths."""
+        if isinstance(filepath, str) and not filepath.strip():
+            return None
+        path = Path(filepath) if isinstance(filepath, str) else filepath
+        try:
+            if not path.is_file():
+                return None
+        except (OSError, ValueError):
+            return None
+        return path
+
+    @staticmethod
+    def _is_within_root(candidate: Path, root_resolved: Path) -> bool:
+        """Return True when *candidate* is a non-symlink file inside *root_resolved*."""
+        try:
+            if candidate.is_symlink():
+                return False
+            resolved = candidate.resolve(strict=True)
+            resolved.relative_to(root_resolved)
+        except (OSError, ValueError):
+            return False
+        return True
+
     def analyze_file(self, filepath: str | Path) -> ASTSecurityReport:
         """Analyze a Python source file for security vulnerabilities."""
-        path = Path(filepath)
-        if not path.exists():
+        path = self._safe_existing_file(filepath)
+        if path is None:
             return ASTSecurityReport()
         code = path.read_text(encoding="utf-8")
         return self.analyze_code(code, filename=str(path))
@@ -335,13 +359,26 @@ class ASTSecurityService:
 
     def auto_fix_file(self, filepath: str | Path) -> ASTSecurityReport:
         """Auto-fix remediable security issues in a file and overwrite it."""
-        path = Path(filepath)
-        if not path.exists():
+        path = self._safe_existing_file(filepath)
+        if path is None:
             return ASTSecurityReport()
         code = path.read_text(encoding="utf-8")
         repaired_code, report = self.auto_fix_code(code, filename=str(path))
         path.write_text(repaired_code, encoding="utf-8")
         return report
+
+    def _remediate_directory(self, path: Path, *, auto_fix: bool) -> ASTSecurityReport:
+        """Scan or auto-fix Python files strictly inside *path* without following symlinks."""
+        all_findings: list[ASTSecurityFinding] = []
+        total_repaired = 0
+        root_resolved = path.resolve()
+        for py_file in path.glob("**/*.py"):
+            if not self._is_within_root(py_file, root_resolved):
+                continue
+            rep = self.auto_fix_file(py_file) if auto_fix else self.analyze_file(py_file)
+            all_findings.extend(rep.findings)
+            total_repaired += rep.repaired_count
+        return ASTSecurityReport(findings=all_findings, repaired_count=total_repaired)
 
     def run_remediation(
         self, target: str | Path | dict[str, str], *, auto_fix: bool = False
@@ -361,18 +398,22 @@ class ASTSecurityService:
                     all_findings.extend(rep.findings)
             return ASTSecurityReport(findings=all_findings, repaired_count=total_repaired)
 
+        if isinstance(target, str) and not target.strip():
+            return ASTSecurityReport()
+
         path = Path(target) if isinstance(target, str) else target
-        if path.is_file():
+        try:
+            is_file = path.is_file()
+            is_dir = False if is_file else path.is_dir()
+        except (OSError, ValueError):
+            is_file = False
+            is_dir = False
+
+        if is_file:
             return self.auto_fix_file(path) if auto_fix else self.analyze_file(path)
 
-        if path.is_dir():
-            all_findings = []
-            total_repaired = 0
-            for py_file in path.glob("**/*.py"):
-                rep = self.auto_fix_file(py_file) if auto_fix else self.analyze_file(py_file)
-                all_findings.extend(rep.findings)
-                total_repaired += rep.repaired_count
-            return ASTSecurityReport(findings=all_findings, repaired_count=total_repaired)
+        if is_dir:
+            return self._remediate_directory(path, auto_fix=auto_fix)
 
         code_str = str(target)
         if auto_fix:

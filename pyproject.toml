@@ -192,6 +192,7 @@ markers = [
     "live_smoke: opt-in live Google NotebookLM canary probe",
     "batch_scale: synthetic multi-format offline batch scale test suite",
     "gui_e2e: Playwright rendered-UI end-to-end verification tests",
+    "external_corpus: opt-in real-world External Golden Corpus tests (manifest-fetched, cached outside git)",
 ]
 
 [tool.coverage.run]

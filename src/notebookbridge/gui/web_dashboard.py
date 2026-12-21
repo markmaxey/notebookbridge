@@ -5,13 +5,15 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import html
+import math
 from typing import TYPE_CHECKING, Any
 
 import uvicorn
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse
-from pydantic import BaseModel, Field
+from fastapi.responses import HTMLResponse, JSONResponse
+from pydantic import BaseModel, Field, field_validator
 
 from notebookbridge import __version__
 from notebookbridge.adapters.web.routers.metrics import router as metrics_router
@@ -221,7 +223,9 @@ _DASHBOARD_HTML_TEMPLATE = """<!DOCTYPE html>
                 if (rawPayload) {
                     try {
                         const parsed = JSON.parse(rawPayload);
-                        payloadObj = (parsed && typeof parsed === "object")
+                        payloadObj = (
+                            parsed && typeof parsed === "object" && !Array.isArray(parsed)
+                        )
                             ? parsed
                             : { value: parsed };
                     } catch (_err) {
@@ -251,11 +255,60 @@ _DASHBOARD_HTML_TEMPLATE = """<!DOCTYPE html>
 </html>"""
 
 
+_MAX_PAYLOAD_DEPTH = 64
+
+
+def _reject_non_finite_floats(value: Any, *, depth: int = 0) -> None:  # noqa: ANN401
+    """Reject NaN/Infinity floats in JSON payloads before EventHub broadcast."""
+    if depth > _MAX_PAYLOAD_DEPTH:
+        msg = f"payload nesting depth exceeds maximum allowed limit ({_MAX_PAYLOAD_DEPTH})"
+        raise ValueError(msg)
+    if isinstance(value, float) and not math.isfinite(value):
+        msg = "payload must not contain non-finite floats (NaN, Infinity, -Infinity)"
+        raise ValueError(msg)
+    if isinstance(value, dict):
+        for item in value.values():
+            _reject_non_finite_floats(item, depth=depth + 1)
+    elif isinstance(value, list):
+        for item in value:
+            _reject_non_finite_floats(item, depth=depth + 1)
+
+
+def _sanitize_validation_errors(value: Any) -> Any:  # noqa: ANN401
+    """Replace non-finite floats in FastAPI validation error payloads so JSON encoding succeeds."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
+    if isinstance(value, dict):
+        return {k: _sanitize_validation_errors(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_sanitize_validation_errors(v) for v in value]
+    if isinstance(value, tuple):
+        return [_sanitize_validation_errors(v) for v in value]
+    if isinstance(value, BaseException):
+        return str(value)
+    return value
+
+
 class EventEmitRequest(BaseModel):
     """Payload schema for POST /api/v1/events/emit."""
 
     event_type: str
     payload: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("event_type")
+    @classmethod
+    def _validate_event_type(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            msg = "event_type must not be empty or whitespace"
+            raise ValueError(msg)
+        return stripped
+
+    @field_validator("payload")
+    @classmethod
+    def _validate_payload(cls, value: dict[str, Any]) -> dict[str, Any]:
+        _reject_non_finite_floats(value)
+        return value
 
 
 class RemoteIngestRequest(BaseModel):
@@ -319,6 +372,15 @@ def create_app(
     metrics_coll = metrics_collector if metrics_collector is not None else SystemMetricsCollector()
 
     app = FastAPI(title="NotebookBridge Web Dashboard", version=__version__)
+
+    @app.exception_handler(RequestValidationError)
+    async def _validation_exception_handler(
+        _request: Request, exc: RequestValidationError
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=422,
+            content={"detail": _sanitize_validation_errors(exc.errors())},
+        )
 
     if allow_origins is None:
         app.add_middleware(

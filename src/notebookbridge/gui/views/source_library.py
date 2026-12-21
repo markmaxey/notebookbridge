@@ -545,6 +545,7 @@ class SourceLibraryView:
             padding=SPACING_M,
             expand=True,
         )
+        self.apply_filters()
         return self._built_control
 
     # --- Filtering and Sorting Logic ---

@@ -233,12 +233,24 @@ def _collect_vacuum_target_hashes(
     return target_hashes
 
 
+def _is_range_inverted(start: str, end: str) -> bool:
+    """Return True if start boundary represents a strictly later instant than end boundary."""
+    start_dt = _parse_iso_datetime(start)
+    end_dt = _parse_iso_datetime(end)
+    if start_dt is not None and end_dt is not None:
+        if len(end.strip()) == ISO_DATE_ONLY_LENGTH:
+            end_dt = end_dt.replace(hour=23, minute=59, second=59, microsecond=999999)
+        start_dt, end_dt = _align_tz(start_dt, end_dt)
+        return start_dt > end_dt
+    return start > end
+
+
 def _validate_date_ranges(criteria: SourceFilterCriteria) -> None:
     """Validate that filter start boundaries do not exceed end boundaries."""
     if (
         criteria.original_start
         and criteria.original_end
-        and criteria.original_start > criteria.original_end
+        and _is_range_inverted(criteria.original_start, criteria.original_end)
     ):
         msg = (
             f"original_start ({criteria.original_start}) cannot be greater than "
@@ -249,7 +261,7 @@ def _validate_date_ranges(criteria: SourceFilterCriteria) -> None:
     if (
         criteria.processed_start
         and criteria.processed_end
-        and criteria.processed_start > criteria.processed_end
+        and _is_range_inverted(criteria.processed_start, criteria.processed_end)
     ):
         msg = (
             f"processed_start ({criteria.processed_start}) cannot be greater than "
@@ -776,6 +788,8 @@ class SourceLibraryService:
                 if not file.endswith(".md"):
                     continue
                 file_path = Path(root) / file
+                if file_path.is_symlink():
+                    continue
                 abs_key = str(file_path)
                 try:
                     stat = file_path.stat()
@@ -907,18 +921,25 @@ class SourceLibraryService:
 
         filtered = [e for e in entries if _matches_criteria(e, criteria)]
 
-        def _sort_key(item: SourceLibraryEntry) -> str | int:
+        def _timestamp_sort_key(raw: str) -> tuple[int, float, str]:
+            parsed = _parse_iso_datetime(raw)
+            if parsed is None:
+                return (0, 0.0, raw)
+            aware = parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
+            return (1, aware.timestamp(), raw)
+
+        def _sort_key(item: SourceLibraryEntry) -> str | int | tuple[int, float, str]:
             if criteria.sort_by == "title":
                 return item.title.lower()
             if criteria.sort_by == "original_timestamp":
-                return item.original_timestamp
+                return _timestamp_sort_key(item.original_timestamp)
             if criteria.sort_by == "processed_timestamp":
-                return item.processed_timestamp
+                return _timestamp_sort_key(item.processed_timestamp)
             if criteria.sort_by == "word_count":
                 return item.word_count
             if criteria.sort_by == "original_content_type":
                 return item.original_content_type.lower()
-            return item.processed_timestamp
+            return _timestamp_sort_key(item.processed_timestamp)
 
         filtered.sort(key=_sort_key, reverse=criteria.descending)
         return filtered

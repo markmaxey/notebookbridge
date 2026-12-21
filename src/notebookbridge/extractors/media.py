@@ -216,11 +216,11 @@ def _parse_item_date(pub_date_raw: object) -> datetime | None:
     if isinstance(pub_date_raw, datetime):
         return pub_date_raw
     date_str = str(pub_date_raw).strip()
-    if "T" in date_str:
-        return datetime.fromisoformat(date_str)
-    if len(date_str) == DATE_STR_LEN and date_str.count("-") == DATE_HYPHEN_COUNT:
-        return datetime.strptime(date_str, "%Y-%m-%d").replace(tzinfo=UTC)
     try:
+        if "T" in date_str:
+            return datetime.fromisoformat(date_str)
+        if len(date_str) == DATE_STR_LEN and date_str.count("-") == DATE_HYPHEN_COUNT:
+            return datetime.strptime(date_str, "%Y-%m-%d").replace(tzinfo=UTC)
         return email.utils.parsedate_to_datetime(date_str)
     except (ValueError, TypeError):
         return None
@@ -273,17 +273,29 @@ class MediaTranscriptExtractor:
         Returns:
             The 11-character video ID if found, otherwise None.
         """
+        parsed = urllib.parse.urlparse(url)
+        host = (parsed.hostname or "").lower()
+        is_yt_host = host in {
+            "www.youtube.com",
+            "youtube.com",
+            "m.youtube.com",
+            "www.youtube-nocookie.com",
+            "youtube-nocookie.com",
+            "youtu.be",
+        }
+        if not is_yt_host:
+            return None
+
         match = YOUTUBE_URL_REGEX.search(url)
         if match:
             return match.group(1)
 
-        parsed = urllib.parse.urlparse(url)
-        if parsed.hostname in ("www.youtube.com", "youtube.com", "m.youtube.com"):
+        if host in ("www.youtube.com", "youtube.com", "m.youtube.com"):
             query_params = urllib.parse.parse_qs(parsed.query)
             v_list = query_params.get("v")
             if v_list and len(v_list[0]) == YOUTUBE_VIDEO_ID_LENGTH:
                 return v_list[0]
-        elif parsed.hostname == "youtu.be":
+        elif host == "youtu.be":
             path_id = parsed.path.lstrip("/")
             if len(path_id) == YOUTUBE_VIDEO_ID_LENGTH:
                 return path_id
@@ -880,6 +892,16 @@ class MediaTranscriptExtractor:
             paragraphs.append(line)
         return "\n\n".join(paragraphs)
 
+    @staticmethod
+    def _extract_vimeo_id(url: str, pattern: re.Pattern[str]) -> str | None:
+        """Extract a numeric Vimeo ID only when the URL host is a genuine Vimeo domain."""
+        parsed = urllib.parse.urlparse(url)
+        host = (parsed.hostname or "").lower()
+        if host not in {"vimeo.com", "www.vimeo.com", "player.vimeo.com"}:
+            return None
+        match = pattern.search(f"{host}{parsed.path}")
+        return match.group(1) if match else None
+
     def extract_vimeo_captions(
         self,
         url: str,
@@ -897,22 +919,20 @@ class MediaTranscriptExtractor:
         Returns:
             Extracted caption transcript text string without downloading audio.
         """
+        video_match_id = self._extract_vimeo_id(url, VIMEO_VIDEO_REGEX)
         raw_vtt = ""
         if isinstance(vtt_data, dict):
             if url in vtt_data:
                 raw_vtt = vtt_data[url]
-            else:
-                match = VIMEO_VIDEO_REGEX.search(url)
-                if match and match.group(1) in vtt_data:
-                    raw_vtt = vtt_data[match.group(1)]
-        elif isinstance(vtt_data, str):
+            elif video_match_id and video_match_id in vtt_data:
+                raw_vtt = vtt_data[video_match_id]
+        elif isinstance(vtt_data, str) and video_match_id:
             raw_vtt = vtt_data
 
         if raw_vtt:
             return self._parse_vtt(raw_vtt, include_timestamps=include_timestamps)
 
-        match = VIMEO_VIDEO_REGEX.search(url)
-        video_id = match.group(1) if match else url
+        video_id = video_match_id or url
         return f"[Vimeo captions unavailable for video '{video_id}']"
 
     def extract_vimeo_showcase(
@@ -935,8 +955,7 @@ class MediaTranscriptExtractor:
                 results[vid] = self._parse_vtt(raw_vtt)
             return results
 
-        match = VIMEO_SHOWCASE_REGEX.search(url)
-        showcase_id = match.group(1) if match else "showcase"
+        showcase_id = self._extract_vimeo_id(url, VIMEO_SHOWCASE_REGEX) or "showcase"
         results[f"video_1_{showcase_id}"] = (
             f"[Transcript for Vimeo showcase video 1 in {showcase_id}]"
         )
@@ -978,7 +997,7 @@ class MediaTranscriptExtractor:
 
         if selection_filter.title_pattern:
             pattern = re.compile(selection_filter.title_pattern, re.IGNORECASE)
-            filtered = [item for item in filtered if pattern.search(item.get("title", ""))]
+            filtered = [item for item in filtered if pattern.search(str(item.get("title") or ""))]
 
         if selection_filter.max_items is not None and selection_filter.max_items > 0:
             filtered = filtered[: selection_filter.max_items]

@@ -1,0 +1,324 @@
+"""BDD step definitions for mixed-type _skipped_placeholders retry isolation."""
+
+# ruff: noqa: SLF001
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+import pytest
+from pytest_bdd import given, scenario, then, when
+
+from notebookbridge.gui.config import AppConfig, AppConfigStore
+from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
+from notebookbridge.gui.views import add_sync_wizard as add_sync_wizard_mod
+from notebookbridge.gui.views.add_sync_wizard import AddSyncWizardView
+from tests.fixtures.fault_builders import build_ole2_doc, build_onedrive_placeholder
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+FEATURE_PATH = "../../features/sources_discovery/skipped_placeholders_retry_isolation.feature"
+
+
+def _make_wizard(tmp_path: Path) -> AddSyncWizardView:
+    ws_dir = tmp_path / "workspace"
+    ws_dir.mkdir(parents=True, exist_ok=True)
+    cfg_store = AppConfigStore(config_path=tmp_path / "config.json")
+    cfg_store.save(
+        AppConfig(
+            workspace_dir=str(ws_dir),
+            state_dir=str(tmp_path / "state"),
+            downloads_dir=str(tmp_path / "downloads"),
+        )
+    )
+    app = NotebookBridgeUniversalApp(config_store=cfg_store, headless=True)
+    return AddSyncWizardView(app)
+
+
+@pytest.fixture
+def ctx() -> dict[str, Any]:
+    return {}
+
+
+@scenario(
+    FEATURE_PATH,
+    "Mixed folder retries only the OneDrive placeholder and leaves legacy .doc skipped",
+)
+def test_mixed_folder_retries_only_onedrive_placeholder() -> None:
+    """Mixed folder: Retry OneDrive downloads must skip legacy OLE2 .doc files."""
+
+
+@scenario(
+    FEATURE_PATH,
+    "Legacy .doc-only folder does not invoke cloud hydration on retry",
+)
+def test_legacy_doc_only_folder_skips_cloud_hydration() -> None:
+    """Legacy .doc-only folder: Retry OneDrive downloads must not call hydrate_cloud_placeholder."""
+
+
+@scenario(
+    FEATURE_PATH,
+    "OneDrive placeholder-only folder hydrates and clears skipped placeholders",
+)
+def test_onedrive_placeholder_only_folder_happy_path() -> None:
+    """OneDrive placeholder-only folder: happy-path retry hydrates and clears skipped list."""
+
+
+@scenario(
+    FEATURE_PATH,
+    "OneDrive hydration OSError retains placeholder and keeps error feedback visible",
+)
+def test_onedrive_hydration_oserror_retains_placeholder_and_feedback() -> None:
+    """OSError during hydration must retain placeholder and preserve visible error feedback."""
+
+
+@scenario(
+    FEATURE_PATH,
+    "OneDrive hydration RuntimeError retains placeholder and surfaces error feedback",
+)
+def test_onedrive_hydration_runtime_error_retains_placeholder_and_feedback() -> None:
+    """RuntimeError during hydration must retain placeholder and surface error feedback."""
+
+
+# --- Given steps ---
+
+
+@given(
+    "a local folder containing a legacy OLE2 .doc file, an OneDrive placeholder stub, "
+    "and a valid Markdown file"
+)
+def given_mixed_folder(ctx: dict[str, Any], tmp_path: Path) -> None:
+    folder = tmp_path / "mixed_sources"
+    folder.mkdir()
+    doc_path = build_ole2_doc(folder / "legacy_notes.doc")
+    placeholder_path = build_onedrive_placeholder(
+        folder / "cloud_brief.docx.onedrive_placeholder",
+        label="cloud_brief",
+    )
+    md_path = folder / "valid_notes.md"
+    md_path.write_text("# Valid Notes\n\nReady for ingestion.\n", encoding="utf-8")
+
+    ctx["wizard"] = _make_wizard(tmp_path)
+    ctx["folder"] = folder
+    ctx["doc_path"] = doc_path
+    ctx["placeholder_path"] = placeholder_path
+    ctx["md_path"] = md_path
+    ctx["hydrated_calls"] = []
+
+
+@given("a local folder containing only a legacy OLE2 .doc file")
+def given_legacy_doc_only_folder(ctx: dict[str, Any], tmp_path: Path) -> None:
+    folder = tmp_path / "doc_only"
+    folder.mkdir()
+    doc_path = build_ole2_doc(folder / "legacy_only.doc")
+
+    ctx["wizard"] = _make_wizard(tmp_path)
+    ctx["folder"] = folder
+    ctx["doc_path"] = doc_path
+    ctx["hydrated_calls"] = []
+
+
+@given("a local folder containing only an OneDrive placeholder stub")
+def given_placeholder_only_folder(ctx: dict[str, Any], tmp_path: Path) -> None:
+    folder = tmp_path / "placeholder_only"
+    folder.mkdir()
+    placeholder_path = build_onedrive_placeholder(
+        folder / "cloud_report.docx.onedrive_placeholder",
+        label="cloud_report",
+    )
+
+    ctx["wizard"] = _make_wizard(tmp_path)
+    ctx["folder"] = folder
+    ctx["placeholder_path"] = placeholder_path
+    ctx["hydrated_calls"] = []
+
+
+@given("the wizard scans that local folder into skipped placeholders")
+def given_wizard_scans_folder(ctx: dict[str, Any]) -> None:
+    wizard: AddSyncWizardView = ctx["wizard"]
+    folder: Path = ctx["folder"]
+    wizard._file_path_field.value = str(folder)
+    wizard._on_scan_files_clicked()
+    assert wizard._skipped_placeholders, "Expected scan to populate _skipped_placeholders"
+
+
+# --- When steps ---
+
+
+@when("the user triggers Retry OneDrive downloads with hydration stubbed to record calls")
+def when_retry_with_recording_stub(
+    ctx: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    wizard: AddSyncWizardView = ctx["wizard"]
+    calls: list[Path] = ctx["hydrated_calls"]
+
+    def _recording_hydrate(path: Path, **_kwargs: Any) -> bool:
+        calls.append(path)
+        return False
+
+    monkeypatch.setattr(add_sync_wizard_mod, "hydrate_cloud_placeholder", _recording_hydrate)
+    wizard._on_retry_onedrive_placeholders_clicked()
+
+
+@when(
+    "the user triggers Retry OneDrive downloads with hydration succeeding and materializing "
+    "the file"
+)
+def when_retry_with_success_stub(
+    ctx: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    wizard: AddSyncWizardView = ctx["wizard"]
+    calls: list[Path] = ctx["hydrated_calls"]
+    folder: Path = ctx["folder"]
+
+    def _succeeding_hydrate(path: Path, **_kwargs: Any) -> bool:
+        calls.append(path)
+        materialized = folder / "cloud_report.md"
+        materialized.write_text("# Cloud Report\n\nDownloaded from OneDrive.\n", encoding="utf-8")
+        if path.exists():
+            path.unlink()
+        ctx["materialized_path"] = materialized
+        return True
+
+    monkeypatch.setattr(add_sync_wizard_mod, "hydrate_cloud_placeholder", _succeeding_hydrate)
+    wizard._on_retry_onedrive_placeholders_clicked()
+
+
+@when("the user triggers Retry OneDrive downloads and hydration raises an OSError")
+def when_retry_raises_oserror(
+    ctx: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    wizard: AddSyncWizardView = ctx["wizard"]
+    calls: list[Path] = ctx["hydrated_calls"]
+
+    def _failing_hydrate(path: Path, **_kwargs: Any) -> bool:
+        calls.append(path)
+        msg = "network unreachable"
+        raise OSError(msg)
+
+    monkeypatch.setattr(add_sync_wizard_mod, "hydrate_cloud_placeholder", _failing_hydrate)
+    wizard._on_retry_onedrive_placeholders_clicked()
+
+
+@when("the user triggers Retry OneDrive downloads and hydration raises a RuntimeError")
+def when_retry_raises_runtime_error(
+    ctx: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    wizard: AddSyncWizardView = ctx["wizard"]
+    calls: list[Path] = ctx["hydrated_calls"]
+
+    def _crashing_hydrate(path: Path, **_kwargs: Any) -> bool:
+        calls.append(path)
+        msg = "provider crashed"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(add_sync_wizard_mod, "hydrate_cloud_placeholder", _crashing_hydrate)
+    wizard._on_retry_onedrive_placeholders_clicked()
+
+
+# --- Then steps ---
+
+
+@then("hydrate_cloud_placeholder is called only for the OneDrive placeholder stub")
+def then_called_only_for_placeholder(ctx: dict[str, Any]) -> None:
+    calls: list[Path] = ctx["hydrated_calls"]
+    placeholder_path: Path = ctx["placeholder_path"]
+    assert calls == [placeholder_path], (
+        f"Expected hydrate_cloud_placeholder only for {[placeholder_path.name]}, "
+        f"got {[p.name for p in calls]}"
+    )
+
+
+@then("hydrate_cloud_placeholder is never called for the legacy .doc file")
+def then_never_called_for_legacy_doc(ctx: dict[str, Any]) -> None:
+    calls: list[Path] = ctx["hydrated_calls"]
+    doc_path: Path = ctx["doc_path"]
+    assert doc_path not in calls, (
+        f"hydrate_cloud_placeholder must never be called for legacy .doc file {doc_path.name}"
+    )
+
+
+@then("the legacy .doc file remains in the skipped placeholders list")
+def then_legacy_doc_remains_skipped(ctx: dict[str, Any]) -> None:
+    wizard: AddSyncWizardView = ctx["wizard"]
+    doc_path: Path = ctx["doc_path"]
+    assert doc_path in wizard._skipped_placeholders
+
+
+@then("hydrate_cloud_placeholder is never called for any file")
+def then_never_called_for_any_file(ctx: dict[str, Any]) -> None:
+    calls: list[Path] = ctx["hydrated_calls"]
+    assert calls == [], (
+        f"Expected no hydrate_cloud_placeholder calls for .doc-only folder, "
+        f"got {[p.name for p in calls]}"
+    )
+
+
+@then("the retry attempt does not crash or report bogus hydration failures")
+def then_no_crash_or_bogus_failure(ctx: dict[str, Any]) -> None:
+    wizard: AddSyncWizardView = ctx["wizard"]
+    assert wizard._is_hydrating_placeholders is False
+    assert wizard.state.last_error is None
+    assert "could not download" not in (wizard.status_message or "").lower()
+
+
+@then("hydrate_cloud_placeholder is called for the OneDrive placeholder stub")
+def then_called_for_placeholder(ctx: dict[str, Any]) -> None:
+    calls: list[Path] = ctx["hydrated_calls"]
+    placeholder_path: Path = ctx["placeholder_path"]
+    assert calls == [placeholder_path]
+
+
+@then("the skipped placeholders list is cleared")
+def then_skipped_list_cleared(ctx: dict[str, Any]) -> None:
+    wizard: AddSyncWizardView = ctx["wizard"]
+    assert wizard._skipped_placeholders == []
+    assert wizard._onedrive_placeholder_banner.visible is False
+
+
+@then("the hydrated file is staged as a candidate source")
+def then_hydrated_file_staged(ctx: dict[str, Any]) -> None:
+    wizard: AddSyncWizardView = ctx["wizard"]
+    materialized: Path = ctx["materialized_path"]
+    titles = [str(c.get("title", "")) for c in wizard.state.candidate_sources]
+    assert materialized.name in titles or any(
+        "cloud report" in str(c.get("title", "")).lower()
+        or str(materialized) == str(c.get("path_or_url", ""))
+        for c in wizard.state.candidate_sources
+    )
+
+
+@then("the OneDrive placeholder stub remains in the skipped placeholders list")
+def then_placeholder_remains_skipped(ctx: dict[str, Any]) -> None:
+    wizard: AddSyncWizardView = ctx["wizard"]
+    placeholder_path: Path = ctx["placeholder_path"]
+    assert placeholder_path in wizard._skipped_placeholders
+
+
+@then("clear download error feedback remains visible to the user")
+def then_download_error_feedback_visible(ctx: dict[str, Any]) -> None:
+    wizard: AddSyncWizardView = ctx["wizard"]
+    combined = f"{wizard.status_message or ''} | {wizard._file_scan_status.value or ''}".lower()
+    assert "could not download" in combined or "network unreachable" in combined, (
+        f"Expected download error feedback to remain visible after retry, got: {combined!r}"
+    )
+
+
+@then("clear error feedback is recorded on the wizard status control")
+def then_error_feedback_recorded(ctx: dict[str, Any]) -> None:
+    wizard: AddSyncWizardView = ctx["wizard"]
+    assert wizard.state.last_error is not None
+    assert wizard._file_scan_status.value
+    summary = wizard.state.last_error.technical_summary or ""
+    assert "provider crashed" in f"{wizard._file_scan_status.value} {summary}".lower()
+
+
+@then("the hydration in-progress flag is reset")
+def then_hydration_flag_reset(ctx: dict[str, Any]) -> None:
+    wizard: AddSyncWizardView = ctx["wizard"]
+    assert wizard._is_hydrating_placeholders is False

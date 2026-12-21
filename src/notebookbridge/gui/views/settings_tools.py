@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 import flet as ft
 
 from notebookbridge.cli.bug_reporter import GitHubBugReporter, create_bug_report
+from notebookbridge.domain.exceptions import StateError
 from notebookbridge.gui.config import AppConfig, AppConfigStore
 from notebookbridge.gui.diagnostics import export_diagnostics_gui_action
 from notebookbridge.gui.state import FriendlyErrorTranslator
@@ -156,7 +157,15 @@ class SettingsToolsView:
         else:
             self.config_store = AppConfigStore()
 
-        self.config: AppConfig = self.config_store.load()
+        self._startup_warning: str | None = None
+        try:
+            self.config: AppConfig = self.config_store.load()
+        except StateError as exc:
+            self.config = AppConfig()
+            self._startup_warning = (
+                f"Could not read your saved settings file (config.json): {exc} "
+                "Loaded default settings so you can reconfigure safely."
+            )
 
         # Resolve auth manager
         if app is not None and hasattr(app, "auth_manager") and app.auth_manager is not None:
@@ -474,7 +483,11 @@ class SettingsToolsView:
 
         # Warning & Status Banners
         palette = self._palette()
-        self.warning_text = ft.Text("", color=palette.error, weight=ft.FontWeight.W_500)
+        self.warning_text = ft.Text(
+            self._startup_warning or "",
+            color=palette.error,
+            weight=ft.FontWeight.W_500,
+        )
         self.warning_container = ft.Container(
             content=ft.Row(
                 controls=[
@@ -491,7 +504,7 @@ class SettingsToolsView:
                 run_spacing=SPACING_S,
                 wrap=True,
             ),
-            visible=False,
+            visible=bool(self._startup_warning),
             bgcolor=palette.error_bg,
             border=ft.Border.all(1, palette.error),
             border_radius=6,

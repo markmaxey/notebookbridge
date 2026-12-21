@@ -9,7 +9,7 @@ from contextlib import suppress
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from notebookbridge.adapters.atomic_json_state import (
@@ -189,6 +189,46 @@ def _import_state_file_entries(
             b.member_content_hashes[state_entry.source_id] = str(state_entry.content_hash)
 
 
+def _parse_ledger_int(value: object, default: int, field_name: str, ledger_file: Path) -> int:
+    """Parse an integer ledger field strictly, rejecting booleans and non-numeric values."""
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        msg = (
+            f"Sync ledger file at {ledger_file} is corrupted: "
+            f"'{field_name}' must be an integer, got boolean."
+        )
+        raise StateError(msg)
+    if not isinstance(value, int | str | float):
+        msg = f"Sync ledger file at {ledger_file} is corrupted: '{field_name}' must be an integer."
+        raise StateError(msg)
+    try:
+        return int(value)
+    except (TypeError, ValueError) as exc:
+        msg = f"Sync ledger file at {ledger_file} is corrupted: '{field_name}' must be an integer."
+        raise StateError(msg) from exc
+
+
+def _require_ledger_dict(value: object, field_name: str, ledger_file: Path) -> dict[str, Any]:
+    """Ensure a ledger JSON field is an object."""
+    if not isinstance(value, dict):
+        msg = (
+            f"Sync ledger file at {ledger_file} is corrupted: '{field_name}' must be a JSON object."
+        )
+        raise StateError(msg)
+    return value
+
+
+def _require_ledger_list(value: object, field_name: str, ledger_file: Path) -> list[Any]:
+    """Ensure a ledger JSON field is an array."""
+    if not isinstance(value, list):
+        msg = (
+            f"Sync ledger file at {ledger_file} is corrupted: '{field_name}' must be a JSON array."
+        )
+        raise StateError(msg)
+    return value
+
+
 class SyncLedgerService:
     """Service managing the bipartite sync ledger, audit trail, and legacy state migration."""
 
@@ -211,16 +251,24 @@ class SyncLedgerService:
         except OSError:
             return SyncMappingLedger()
 
-        schema_version = int(data.get("schema_version", 2))
+        root = _require_ledger_dict(data, "root", self.ledger_file)
+        raw_entries = _require_ledger_dict(root.get("entries", {}), "entries", self.ledger_file)
+        raw_bundles = _require_ledger_dict(root.get("bundles", {}), "bundles", self.ledger_file)
+
+        schema_version = _parse_ledger_int(
+            root.get("schema_version", 2), 2, "schema_version", self.ledger_file
+        )
         entries: dict[str, SyncLedgerEntry] = {}
-        for k, raw in data.get("entries", {}).items():
+        for k, raw in raw_entries.items():
             if isinstance(raw, dict):
                 dest_id = str(raw.get("target_destination_id") or raw.get("notebook_slug", ""))
                 dest_name = str(raw.get("target_destination_name") or raw.get("notebook_slug", ""))
                 nb_slug = str(raw.get("notebook_slug") or dest_id or "default")
                 entries[k] = SyncLedgerEntry(
                     source_id=raw.get("source_id", ""),
-                    part_index=int(raw.get("part_index", 0)),
+                    part_index=_parse_ledger_int(
+                        raw.get("part_index", 0), 0, "part_index", self.ledger_file
+                    ),
                     title=raw.get("title", ""),
                     content_hash=str(raw.get("content_hash", "")),
                     logical_hash=str(raw.get("logical_hash", raw.get("content_hash", ""))),
@@ -239,15 +287,25 @@ class SyncLedgerService:
                 )
 
         bundles: dict[str, BundleManifest] = {}
-        for k, raw in data.get("bundles", {}).items():
+        for k, raw in raw_bundles.items():
             if isinstance(raw, dict):
+                member_ids = _require_ledger_list(
+                    raw.get("member_source_ids", []), "member_source_ids", self.ledger_file
+                )
+                member_hashes = _require_ledger_dict(
+                    raw.get("member_content_hashes", {}), "member_content_hashes", self.ledger_file
+                )
                 bundles[k] = BundleManifest(
                     bundle_id=raw.get("bundle_id", ""),
-                    generation=int(raw.get("generation", 1)),
+                    generation=_parse_ledger_int(
+                        raw.get("generation", 1), 1, "generation", self.ledger_file
+                    ),
                     remote_source_id=raw.get("remote_source_id"),
-                    member_source_ids=list(raw.get("member_source_ids", [])),
-                    member_content_hashes=dict(raw.get("member_content_hashes", {})),
-                    word_count=int(raw.get("word_count", 0)),
+                    member_source_ids=list(member_ids),
+                    member_content_hashes=dict(member_hashes),
+                    word_count=_parse_ledger_int(
+                        raw.get("word_count", 0), 0, "word_count", self.ledger_file
+                    ),
                     pending_delete=bool(raw.get("pending_delete", False)),
                 )
 

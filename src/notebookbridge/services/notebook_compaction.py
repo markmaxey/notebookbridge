@@ -808,7 +808,7 @@ class SingleNotebookCompactionEngine:
 
         for bundle in consolidated_bundles:
             hash_val = bundle.composite_hash.hash_value if bundle.composite_hash else bundle.content
-            logical_h = bundle.composite_hash or ContentHash.from_logical_payload(bundle.content)
+            logical_h = ContentHash.from_logical_payload(bundle.content)
             remote_id = uploaded_remote_ids.get(bundle.id, notebook_name)
             state.register_source(
                 source_id=bundle.id,

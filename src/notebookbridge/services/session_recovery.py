@@ -27,6 +27,41 @@ def _compute_config_hash(config_data: dict[str, Any]) -> str:
     return hashlib.sha256(canonical_json.encode("utf-8")).hexdigest()
 
 
+def _parse_checkpoint(data: object) -> SessionCheckpoint | None:
+    """Validate and construct a SessionCheckpoint from parsed JSON, or return None."""
+    if not isinstance(data, dict):
+        return None
+    session_id = data.get("session_id")
+    current_step = data.get("current_step")
+    if not isinstance(session_id, str) or not isinstance(current_step, str):
+        return None
+
+    started_at_raw = data.get("started_at", time.time())
+    if isinstance(started_at_raw, bool) or not isinstance(started_at_raw, int | float):
+        return None
+    started_at = float(started_at_raw)
+
+    ttl_raw = data.get("ttl_timestamp")
+    if ttl_raw is None:
+        ttl_timestamp = started_at + 86400.0
+    elif isinstance(ttl_raw, bool) or not isinstance(ttl_raw, int | float):
+        return None
+    else:
+        ttl_timestamp = float(ttl_raw)
+        if ttl_timestamp <= 0.0:
+            ttl_timestamp = started_at + 86400.0
+
+    return SessionCheckpoint(
+        session_id=session_id,
+        config_hash=data.get("config_hash", ""),
+        started_at=started_at,
+        current_step=current_step,
+        completed_source_ids=data.get("completed_source_ids", []),
+        in_flight_source_id=data.get("in_flight_source_id"),
+        ttl_timestamp=ttl_timestamp,
+    )
+
+
 class SessionRecoveryEngine:
     def __init__(self, file_path: Path | str) -> None:
         self.file_path = Path(file_path)
@@ -97,23 +132,10 @@ class SessionRecoveryEngine:
                     return None
                 time.sleep(0.1)
 
-        if data is None:
-            return None
-
-        started_at = data.get("started_at", time.time())
-        ttl_timestamp = data.get("ttl_timestamp")
-        if ttl_timestamp is None or ttl_timestamp <= 0.0:
-            ttl_timestamp = started_at + 86400.0
-
-        return SessionCheckpoint(
-            session_id=data["session_id"],
-            config_hash=data.get("config_hash", ""),
-            started_at=started_at,
-            current_step=data["current_step"],
-            completed_source_ids=data.get("completed_source_ids", []),
-            in_flight_source_id=data.get("in_flight_source_id"),
-            ttl_timestamp=ttl_timestamp,
-        )
+        checkpoint = _parse_checkpoint(data)
+        if checkpoint is None:
+            self.purge_checkpoint()
+        return checkpoint
 
     def is_resumable(self, config_data: dict[str, Any]) -> bool:
         checkpoint = self.load_checkpoint()

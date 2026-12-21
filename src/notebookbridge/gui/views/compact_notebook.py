@@ -589,6 +589,9 @@ class CompactNotebookView:
         current = self._selected_notebook_name.strip()
         if current and current in titles:
             self.notebook_browser_group.value = current
+            self._sync_unextractable_warning_banner(
+                current, self.get_unextractable_sources(current)
+            )
         elif titles and not self._selected_notebook_name:
             self._selected_notebook_name = titles[0]
             self.notebook_browser_group.value = titles[0]

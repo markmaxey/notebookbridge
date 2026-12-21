@@ -56,9 +56,22 @@ class AtomicWatchlistRepository:
             except OSError:
                 return []
 
+            if not isinstance(data, dict):
+                msg = (
+                    f"Watchlist repository file at {self.file_path} is corrupted: "
+                    "root JSON value must be an object."
+                )
+                raise StateError(msg)
+
             entries_raw = data.get("entries", [])
             if isinstance(entries_raw, dict):
                 entries_raw = list(entries_raw.values())
+            elif not isinstance(entries_raw, list):
+                msg = (
+                    f"Watchlist repository file at {self.file_path} is corrupted: "
+                    "'entries' must be a JSON array or object."
+                )
+                raise StateError(msg)
 
             return [
                 WatchlistEntry.from_dict(item) for item in entries_raw if isinstance(item, dict)
