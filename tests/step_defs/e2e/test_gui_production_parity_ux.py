@@ -1543,7 +1543,9 @@ def when_trigger_file_picker_browse_buttons(
     picker = pickers[0]
 
     scan_dir = tmp_path / "picked_scan_dir"
+    scan_dir.mkdir(parents=True, exist_ok=True)
     export_dir = tmp_path / "picked_export_dir"
+    export_dir.mkdir(parents=True, exist_ok=True)
     bookmarks_file = tmp_path / "picked_bookmarks.html"
 
     dir_queue: list[str] = [str(scan_dir), str(export_dir)]
