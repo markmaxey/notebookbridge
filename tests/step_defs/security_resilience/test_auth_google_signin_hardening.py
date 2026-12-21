@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -65,6 +66,7 @@ def given_fallback_cache_resolver(
     fake_bin.parent.mkdir(parents=True)
     fake_bin.write_text("#!/bin/sh\n", encoding="utf-8")
 
+    auth_ctx["orig_pw_path"] = os.environ.get("PLAYWRIGHT_BROWSERS_PATH")
     monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", "")
     monkeypatch.setattr(Path, "home", lambda: fake_home)
     monkeypatch.setattr(
@@ -92,14 +94,21 @@ def when_resolve_and_launch(auth_ctx: dict[str, Any]) -> None:
         return SimpleNamespace(pages=[], close=lambda: None)
 
     fake_pw = SimpleNamespace(chromium=SimpleNamespace(launch_persistent_context=_fake_launch))
-    exe_path = resolver.resolve_executable_path()
-    # Populate managed cache so launch_persistent_context proceeds without needing real OS browsers
-    (auth_ctx["managed"] / "chromium-1255").mkdir(parents=True, exist_ok=True)
-    resolver.launch_persistent_context(
-        fake_pw,
-        auth_ctx["tmp_path"] / "profile",
-        headless=True,
-    )
+    try:
+        exe_path = resolver.resolve_executable_path()
+        # Populate managed cache so launch_persistent_context proceeds without real OS browsers
+        (auth_ctx["managed"] / "chromium-1255").mkdir(parents=True, exist_ok=True)
+        resolver.launch_persistent_context(
+            fake_pw,
+            auth_ctx["tmp_path"] / "profile",
+            headless=True,
+        )
+    finally:
+        orig = auth_ctx.get("orig_pw_path")
+        if orig is None:
+            os.environ.pop("PLAYWRIGHT_BROWSERS_PATH", None)
+        else:
+            os.environ["PLAYWRIGHT_BROWSERS_PATH"] = orig
     auth_ctx["exe_path"] = exe_path
     auth_ctx["captured_kwargs"] = captured
 
