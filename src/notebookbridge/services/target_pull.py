@@ -235,6 +235,8 @@ def _prepare_keep_both_doc(  # noqa: PLR0913
             counter += 1
         new_id = candidate_id
         known_ids.add(new_id)
+    elif new_id:
+        known_ids.add(new_id)
 
     base_meta = doc.metadata or ContextMetadata(title=doc.title)
     new_meta = replace(base_meta, filename=keep_path.name)
@@ -339,9 +341,15 @@ class TargetPullService:
                 local_hash = local_entry.content_hash
             elif candidate_path.is_file():
                 local_path = candidate_path
-                raw_local = candidate_path.read_text(encoding="utf-8")
-                local_hash_obj, _ = self.library_service.compute_body_content_hash(raw_local)
-                local_hash = local_hash_obj.hash_value
+                try:
+                    raw_local = candidate_path.read_text(encoding="utf-8")
+                    local_hash_obj, _ = self.library_service.compute_body_content_hash(raw_local)
+                    local_hash = local_hash_obj.hash_value
+                except UnicodeDecodeError:
+                    warnings.append(
+                        f"Could not decode local file '{candidate_path.name}' as UTF-8; "
+                        "treating as concurrent conflict."
+                    )
 
             ledger_entry = _find_matching_ledger_entry(
                 ledger=ledger,

@@ -88,7 +88,12 @@ class EventHub:
                     if include_async:
                         awaitables.append(listener(event))
                 elif callable(listener):
-                    listener(event)
+                    res = listener(event)
+                    if inspect.isawaitable(res):
+                        if include_async:
+                            awaitables.append(res)
+                        elif inspect.iscoroutine(res):
+                            res.close()
         return awaitables
 
     async def publish(self, event: PipelineEvent) -> None:

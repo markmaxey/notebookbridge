@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING
+from urllib.parse import urlparse
 
 from notebookbridge.extractors.media import MediaTranscriptExtractor
 from notebookbridge.gui.config import AppConfig
@@ -103,7 +104,8 @@ class MediaTranscriptionWaterfall:
                 raw_warnings = meta.get("fidelity_warnings") or []
                 warnings = tuple(str(w) for w in raw_warnings if str(w).strip())
                 return raw.strip(), bool(meta.get("auto_generated_captions")), warnings
-        if "vimeo.com" in url.lower() and fetcher is not None:
+        vimeo_host = (urlparse(url).hostname or "").lower().rstrip(".")
+        if (vimeo_host == "vimeo.com" or vimeo_host.endswith(".vimeo.com")) and fetcher is not None:
             body = fetcher(url)
             if body and body.lstrip().startswith("WEBVTT"):
                 parsed = self._extractor._parse_vtt(body)  # noqa: SLF001
@@ -112,7 +114,9 @@ class MediaTranscriptionWaterfall:
         return "", False, ()
 
     def _try_gemini_api(self, url: str) -> str:
-        api_key = (self._config.gemini_api_key or os.environ.get("GEMINI_API_KEY", "")).strip()
+        api_key = (self._config.gemini_api_key or "").strip() or os.environ.get(
+            "GEMINI_API_KEY", ""
+        ).strip()
         if not api_key or self._gemini_client is None:
             return ""
         result = self._gemini_client(url, api_key)
@@ -162,7 +166,13 @@ class MediaTranscriptionWaterfall:
         )
 
     def _transcribe_local_whisper(self, url: str, engine: FasterWhisperSTTEngine) -> str:
-        if Path(url).is_file():
+        is_local = False
+        if not url.lower().startswith(("http://", "https://")):
+            try:
+                is_local = Path(url).is_file()
+            except (OSError, ValueError):
+                is_local = False
+        if is_local:
             return engine.transcribe(url)
         with tempfile.TemporaryDirectory() as tmp_dir:
             audio_path = Path(tmp_dir) / "media_audio.mp3"

@@ -8,6 +8,7 @@ from dataclasses import replace
 
 from notebookbridge.domain.models import ContentHash, SourceDocument
 from notebookbridge.services.pruning_service import DEFAULT_STOP_WORDS
+from notebookbridge.services.semantic_clustering import _validate_similarity_threshold
 
 logger = logging.getLogger(__name__)
 _TOKEN_RE = re.compile(r"\b[a-z]{3,}\b")
@@ -35,7 +36,7 @@ class RedundancyPruningService:
         min_paragraph_words: int = 4,
     ) -> None:
         """Initialize service with max similarity threshold and minimum paragraph word length."""
-        self.max_doc_similarity = max_doc_similarity
+        self.max_doc_similarity = _validate_similarity_threshold(max_doc_similarity)
         self.min_paragraph_words = min_paragraph_words
 
     @staticmethod
@@ -71,7 +72,11 @@ class RedundancyPruningService:
         max_similarity: float | None = None,
     ) -> list[SourceDocument]:
         """Prune near-duplicate documents exceeding the pairwise similarity threshold."""
-        threshold = max_similarity if max_similarity is not None else self.max_doc_similarity
+        threshold = (
+            _validate_similarity_threshold(max_similarity)
+            if max_similarity is not None
+            else self.max_doc_similarity
+        )
         if not documents:
             return []
 

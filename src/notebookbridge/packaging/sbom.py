@@ -305,7 +305,12 @@ def _extract_dep_entries_with_extras(raw_list: object) -> list[tuple[str, tuple[
     result: list[tuple[str, tuple[str, ...]]] = []
     for dep in raw_list:
         if isinstance(dep, dict) and "name" in dep:
-            extras = tuple(_normalize_pkg_name(str(ex)) for ex in dep.get("extra", []))
+            raw_extra = dep.get("extra")
+            extras = (
+                tuple(_normalize_pkg_name(str(ex)) for ex in raw_extra)
+                if isinstance(raw_extra, list)
+                else ()
+            )
             result.append((_normalize_pkg_name(str(dep["name"])), extras))
     return result
 
@@ -507,8 +512,11 @@ class SPDXSBOMGenerator:
             pkg_key, requested_extras = state.queue.popleft()
             parent_spdx_id = state.spdx_ids[pkg_key]
             for dep_entry in _collect_package_dep_dicts(state, pkg_key, requested_extras):
-                dep_extras = tuple(
-                    _normalize_pkg_name(str(ex)) for ex in dep_entry.get("extra", [])
+                raw_extra = dep_entry.get("extra")
+                dep_extras = (
+                    tuple(_normalize_pkg_name(str(ex)) for ex in raw_extra)
+                    if isinstance(raw_extra, list)
+                    else ()
                 )
                 for target in state.lock_index.resolve_targets(dep_entry):
                     target_key = state.enqueue(target, dep_extras)
@@ -526,20 +534,22 @@ class SPDXSBOMGenerator:
 
     def generate_spdx_sbom(
         self,
-        project_name: str = "notebookbridge",
-        version: str = __version__,
+        project_name: str | None = None,
+        version: str | None = None,
     ) -> dict[str, Any]:
         """Build valid SPDX 2.3 JSON structure from uv.lock and pyproject.toml.
 
         Args:
-            project_name: Name of project/document. Defaults to "notebookbridge".
-            version: Project version string. Defaults to __version__.
+            project_name: Optional override for project/document name.
+                Defaults to ``self.project_name`` when ``None``.
+            version: Optional override for project version string.
+                Defaults to ``self.version`` when ``None``.
 
         Returns:
             Dictionary matching SPDX 2.3 JSON schema structure.
         """
-        p_name = project_name if project_name != "notebookbridge" else self.project_name
-        p_version = version if version != __version__ else self.version
+        p_name = self.project_name if project_name is None else project_name
+        p_version = self.version if version is None else version
 
         doc_uuid = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"{p_name}-{p_version}"))
         doc_namespace = f"https://spdx.org/spdxdocs/{p_name}-{p_version}-{doc_uuid}"
@@ -599,15 +609,17 @@ class SPDXSBOMGenerator:
     def export_sbom_json(
         self,
         output_path: Path,
-        project_name: str = "notebookbridge",
-        version: str = __version__,
+        project_name: str | None = None,
+        version: str | None = None,
     ) -> Path:
         """Export SPDX 2.3 JSON SBOM formatted with indent 2 to output_path.
 
         Args:
             output_path: Output file path.
-            project_name: Name of project. Defaults to "notebookbridge".
-            version: Project version string. Defaults to __version__.
+            project_name: Optional override for project name.
+                Defaults to ``self.project_name`` when ``None``.
+            version: Optional override for project version string.
+                Defaults to ``self.version`` when ``None``.
 
         Returns:
             Path object pointing to created JSON file.

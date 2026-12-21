@@ -17,7 +17,7 @@ from notebookbridge.adapters.atomic_json_state import (
     atomic_replace_with_retry,
     reject_json_constant,
 )
-from notebookbridge.domain.exceptions import StateError
+from notebookbridge.domain.exceptions import StateError, ValidationError
 from notebookbridge.domain.watchlist import WatchlistEntry
 
 if TYPE_CHECKING:
@@ -45,6 +45,22 @@ class AtomicWatchlistRepository:
         digest = hashlib.sha256(entry_id.encode("utf-8")).hexdigest()[:12]
         prefix = safe_name[:100] if safe_name else "entry"
         return f"{prefix}_{digest}.txt"
+
+    def _parse_entries(self, entries_raw: list[object]) -> list[WatchlistEntry]:
+        """Parse and validate raw JSON entry dicts, wrapping errors as StateError."""
+        entries: list[WatchlistEntry] = []
+        for item in entries_raw:
+            if not isinstance(item, dict):
+                continue
+            try:
+                entries.append(WatchlistEntry.from_dict(item))
+            except (ValidationError, TypeError, KeyError, ValueError) as exc:
+                msg = (
+                    f"Watchlist repository file at {self.file_path} is corrupted: "
+                    f"invalid entry record: {exc}"
+                )
+                raise StateError(msg) from exc
+        return entries
 
     def load_entries(self) -> list[WatchlistEntry]:
         """Load and return all configured WatchlistEntry records."""
@@ -83,9 +99,7 @@ class AtomicWatchlistRepository:
                 )
                 raise StateError(msg)
 
-            return [
-                WatchlistEntry.from_dict(item) for item in entries_raw if isinstance(item, dict)
-            ]
+            return self._parse_entries(entries_raw)
 
     def save_entries(self, entries: Sequence[WatchlistEntry]) -> None:
         """Persist watchlist entries atomically with fsync and safe temp-file cleanup."""
@@ -165,6 +179,13 @@ class AtomicWatchlistRepository:
         with self._lock:
             filename = self._safe_entry_filename(entry_id)
             target_path = self.snapshots_dir / filename
+            if target_path.is_symlink():
+                msg = f"Watchlist baseline snapshot at {target_path} must not be a symlink."
+                raise StateError(msg)
+            resolved_dir = self.snapshots_dir.resolve()
+            if not target_path.resolve().is_relative_to(resolved_dir):
+                msg = f"Watchlist baseline snapshot path escapes snapshots directory: {target_path}"
+                raise StateError(msg)
             try:
                 return target_path.read_text(encoding="utf-8")
             except FileNotFoundError:

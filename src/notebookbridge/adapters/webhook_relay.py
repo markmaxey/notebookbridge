@@ -149,9 +149,16 @@ def _compute_retry_delay(
 
 def _validate_webhook_url(url: str, *, allow_local: bool = False) -> str | None:
     """Return an error message if a webhook URL is unsafe or an SSRF target, else None."""
-    if not url or any(ord(ch) < _ASCII_SPACE or ord(ch) == _ASCII_DEL for ch in url):
+    if (
+        not isinstance(url, str)
+        or not url
+        or any(ord(ch) < _ASCII_SPACE or ord(ch) == _ASCII_DEL for ch in url)
+    ):
         return "Invalid webhook URL: empty or contains control characters"
-    parsed = urlsplit(url)
+    try:
+        parsed = urlsplit(url)
+    except ValueError as exc:
+        return f"Invalid webhook URL: {exc}"
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         return f"Disallowed webhook URL scheme or missing host: {parsed.scheme!r}"
     if allow_local:
@@ -165,6 +172,8 @@ def _validate_webhook_url(url: str, *, allow_local: bool = False) -> str | None:
             ip = ipaddress.ip_address(host)
         except ValueError:
             ip = None
+        if ip is not None and isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+            ip = ip.ipv4_mapped
         if ip is not None and (
             ip.is_loopback
             or ip.is_link_local
@@ -188,15 +197,20 @@ def verify_signature(event_dict: dict[str, Any], secret: str) -> bool:
     """Verify HMAC-SHA256 signature for an event dictionary."""
     if not isinstance(event_dict, dict) or "signature" not in event_dict:
         return False
-    received_signature = str(event_dict["signature"])
+    raw_signature = event_dict["signature"]
+    if not isinstance(raw_signature, str) or not raw_signature.isascii():
+        return False
     data_to_sign = {
         "event_id": event_dict.get("event_id", ""),
         "event_type": event_dict.get("event_type", ""),
         "payload": event_dict.get("payload", {}),
         "timestamp": event_dict.get("timestamp", ""),
     }
-    expected_signature = compute_signature(data_to_sign, secret)
-    return hmac.compare_digest(received_signature, expected_signature)
+    try:
+        expected_signature = compute_signature(data_to_sign, secret)
+    except (TypeError, ValueError):
+        return False
+    return hmac.compare_digest(raw_signature, expected_signature)
 
 
 def create_event(
@@ -314,6 +328,15 @@ class WebhookRelayHub:
             "X-NotebookBridge-Signature": f"sha256={signature}",
             **endpoint.headers,
         }
+        for header_name, header_value in headers.items():
+            if not isinstance(header_name, str) or not isinstance(header_value, str):
+                msg = f"Invalid header type for {header_name!r}: expected string"
+                raise TypeError(msg)
+            if any(ord(ch) < _ASCII_SPACE or ord(ch) == _ASCII_DEL for ch in header_name) or any(
+                ord(ch) < _ASCII_SPACE or ord(ch) == _ASCII_DEL for ch in header_value
+            ):
+                msg = f"Invalid control character in header {header_name!r}"
+                raise ValueError(msg)
         return event_data, headers
 
     def dispatch_to_endpoint(

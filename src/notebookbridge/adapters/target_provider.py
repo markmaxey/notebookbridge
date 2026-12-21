@@ -10,6 +10,7 @@ from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import quote
 
 import httpx
 import yaml
@@ -238,6 +239,9 @@ def validate_destination_name(title: str) -> str:
     if not stripped:
         msg = "Destination title cannot be empty or whitespace only."
         raise ValidationError(msg)
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in stripped):  # noqa: PLR2004
+        msg = "Destination title cannot contain control characters."
+        raise ValidationError(msg)
     if ".." in stripped or ".." in Path(stripped).parts:
         msg = f"Path traversal '..' is not allowed in destination title '{title}'."
         raise ValidationError(msg)
@@ -421,7 +425,9 @@ class AnythingLLMProvider(TargetProvider):
             "metadata": meta,
         }
         res = self.client.post(
-            f"/api/v1/workspace/{notebook_id}/upload", json=payload, headers=headers
+            f"/api/v1/workspace/{quote(str(notebook_id), safe='')}/upload",
+            json=payload,
+            headers=headers,
         )
         res.raise_for_status()
         data = res.json()
@@ -446,6 +452,8 @@ class AnythingLLMProvider(TargetProvider):
             raw_docs = ws.get("documents")
             fallback_count = len(raw_docs) if isinstance(raw_docs, list) else 0
             source_count = ws.get("source_count")
+            if isinstance(source_count, bool):
+                source_count = None
             count_str = str(source_count if source_count is not None else fallback_count)
             results.append(
                 {
@@ -461,7 +469,10 @@ class AnythingLLMProvider(TargetProvider):
         headers = {}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
-        res = self.client.get(f"/api/v1/workspace/{notebook_id}", headers=headers)
+        res = self.client.get(
+            f"/api/v1/workspace/{quote(str(notebook_id), safe='')}",
+            headers=headers,
+        )
         res.raise_for_status()
         data = res.json()
         raw_ws = data.get("workspace") if isinstance(data, dict) else None
@@ -499,7 +510,9 @@ class AnythingLLMProvider(TargetProvider):
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
         res = self.client.delete(
-            f"/api/v1/workspace/{notebook_id}/{remote_source_id}", headers=headers
+            f"/api/v1/workspace/{quote(str(notebook_id), safe='')}"
+            f"/{quote(str(remote_source_id), safe='')}",
+            headers=headers,
         )
         return res.is_success
 
@@ -594,7 +607,10 @@ class LocalRAGProvider(TargetProvider):
             "content": document.content,
             "metadata": meta,
         }
-        res = self.client.post(f"/api/v1/rag/collections/{notebook_id}/ingest", json=payload)
+        res = self.client.post(
+            f"/api/v1/rag/collections/{quote(str(notebook_id), safe='')}/ingest",
+            json=payload,
+        )
         res.raise_for_status()
         data = res.json()
         return str(
@@ -613,8 +629,10 @@ class LocalRAGProvider(TargetProvider):
             if not isinstance(c, dict):
                 continue
             doc_count = c.get("document_count")
-            if doc_count is None:
+            if isinstance(doc_count, bool) or doc_count is None:
                 doc_count = c.get("source_count")
+            if isinstance(doc_count, bool):
+                doc_count = None
             results.append(
                 {
                     "id": str(c.get("id") or ""),
@@ -626,7 +644,9 @@ class LocalRAGProvider(TargetProvider):
 
     def list_sources(self, notebook_id: str) -> list[dict[str, str]]:
         """List documents in a Local RAG vector collection."""
-        res = self.client.get(f"/api/v1/rag/collections/{notebook_id}/documents")
+        res = self.client.get(
+            f"/api/v1/rag/collections/{quote(str(notebook_id), safe='')}/documents"
+        )
         if res.status_code == _HTTP_NOT_FOUND:
             return []
         res.raise_for_status()
@@ -653,7 +673,8 @@ class LocalRAGProvider(TargetProvider):
     def delete_source(self, notebook_id: str, remote_source_id: str) -> bool:
         """Delete a document from a Local RAG collection."""
         res = self.client.delete(
-            f"/api/v1/rag/collections/{notebook_id}/documents/{remote_source_id}"
+            f"/api/v1/rag/collections/{quote(str(notebook_id), safe='')}"
+            f"/documents/{quote(str(remote_source_id), safe='')}"
         )
         return res.is_success
 

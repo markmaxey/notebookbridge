@@ -175,6 +175,8 @@ class HardenedEventHub(EventHub):
         current_loop: asyncio.AbstractEventLoop | None,
     ) -> None:
         with self._sync_lock:
+            if listener not in self._subscribers:
+                return
             target_loop = self._queue_loops.get(listener)
         if target_loop is not None and target_loop.is_running() and target_loop is not current_loop:
             if listener.maxsize > 0:

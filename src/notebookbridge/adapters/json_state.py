@@ -59,12 +59,25 @@ class JsonStateRepository(StateRepository):
         entries: dict[str, StateEntry] = {}
         for source_id, raw_entry in entries_raw.items():
             if isinstance(raw_entry, dict):
+                entry_source_id = raw_entry.get("source_id", source_id)
+                entry_hash = raw_entry.get("content_hash", "")
+                entry_nlm_id = raw_entry.get("notebooklm_id", "")
+                entry_synced_at = raw_entry.get("last_synced_at", "")
+                if not all(
+                    isinstance(val, str)
+                    for val in (entry_source_id, entry_hash, entry_nlm_id, entry_synced_at)
+                ):
+                    msg = (
+                        f"State repository file at {self.file_path} is corrupted: "
+                        f"entry '{source_id}' fields must be strings."
+                    )
+                    raise StateError(msg)
                 norm_key = normalize_source_id_key(source_id)
                 entries[norm_key] = StateEntry(
-                    source_id=raw_entry.get("source_id", source_id),
-                    content_hash=raw_entry.get("content_hash", ""),
-                    notebooklm_id=raw_entry.get("notebooklm_id", ""),
-                    last_synced_at=raw_entry.get("last_synced_at", ""),
+                    source_id=entry_source_id,
+                    content_hash=entry_hash,
+                    notebooklm_id=entry_nlm_id,
+                    last_synced_at=entry_synced_at,
                 )
 
         return IngestionState(entries=entries)

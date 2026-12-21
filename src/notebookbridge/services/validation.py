@@ -59,8 +59,16 @@ def _extract_cookies_from_json(user_data_dir: Path) -> dict[str, str]:
 
                 if isinstance(cookie_list, list):
                     for c in cookie_list:
-                        if isinstance(c, dict) and "name" in c and "value" in c:
-                            cookies[str(c["name"])] = str(c["value"])
+                        if isinstance(c, dict):
+                            name = c.get("name")
+                            value = c.get("value")
+                            if (
+                                name is not None
+                                and str(name).strip()
+                                and value is not None
+                                and str(value) != ""
+                            ):
+                                cookies[str(name)] = str(value)
     return cookies
 
 

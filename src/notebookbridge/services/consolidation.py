@@ -630,7 +630,7 @@ class ConsolidationService:
     def _is_local_or_cached(doc: SourceDocument) -> bool:
         if doc.is_cached or doc.is_local:
             return True
-        url = (doc.url or (doc.metadata.source_url if doc.metadata else "")).lower()
+        url = (doc.url or (doc.metadata.source_url if doc.metadata else "")).strip().lower()
         if not url:
             return True
         if url.startswith(("file://", "local://", "cache://")):

@@ -510,7 +510,9 @@ class WatchlistMonitorService:
                     and callable(gw.select_notebook)
                 ):
                     with contextlib.suppress(Exception):
-                        effective_notebook_id = gw.select_notebook(notebook_name)
+                        selected_id = gw.select_notebook(notebook_name)
+                        if selected_id is not None and str(selected_id).strip():
+                            effective_notebook_id = str(selected_id).strip()
 
                 if gw is not None and hasattr(gw, "upload_source") and callable(gw.upload_source):
                     for doc in delta_docs:

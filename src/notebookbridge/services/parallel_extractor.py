@@ -172,7 +172,7 @@ class ParallelExtractor:
             return BatchExtractionResult(total_processing_time=0.0)
 
         start_time = time.monotonic()
-        delays = crawl_delays or {}
+        delays = {k.lower(): v for k, v in (crawl_delays or {}).items()}
         domain_locks: dict[str, asyncio.Lock] = {}
         last_request_times: dict[str, float] = {}
 
@@ -183,7 +183,7 @@ class ParallelExtractor:
 
         async def _fetch_single(url: str, client: httpx.AsyncClient) -> None:
             parsed = urlparse(url)
-            domain = parsed.netloc or "default"
+            domain = (parsed.netloc or "default").lower()
 
             lock = domain_locks.setdefault(domain, asyncio.Lock())
 

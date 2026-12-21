@@ -774,12 +774,12 @@ def _validate_writable_dir(path_str: str) -> Path | None:
     """Resolve directory path, create it if absent, and confirm it is a writable directory."""
     if not path_str or not path_str.strip():
         return None
-    target = Path(path_str).expanduser().resolve()
-    if target.exists() and not target.is_dir():
-        return None
     try:
+        target = Path(path_str).expanduser().resolve()
+        if target.exists() and not target.is_dir():
+            return None
         target.mkdir(parents=True, exist_ok=True)
-    except OSError:
+    except (OSError, ValueError):
         return None
     return target if os.access(target, os.W_OK) else None
 
@@ -820,7 +820,7 @@ def _load_documents_from_file(path: Path) -> tuple[list[SourceDocument], list[st
         except (json.JSONDecodeError, RecursionError) as exc:
             msg = f"Invalid JSON in source file '{path}': {exc}"
             raise ValidationError(msg) from exc
-        except (OSError, UnicodeDecodeError) as exc:
+        except (OSError, UnicodeDecodeError, ValueError) as exc:
             msg = f"Failed to read input file '{path}': {exc}"
             raise ValidationError(msg) from exc
 
@@ -843,7 +843,7 @@ def _load_documents_from_file(path: Path) -> tuple[list[SourceDocument], list[st
 
     try:
         text = path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError) as exc:
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
         msg = f"Failed to read input file '{path}': {exc}"
         raise ValidationError(msg) from exc
 
@@ -1718,6 +1718,21 @@ def handle_gui(args: argparse.Namespace) -> int:
     return 0
 
 
+def _format_browser_url(host: str, port: int) -> str:
+    """Format an HTTP browser launch URL, bracketing IPv6 literals and mapping unspecified addrs."""
+    try:
+        addr = ipaddress.ip_address(host)
+    except ValueError:
+        return f"http://{host}:{port}"
+    if addr.is_unspecified:
+        browser_host = "127.0.0.1" if addr.version == 4 else "[::1]"  # noqa: PLR2004
+    elif addr.version == 6:  # noqa: PLR2004
+        browser_host = f"[{addr}]"
+    else:
+        browser_host = str(addr)
+    return f"http://{browser_host}:{port}"
+
+
 def handle_web_dashboard(args: argparse.Namespace) -> int:
     """Handle web-dashboard subcommand execution by serving the FastAPI WebDashboard."""
     web_dashboard = importlib.import_module("notebookbridge.gui.web_dashboard")
@@ -1731,8 +1746,7 @@ def handle_web_dashboard(args: argparse.Namespace) -> int:
         return 1
     timer: threading.Timer | None = None
     if not getattr(args, "no_browser", False):
-        browser_host = "127.0.0.1" if host == str(ipaddress.IPv4Address(0)) else host
-        url = f"http://{browser_host}:{port}"
+        url = _format_browser_url(host, port)
         timer = threading.Timer(0.3, webbrowser.open, args=[url])
         timer.daemon = True
         timer.start()

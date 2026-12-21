@@ -138,7 +138,7 @@ class MultiNotebookConsolidationEngine:
             raw_docs = getattr(item, "documents", None)
             if isinstance(raw_docs, list | tuple):
                 docs = list(raw_docs)
-        elif hasattr(item, "sources"):
+        if not docs and not isinstance(item, dict | list | tuple) and hasattr(item, "sources"):
             raw_sources = getattr(item, "sources", None)
             if isinstance(raw_sources, list | tuple):
                 docs = list(raw_sources)

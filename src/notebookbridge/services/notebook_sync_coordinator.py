@@ -1097,8 +1097,8 @@ class NotebookSyncCoordinator:
             return None
 
         target_slug = sanitize_notebook_slug(notebook_name)
-        sessions = getattr(workspace_state, "sessions", {})
-        if target_slug in sessions:
+        sessions = getattr(workspace_state, "sessions", None)
+        if isinstance(sessions, dict) and target_slug in sessions:
             sess = sessions[target_slug]
             sess_docs = getattr(sess, "extracted_documents", [])
             if sess_docs:

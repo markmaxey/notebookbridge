@@ -2,6 +2,7 @@
 
 import concurrent.futures
 import contextlib
+import math
 import os
 import signal
 import subprocess
@@ -61,7 +62,7 @@ class SubprocessGuard:
     """Thread-safe timeout-enforced execution guard for subprocess commands and calls."""
 
     def __init__(self, default_timeout: float = 30.0) -> None:
-        if default_timeout <= 0:
+        if math.isnan(default_timeout) or default_timeout <= 0:
             msg = "default_timeout must be positive"
             raise ValueError(msg)
         self.default_timeout = default_timeout
@@ -113,7 +114,7 @@ class SubprocessGuard:
 
         return stdin, stdout, stderr
 
-    def run(  # noqa: PLR0913
+    def run(  # noqa: C901, PLR0913
         self,
         cmd: list[str] | str,
         timeout: float | None = None,
@@ -188,6 +189,11 @@ class SubprocessGuard:
                 stdout=out_val,
                 stderr=err_val,
             ) from exc
+        except BaseException:
+            self._terminate_process_tree(proc.pid)
+            with contextlib.suppress(Exception):
+                proc.wait(timeout=1.0)
+            raise
 
         if check and proc.returncode != 0:
             raise SubprocessExecutionError(

@@ -289,6 +289,20 @@ def _require_ledger_dict(value: object, field_name: str, ledger_file: Path) -> d
     return value
 
 
+def _parse_ledger_str(value: object, default: str = "") -> str:
+    """Coerce a ledger JSON scalar to string, returning default for None."""
+    return default if value is None else str(value)
+
+
+def _parse_ledger_bool(value: object) -> bool:
+    """Parse a ledger boolean field without treating 'false' as True."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().lower() in {"true", "1", "yes"}
+    return bool(value)
+
+
 def _require_ledger_list(value: object, field_name: str, ledger_file: Path) -> list[Any]:
     """Ensure a ledger JSON field is an array."""
     if not isinstance(value, list):
@@ -371,31 +385,35 @@ class SyncLedgerService:
             entries: dict[str, SyncLedgerEntry] = {}
             for k, raw in raw_entries.items():
                 if isinstance(raw, dict):
-                    dest_id = str(raw.get("target_destination_id") or raw.get("notebook_slug", ""))
+                    dest_id = str(
+                        raw.get("target_destination_id") or raw.get("notebook_slug") or ""
+                    )
                     dest_name = str(
-                        raw.get("target_destination_name") or raw.get("notebook_slug", "")
+                        raw.get("target_destination_name") or raw.get("notebook_slug") or ""
                     )
                     nb_slug = str(raw.get("notebook_slug") or dest_id or "default")
+                    raw_content_hash = _parse_ledger_str(raw.get("content_hash"))
+                    raw_logical_hash = raw.get("logical_hash", raw_content_hash)
                     entries[k] = SyncLedgerEntry(
-                        source_id=raw.get("source_id", ""),
+                        source_id=_parse_ledger_str(raw.get("source_id")),
                         part_index=_parse_ledger_int(
                             raw.get("part_index", 0), 0, "part_index", self.ledger_file
                         ),
-                        title=raw.get("title", ""),
-                        content_hash=str(raw.get("content_hash", "")),
-                        logical_hash=str(raw.get("logical_hash", raw.get("content_hash", ""))),
-                        target_type=raw.get("target_type", "notebooklm"),
+                        title=_parse_ledger_str(raw.get("title")),
+                        content_hash=raw_content_hash,
+                        logical_hash=_parse_ledger_str(raw_logical_hash, raw_content_hash),
+                        target_type=_parse_ledger_str(raw.get("target_type"), "notebooklm"),
                         notebook_slug=nb_slug,
                         bundle_id=raw.get("bundle_id"),
                         remote_source_id=raw.get("remote_source_id"),
-                        last_synced_at=raw.get("last_synced_at", ""),
-                        locally_deleted=bool(raw.get("locally_deleted", False)),
-                        origin_provider=str(raw.get("origin_provider", "local")),
-                        origin_uri=str(raw.get("origin_uri", "")),
+                        last_synced_at=_parse_ledger_str(raw.get("last_synced_at")),
+                        locally_deleted=_parse_ledger_bool(raw.get("locally_deleted", False)),
+                        origin_provider=_parse_ledger_str(raw.get("origin_provider"), "local"),
+                        origin_uri=_parse_ledger_str(raw.get("origin_uri")),
                         target_destination_id=dest_id,
                         target_destination_name=dest_name,
-                        sync_direction=str(raw.get("sync_direction", "push")),
-                        remote_updated_at=str(raw.get("remote_updated_at", "")),
+                        sync_direction=_parse_ledger_str(raw.get("sync_direction"), "push"),
+                        remote_updated_at=_parse_ledger_str(raw.get("remote_updated_at")),
                     )
 
             bundles: dict[str, BundleManifest] = {}
@@ -410,7 +428,7 @@ class SyncLedgerService:
                         self.ledger_file,
                     )
                     bundles[k] = BundleManifest(
-                        bundle_id=raw.get("bundle_id", ""),
+                        bundle_id=_parse_ledger_str(raw.get("bundle_id")),
                         generation=_parse_ledger_int(
                             raw.get("generation", 1), 1, "generation", self.ledger_file
                         ),
@@ -420,7 +438,7 @@ class SyncLedgerService:
                         word_count=_parse_ledger_int(
                             raw.get("word_count", 0), 0, "word_count", self.ledger_file
                         ),
-                        pending_delete=bool(raw.get("pending_delete", False)),
+                        pending_delete=_parse_ledger_bool(raw.get("pending_delete", False)),
                     )
 
             return SyncMappingLedger(

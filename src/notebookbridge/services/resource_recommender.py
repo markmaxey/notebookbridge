@@ -51,7 +51,9 @@ class ResourceRecommendationEngine:
         search_adapter: Callable[[str], list[dict[str, Any]]] | None = None,
     ) -> None:
         """Initialize recommendation engine with optional policy, blacklist and search adapter."""
-        self.domain_blacklist = [d.lower().strip() for d in (domain_blacklist or [])]
+        self.domain_blacklist = [
+            cleaned for d in (domain_blacklist or []) if (cleaned := d.lower().strip().rstrip("."))
+        ]
         self.ethical_policy = ethical_policy or EthicalCrawlingPolicy()
         self.search_adapter = search_adapter
 
@@ -131,11 +133,11 @@ class ResourceRecommendationEngine:
         if not blacklist or not url:
             return False
         parsed = urlparse(url)
-        domain = (parsed.hostname or "").lower()
+        domain = (parsed.hostname or "").lower().rstrip(".")
         if not domain:
             return False
 
-        return any(domain == bl or domain.endswith(f".{bl}") for bl in blacklist)
+        return any(bl and (domain == bl or domain.endswith(f".{bl}")) for bl in blacklist)
 
     def _is_disallowed_by_policy(self, url: str) -> bool:
         """Check if URL is disallowed by ethical policy or robots.txt rules."""
@@ -332,7 +334,9 @@ class ResourceRecommendationEngine:
         """Discover, filter, rank, and recommend web resources based on context and prompt."""
         active_blacklist = set(self.domain_blacklist)
         if domain_blacklist:
-            active_blacklist.update(d.lower().strip() for d in domain_blacklist)
+            active_blacklist.update(
+                cleaned for d in domain_blacklist if (cleaned := d.lower().strip().rstrip("."))
+            )
 
         notebook_text = self._extract_notebook_text(target_notebook)
 
@@ -350,8 +354,9 @@ class ResourceRecommendationEngine:
         for item in raw_candidates:
             if not isinstance(item, dict):
                 continue
-            url = item.get("url", "")
-            if not isinstance(url, str) or not url or url in seen_urls:
+            raw_url = item.get("url", "")
+            url = raw_url.strip() if isinstance(raw_url, str) else ""
+            if not url or url in seen_urls:
                 continue
 
             if self._is_blacklisted(url, active_blacklist):
