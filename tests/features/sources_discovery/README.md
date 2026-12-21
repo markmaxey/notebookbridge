@@ -39,6 +39,8 @@ flowchart LR
     Dom --> F24["cap40_doc_and_onedrive_hydration.feature"]
     Dom --> F25["cap40_pdf_preview_and_low_yield_guard.feature"]
     Dom --> F26["cap41_fault_fixtures_and_parity_corpus.feature"]
+    Dom --> F27["cap42_scraper_crawl_delay_throttling.feature"]
+    Dom --> F28["cap42_source_library_incremental_index.feature"]
 ```
 
 ## Feature & Step Binding Matrix
@@ -72,3 +74,5 @@ flowchart LR
 | [cap40_doc_and_onedrive_hydration.feature](cap40_doc_and_onedrive_hydration.feature) | Legacy .doc Magic-Byte Routing and Off-Thread OneDrive Hydration | 3 | Capability 40 (40.1) — Planned | *Planned (Stage D)* |
 | [cap40_pdf_preview_and_low_yield_guard.feature](cap40_pdf_preview_and_low_yield_guard.feature) | Full Source Content Preservation and Low-Yield PDF Guard | 4 | Capability 40 (40.2) — Planned | *Planned (Stage D)* |
 | [cap41_fault_fixtures_and_parity_corpus.feature](cap41_fault_fixtures_and_parity_corpus.feature) | Shared Fault-Injection Fixture Library and GUI-CLI Parity Corpus | 2 | Capability 41 (41.2) — Planned | *Planned (Stage D)* |
+| [cap42_scraper_crawl_delay_throttling.feature](cap42_scraper_crawl_delay_throttling.feature) | Ethical Crawl Delay Throttling | 4 | Capability 42 (42.3) — Planned | *Planned (Stage D)* |
+| [cap42_source_library_incremental_index.feature](cap42_source_library_incremental_index.feature) | Incremental Source Library Index and Off-Thread GUI Refresh | 4 | Capability 42 (42.4) — Planned | *Planned (Stage D)* |

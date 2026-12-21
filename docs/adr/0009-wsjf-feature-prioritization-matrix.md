@@ -24,30 +24,11 @@ Prioritized by **Prerequisite Dependency Capabilities** then **WSJF** ($\text{Co
 | 5 | **40.5** All-View Hardening, Dark Mode & Live E2E Parity | Migrate ~65+ light tokens to `SemanticPalette`, cross-notebook resets, fix `R8-04`, strict snapshots & Vision Goldfish | [cap40_gui_hardening_and_e2e_parity.feature](../../tests/features/e2e/cap40_gui_hardening_and_e2e_parity.feature) | 10 | 4 | **2.50** | Planned |
 
 #### Gherkin Traceability Matrix
-- **Feature 40.1:** [cap40_doc_and_onedrive_hydration.feature](../../tests/features/sources_discovery/cap40_doc_and_onedrive_hydration.feature)
-  - `Scenario: Route legacy OLE2 .doc files away from python-docx by magic bytes`
-  - `Scenario: Distinguish empty and truncated .docx streams from legacy .doc files`
-  - `Scenario: Hydrate OneDrive cloud-only placeholders off the UI thread with bounded cancellation`
-- **Feature 40.2:** [cap40_pdf_preview_and_low_yield_guard.feature](../../tests/features/sources_discovery/cap40_pdf_preview_and_low_yield_guard.feature)
-  - `Scenario: Preserve full extracted content separately from 280-character content_preview across all producers`
-  - `Scenario: Filter collect_documents against selected and removed candidate IDs`
-  - `Scenario: Trigger per-page OCR fallback and offer raw-PDF passthrough for low-yield PDFs`
-  - `Scenario: Validate cloud storage URLs and mark queued items as unresolved remote refs`
-- **Feature 40.3:** [cap40_browser_runtime_selection.feature](../../tests/features/security_resilience/cap40_browser_runtime_selection.feature)
-  - `Scenario: Detect Windows UserChoice default HTTPS browser with preferred_browser override`
-  - `Scenario: Strip Linux-only sandbox launch flags on Windows and macOS`
-  - `Scenario: Launch non-automated system browser subprocess with single-flight guard and clean cleanup`
-  - `Scenario: Validate destination preferences and label AnythingLLM API keys accurately`
-- **Feature 40.4:** [cap40_flet_api_and_service_boundaries.feature](../../tests/features/core_domain/cap40_flet_api_and_service_boundaries.feature)
-  - `Scenario: Clear all static UX AST violations across src/notebookbridge/gui/`
-  - `Scenario: Use Flet 1.1.4 compliant Semantics, Container padding, Dialog sizing, Clipboard, UrlLauncher, and SnackBar APIs`
-  - `Scenario: Harden cold-start config loading, ordered modal stack, status clamping, Help HTML escaping, and update batching`
-  - `Scenario: Enforce worker-thread UI isolation, atomic cloud backup, safe gh reporting, and reveal path guards`
-- **Feature 40.5:** [cap40_gui_hardening_and_e2e_parity.feature](../../tests/features/e2e/cap40_gui_hardening_and_e2e_parity.feature)
-  - `Scenario: Enforce cross-notebook destructive checkbox resets and case-insensitive Merge/Create guards`
-  - `Scenario: Migrate hardcoded light-mode colors to SemanticPalette and re-sync banners on theme toggle`
-  - `Scenario: Harden Add & Sync Wizard, Source Library, Settings, and Diagnostics interactions`
-  - `Scenario: Pass stale E2E import fix, strict snapshots, Vision Goldfish rubric, and Tier 1 persistence assertions`
+- **40.1** ([cap40_doc_and_onedrive_hydration.feature](../../tests/features/sources_discovery/cap40_doc_and_onedrive_hydration.feature)): `Route legacy OLE2 .doc files away from python-docx by magic bytes`; `Distinguish empty and truncated .docx streams from legacy .doc files`; `Hydrate OneDrive cloud-only placeholders off the UI thread with bounded cancellation`.
+- **40.2** ([cap40_pdf_preview_and_low_yield_guard.feature](../../tests/features/sources_discovery/cap40_pdf_preview_and_low_yield_guard.feature)): `Preserve full extracted content separately from 280-character content_preview across all producers`; `Filter collect_documents against selected and removed candidate IDs`; `Trigger per-page OCR fallback and offer raw-PDF passthrough for low-yield PDFs`; `Validate cloud storage URLs and mark queued items as unresolved remote refs`.
+- **40.3** ([cap40_browser_runtime_selection.feature](../../tests/features/security_resilience/cap40_browser_runtime_selection.feature)): `Detect Windows UserChoice default HTTPS browser with preferred_browser override`; `Strip Linux-only sandbox launch flags on Windows and macOS`; `Launch non-automated system browser subprocess with single-flight guard and clean cleanup`; `Validate destination preferences and label AnythingLLM API keys accurately`.
+- **40.4** ([cap40_flet_api_and_service_boundaries.feature](../../tests/features/core_domain/cap40_flet_api_and_service_boundaries.feature)): `Clear all static UX AST violations across src/notebookbridge/gui/`; `Use Flet 1.1.4 compliant Semantics, Container padding, Dialog sizing, Clipboard, UrlLauncher, and SnackBar APIs`; `Harden cold-start config loading, ordered modal stack, status clamping, Help HTML escaping, and update batching`; `Enforce worker-thread UI isolation, atomic cloud backup, safe gh reporting, and reveal path guards`.
+- **40.5** ([cap40_gui_hardening_and_e2e_parity.feature](../../tests/features/e2e/cap40_gui_hardening_and_e2e_parity.feature)): `Enforce cross-notebook destructive checkbox resets and case-insensitive Merge/Create guards`; `Migrate hardcoded light-mode colors to SemanticPalette and re-sync banners on theme toggle`; `Harden Add & Sync Wizard, Source Library, Settings, and Diagnostics interactions`; `Pass stale E2E import fix, strict snapshots, Vision Goldfish rubric, and Tier 1 persistence assertions`.
 
 ### Capability 41: Exhaustive Journey Verification, Fault Corpus & CI Evidence Gates (Planned)
 *Depends on Cap 40. Catalog in [USER_JOURNEYS_GUI.md](../USER_JOURNEYS_GUI.md); spec in [2026-12-20-cap41-exhaustive-journey-verification-design.md](../superpowers/specs/2026-12-20-cap41-exhaustive-journey-verification-design.md).*
@@ -62,25 +43,30 @@ Prioritized by **Prerequisite Dependency Capabilities** then **WSJF** ($\text{Co
 | 5 | **41.5** CI Evidence, Snapshots & `cp1252` Gate | Upload `trace.zip`/logs on failure, path-filtered strict snapshots, `cp1252` smoke checks | [cap41_ci_evidence_and_snapshot_gate.feature](../../tests/features/packaging_ci/cap41_ci_evidence_and_snapshot_gate.feature) | 8 | 3 | **2.67** | Planned |
 
 #### Gherkin Traceability Matrix
-- **Feature 41.1:** [cap41_journey_coverage_gate.feature](../../tests/features/core_domain/cap41_journey_coverage_gate.feature)
-  - `Scenario: Validate canonical journey IDs and 1:1 @journey tag bindings under cp1252`
-  - `Scenario: Reject missing, duplicate, malformed, or orphaned journey IDs`
-  - `Scenario: Align USE_CASE_TRACEABILITY.md to Glossary Primary Workflow names`
-- **Feature 41.2:** [cap41_fault_fixtures_and_parity_corpus.feature](../../tests/features/sources_discovery/cap41_fault_fixtures_and_parity_corpus.feature)
-  - `Scenario: Build deterministic fault fixtures for corrupted, empty, non-UTF8, and low-yield inputs`
-  - `Scenario: Verify identical persisted state between CLI and GUI parity corpus journeys`
-- **Feature 41.3:** [cap41_tier1_gui_journeys_and_regressions.feature](../../tests/features/e2e/cap41_tier1_gui_journeys_and_regressions.feature)
-  - `Scenario: Execute Tier 1 happy, edge, and exception journeys with persisted-state assertions`
-  - `Scenario: Backfill Issue 16 regression for legacy .doc routing and OneDrive placeholder hydration`
-  - `Scenario: Backfill Issue 18 regression for full Source Preview and low-yield PDF toggle`
-  - `Scenario: Backfill Issue 19 regression for Windows Edge browser selection and non-automated sign-in`
-- **Feature 41.4:** [cap41_tier2_fuzzing_and_issue_context.feature](../../tests/features/e2e/cap41_tier2_fuzzing_and_issue_context.feature)
-  - `Scenario: Fold every R regression trigger into the stateful GUI invariant fuzzer`
-  - `Scenario: Attach redacted journey context to Create GitHub Issue reports`
-- **Feature 41.5:** [cap41_ci_evidence_and_snapshot_gate.feature](../../tests/features/packaging_ci/cap41_ci_evidence_and_snapshot_gate.feature)
-  - `Scenario: Upload Playwright evidence bundles on @pytest.mark.gui_e2e failure in CI`
-  - `Scenario: Run path-filtered strict GUI snapshot verification on GUI changes`
-  - `Scenario: Enforce PYTHONIOENCODING=cp1252 on coverage gate and CLI smoke journeys`
+- **41.1** ([cap41_journey_coverage_gate.feature](../../tests/features/core_domain/cap41_journey_coverage_gate.feature)): `Validate canonical journey IDs and 1:1 @journey tag bindings under cp1252`; `Reject missing, duplicate, malformed, or orphaned journey IDs`; `Align USE_CASE_TRACEABILITY.md to Glossary Primary Workflow names`.
+- **41.2** ([cap41_fault_fixtures_and_parity_corpus.feature](../../tests/features/sources_discovery/cap41_fault_fixtures_and_parity_corpus.feature)): `Build deterministic fault fixtures for corrupted, empty, non-UTF8, and low-yield inputs`; `Verify identical persisted state between CLI and GUI parity corpus journeys`.
+- **41.3** ([cap41_tier1_gui_journeys_and_regressions.feature](../../tests/features/e2e/cap41_tier1_gui_journeys_and_regressions.feature)): `Execute Tier 1 happy, edge, and exception journeys with persisted-state assertions`; `Backfill Issue 16 regression for legacy .doc routing and OneDrive placeholder hydration`; `Backfill Issue 18 regression for full Source Preview and low-yield PDF toggle`; `Backfill Issue 19 regression for Windows Edge browser selection and non-automated sign-in`.
+- **41.4** ([cap41_tier2_fuzzing_and_issue_context.feature](../../tests/features/e2e/cap41_tier2_fuzzing_and_issue_context.feature)): `Fold every R regression trigger into the stateful GUI invariant fuzzer`; `Attach redacted journey context to Create GitHub Issue reports`.
+- **41.5** ([cap41_ci_evidence_and_snapshot_gate.feature](../../tests/features/packaging_ci/cap41_ci_evidence_and_snapshot_gate.feature)): `Upload Playwright evidence bundles on @pytest.mark.gui_e2e failure in CI`; `Run path-filtered strict GUI snapshot verification on GUI changes`; `Enforce PYTHONIOENCODING=cp1252 on coverage gate and CLI smoke journeys`.
+
+### Capability 42: Core Reliability & Performance Hygiene (Planned)
+*Independent P2 tech-debt bundle; spec in [2026-12-20-cap42-core-reliability-performance-hygiene-design.md](../superpowers/specs/2026-12-20-cap42-core-reliability-performance-hygiene-design.md). (`TD-007`, `TD-008`, `TD-024`, `TD-041` reserved for Cap 40+41 joint plan; `TD-039` external provisioning.)*
+- **Capability AC:** *Core scraping, bundling, indexing, state coverage, and dashboard paths enforce per-domain crawl delays, respect `max_words_per_bundle` including header/separator overhead (logging oversized docs), keep `10,000+` Markdown workspace refreshes incremental and off-thread, catch dashboard fetch rejections, and hit 80%+ line coverage on `domain/state.py`.*
+
+| Rank | Feature | Feature AC | Gherkin Feature File(s) | CoD | Job Size | WSJF | Status |
+| :---: | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
+| 1 | **42.1** Domain State Coverage Gate | Close `domain/state.py` coverage (`78%` -> `80%+`): `ContentHash`, `is_synced`, `__contains__` (`TD-004`) | [cap42_domain_state_coverage.feature](../../tests/features/core_domain/cap42_domain_state_coverage.feature) | 6 | 1 | **6.00** | Planned |
+| 2 | **42.5** Dashboard Emit Error Handling | Wrap `#emit-event-form` `fetch("/api/v1/events/emit", ...)` in `try...catch` (`TD-011`) | [cap42_dashboard_emit_error_handling.feature](../../tests/features/monitoring_diagnostics/cap42_dashboard_emit_error_handling.feature) | 5 | 1 | **5.00** | Planned |
+| 3 | **42.2** Bundle Capacity & Oversize Logs | Account for header/separator word overhead and emit `WARNING` on oversized single docs (`TD-009`, `TD-010`) | [cap42_bundle_capacity_and_warnings.feature](../../tests/features/processing_targets/cap42_bundle_capacity_and_warnings.feature) | 8 | 2 | **4.00** | Planned |
+| 4 | **42.3** Ethical Crawl Delay Throttling | Enforce per-domain `policy.get_crawl_delay(url)` via injectable clock/waiter before navigation (`TD-006`, `TD-013`) | [cap42_scraper_crawl_delay_throttling.feature](../../tests/features/sources_discovery/cap42_scraper_crawl_delay_throttling.feature) | 8 | 2 | **4.00** | Planned |
+| 5 | **42.4** Incremental Index & Off-Thread GUI | `(st_mtime_ns, st_size)` cache, off-thread GUI refresh fallback, `datetime.fromisoformat` bounds (`TD-037`, `TD-031`) | [cap42_source_library_incremental_index.feature](../../tests/features/sources_discovery/cap42_source_library_incremental_index.feature) | 9 | 3 | **3.00** | Planned |
+
+#### Gherkin Traceability Matrix
+- **42.1** ([cap42_domain_state_coverage.feature](../../tests/features/core_domain/cap42_domain_state_coverage.feature)): `Coerce an existing ContentHash instance without re-hashing`; `Report is_synced as False for an unregistered source identifier`; `Check source membership using the Python in operator`.
+- **42.2** ([cap42_bundle_capacity_and_warnings.feature](../../tests/features/processing_targets/cap42_bundle_capacity_and_warnings.feature)): `Include formatted entry header and separator word counts when packing bundles`; `Emit a warning log when a single document exceeds max_words_per_bundle`.
+- **42.3** ([cap42_scraper_crawl_delay_throttling.feature](../../tests/features/sources_discovery/cap42_scraper_crawl_delay_throttling.feature)): `Wait the remaining crawl delay before consecutive navigations to the same domain`; `Do not delay consecutive navigations across different domains`; `Enforce crawl delay throttling in discover_feeds before navigating`; `Document EthicalCrawlingPolicy parser cache ownership`.
+- **42.4** ([cap42_source_library_incremental_index.feature](../../tests/features/sources_discovery/cap42_source_library_incremental_index.feature)): `Reuse cached SourceLibraryEntry metadata when mtime_ns and size are unchanged`; `Invalidate cached metadata when a file changes and prune deleted files`; `Always dispatch GUI SourceLibraryView refresh off the UI thread`; `Compare ISO-8601 date boundaries using datetime.fromisoformat`.
+- **42.5** ([cap42_dashboard_emit_error_handling.feature](../../tests/features/monitoring_diagnostics/cap42_dashboard_emit_error_handling.feature)): `Catch fetch rejections in emit-event-form submit handler`.
 
 ## Status
-Capabilities `0`–`39` **Completed / Implemented** (`v1.0.0`–`v3.11.0` / `feat/cap39-impl`, archived in [docs/archive/wsjf/completed-capabilities.md](../archive/wsjf/completed-capabilities.md)). Capabilities `40`–`41` **Planned** (Stage C Docs-Only Review).
+Capabilities `0`–`39` **Completed / Implemented** (`v1.0.0`–`v3.11.0` / `feat/cap39-impl`, archived in [docs/archive/wsjf/completed-capabilities.md](../archive/wsjf/completed-capabilities.md)). Capabilities `40`–`42` **Planned** (Stage C Docs-Only Review).
