@@ -6,8 +6,9 @@ import json
 import os
 import re
 import shutil
+import tempfile
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
@@ -20,8 +21,10 @@ from notebookbridge.domain.models import (
     ContentHash,
     ContextMetadata,
     SourceDocument,
-    SourceLibraryEntry,
     sanitize_notebook_slug,
+)
+from notebookbridge.domain.models import (
+    SourceLibraryEntry as _BaseSourceLibraryEntry,
 )
 from notebookbridge.domain.state import normalize_source_id_key
 from notebookbridge.services.sync_ledger import SyncLedgerEntry
@@ -42,7 +45,30 @@ __all__ = [
 
 FORBIDDEN_FOLDER_CHARS = frozenset('<>:"|?*')
 SHA256_HEX_LENGTH = 64
+ISO_DATE_ONLY_LENGTH = 10
 FRONTMATTER_PATTERN = re.compile(r"^---\r?\n(.*?)\r?\n(?:---|\.\.\.)\r?\n?(.*)$", re.DOTALL)
+
+
+@dataclass(frozen=True)
+class SourceLibraryEntry(_BaseSourceLibraryEntry):
+    """SourceLibraryEntry extended with optional extraction fidelity metadata."""
+
+    extraction_quality: str = ""
+    fidelity_warnings: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        if isinstance(self.fidelity_warnings, list):
+            object.__setattr__(self, "fidelity_warnings", tuple(self.fidelity_warnings))
+
+
+def _extract_fidelity_warnings(val: object) -> tuple[str, ...]:
+    """Safely extract normalized fidelity warning strings from frontmatter metadata."""
+    if isinstance(val, list | tuple):
+        return tuple(str(item).strip() for item in val if str(item).strip())
+    if isinstance(val, str) and val.strip():
+        return (val.strip(),)
+    return ()
 
 
 def validate_library_folder_name(name: str) -> str:
@@ -91,10 +117,37 @@ def _split_frontmatter(raw_text: str) -> tuple[dict[str, object], str]:
     return {}, body
 
 
+def _parse_iso_datetime(value: str) -> datetime | None:
+    """Parse an ISO-8601 date or datetime string safely; return None if unparseable."""
+    cleaned = value.strip()
+    if not cleaned:
+        return None
+    if cleaned.endswith("Z"):
+        cleaned = f"{cleaned[:-1]}+00:00"
+    with suppress(ValueError):
+        return datetime.fromisoformat(cleaned)
+    return None
+
+
+def _align_tz(dt_a: datetime, dt_b: datetime) -> tuple[datetime, datetime]:
+    """Ensure both datetimes are comparable (promote naive to UTC when paired with aware)."""
+    if (dt_a.tzinfo is None) != (dt_b.tzinfo is None):
+        if dt_a.tzinfo is None:
+            dt_a = dt_a.replace(tzinfo=UTC)
+        if dt_b.tzinfo is None:
+            dt_b = dt_b.replace(tzinfo=UTC)
+    return dt_a, dt_b
+
+
 def _is_before(ts: str, start: str) -> bool:
     """Return True if timestamp ts is strictly before start boundary."""
     if not ts:
         return True
+    ts_dt = _parse_iso_datetime(ts)
+    start_dt = _parse_iso_datetime(start)
+    if ts_dt is not None and start_dt is not None:
+        ts_dt, start_dt = _align_tz(ts_dt, start_dt)
+        return ts_dt < start_dt
     return ts[: len(start)] < start
 
 
@@ -102,6 +155,13 @@ def _is_after(ts: str, end: str) -> bool:
     """Return True if timestamp ts is strictly after end boundary."""
     if not ts:
         return True
+    ts_dt = _parse_iso_datetime(ts)
+    end_dt = _parse_iso_datetime(end)
+    if ts_dt is not None and end_dt is not None:
+        if len(end.strip()) == ISO_DATE_ONLY_LENGTH:
+            end_dt = end_dt.replace(hour=23, minute=59, second=59, microsecond=999999)
+        ts_dt, end_dt = _align_tz(ts_dt, end_dt)
+        return ts_dt > end_dt
     return ts[: len(end)] > end
 
 
@@ -259,6 +319,79 @@ def _matches_criteria(entry: SourceLibraryEntry, criteria: SourceFilterCriteria)
 
 class SourceLibraryService:
     """Service managing uncompacted Markdown documents, YAML frontmatter, and CAS blobs."""
+
+    def __init__(self) -> None:
+        self._index_cache: dict[str, tuple[int, int, SourceLibraryEntry]] = {}
+
+    @staticmethod
+    def split_frontmatter(raw_text: str) -> tuple[dict[str, object], str]:
+        """Split raw Markdown text into YAML frontmatter dict and body string."""
+        return _split_frontmatter(raw_text)
+
+    @staticmethod
+    def list_directory_entries(
+        directory: Path | str,
+        *,
+        pattern: str = "*",
+        dirs_only: bool = False,
+        files_only: bool = False,
+        include_hidden: bool = False,
+    ) -> list[Path]:
+        """Safely list entries in a directory without raising on missing/unreadable paths."""
+        target = Path(directory)
+        if not target.is_dir():
+            return []
+        results: list[Path] = []
+        with suppress(OSError):
+            for entry in sorted(target.glob(pattern)):
+                if not include_hidden and entry.name.startswith("."):
+                    continue
+                if dirs_only and not entry.is_dir():
+                    continue
+                if files_only and not entry.is_file():
+                    continue
+                results.append(entry)
+        return results
+
+    @staticmethod
+    def read_text_file(
+        path: Path | str,
+        *,
+        encoding: str = "utf-8",
+        errors: str = "strict",
+    ) -> str:
+        """Read text content from a file path via the service layer."""
+        return Path(path).read_text(encoding=encoding, errors=errors)
+
+    @staticmethod
+    def write_text_file_atomic(
+        path: Path | str,
+        content: str,
+        *,
+        encoding: str = "utf-8",
+    ) -> Path:
+        """Atomically write text content to path via a sibling temp file and os.replace."""
+        target = Path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path: Path | None = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding=encoding,
+                dir=target.parent,
+                delete=False,
+                suffix=".tmp",
+            ) as tmp_file:
+                tmp_path = Path(tmp_file.name)
+                tmp_file.write(content)
+                tmp_file.flush()
+            tmp_path.replace(target)
+        except Exception:
+            if tmp_path is not None:
+                with suppress(OSError):
+                    tmp_path.unlink()
+            raise
+        return target
 
     def compute_body_content_hash(self, raw_markdown: str) -> tuple[ContentHash, ContentHash]:
         """Compute content hash and logical hash strictly over document body bytes.
@@ -530,6 +663,95 @@ class SourceLibraryService:
         except (json.JSONDecodeError, OSError, ValueError, KeyError):
             return None
 
+    def _resolve_linked_notebooks(
+        self,
+        source_id: str,
+        ledger: SyncMappingLedger | None,
+    ) -> tuple[str, ...]:
+        """Compute linked notebook slugs freshly from the active sync ledger."""
+        if ledger is None:
+            return ()
+        norm_id = normalize_source_id_key(source_id)
+        found: set[str] = set()
+        for entry in ledger.entries.values():
+            if (
+                not entry.locally_deleted
+                and entry.notebook_slug
+                and (
+                    entry.source_id == source_id
+                    or normalize_source_id_key(entry.source_id) == norm_id
+                )
+            ):
+                found.add(entry.notebook_slug)
+        return tuple(sorted(found))
+
+    def _parse_library_entry(self, file_path: Path, ws_path: Path) -> SourceLibraryEntry | None:
+        """Read and parse a single Markdown file into a base SourceLibraryEntry."""
+        try:
+            raw_text = file_path.read_text(encoding="utf-8")
+        except OSError:
+            return None
+
+        fm_data, body = _split_frontmatter(raw_text)
+        body_hash, logical_hash = self.compute_body_content_hash(raw_text)
+
+        source_id = (
+            str(fm_data.get("source_id"))
+            if fm_data.get("source_id")
+            else str(fm_data.get("id"))
+            if fm_data.get("id")
+            else file_path.stem
+        )
+        title = str(fm_data.get("title", file_path.stem))
+        author = str(fm_data.get("author", ""))
+        original_ts = str(fm_data.get("original_timestamp") or fm_data.get("created_at", ""))
+        processed_ts = str(fm_data.get("processed_timestamp") or fm_data.get("scraped_at", ""))
+        orig_loc = str(
+            fm_data.get("original_source_location")
+            or fm_data.get("resource_location")
+            or str(file_path.relative_to(ws_path))
+        )
+        orig_ct = str(
+            fm_data.get("original_content_type") or fm_data.get("content_type") or "text/markdown"
+        )
+        raw_tags = fm_data.get("tags")
+        tags = tuple(str(t) for t in raw_tags) if isinstance(raw_tags, list) else ()
+        word_count = len(body.split())
+        origin_prov = str(fm_data.get("origin_provider", ""))
+        origin_uri = str(fm_data.get("origin_uri", ""))
+        extraction_quality = str(fm_data.get("extraction_quality") or "").strip()
+        fidelity_warnings = _extract_fidelity_warnings(fm_data.get("fidelity_warnings"))
+
+        return SourceLibraryEntry(
+            source_id=source_id,
+            title=title,
+            path=file_path,
+            content_hash=body_hash.hash_value,
+            logical_hash=logical_hash.hash_value,
+            original_timestamp=original_ts,
+            processed_timestamp=processed_ts,
+            original_source_location=orig_loc,
+            original_content_type=orig_ct,
+            author=author,
+            tags=tags,
+            linked_notebooks=(),
+            word_count=word_count,
+            origin_provider=origin_prov,
+            origin_uri=origin_uri,
+            extraction_quality=extraction_quality,
+            fidelity_warnings=fidelity_warnings,
+        )
+
+    def _evict_stale_cache_entries(self, ws_path: Path, seen_keys: set[str]) -> None:
+        """Evict cached entries under ws_path that are no longer present on disk."""
+        ws_str = str(ws_path)
+        ws_prefix = ws_str if ws_str.endswith(os.sep) else f"{ws_str}{os.sep}"
+        stale_keys = [
+            k for k in self._index_cache if k.startswith(ws_prefix) and k not in seen_keys
+        ]
+        for key in stale_keys:
+            del self._index_cache[key]
+
     def index_workspace(
         self,
         workspace_dir: Path | str,
@@ -537,97 +759,60 @@ class SourceLibraryService:
     ) -> list[SourceLibraryEntry]:
         """Recursively scan workspace directory for uncompacted Markdown documents.
 
+        Caches unchanged file metadata keyed by absolute path and (st_mtime_ns, st_size).
         Explicitly skips dot-directories such as .library/ and .git/.
-        Enriches linked_notebooks dynamically in-memory from active ledger.
+        Evicts deleted files from the cache and always enriches linked_notebooks freshly.
         """
         entries: list[SourceLibraryEntry] = []
         ws_path = Path(workspace_dir).resolve()
         if not ws_path.is_dir():
+            self._evict_stale_cache_entries(ws_path, set())
             return entries
 
+        seen_keys: set[str] = set()
         for root, dirs, files in os.walk(ws_path):
             dirs[:] = [d for d in dirs if not d.startswith(".")]
             for file in sorted(files):
                 if not file.endswith(".md"):
                     continue
                 file_path = Path(root) / file
+                abs_key = str(file_path)
                 try:
-                    raw_text = file_path.read_text(encoding="utf-8")
+                    stat = file_path.stat()
                 except OSError:
                     continue
 
-                fm_data, body = _split_frontmatter(raw_text)
-                body_hash, logical_hash = self.compute_body_content_hash(raw_text)
+                seen_keys.add(abs_key)
+                base_entry = self._get_or_parse_entry(file_path, ws_path, abs_key, stat)
+                if base_entry is None:
+                    continue
 
-                source_id = (
-                    str(fm_data.get("source_id"))
-                    if fm_data.get("source_id")
-                    else str(fm_data.get("id"))
-                    if fm_data.get("id")
-                    else file_path.stem
-                )
-                title = str(fm_data.get("title", file_path.stem))
-                author = str(fm_data.get("author", ""))
-                original_ts = str(
-                    fm_data.get("original_timestamp") or fm_data.get("created_at", "")
-                )
-                processed_ts = str(
-                    fm_data.get("processed_timestamp") or fm_data.get("scraped_at", "")
-                )
-                orig_loc = str(
-                    fm_data.get("original_source_location")
-                    or fm_data.get("resource_location")
-                    or str(file_path.relative_to(ws_path))
-                )
-                orig_ct = str(
-                    fm_data.get("original_content_type")
-                    or fm_data.get("content_type")
-                    or "text/markdown"
-                )
-                raw_tags = fm_data.get("tags")
-                tags = tuple(str(t) for t in raw_tags) if isinstance(raw_tags, list) else ()
-                word_count = len(body.split())
-
-                linked_notebooks: tuple[str, ...] = ()
-                if ledger is not None:
-                    norm_id = normalize_source_id_key(source_id)
-                    found: set[str] = set()
-                    for entry in ledger.entries.values():
-                        if (
-                            not entry.locally_deleted
-                            and entry.notebook_slug
-                            and (
-                                entry.source_id == source_id
-                                or normalize_source_id_key(entry.source_id) == norm_id
-                            )
-                        ):
-                            found.add(entry.notebook_slug)
-                    linked_notebooks = tuple(sorted(found))
-
-                origin_prov = str(fm_data.get("origin_provider", ""))
-                origin_uri = str(fm_data.get("origin_uri", ""))
-
+                linked_notebooks = self._resolve_linked_notebooks(base_entry.source_id, ledger)
                 entries.append(
-                    SourceLibraryEntry(
-                        source_id=source_id,
-                        title=title,
-                        path=file_path,
-                        content_hash=body_hash.hash_value,
-                        logical_hash=logical_hash.hash_value,
-                        original_timestamp=original_ts,
-                        processed_timestamp=processed_ts,
-                        original_source_location=orig_loc,
-                        original_content_type=orig_ct,
-                        author=author,
-                        tags=tags,
-                        linked_notebooks=linked_notebooks,
-                        word_count=word_count,
-                        origin_provider=origin_prov,
-                        origin_uri=origin_uri,
-                    )
+                    replace(base_entry, linked_notebooks=linked_notebooks)
+                    if linked_notebooks != base_entry.linked_notebooks
+                    else base_entry
                 )
 
+        self._evict_stale_cache_entries(ws_path, seen_keys)
         return entries
+
+    def _get_or_parse_entry(
+        self,
+        file_path: Path,
+        ws_path: Path,
+        abs_key: str,
+        stat: os.stat_result,
+    ) -> SourceLibraryEntry | None:
+        """Return cached entry when mtime_ns and size match; otherwise parse from disk."""
+        cached = self._index_cache.get(abs_key)
+        if cached is not None and cached[0] == stat.st_mtime_ns and cached[1] == stat.st_size:
+            return cached[2]
+        parsed = self._parse_library_entry(file_path, ws_path)
+        if parsed is None:
+            return None
+        self._index_cache[abs_key] = (stat.st_mtime_ns, stat.st_size, parsed)
+        return parsed
 
     def inspect_blob_refcounts(
         self,
