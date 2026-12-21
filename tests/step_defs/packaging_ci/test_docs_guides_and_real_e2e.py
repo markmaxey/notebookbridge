@@ -459,7 +459,8 @@ def then_docs_cover_wizard_and_four_targets(ctx: dict[str, Any]) -> None:
         "38.4",
     ):
         assert f"**{feat_id}**" in wsjf_combined, f"WSJF records missing Feature {feat_id}"
-    assert "Capabilities `0`\u2013`38` **Completed**" in ctx["adr_0009"] or (
+    archived_match = re.search(r"Capabilities `0`\u2013`(\d+)` \*\*Completed", ctx["adr_0009"])
+    assert (archived_match and int(archived_match.group(1)) >= 38) or (
         "Planned" not in ctx["adr_0009"]
     ), "ADR 0009 / WSJF archive must mark Features 36.1-38.4 Completed"
 
