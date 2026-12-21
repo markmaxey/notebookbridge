@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.11+, [uv](https://docs.astral.sh/uv/), [Flet](https://flet.dev) `1.1.4`, [Playwright](https://playwright.dev), [pytest](https://docs.pytest.org) / [pytest-bdd](https://pytest-bdd.readthedocs.io), [ty](https://docs.astral.sh/ty/), [Ruff](https://docs.astral.sh/ruff/).
 
-**Spec:** [2026-12-20-cap40-windows-ingestion-gui-hardening-design.md](../specs/2026-12-20-cap40-windows-ingestion-gui-hardening-design.md) *(and locked UX contract [ux-spec-cap40.md](../../../.scratch/ux-spec-cap40.md), `Status: UX APPROVED (2026-12-20)`)*
+**Spec:** [2026-12-20-cap40-windows-ingestion-gui-hardening-design.md](../specs/2026-12-20-cap40-windows-ingestion-gui-hardening-design.md) *(and locked UX contract [2026-12-20-cap40-ux-contract.md](../specs/2026-12-20-cap40-ux-contract.md), `Status: UX APPROVED (2026-12-20)`)*
 
 ## Table of Contents
 

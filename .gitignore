@@ -57,6 +57,5 @@ worktrees/
 # Graphify local knowledge graph index
 graphify-out/
 
-# Local agent scratch, handoffs, and review drafts (keep UX specs trackable for Docs-Only PRs)
-.scratch/*
-!.scratch/ux-spec-*.md
+# Local agent scratch, handoffs, and review drafts
+.scratch/

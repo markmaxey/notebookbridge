@@ -478,7 +478,7 @@ Per the Goldfish-reviewed [Capability 39 Spec](../superpowers/specs/2026-12-19-c
 | **39.5** Behavioral GUI/CLI Parity & Visual QA Gate | Click-every-CTA [Playwright](https://playwright.dev) journeys, negative/modal invariants, frozen-binary probe & `1280x720` AI visual audit | [gui_behavioral_parity_and_visual_qa.feature](../../tests/features/e2e/gui_behavioral_parity_and_visual_qa.feature) | Planned |
 
 ### 8.6 Capability 40: Windows App, Ingestion Fidelity & GUI Hardening (Planned)
-Per the UX-approved [`.scratch/ux-spec-cap40.md`](../../.scratch/ux-spec-cap40.md), Goldfish-reviewed [Capability 40 Spec](../superpowers/specs/2026-12-20-cap40-windows-ingestion-gui-hardening-design.md), and [ADR 0009](../adr/0009-wsjf-feature-prioritization-matrix.md), all 5 features below are planned:
+Per the UX-approved [Capability 40 UX Contract](../superpowers/specs/2026-12-20-cap40-ux-contract.md), Goldfish-reviewed [Capability 40 Spec](../superpowers/specs/2026-12-20-cap40-windows-ingestion-gui-hardening-design.md), and [ADR 0009](../adr/0009-wsjf-feature-prioritization-matrix.md), all 5 features below are planned:
 
 | Feature | Summary | `.feature` File | Status |
 | :--- | :--- | :--- | :--- |

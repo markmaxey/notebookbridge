@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-20
 **Status:** Stage C Draft (Pending Read-Only UX/Flet Goldfish Check & Docs-Only Review PR)
-**UX Contract:** [`.scratch/ux-spec-cap40.md`](../../../.scratch/ux-spec-cap40.md) (`Status: UX APPROVED (2026-12-20)`)
+**UX Contract:** [2026-12-20-cap40-ux-contract.md](2026-12-20-cap40-ux-contract.md) (`Status: UX APPROVED (2026-12-20)`)
 **Pre-Mortem Report:** `.scratch/pre-mortem-cap40.md` *(local gitignored working artifact)*
 **GitHub Issues:** `#16`, `#18`, `#19` (`#17` fixed in PR #20, awaiting nightly CI verification)
 
@@ -98,7 +98,7 @@ Every finding listed in `.scratch/handoff-cap40-stage-b.md` *(local gitignored w
 
 ## UX Contract Alignment (Flet 1.1.4)
 
-This spec adheres strictly to the locked contract in [`.scratch/ux-spec-cap40.md`](../../../.scratch/ux-spec-cap40.md) (`1A`–`6A`):
+This spec adheres strictly to the locked contract in [2026-12-20-cap40-ux-contract.md](2026-12-20-cap40-ux-contract.md) (`1A`–`6A`):
 - **Single contextual error banner** + demoted `OutlinedButton("Create GitHub Issue")` (`FilledButton` only on unexpected crashes).
 - **Plain-English Copy Table** enforced verbatim (no `[OK]`/`[WARN]` tags, no `ContentLossGuardrail`, no `Preflight Health Check`, no `zero-PII`, no duplicate `"+ "` prefix, no stale `setup_completed=False` copy).
 - **Unique `semantics_label` contract:** wrapped via `ft.Semantics(label=..., content=...)` for non-supporting Flet `1.1.4` classes; direct `semantics_label=` only on `ft.Checkbox`, `ft.ProgressBar`, and `ft.AlertDialog` (`R8-01`).
