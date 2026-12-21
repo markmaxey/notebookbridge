@@ -140,7 +140,8 @@ class OCREngineAdapter:
     ) -> bytes:
         """Apply grayscale, contrast enhancement, and binarization to image bytes."""
         options = options or ImagePreprocessingOptions()
-        img = Image.open(io.BytesIO(image_bytes))
+        with Image.open(io.BytesIO(image_bytes)) as opened:
+            img = opened.copy()
 
         if options.grayscale and img.mode != "L":
             img = img.convert("L")
@@ -175,18 +176,17 @@ class OCREngineAdapter:
         else:
             image_bytes = image
 
-        if options:
-            image_bytes = self.preprocess_image(image_bytes, options)
-
         effective_timeout = timeout if timeout is not None else self.default_timeout
 
         try:
-            pil_img = Image.open(io.BytesIO(image_bytes))
-            raw_text = self.subprocess_guard.run_func(
-                pytesseract.image_to_string,
-                pil_img,
-                timeout=effective_timeout,
-            )
+            if options:
+                image_bytes = self.preprocess_image(image_bytes, options)
+            with Image.open(io.BytesIO(image_bytes)) as pil_img:
+                raw_text = self.subprocess_guard.run_func(
+                    pytesseract.image_to_string,
+                    pil_img,
+                    timeout=effective_timeout,
+                )
         except SubprocessTimeoutError as err:
             msg = f"Failed to extract text via PyTesseract: timed out after {effective_timeout}s"
             raise OCRExtractionError(msg) from err
@@ -208,9 +208,10 @@ class OCREngineAdapter:
         """Extract scanned image text into a SourceDocument entity."""
         text = self.extract_text(image, options=options, timeout=timeout)
 
-        if isinstance(image, Path):
-            default_title = image.name
-            default_url = f"file://{image.resolve()}"
+        if isinstance(image, str | Path):
+            image_path = Path(image)
+            default_title = image_path.name
+            default_url = f"file://{image_path.resolve()}"
         else:
             default_title = "Scanned Document"
             default_url = "ocr://image"

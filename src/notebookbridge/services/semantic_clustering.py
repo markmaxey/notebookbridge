@@ -5,6 +5,7 @@ import re
 from collections import Counter
 from collections.abc import Sequence
 
+from notebookbridge.domain.exceptions import ValidationError
 from notebookbridge.domain.models import SourceDocument, TopicCluster
 
 DEFAULT_STOP_WORDS: set[str] = {
@@ -169,6 +170,9 @@ class SemanticClusteringEngine:
             similarity_threshold: Cosine similarity threshold for grouping documents (default: 0.3).
             stop_words: Optional custom stop words set to ignore during tokenization.
         """
+        if not (0.0 <= similarity_threshold <= 1.0):
+            msg = f"similarity_threshold must be between 0.0 and 1.0, got {similarity_threshold}"
+            raise ValidationError(msg)
         self.similarity_threshold = similarity_threshold
         self.stop_words = stop_words if stop_words is not None else DEFAULT_STOP_WORDS
 
@@ -229,10 +233,13 @@ class SemanticClusteringEngine:
         norm1 = math.sqrt(sum(w * w for w in vec1.values()))
         norm2 = math.sqrt(sum(w * w for w in vec2.values()))
 
-        if norm1 == 0.0 or norm2 == 0.0:
+        if not math.isfinite(norm1) or not math.isfinite(norm2) or norm1 == 0.0 or norm2 == 0.0:
             return 0.0
 
-        return dot_product / (norm1 * norm2)
+        score = dot_product / (norm1 * norm2)
+        if not math.isfinite(score):
+            return 0.0
+        return max(0.0, min(1.0, score))
 
     def compute_similarity(self, doc1: SourceDocument, doc2: SourceDocument) -> float:
         """Compute vector similarity between two individual SourceDocuments."""

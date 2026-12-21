@@ -477,14 +477,16 @@ def when_json_state_permission_error(context: dict[str, Any]) -> None:
     repo: JsonStateRepository = context["state_repo"]
     file_path.write_text('{"entries": {}}', encoding="utf-8")
     with patch.object(Path, "open", side_effect=PermissionError("denied")):
-        context["loaded_state"] = repo.load()
+        try:
+            repo.load()
+            context["read_exc"] = None
+        except StateError as exc:
+            context["read_exc"] = exc
 
 
-@then("json state load should return an empty IngestionState cleanly")
+@then("json state load should raise StateError instead of returning empty state")
 def then_json_state_returns_empty(context: dict[str, Any]) -> None:
-    state = context["loaded_state"]
-    assert isinstance(state, IngestionState)
-    assert state.entries == {}
+    assert isinstance(context["read_exc"], StateError)
 
 
 # --- CheckpointService ---
@@ -566,14 +568,16 @@ def when_checkpoint_permission_error(context: dict[str, Any]) -> None:
         return real_open(self, *args, **kwargs)
 
     with patch.object(Path, "open", new=fail_on_read):
-        context["batch_result"] = service.process_batch([doc], lambda _d: "remote-1")
+        try:
+            service.process_batch([doc], lambda _d: "remote-1")
+            context["batch_exc"] = None
+        except StateError as exc:
+            context["batch_exc"] = exc
 
 
-@then("the checkpoint batch should proceed cleanly with empty prior state")
+@then("the checkpoint batch should raise StateError instead of overwriting state")
 def then_checkpoint_proceeds_cleanly(context: dict[str, Any]) -> None:
-    result = context["batch_result"]
-    assert result["success_count"] == 1
-    assert result["error_count"] == 0
+    assert isinstance(context["batch_exc"], StateError)
 
 
 # --- SessionRecoveryEngine ---

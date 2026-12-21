@@ -92,7 +92,7 @@ def compute_signature(data_to_sign: dict[str, Any], secret: str) -> str:
 
 def verify_signature(event_dict: dict[str, Any], secret: str) -> bool:
     """Verify HMAC-SHA256 signature for an event dictionary."""
-    if "signature" not in event_dict:
+    if not isinstance(event_dict, dict) or "signature" not in event_dict:
         return False
     received_signature = str(event_dict["signature"])
     data_to_sign = {
@@ -213,7 +213,15 @@ class WebhookRelayHub:
             "payload": event.payload,
             "timestamp": event.timestamp,
         }
-        signature = compute_signature(data_to_sign, signing_secret)
+        try:
+            signature = compute_signature(data_to_sign, signing_secret)
+        except (TypeError, ValueError) as exc:
+            return WebhookDispatchResult(
+                endpoint_url=endpoint.url,
+                success=False,
+                attempts=0,
+                error=f"Payload serialization failed: {exc}",
+            )
 
         event_data = event.to_dict()
         event_data["signature"] = signature

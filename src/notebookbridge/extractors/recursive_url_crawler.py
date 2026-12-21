@@ -94,11 +94,11 @@ def canonicalize_url(url: str, base_url: str = "") -> str:
         return ""
 
     raw_url = url.strip()
-    if base_url:
-        raw_url = urljoin(base_url, raw_url)
-
     try:
+        if base_url:
+            raw_url = urljoin(base_url, raw_url)
         parsed = urlparse(raw_url)
+        _ = parsed.port
     except (ValueError, TypeError):
         return ""
 
@@ -138,9 +138,14 @@ def extract_anchor_links(content: str, base_url: str = "") -> list[str]:
     seen: set[str] = set()
 
     def _add_url(raw_href: str) -> None:
-        if not raw_href or raw_href.startswith(("#", "javascript:")):
+        cleaned_href = raw_href.strip()
+        if (
+            not cleaned_href
+            or cleaned_href.startswith("#")
+            or cleaned_href.lower().startswith("javascript:")
+        ):
             return
-        canon = canonicalize_url(raw_href, base_url)
+        canon = canonicalize_url(cleaned_href, base_url)
         if canon and canon not in seen:
             seen.add(canon)
             discovered.append(canon)
@@ -346,6 +351,8 @@ class RecursiveUrlCrawler:
 
         state = _CrawlState()
         for canon_seed in valid_seeds:
+            if canon_seed in state.visited:
+                continue
             state.visited.add(canon_seed)
             state.queue.append((canon_seed, 0))
 
@@ -401,6 +408,8 @@ class RecursiveUrlCrawler:
 
         state = _CrawlState()
         for canon_seed in valid_seeds:
+            if canon_seed in state.visited:
+                continue
             state.visited.add(canon_seed)
             state.queue.append((canon_seed, 0))
 

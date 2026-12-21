@@ -1,6 +1,7 @@
 """Web Clipper HTTP endpoint adapter for NotebookLM ingestion."""
 
 import hashlib
+import hmac
 import json
 import logging
 import threading
@@ -14,6 +15,8 @@ from notebookbridge.domain.state import IngestionState
 from notebookbridge.extractors.html_cleaner import clean_html_to_markdown
 
 logger = logging.getLogger(__name__)
+
+MAX_CLIP_PAYLOAD_BYTES = 10 * 1024 * 1024  # 10 MiB
 
 
 @dataclass
@@ -86,13 +89,31 @@ class WebClipperHandler(BaseHTTPRequestHandler):
             self._send_json(404, {"status": "error", "message": "Not Found"})
 
     def _handle_clip(self) -> None:
-        content_length = int(self.headers.get("Content-Length", 0))
+        raw_length = self.headers.get("Content-Length", "0")
+        try:
+            content_length = int(raw_length)
+        except ValueError:
+            self._send_json(400, {"status": "error", "message": "Invalid Content-Length header"})
+            return
+
+        if content_length < 0:
+            self._send_json(400, {"status": "error", "message": "Invalid Content-Length header"})
+            return
+
+        if content_length > MAX_CLIP_PAYLOAD_BYTES:
+            self._send_json(413, {"status": "error", "message": "Payload too large"})
+            return
+
         body = self.rfile.read(content_length) if content_length > 0 else b""
 
         try:
             payload_dict = json.loads(body.decode("utf-8")) if body else {}
-        except json.JSONDecodeError:
+        except (UnicodeDecodeError, json.JSONDecodeError):
             self._send_json(400, {"status": "error", "message": "Invalid JSON body"})
+            return
+
+        if not isinstance(payload_dict, dict):
+            self._send_json(400, {"status": "error", "message": "JSON body must be an object"})
             return
 
         token_header = self.headers.get("Authorization")
@@ -192,6 +213,9 @@ class WebClipperEndpoint:
                 "metadata": payload.metadata,
             }
         else:
+            if not isinstance(payload_dict, dict):
+                msg = "Invalid payload: JSON body must be an object"
+                raise ValueError(msg)  # noqa: TRY004
             raw_dict = payload_dict
             payload = ClipperPayload.from_dict(raw_dict)
 
@@ -205,7 +229,7 @@ class WebClipperEndpoint:
                     header_token = token_header.strip()
 
             token = header_token or payload.auth_token
-            if not token or token != self.auth_token:
+            if not token or not hmac.compare_digest(token, self.auth_token):
                 msg = "Unauthorized: Invalid or missing authentication token"
                 raise PermissionError(msg)
 

@@ -68,19 +68,23 @@ class IMAPEmailAdapter:
         host: str | None = None,
         port: int = 993,
         client: Any | None = None,  # noqa: ANN401
+        timeout: float = 30.0,
     ) -> None:
         self.username = username
         self.password = password
         self.provider = provider
         self.host = host or provider.value[0]
         self.port = port or provider.value[1]
+        self.timeout = timeout
         self._client = client
 
     def connect(self) -> None:
         """Establish IMAP SSL connection and authenticate."""
+        created_client = False
         if self._client is None:
             try:
-                self._client = imaplib.IMAP4_SSL(self.host, self.port)
+                self._client = imaplib.IMAP4_SSL(self.host, self.port, timeout=self.timeout)
+                created_client = True
             except (imaplib.IMAP4.error, OSError) as exc:
                 msg = f"Failed to connect to IMAP server {self.host}:{self.port}"
                 raise IMAPConnectionError(msg) from exc
@@ -89,9 +93,13 @@ class IMAPEmailAdapter:
             if hasattr(self._client, "login"):
                 self._client.login(self.username, self.password)
         except imaplib.IMAP4.error as exc:
+            if created_client:
+                self.disconnect()
             msg = f"Authentication failed for user {self.username}"
             raise IMAPAuthenticationError(msg) from exc
         except OSError as exc:
+            if created_client:
+                self.disconnect()
             msg = f"IMAP connection error during login: {exc}"
             raise IMAPConnectionError(msg) from exc
 
@@ -132,10 +140,25 @@ class IMAPEmailAdapter:
     def _build_criteria(self, sender_query: str, subject_query: str) -> list[str]:
         criteria: list[str] = []
         if sender_query:
-            criteria.extend(["FROM", f'"{sender_query}"'])
+            criteria.extend(["FROM", f'"{self._sanitize_search_term(sender_query)}"'])
         if subject_query:
-            criteria.extend(["SUBJECT", f'"{subject_query}"'])
+            criteria.extend(["SUBJECT", f'"{self._sanitize_search_term(subject_query)}"'])
         return criteria or ["ALL"]
+
+    @staticmethod
+    def _sanitize_search_term(term: str) -> str:
+        if any(c in term for c in ("\r", "\n", "\x00")):
+            msg = "IMAP search query cannot contain control characters or null bytes"
+            raise ValueError(msg)
+        return term.replace("\\", "\\\\").replace('"', '\\"')
+
+    @staticmethod
+    def _decode_payload(payload: bytes, charset: str | None) -> str:
+        encoding = charset or "utf-8"
+        try:
+            return payload.decode(encoding, errors="replace")
+        except LookupError:
+            return payload.decode("utf-8", errors="replace")
 
     def _fetch_messages(self, msg_ids: list[bytes]) -> list[EmailMessageSummary]:
         results: list[EmailMessageSummary] = []
@@ -143,7 +166,11 @@ class IMAPEmailAdapter:
             return results
 
         for msg_id in msg_ids:
-            id_str = msg_id.decode("utf-8") if isinstance(msg_id, bytes) else str(msg_id)
+            id_str = (
+                msg_id.decode("utf-8", errors="replace")
+                if isinstance(msg_id, bytes)
+                else str(msg_id)
+            )
             fetch_status, fetch_data = self._client.fetch(id_str, "(RFC822)")
             if fetch_status != "OK" or not fetch_data:
                 continue
@@ -196,11 +223,9 @@ class IMAPEmailAdapter:
                 att_name = filename or "attachment"
                 attachments.append((att_name, payload))
             elif content_type == "text/plain" and not body_text:
-                charset = part.get_content_charset() or "utf-8"
-                body_text = payload.decode(charset, errors="replace")
+                body_text = self._decode_payload(payload, part.get_content_charset())
             elif content_type == "text/html" and not body_html:
-                charset = part.get_content_charset() or "utf-8"
-                body_html = payload.decode(charset, errors="replace")
+                body_html = self._decode_payload(payload, part.get_content_charset())
 
         return EmailMessageSummary(
             message_id=msg_id,

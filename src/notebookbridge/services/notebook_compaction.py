@@ -188,6 +188,15 @@ class SingleNotebookCompactionEngine:
         configured_max_words: int = MAX_BUNDLE_WORD_LIMIT,
     ) -> int:
         """Compute effective max words per bundle respecting slot limits and word capacity."""
+        if existing_bundle_count < 0:
+            msg = f"existing_bundle_count must be non-negative, got {existing_bundle_count}"
+            raise ValidationError(msg)
+        if total_words < 0:
+            msg = f"total_words must be non-negative, got {total_words}"
+            raise ValidationError(msg)
+        if configured_max_words <= 0:
+            msg = f"configured_max_words must be greater than 0, got {configured_max_words}"
+            raise ValidationError(msg)
         if existing_bundle_count >= MAX_NOTEBOOK_SLOT_CAPACITY:
             msg = (
                 f"Notebook bundle capacity reached: {existing_bundle_count} "
@@ -210,6 +219,9 @@ class SingleNotebookCompactionEngine:
         max_words: int = MAX_BUNDLE_WORD_LIMIT,
     ) -> list[SourceDocument]:
         """Split document exceeding max_words into sequential parts with part_index = 1..K."""
+        if max_words <= 0:
+            msg = f"max_words must be greater than 0, got {max_words}"
+            raise ValidationError(msg)
         words = doc.content.split()
         if len(words) <= max_words:
             return [doc]
@@ -286,10 +298,17 @@ class SingleNotebookCompactionEngine:
         backup_dir = archive_path / f"{slug_name}_{timestamp}"
         backup_dir.mkdir(parents=True, exist_ok=True)
 
+        used_names: set[str] = set()
         for idx, doc in enumerate(sources, 1):
-            doc_id = doc.id or f"source_{idx}"
-            file_name = f"{doc_id}.md" if not doc_id.endswith(".md") else doc_id
-            file_path = backup_dir / file_name
+            raw_id = doc.id or f"source_{idx}"
+            base_id = raw_id.removesuffix(".md")
+            safe_id = re.sub(r"[^\w.-]", "_", base_id).strip("._") or f"source_{idx}"
+            safe_id = safe_id.replace("..", "_")
+            candidate = safe_id
+            if candidate in used_names:
+                candidate = f"{safe_id}_{idx}"
+            used_names.add(candidate)
+            file_path = backup_dir / f"{candidate}.md"
             header = f"# {doc.title}\n\n" if doc.title and not doc.content.startswith("#") else ""
             file_path.write_text(f"{header}{doc.content}", encoding="utf-8")
 
@@ -1285,9 +1304,15 @@ class LocalNotebookExporter:
                 max_words=max_words,
             )
             bundles = compaction_res.consolidated_sources
+            used_names: set[str] = set()
             for idx, bundle in enumerate(bundles, 1):
-                bundle_id = bundle.id or f"bundle_{idx}"
-                clean_name = re.sub(r"[^\w\s-]", "", bundle_id.lower()).replace(" ", "_")
+                bundle_id = (bundle.id or f"bundle_{idx}").removesuffix(".md")
+                clean_name = (
+                    re.sub(r"[^\w\s-]", "", bundle_id.lower()).replace(" ", "_") or f"bundle_{idx}"
+                )
+                if clean_name in used_names:
+                    clean_name = f"{clean_name}_{idx}"
+                used_names.add(clean_name)
                 file_path = output_path / f"{clean_name}.md"
 
                 doc = SourceDocument(
@@ -1306,10 +1331,15 @@ class LocalNotebookExporter:
                 )
                 written_files.append(file_path)
         else:
+            used_names = set()
             for idx, doc in enumerate(input_sources, 1):
-                doc_id = doc.id or f"source_{idx}"
-                clean_name = re.sub(r"[^\w\s-]", "", doc_id.lower()).replace(" ", "_")
-                clean_name = clean_name.removesuffix(".md")
+                doc_id = (doc.id or f"source_{idx}").removesuffix(".md")
+                clean_name = (
+                    re.sub(r"[^\w\s-]", "", doc_id.lower()).replace(" ", "_") or f"source_{idx}"
+                )
+                if clean_name in used_names:
+                    clean_name = f"{clean_name}_{idx}"
+                used_names.add(clean_name)
                 file_path = output_path / f"{clean_name}.md"
 
                 yaml_header = self.format_yaml_frontmatter(doc)

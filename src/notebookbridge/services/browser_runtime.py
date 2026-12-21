@@ -11,6 +11,7 @@ import os
 import shutil
 import subprocess
 import sys
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -20,7 +21,7 @@ import platformdirs
 from notebookbridge.domain.exceptions import BrowserRuntimeMissingError
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Generator
 
     from playwright.sync_api import BrowserContext
 
@@ -175,6 +176,21 @@ def _default_command_runner(cmd: list[str], env: dict[str, str]) -> int:
     return int(proc.returncode)
 
 
+@contextmanager
+def _scoped_playwright_browsers_path(browsers_dir: Path) -> Generator[None]:
+    """Temporarily set PLAYWRIGHT_BROWSERS_PATH and restore its prior value or absence."""
+    had_prev = "PLAYWRIGHT_BROWSERS_PATH" in os.environ
+    prev_value = os.environ.get("PLAYWRIGHT_BROWSERS_PATH")
+    os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(browsers_dir)
+    try:
+        yield
+    finally:
+        if had_prev and prev_value is not None:
+            os.environ["PLAYWRIGHT_BROWSERS_PATH"] = prev_value
+        else:
+            os.environ.pop("PLAYWRIGHT_BROWSERS_PATH", None)
+
+
 class BrowserRuntimeResolver:
     """Resolves system Edge/Chrome channels and persistent platformdirs Chromium cache."""
 
@@ -211,9 +227,7 @@ class BrowserRuntimeResolver:
             if not _is_inside_meipass(pinned_path):
                 return pinned_path
 
-        cache_dir = Path(platformdirs.user_cache_dir("NotebookBridge")) / "ms-playwright"
-        os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(cache_dir)
-        return cache_dir
+        return Path(platformdirs.user_cache_dir("NotebookBridge")) / "ms-playwright"
 
     def _probe_channel(self, channel: str) -> Path | None:
         if self._executable_finder is not None:
@@ -374,14 +388,15 @@ class BrowserRuntimeResolver:
             "ignore_default_args": list(_IGNORED_DEFAULT_ARGS),
             "timeout": timeout_ms,
         }
-        if candidate.channel is not None:
-            launch_kwargs["channel"] = candidate.channel
-            try:
-                return playwright_obj.chromium.launch_persistent_context(**launch_kwargs)
-            except Exception:
-                cached = self._find_cached_chromium(browsers_dir)
-                if cached is None:
-                    raise
-                launch_kwargs.pop("channel", None)
+        with _scoped_playwright_browsers_path(browsers_dir):
+            if candidate.channel is not None:
+                launch_kwargs["channel"] = candidate.channel
+                try:
+                    return playwright_obj.chromium.launch_persistent_context(**launch_kwargs)
+                except Exception:
+                    cached = self._find_cached_chromium(browsers_dir)
+                    if cached is None:
+                        raise
+                    launch_kwargs.pop("channel", None)
 
-        return playwright_obj.chromium.launch_persistent_context(**launch_kwargs)
+            return playwright_obj.chromium.launch_persistent_context(**launch_kwargs)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -11,6 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
+from notebookbridge.adapters.atomic_json_state import atomic_replace_with_retry
 from notebookbridge.domain.exceptions import StateError
 from notebookbridge.domain.watchlist import WatchlistEntry
 
@@ -36,7 +38,9 @@ class AtomicWatchlistRepository:
     @staticmethod
     def _safe_entry_filename(entry_id: str) -> str:
         safe_name = re.sub(r"[^\w\-_.]", "_", entry_id)
-        return f"{safe_name}.txt"
+        digest = hashlib.sha256(entry_id.encode("utf-8")).hexdigest()[:12]
+        prefix = safe_name[:100] if safe_name else "entry"
+        return f"{prefix}_{digest}.txt"
 
     def load_entries(self) -> list[WatchlistEntry]:
         """Load and return all configured WatchlistEntry records."""
@@ -89,7 +93,7 @@ class AtomicWatchlistRepository:
                     json.dump(data, f, indent=2)
                     f.flush()
                     os.fsync(f.fileno())
-                temp_path.replace(self.file_path)
+                atomic_replace_with_retry(temp_path, self.file_path)
             finally:
                 if temp_path.exists():
                     with suppress(OSError):
@@ -140,7 +144,7 @@ class AtomicWatchlistRepository:
                     f.write(content)
                     f.flush()
                     os.fsync(f.fileno())
-                temp_path.replace(target_path)
+                atomic_replace_with_retry(temp_path, target_path)
                 return target_path
             finally:
                 if temp_path.exists():

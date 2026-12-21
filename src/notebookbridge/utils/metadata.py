@@ -24,8 +24,14 @@ def extract_file_metadata(path: Path | str) -> ContextMetadata:
     try:
         stat = file_path.stat()
         file_size = stat.st_size
-        creation_date = datetime.fromtimestamp(stat.st_ctime, tz=UTC).isoformat()
-        modification_date = datetime.fromtimestamp(stat.st_mtime, tz=UTC).isoformat()
+        try:
+            creation_date = datetime.fromtimestamp(stat.st_ctime, tz=UTC).isoformat()
+        except (OSError, ValueError, OverflowError):
+            creation_date = ""
+        try:
+            modification_date = datetime.fromtimestamp(stat.st_mtime, tz=UTC).isoformat()
+        except (OSError, ValueError, OverflowError):
+            modification_date = ""
     except OSError:
         pass
 

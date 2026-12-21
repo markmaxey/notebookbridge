@@ -64,4 +64,4 @@ Feature: TD-046 CLI Error Handling and Persistence Fuzz Matrix
   Scenario: AtomicJsonStateRepository handles PermissionError on read and write
     Given an AtomicJsonStateRepository targeting a temporary state.json
     When PermissionError occurs during state read or write operations
-    Then state read returns empty and write raises PermissionError cleanly
+    Then state read raises StateError and write raises PermissionError cleanly

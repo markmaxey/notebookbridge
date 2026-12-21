@@ -658,14 +658,22 @@ def given_meipass_and_failing_runner(
     )
 
     progress_msgs: list[str] = []
+    captured_envs: list[dict[str, str]] = []
+
+    def _failing_runner(_cmd: list[str], env: dict[str, str]) -> int:
+        captured_envs.append(dict(env))
+        return 2
+
     resolver = BrowserRuntimeResolver(
         platform_name="linux",
-        command_runner=lambda _cmd, _env: 2,
+        command_runner=_failing_runner,
     )
     ctx["resolver"] = resolver
     ctx["fake_meipass"] = fake_meipass
     ctx["expected_dir"] = persistent_root / "ms-playwright"
     ctx["progress_msgs"] = progress_msgs
+    ctx["captured_envs"] = captured_envs
+    ctx["prev_pw_path"] = os.environ["PLAYWRIGHT_BROWSERS_PATH"]
 
 
 @when("resolve_browsers_dir and install_playwright_chromium are called")
@@ -683,7 +691,8 @@ def when_resolve_and_install(ctx: dict[str, Any]) -> None:
 def then_meipass_ignored_and_install_raises(ctx: dict[str, Any]) -> None:
     assert ctx["resolved_dir"] == ctx["expected_dir"]
     assert not str(ctx["resolved_dir"]).startswith(str(ctx["fake_meipass"]))
-    assert os.environ["PLAYWRIGHT_BROWSERS_PATH"] == str(ctx["expected_dir"])
+    assert os.environ["PLAYWRIGHT_BROWSERS_PATH"] == ctx["prev_pw_path"]
+    assert ctx["captured_envs"][0]["PLAYWRIGHT_BROWSERS_PATH"] == str(ctx["expected_dir"])
     assert isinstance(ctx["install_exc"], BrowserRuntimeMissingError)
     assert "exit 2" in str(ctx["install_exc"])
     assert len(ctx["progress_msgs"]) == 1

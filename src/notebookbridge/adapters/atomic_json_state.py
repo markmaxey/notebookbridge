@@ -1,5 +1,6 @@
 """JSON-backed implementation of StateRepository with strict atomic write and fsync semantics."""
 
+import errno
 import json
 import os
 import threading
@@ -43,17 +44,19 @@ class AtomicJsonStateRepository(StateRepository):
 
     def load(self) -> IngestionState:
         """Load and return the current IngestionState aggregate from state file."""
-        if not self.file_path.exists():
-            return IngestionState()
-
         try:
             with self.file_path.open(encoding="utf-8") as f:
                 data = json.load(f)
-        except json.JSONDecodeError as exc:
+        except FileNotFoundError:
+            return IngestionState()
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
             msg = f"State repository file at {self.file_path} is corrupted or invalid JSON: {exc}"
             raise StateError(msg) from exc
-        except OSError:
-            return IngestionState()
+        except OSError as exc:
+            if exc.errno == errno.ENOENT:
+                return IngestionState()
+            msg = f"Failed to read state repository file at {self.file_path}: {exc}"
+            raise StateError(msg) from exc
 
         if not isinstance(data, dict):
             msg = (

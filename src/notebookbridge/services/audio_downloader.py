@@ -3,6 +3,8 @@ import importlib
 import inspect
 import logging
 import pathlib
+import re
+import tempfile
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Iterable
@@ -182,17 +184,68 @@ class AudioSTTFallbackPipeline:
     def _get_paths(
         self, media_url: str, target_dir: pathlib.Path
     ) -> tuple[pathlib.Path, pathlib.Path]:
-        url_path = urllib.parse.urlparse(media_url).path
-        filename = pathlib.Path(url_path).name if url_path else ""
-        if not filename or filename == "/":
-            url_hash = hashlib.sha256(media_url.encode()).hexdigest()[:12]
+        url_path = urllib.parse.unquote(urllib.parse.urlparse(media_url).path)
+        raw_name = re.split(r"[/\\]", url_path)[-1].strip() if url_path else ""
+        filename = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", raw_name).strip(" .")
+        if not filename or filename in (".", ".."):
+            url_hash = hashlib.sha256(media_url.encode("utf-8", errors="replace")).hexdigest()[:12]
             filename = f"audio_{url_hash}.mp3"
         elif not pathlib.Path(filename).suffix:
             filename = f"{filename}.mp3"
 
-        audio_path = target_dir / filename
-        transcript_path = target_dir / f"{audio_path.stem}_transcript.txt"
+        resolved_target = target_dir.resolve()
+        audio_path = (resolved_target / filename).resolve()
+        if audio_path.parent != resolved_target:
+            url_hash = hashlib.sha256(media_url.encode("utf-8", errors="replace")).hexdigest()[:12]
+            audio_path = resolved_target / f"audio_{url_hash}.mp3"
+        transcript_path = resolved_target / f"{audio_path.stem}_transcript.txt"
         return audio_path, transcript_path
+
+    def _download_with_urllib(self, media_url: str, audio_path: pathlib.Path) -> None:
+        tmp_path: pathlib.Path | None = None
+        try:
+            req = urllib.request.Request(  # noqa: S310
+                media_url,
+                headers={"User-Agent": "NotebookBridge/1.0"},
+            )
+            with urllib.request.urlopen(req, timeout=10) as resp:  # noqa: S310
+                audio_content = resp.read()
+            if not audio_content:
+                err_msg = f"Audio download failed for URL '{media_url}': empty response body"
+                raise MediaExtractionError(err_msg)  # noqa: TRY301
+            with tempfile.NamedTemporaryFile(
+                dir=audio_path.parent, delete=False, suffix=".part"
+            ) as tmp_file:
+                tmp_path = pathlib.Path(tmp_file.name)
+                tmp_file.write(audio_content)
+            tmp_path.replace(audio_path)
+        except MediaExtractionError:
+            if tmp_path is not None:
+                tmp_path.unlink(missing_ok=True)
+            raise
+        except Exception as exc:
+            if tmp_path is not None:
+                tmp_path.unlink(missing_ok=True)
+            err_msg = f"Audio download failed for URL '{media_url}': {exc}"
+            logger.exception(err_msg)
+            raise MediaExtractionError(err_msg) from exc
+
+    def _download_with_callable(self, media_url: str, audio_path: pathlib.Path) -> None:
+        existed_before = audio_path.exists()
+        try:
+            assert self.downloader is not None  # noqa: S101
+            self.downloader(media_url, audio_path)
+        except Exception as exc:
+            if not existed_before and audio_path.exists():
+                audio_path.unlink(missing_ok=True)
+            err_msg = f"Audio downloader failed for URL '{media_url}': {exc}"
+            logger.exception(err_msg)
+            raise MediaExtractionError(err_msg) from exc
+        if not audio_path.exists() or audio_path.stat().st_size == 0:
+            audio_path.unlink(missing_ok=True)
+            err_msg = f"Audio downloader produced an empty file for URL '{media_url}'"
+            logger.error(err_msg)
+            raise MediaExtractionError(err_msg)
 
     def _download_audio(self, media_url: str, audio_path: pathlib.Path) -> None:
         parsed = urllib.parse.urlparse(media_url)
@@ -206,29 +259,13 @@ class AudioSTTFallbackPipeline:
             logger.error(err_msg)
             raise MediaExtractionError(err_msg)
 
-        if audio_path.exists():
+        if audio_path.exists() and audio_path.stat().st_size > 0:
             return
 
         if self.downloader is not None:
-            try:
-                self.downloader(media_url, audio_path)
-            except Exception as exc:
-                err_msg = f"Audio downloader failed for URL '{media_url}': {exc}"
-                logger.exception(err_msg)
-                raise MediaExtractionError(err_msg) from exc
+            self._download_with_callable(media_url, audio_path)
         else:
-            try:
-                req = urllib.request.Request(  # noqa: S310
-                    media_url,
-                    headers={"User-Agent": "NotebookBridge/1.0"},
-                )
-                with urllib.request.urlopen(req, timeout=10) as resp:  # noqa: S310
-                    audio_content = resp.read()
-                    audio_path.write_bytes(audio_content)
-            except Exception as exc:
-                err_msg = f"Audio download failed for URL '{media_url}': {exc}"
-                logger.exception(err_msg)
-                raise MediaExtractionError(err_msg) from exc
+            self._download_with_urllib(media_url, audio_path)
 
     def _resolve_stt_engine(self, stt_engine: object | None) -> object | None:
         if stt_engine is not None:

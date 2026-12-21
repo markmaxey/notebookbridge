@@ -43,7 +43,7 @@ Feature: Remaining JSON Stores Persistence and OS-Fault Fuzz Matrix
   Scenario: JsonStateRepository handles PermissionError on read
     Given a JsonStateRepository targeting a temporary state.json
     When PermissionError occurs while reading JsonStateRepository state.json
-    Then json state load should return an empty IngestionState cleanly
+    Then json state load should raise StateError instead of returning empty state
 
   Scenario: CheckpointService propagates StateError on truncated state.json
     Given a CheckpointService backed by JsonStateRepository on a temporary state.json
@@ -58,7 +58,7 @@ Feature: Remaining JSON Stores Persistence and OS-Fault Fuzz Matrix
   Scenario: CheckpointService handles PermissionError on state.json read
     Given a CheckpointService backed by JsonStateRepository on a temporary state.json
     When PermissionError occurs while CheckpointService reads state.json
-    Then the checkpoint batch should proceed cleanly with empty prior state
+    Then the checkpoint batch should raise StateError instead of overwriting state
 
   Scenario: SessionRecoveryEngine handles truncated and empty JSON checkpoint files
     Given a SessionRecoveryEngine targeting a temporary session checkpoint file

@@ -521,7 +521,11 @@ def when_state_permission_errors(context: dict[str, Any]) -> None:
     state_file.write_text("{}", encoding="utf-8")
 
     with patch.object(Path, "open", side_effect=PermissionError("denied read")):
-        context["read_result"] = repo.load()
+        try:
+            repo.load()
+            context["read_exc"] = None
+        except StateError as exc:
+            context["read_exc"] = exc
 
     with patch(
         "notebookbridge.adapters.atomic_json_state._replace_with_retry",
@@ -536,9 +540,8 @@ def when_state_permission_errors(context: dict[str, Any]) -> None:
     context["leftover_tmp"] = list(state_file.parent.glob("*.tmp.*"))
 
 
-@then("state read returns empty and write raises PermissionError cleanly")
+@then("state read raises StateError and write raises PermissionError cleanly")
 def then_state_permission_errors_handled(context: dict[str, Any]) -> None:
-    assert isinstance(context["read_result"], IngestionState)
-    assert context["read_result"].entries == {}
+    assert isinstance(context["read_exc"], StateError)
     assert isinstance(context["write_exc"], PermissionError)
     assert context["leftover_tmp"] == []

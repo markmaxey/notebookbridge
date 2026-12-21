@@ -54,6 +54,24 @@ class MarkdownTableConverter:
         lines = [header_line, separator_line, *formatted_rows]
         return "\n".join(lines)
 
+    @staticmethod
+    def _direct_rows(table: Tag) -> list[Tag]:
+        """Return <tr> tags belonging directly to the given table (excluding nested tables)."""
+        return [
+            tr
+            for tr in table.find_all("tr")
+            if isinstance(tr, Tag) and tr.find_parent("table") is table
+        ]
+
+    @staticmethod
+    def _direct_cells(tr: Tag) -> list[Tag]:
+        """Return <th>/<td> tags belonging directly to the given row (excluding nested tables)."""
+        return [
+            cell
+            for cell in tr.find_all(["th", "td"])
+            if isinstance(cell, Tag) and cell.find_parent("tr") is tr
+        ]
+
     @classmethod
     def _extract_headers(cls, table: Tag) -> tuple[list[str], set[Tag]]:
         """Extract header text list and processed <tr> nodes from a table.
@@ -68,21 +86,29 @@ class MarkdownTableConverter:
         processed_trs: set[Tag] = set()
 
         thead = table.find("thead")
-        header_trs = thead.find_all("tr") if isinstance(thead, Tag) else []
+        header_trs = (
+            [
+                tr
+                for tr in thead.find_all("tr")
+                if isinstance(tr, Tag) and tr.find_parent("table") is table
+            ]
+            if isinstance(thead, Tag) and thead.find_parent("table") is table
+            else []
+        )
 
         if header_trs:
             for tr in header_trs:
                 processed_trs.add(tr)
-                th_cells = tr.find_all(["th", "td"])
+                th_cells = cls._direct_cells(tr)
                 if th_cells and not headers:
                     headers = [cell.get_text(strip=True) for cell in th_cells]
         else:
-            first_tr = table.find("tr")
+            direct_rows = cls._direct_rows(table)
+            first_tr = direct_rows[0] if direct_rows else None
             if isinstance(first_tr, Tag):
-                ths = first_tr.find_all("th")
-                if ths:
+                cells = cls._direct_cells(first_tr)
+                if any(cell.name == "th" for cell in cells):
                     processed_trs.add(first_tr)
-                    cells = first_tr.find_all(["th", "td"])
                     headers = [cell.get_text(strip=True) for cell in cells]
 
         return headers, processed_trs
@@ -100,11 +126,10 @@ class MarkdownTableConverter:
         headers, processed_trs = cls._extract_headers(table)
         rows: list[list[str]] = []
 
-        all_trs = table.find_all("tr")
-        for tr in all_trs:
+        for tr in cls._direct_rows(table):
             if tr in processed_trs:
                 continue
-            cells = tr.find_all(["td", "th"])
+            cells = cls._direct_cells(tr)
             if not cells:
                 continue
             row_data = [c.get_text(strip=True) for c in cells]

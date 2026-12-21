@@ -521,9 +521,10 @@ class ConsolidationService:
                 tags=parsed_tags,
             )
 
+            raw_title = fm.get("title")
             restored_doc = SourceDocument(
                 id=s_id,
-                title=str(fm.get("title") or s_id),
+                title=str(raw_title) if raw_title is not None else s_id,
                 content=full_content,
                 metadata=meta,
                 content_hash=ContentHash(hash_value=actual_sha),
@@ -544,6 +545,9 @@ class ConsolidationService:
         if mode == ConsolidationMode.CONSOLIDATE_ONLY:
             return [doc for doc in documents if cls._is_local_or_cached(doc)]
         if mode == ConsolidationMode.FILL_CAPACITY:
+            if target_capacity < 0:
+                msg = f"target_capacity must be non-negative, got {target_capacity}"
+                raise ConsolidationError(msg)
             return list(documents)[:target_capacity]
         return list(documents)
 

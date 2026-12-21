@@ -84,11 +84,11 @@ def given_initial_pw_browsers_path(
 def when_conftest_wraps_resolve(iso_ctx: dict[str, Any]) -> None:
     fixture_fn = tests_conftest._isolate_playwright_browsers_path.__wrapped__  # noqa: SLF001
 
-    # Case A: previously unset
+    # Case A: previously unset — resolve_browsers_dir must NOT globally mutate os.environ
     os.environ.pop("PLAYWRIGHT_BROWSERS_PATH", None)
     gen_unset = fixture_fn()
     next(gen_unset)
-    BrowserRuntimeResolver(platform_name="linux").resolve_browsers_dir()
+    resolved_dir = BrowserRuntimeResolver(platform_name="linux").resolve_browsers_dir()
     mutated_unset = os.environ.get("PLAYWRIGHT_BROWSERS_PATH")
     with pytest.raises(StopIteration):
         next(gen_unset)
@@ -104,6 +104,7 @@ def when_conftest_wraps_resolve(iso_ctx: dict[str, Any]) -> None:
         next(gen_set)
     after_set = os.environ.get("PLAYWRIGHT_BROWSERS_PATH")
 
+    iso_ctx["resolved_dir"] = str(resolved_dir)
     iso_ctx["mutated_unset"] = mutated_unset
     iso_ctx["after_unset"] = after_unset
     iso_ctx["after_set"] = after_set
@@ -111,8 +112,8 @@ def when_conftest_wraps_resolve(iso_ctx: dict[str, Any]) -> None:
 
 @then("PLAYWRIGHT_BROWSERS_PATH matches its original state after teardown")
 def then_pw_browsers_path_restored(iso_ctx: dict[str, Any]) -> None:
-    assert iso_ctx["mutated_unset"] is not None
-    assert iso_ctx["mutated_unset"].endswith("ms-playwright")
+    assert iso_ctx["resolved_dir"].endswith("ms-playwright")
+    assert iso_ctx["mutated_unset"] is None
     assert iso_ctx["after_unset"] is None
     assert iso_ctx["after_set"] == iso_ctx["sentinel"]
 

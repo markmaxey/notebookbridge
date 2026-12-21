@@ -18,6 +18,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -112,25 +113,42 @@ def normalize_provider(provider: ProviderKind | str) -> ProviderKind:
     return ProviderKind(val)
 
 
+def _host_matches(host: str, domain: str) -> bool:
+    return host == domain or host.endswith(f".{domain}")
+
+
 def is_authenticated_provider_url(url: str, provider: ProviderKind | str) -> bool:
     """Return True if url indicates an authenticated session for provider."""
     if not url:
         return False
-    u = url.lower()
+    parsed = urllib.parse.urlparse(url)
+    host = (parsed.hostname or "").lower()
+    path = parsed.path.lower()
+    if not host:
+        return False
     p_kind = normalize_provider(provider)
+    result = False
     if p_kind == ProviderKind.NOTEBOOKLM:
-        return "notebooklm.google.com" in u and "accounts.google.com" not in u
-    if p_kind == ProviderKind.GDRIVE:
-        return "drive.google.com" in u and "accounts.google.com" not in u
-    if p_kind == ProviderKind.ONEDRIVE:
-        return (
-            ("onedrive.live.com" in u or "sharepoint.com" in u)
-            and "login.live.com" not in u
-            and "login.microsoftonline.com" not in u
+        result = _host_matches(host, "notebooklm.google.com") and not _host_matches(
+            host, "accounts.google.com"
         )
-    if p_kind == ProviderKind.DROPBOX:
-        return "dropbox.com" in u and "dropbox.com/login" not in u and "/oauth2" not in u
-    return False
+    elif p_kind == ProviderKind.GDRIVE:
+        result = _host_matches(host, "drive.google.com") and not _host_matches(
+            host, "accounts.google.com"
+        )
+    elif p_kind == ProviderKind.ONEDRIVE:
+        is_ms = _host_matches(host, "onedrive.live.com") or _host_matches(host, "sharepoint.com")
+        is_login = _host_matches(host, "login.live.com") or _host_matches(
+            host, "login.microsoftonline.com"
+        )
+        result = is_ms and not is_login
+    elif p_kind == ProviderKind.DROPBOX:
+        result = (
+            _host_matches(host, "dropbox.com")
+            and not path.startswith("/login")
+            and "/oauth2" not in path
+        )
+    return result
 
 
 @dataclass
@@ -250,7 +268,8 @@ class AuthSessionManager:
 
     def cancel_active_auth(self) -> None:
         """Terminate any active non-automated sign-in browser process."""
-        proc = self._active_browser_process
+        with self._auth_lock:
+            proc = self._active_browser_process
         self._terminate_process(proc)
 
     @property
@@ -643,7 +662,8 @@ class AuthSessionManager:
             ]
             launcher = subprocess.Popen if popen_factory is None else popen_factory
             proc = launcher(cmd)
-            self._active_browser_process = proc
+            with self._auth_lock:
+                self._active_browser_process = proc
 
             outcome = self._wait_for_browser_process(proc, wait_event, timeout_seconds)
         except BrowserRuntimeMissingError:
@@ -724,10 +744,13 @@ class AuthSessionManager:
             with contextlib.suppress(Exception):
                 client.logout()
         except Exception as exc:  # noqa: BLE001
+            err_text = str(exc)
+            if password:
+                err_text = err_text.replace(password, "***")
             return ProviderConnectionStatus(
                 provider=ProviderKind.IMAP,
                 status="failed",
-                message=f"IMAP authentication failed for {resolved_host}:{port} - {exc}",
+                message=f"IMAP authentication failed for {resolved_host}:{port} - {err_text}",
             )
         else:
             status = ProviderConnectionStatus(

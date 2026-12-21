@@ -14,11 +14,11 @@ Master traceability hub linking every Capability (`0`–`42`) and Feature in [AD
 flowchart LR
     WSJF["ADR 0009 & Archive WSJF"] --> Core["core_domain/ (19)"]
     WSJF --> Setup["setup_presets/ (17)"]
-    WSJF --> Sources["sources_discovery/ (33)"]
-    WSJF --> Proc["processing_targets/ (37)"]
+    WSJF --> Sources["sources_discovery/ (35)"]
+    WSJF --> Proc["processing_targets/ (38)"]
     WSJF --> Audio["audio_studio/ (7)"]
     WSJF --> Mon["monitoring_diagnostics/ (20)"]
-    WSJF --> Sec["security_resilience/ (12)"]
+    WSJF --> Sec["security_resilience/ (14)"]
     WSJF --> E2E["e2e/ (26)"]
     WSJF --> Pkg["packaging_ci/ (22)"]
 ```
@@ -29,11 +29,11 @@ flowchart LR
 | :--- | :---: | :--- | :--- |
 | [core_domain/README.md](core_domain/README.md) | 19 | [step_defs/core_domain/](../step_defs/core_domain/README.md) | Core domain models, state aggregates, consolidation, validation, crawl policy, CLI dispatcher, and atomic state store. |
 | [setup_presets/README.md](setup_presets/README.md) | 17 | [step_defs/setup_presets/](../step_defs/setup_presets/README.md) | First-run setup wizard, HelpLinker, storage configuration, bookmarks, presets, unified auth connections, and universal GUI shell. |
-| [sources_discovery/README.md](sources_discovery/README.md) | 33 | [step_defs/sources_discovery/](../step_defs/sources_discovery/README.md) | Multi-format parsers, HTML cleaning, dynamic web scraping, OCR, IMAP/Gmail, cloud drive browser, target pull, media playlists, and web discovery. |
-| [processing_targets/README.md](processing_targets/README.md) | 37 | [step_defs/processing_targets/](../step_defs/processing_targets/README.md) | Boilerplate scrubbing, deduplication, bundling, lossless compaction, metadata audit, pruning, compaction, clustering, [Playwright](https://playwright.dev) gateway, and TargetProvider contracts. |
+| [sources_discovery/README.md](sources_discovery/README.md) | 35 | [step_defs/sources_discovery/](../step_defs/sources_discovery/README.md) | Multi-format parsers, HTML cleaning, dynamic web scraping, OCR, IMAP/Gmail, cloud drive browser, target pull, media playlists, and web discovery. |
+| [processing_targets/README.md](processing_targets/README.md) | 38 | [step_defs/processing_targets/](../step_defs/processing_targets/README.md) | Boilerplate scrubbing, deduplication, bundling, lossless compaction, metadata audit, pruning, compaction, clustering, [Playwright](https://playwright.dev) gateway, and TargetProvider contracts. |
 | [audio_studio/README.md](audio_studio/README.md) | 7 | [step_defs/audio_studio/](../step_defs/audio_studio/README.md) | Audio overview generation, local [faster-whisper](https://github.com/SYSTRAN/faster-whisper) STT fallback, Google passthrough, transcription waterfall, audio downloading, and citation lineage. |
 | [monitoring_diagnostics/README.md](monitoring_diagnostics/README.md) | 20 | [step_defs/monitoring_diagnostics/](../step_defs/monitoring_diagnostics/README.md) | WebDashboard, WebSockets, system metrics, tray scheduler, OS background scheduling, source inspector, diagnostics, bug reporter, and webhooks. |
-| [security_resilience/README.md](security_resilience/README.md) | 12 | [step_defs/security_resilience/](../step_defs/security_resilience/README.md) | Retries, batch checkpoints, session recovery, subprocess guard, CVE audit, and AST security gates. |
+| [security_resilience/README.md](security_resilience/README.md) | 14 | [step_defs/security_resilience/](../step_defs/security_resilience/README.md) | Retries, batch checkpoints, session recovery, subprocess guard, CVE audit, and AST security gates. |
 | [e2e/README.md](e2e/README.md) | 26 | [step_defs/e2e/](../step_defs/e2e/README.md) | End-to-end system integration, batch scale, benchmarks, Playwright browser E2E, 3-screen wizard, origin-tree polish, control-tree matrix, hybrid smoke, live acceptance, and per-use-case E2E specs. |
 | [packaging_ci/README.md](packaging_ci/README.md) | 22 | [step_defs/packaging_ci/](../step_defs/packaging_ci/README.md) | [PyInstaller](https://pyinstaller.org) packaging, `--onedir` installers, SBOM generation, SemVer sync, 100% BDD compliance, doc governance, and PR review gates. |
 
@@ -251,3 +251,8 @@ flowchart LR
 | Capability 40–42 | **Iter 1 WS-3** Hypothesis Property-Based Fuzzing (`html_cleaner`, `obsidian`, `redundancy_pruning`, `diagnostics`) | Implemented (`feat/cap40-41-42-joint`) | [property_fuzz_invariants.feature](processing_targets/property_fuzz_invariants.feature) | [test_property_fuzz_invariants.py](../step_defs/processing_targets/test_property_fuzz_invariants.py) |
 | Capability 40–42 | **Iter 1 WS-4** Crash & Partial-I/O Fault Injection (`cloud_storage`, `cloud_sync`, `checkpoint`, `payload_cache`) | Implemented (`feat/cap40-41-42-joint`) | [disk_fault_partial_io.feature](security_resilience/disk_fault_partial_io.feature) | [test_disk_fault_partial_io.py](../step_defs/security_resilience/test_disk_fault_partial_io.py) |
 | Capability 40–42 | **Iter 1 WS-5** High-Risk Services Edge Cases (`session_recovery`, `target_pull`, `watchlist_monitor`, `validation`, `transcription_waterfall`, `web_discovery`, `streaming_compactor`) | Implemented (`feat/cap40-41-42-joint`) | [high_risk_services_edge_cases.feature](sources_discovery/high_risk_services_edge_cases.feature) | [test_high_risk_services_edge_cases.py](../step_defs/sources_discovery/test_high_risk_services_edge_cases.py) |
+| Capability 40–42 | **Iter 2 WS-1** Persistence & Env Isolation (`browser_runtime`, `atomic_json_state`, `json_state`, `watchlist_store`) | Implemented (`feat/cap40-41-42-joint`) | [persistence_env_isolation_iter2.feature](security_resilience/persistence_env_isolation_iter2.feature) | [test_persistence_env_isolation_iter2.py](../step_defs/security_resilience/test_persistence_env_isolation_iter2.py) |
+| Capability 40–42 | **Iter 2 WS-2** Untested Adapters Resilience (`imap_adapter`, `ocr_engine`, `web_clipper`, `webhook_relay`, `tray_scheduler`, `os_scheduler`) | Implemented (`feat/cap40-41-42-joint`) | [adapters_iter2_resilience.feature](sources_discovery/adapters_iter2_resilience.feature) | [test_adapters_iter2_resilience.py](../step_defs/sources_discovery/test_adapters_iter2_resilience.py) |
+| Capability 40–42 | **Iter 2 WS-3** Services Invariants (`pruning_service`, `consolidation`, `notebook_compaction`, `diff_analyzer`, `semantic_clustering`, `deduplication_service`) | Implemented (`feat/cap40-41-42-joint`) | [services_iter2_invariants.feature](processing_targets/services_iter2_invariants.feature) | [test_services_iter2_invariants.py](../step_defs/processing_targets/test_services_iter2_invariants.py) |
+| Capability 40–42 | **Iter 2 WS-4** Extractors & Utils Fuzzing (`boilerplate_filter`, `tables`, `recursive_url_crawler`, `metadata`) | Implemented (`feat/cap40-41-42-joint`) | [extractors_utils_iter2_fuzz.feature](sources_discovery/extractors_utils_iter2_fuzz.feature) | [test_extractors_utils_iter2_fuzz.py](../step_defs/sources_discovery/test_extractors_utils_iter2_fuzz.py) |
+| Capability 40–42 | **Iter 2 WS-5** Subprocess, Events & Audio Resilience (`subprocess_guard`, `auth_sessions`, `audio_downloader`, `metrics_service`, `event_hub`, `hardened_event_hub`) | Implemented (`feat/cap40-41-42-joint`) | [subprocess_events_audio_iter2.feature](security_resilience/subprocess_events_audio_iter2.feature) | [test_subprocess_events_audio_iter2.py](../step_defs/security_resilience/test_subprocess_events_audio_iter2.py) |

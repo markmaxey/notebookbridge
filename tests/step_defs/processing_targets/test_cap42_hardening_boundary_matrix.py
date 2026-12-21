@@ -15,6 +15,7 @@ from notebookbridge.adapters.dynamic_scraper import DynamicWebScraper
 from notebookbridge.adapters.watchlist_store import AtomicWatchlistRepository
 from notebookbridge.domain.exceptions import StateError
 from notebookbridge.domain.models import ContextMetadata, SourceDocument
+from notebookbridge.extractors.obsidian import ObsidianExporter
 from notebookbridge.gui.state import GuiWorkspaceState
 from notebookbridge.gui.web_dashboard import create_app
 from notebookbridge.services.bundle_optimizer import BundleOptimizer
@@ -547,8 +548,6 @@ def then_empty_and_blank_verified(context: dict[str, Any]) -> None:
 
 @given("an ObsidianExporter with default phrase auto-linking disabled")
 def given_obsidian_exporter(context: dict[str, Any]) -> None:
-    from notebookbridge.extractors.obsidian import ObsidianExporter
-
     context["exporter"] = ObsidianExporter()
 
 

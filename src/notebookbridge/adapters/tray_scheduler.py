@@ -109,9 +109,11 @@ class TrayScheduler:
             self._stop_event.set()
             self._pause_event.clear()
             self._wake_event.set()
+            thread = self._thread
+            self._thread = None
 
-        if self._thread and self._thread.is_alive() and threading.current_thread() != self._thread:
-            self._thread.join(timeout=2.0)
+        if thread and thread.is_alive() and threading.current_thread() != thread:
+            thread.join(timeout=2.0)
 
     def trigger_now(self) -> bool:
         """Trigger immediate sync execution outside interval timer using execution lock."""

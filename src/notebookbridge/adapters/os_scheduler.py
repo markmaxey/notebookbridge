@@ -8,6 +8,7 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -180,7 +181,8 @@ class OSSchedulerAdapter:
             "weekly": "0 9 * * 1",
         }
         cron_expr = cron_expr_map.get(frequency, "0 9 * * *")
-        block = f"{CRON_BEGIN_MARKER}\n{cron_expr} {cmd}\n{CRON_END_MARKER}\n"
+        cron_cmd = re.sub(r"(?<!\\)%", r"\\%", cmd)
+        block = f"{CRON_BEGIN_MARKER}\n{cron_expr} {cron_cmd}\n{CRON_END_MARKER}\n"
 
         existing = self._get_crontab_content()
         cleaned = self._strip_crontab_block(existing).strip("\n")
@@ -307,7 +309,22 @@ class OSSchedulerAdapter:
             "StartInterval": interval_seconds,
             "RunAtLoad": True,
         }
-        plist_path.write_bytes(plistlib.dumps(plist_data))
+        plist_bytes = plistlib.dumps(plist_data)
+        tmp_path: Path | None = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                dir=plist_path.parent,
+                prefix=".com.notebookbridge.watch.",
+                suffix=".tmp",
+                delete=False,
+            ) as tmp_file:
+                tmp_path = Path(tmp_file.name)
+                tmp_file.write(plist_bytes)
+            tmp_path.replace(plist_path)
+            tmp_path = None
+        finally:
+            if tmp_path is not None:
+                tmp_path.unlink(missing_ok=True)
 
         load_res = self.guard.run(
             ["launchctl", "load", str(plist_path)],
