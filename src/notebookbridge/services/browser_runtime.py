@@ -27,13 +27,81 @@ if TYPE_CHECKING:
 __all__ = [
     "BrowserChannelCandidate",
     "BrowserRuntimeResolver",
+    "build_default_launch_args",
+    "detect_os_default_browser",
 ]
 
-_DEFAULT_LAUNCH_ARGS: list[str] = [
+_LINUX_SANDBOX_FLAGS: tuple[str, ...] = (
     "--no-sandbox",
     "--disable-setuid-sandbox",
-    "--disable-dev-shm-usage",
+)
+_SHARED_LAUNCH_ARGS: tuple[str, ...] = ("--disable-dev-shm-usage",)
+_DEFAULT_LAUNCH_ARGS: list[str] = [
+    *_LINUX_SANDBOX_FLAGS,
+    *_SHARED_LAUNCH_ARGS,
 ]
+_VALID_BROWSER_PREFERENCES: frozenset[str] = frozenset({"auto", "chrome", "msedge"})
+
+
+def build_default_launch_args(platform_name: str | None = None) -> list[str]:
+    """Return Chromium launch flags appropriate for the target platform.
+
+    Strips Linux-only sandbox compatibility flags (``--no-sandbox`` and
+    ``--disable-setuid-sandbox``) on Windows and macOS while retaining them
+    on Linux.
+    """
+    target = sys.platform if platform_name is None else platform_name
+    if target in ("win32", "darwin"):
+        return list(_SHARED_LAUNCH_ARGS)
+    return [*_LINUX_SANDBOX_FLAGS, *_SHARED_LAUNCH_ARGS]
+
+
+def _read_windows_user_choice_prog_id() -> str | None:
+    """Read the default HTTPS browser ProgId from Windows HKCU UserChoice."""
+    if sys.platform != "win32":
+        return None
+    try:
+        import winreg
+
+        key_path = r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice"
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path) as key:
+            value, _ = winreg.QueryValueEx(key, "ProgId")
+            return str(value) if value is not None else None
+    except OSError:
+        return None
+
+
+def detect_os_default_browser(
+    preferred_browser: str = "auto",
+    prog_id_reader: Callable[[], str | None] | None = None,
+) -> tuple[str, str]:
+    """Resolve ``(primary, fallback)`` Chromium browser channel order.
+
+    Explicit ``preferred_browser`` (``"chrome"`` or ``"msedge"``) overrides OS
+    detection. When set to ``"auto"``, inspects ``prog_id_reader`` (defaulting
+    to the Windows HKCU ``UserChoice`` ProgId on ``win32``): ``ChromeHTML``
+    selects ``("chrome", "msedge")``, ``MSEdgeHTM`` selects
+    ``("msedge", "chrome")``, and unknown/non-Chromium/``None`` values fall
+    back safely to ``("chrome", "msedge")``.
+    """
+    pref = (preferred_browser or "auto").strip().lower()
+    if pref not in _VALID_BROWSER_PREFERENCES:
+        pref = "auto"
+
+    if pref == "msedge":
+        return ("msedge", "chrome")
+    if pref == "chrome":
+        return ("chrome", "msedge")
+
+    reader = _read_windows_user_choice_prog_id if prog_id_reader is None else prog_id_reader
+    prog_id = reader()
+    if prog_id:
+        normalized = prog_id.strip().lower()
+        if normalized.startswith("msedgehtm"):
+            return ("msedge", "chrome")
+        if normalized.startswith("chromehtml"):
+            return ("chrome", "msedge")
+    return ("chrome", "msedge")
 
 
 @dataclass(frozen=True)
@@ -219,7 +287,7 @@ class BrowserRuntimeResolver:
         if candidate is None:
             raise BrowserRuntimeMissingError(browsers_dir=browsers_dir)
 
-        launch_args = list(_DEFAULT_LAUNCH_ARGS) if args is None else list(args)
+        launch_args = build_default_launch_args(self._platform_name) if args is None else list(args)
         launch_kwargs: dict[str, Any] = {
             "user_data_dir": str(user_data_dir),
             "headless": headless,

@@ -1,6 +1,8 @@
 """Dynamic web scraper adapter using Playwright and ethical crawl policy."""
 
 import hashlib
+import threading
+import time
 from collections.abc import Callable
 from types import TracebackType
 from typing import Any, Self
@@ -11,6 +13,7 @@ from playwright.sync_api import sync_playwright
 from notebookbridge.domain.exceptions import ValidationError
 from notebookbridge.domain.models import ContextMetadata, SourceDocument
 from notebookbridge.extractors.html_cleaner import clean_html_to_markdown, discover_rss_feeds
+from notebookbridge.services.browser_runtime import build_default_launch_args
 from notebookbridge.services.policy import EthicalCrawlingPolicy
 
 
@@ -21,12 +24,31 @@ class DynamicWebScraper:
         self,
         policy: EthicalCrawlingPolicy | None = None,
         page_factory: Callable[[], Any] | None = None,
+        *,
+        clock: Callable[[], float] = time.monotonic,
+        waiter: Callable[[float], Any] | None = None,
     ) -> None:
         self.policy = policy or EthicalCrawlingPolicy()
         self.page_factory = page_factory
+        self._clock = clock
+        self._waiter: Callable[[float], Any] = (
+            waiter if waiter is not None else threading.Event().wait
+        )
+        self._last_request_by_domain: dict[str, float] = {}
         self._page: Any = None
         self._browser: Any = None
         self._playwright: Any = None
+
+    def _apply_crawl_delay(self, url: str) -> None:
+        domain = urlparse(url).netloc.lower()
+        delay = self.policy.get_crawl_delay(url)
+        last_request = self._last_request_by_domain.get(domain)
+        if last_request is not None and delay > 0:
+            elapsed = self._clock() - last_request
+            remaining = delay - elapsed
+            if remaining > 0:
+                self._waiter(remaining)
+        self._last_request_by_domain[domain] = self._clock()
 
     def _validate_url(self, url: str) -> None:
         parsed = urlparse(url)
@@ -49,7 +71,7 @@ class DynamicWebScraper:
         self._playwright = sync_playwright().start()
         self._browser = self._playwright.chromium.launch(
             headless=True,
-            args=["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"],
+            args=build_default_launch_args(),
         )
         self._page = self._browser.new_page()
         return self._page
@@ -101,6 +123,7 @@ class DynamicWebScraper:
             page: Any = self._get_page()
 
             if hasattr(page, "goto"):
+                self._apply_crawl_delay(url)
                 page.goto(url)
 
             raw_html = str(page.content()) if hasattr(page, "content") else ""
@@ -139,6 +162,7 @@ class DynamicWebScraper:
             page: Any = self._get_page()
 
             if hasattr(page, "goto"):
+                self._apply_crawl_delay(url)
                 page.goto(url)
 
             raw_html = str(page.content()) if hasattr(page, "content") else ""

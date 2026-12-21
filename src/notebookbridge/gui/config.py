@@ -84,6 +84,7 @@ class AppConfig:
     target_endpoint: str = ""
     primary_email: str = ""
     theme_mode: str = "system"
+    preferred_browser: str = "auto"
     gemini_api_key: str = ""
     whisper_model_size: Literal["base", "small", "medium"] = "base"
 
@@ -100,6 +101,7 @@ class AppConfig:
             "target_endpoint": self.target_endpoint,
             "primary_email": self.primary_email,
             "theme_mode": self.theme_mode,
+            "preferred_browser": self.preferred_browser,
             "gemini_api_key": self.gemini_api_key,
             "whisper_model_size": self.whisper_model_size,
         }
@@ -109,6 +111,8 @@ class AppConfig:
         """Create AppConfig aggregate from dictionary, ignoring legacy keys."""
         theme_raw = str(data.get("theme_mode", "system")).strip().lower()
         theme_mode = theme_raw if theme_raw in {"system", "light", "dark"} else "system"
+        browser_raw = str(data.get("preferred_browser", "auto")).strip().lower()
+        preferred_browser = browser_raw if browser_raw in {"auto", "chrome", "msedge"} else "auto"
         gemini_raw = data.get("gemini_api_key")
         gemini_api_key = str(gemini_raw).strip() if gemini_raw is not None else ""
         whisper_raw = data.get("whisper_model_size")
@@ -131,6 +135,7 @@ class AppConfig:
             target_endpoint=str(data.get("target_endpoint", "")),
             primary_email=str(data.get("primary_email", "")),
             theme_mode=theme_mode,
+            preferred_browser=preferred_browser,
             gemini_api_key=gemini_api_key,
             whisper_model_size=whisper_model_size,
         )

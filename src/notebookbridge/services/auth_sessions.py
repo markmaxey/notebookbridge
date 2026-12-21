@@ -14,6 +14,10 @@ import functools
 import imaplib
 import logging
 import os
+import subprocess
+import sys
+import threading
+import time
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -30,7 +34,11 @@ from notebookbridge.adapters.playwright_gateway import (
 )
 from notebookbridge.domain.exceptions import BrowserRuntimeMissingError
 from notebookbridge.gui.config import AppConfig, AppConfigStore
-from notebookbridge.services.browser_runtime import BrowserRuntimeResolver
+from notebookbridge.services.browser_runtime import (
+    BrowserRuntimeResolver,
+    _default_executable_finder,
+    detect_os_default_browser,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
@@ -211,6 +219,39 @@ class AuthSessionManager:
         self._config_store = config_store
         self._runtime_resolver = runtime_resolver
         self._connected_providers: dict[ProviderKind, ProviderConnectionStatus] = {}
+        self._is_authenticating: bool = False
+        self._auth_lock = threading.Lock()
+        self._active_browser_process: Any = None
+
+    def _try_acquire_auth_slot(self) -> bool:
+        with self._auth_lock:
+            if self._is_authenticating:
+                return False
+            self._is_authenticating = True
+            return True
+
+    def _release_auth_slot(self) -> None:
+        with self._auth_lock:
+            self._is_authenticating = False
+            self._active_browser_process = None
+
+    @staticmethod
+    def _terminate_process(proc: Any) -> None:  # noqa: ANN401
+        if proc is None:
+            return
+        with contextlib.suppress(Exception):
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=3.0)
+                except Exception:  # noqa: BLE001
+                    proc.kill()
+                    proc.wait(timeout=1.0)
+
+    def cancel_active_auth(self) -> None:
+        """Terminate any active non-automated sign-in browser process."""
+        proc = self._active_browser_process
+        self._terminate_process(proc)
 
     @property
     def config(self) -> AppConfig:
@@ -455,6 +496,48 @@ class AuthSessionManager:
         )
         return playwright_obj, ctx
 
+    def _in_progress_status(
+        self, p_kind: ProviderKind, profile_dir: Path
+    ) -> ProviderConnectionStatus:
+        return ProviderConnectionStatus(
+            provider=p_kind,
+            status="cancelled",
+            message=(
+                f"Sign-in for {self._display_name(p_kind)} is already in progress. "
+                "Please finish or cancel the active browser window."
+            ),
+            profile_dir=profile_dir,
+        )
+
+    def _run_authenticated_navigation(
+        self,
+        context: Any,  # noqa: ANN401
+        p_kind: ProviderKind,
+        profile_dir: Path,
+        url: str,
+        timeout_ms: int,
+    ) -> None:
+        pages = getattr(context, "pages", None)
+        page = pages[0] if (isinstance(pages, list) and pages) else context.new_page()
+        if hasattr(page, "goto") and callable(page.goto):
+            page.goto(url, timeout=timeout_ms)
+
+        # Wait for authenticated post-login URL condition without fixed sleeps
+        predicate = functools.partial(is_authenticated_provider_url, provider=p_kind)
+        if hasattr(page, "wait_for_url") and callable(page.wait_for_url):
+            page.wait_for_url(predicate, timeout=timeout_ms)
+        elif hasattr(page, "wait_for_function") and callable(page.wait_for_function):
+            page.wait_for_function(
+                "() => !window.location.href.includes('accounts.google.com') && "
+                "!window.location.href.includes('login.live.com') && "
+                "!window.location.href.includes('dropbox.com/login')",
+                timeout=timeout_ms,
+            )
+
+        if hasattr(context, "storage_state") and callable(context.storage_state):
+            with contextlib.suppress(Exception):
+                context.storage_state(path=str(profile_dir / "storage_state.json"))
+
     def authenticate_browser_provider(
         self,
         provider: ProviderKind | str,
@@ -469,6 +552,9 @@ class AuthSessionManager:
         """
         p_kind = normalize_provider(provider)
         profile_dir = self.get_profile_dir(p_kind)
+        if not self._try_acquire_auth_slot():
+            return self._in_progress_status(p_kind, profile_dir)
+
         profile_dir.mkdir(parents=True, exist_ok=True)
         self.clean_stale_locks(profile_dir)
 
@@ -480,27 +566,7 @@ class AuthSessionManager:
             playwright_obj, context = self._start_auth_context(
                 profile_dir, timeout_ms, context_factory
             )
-
-            pages = getattr(context, "pages", None)
-            page = pages[0] if (isinstance(pages, list) and pages) else context.new_page()
-            if hasattr(page, "goto") and callable(page.goto):
-                page.goto(url, timeout=timeout_ms)
-
-            # Wait for authenticated post-login URL condition without fixed sleeps
-            predicate = functools.partial(is_authenticated_provider_url, provider=p_kind)
-            if hasattr(page, "wait_for_url") and callable(page.wait_for_url):
-                page.wait_for_url(predicate, timeout=timeout_ms)
-            elif hasattr(page, "wait_for_function") and callable(page.wait_for_function):
-                page.wait_for_function(
-                    "() => !window.location.href.includes('accounts.google.com') && "
-                    "!window.location.href.includes('login.live.com') && "
-                    "!window.location.href.includes('dropbox.com/login')",
-                    timeout=timeout_ms,
-                )
-
-            if hasattr(context, "storage_state") and callable(context.storage_state):
-                with contextlib.suppress(Exception):
-                    context.storage_state(path=str(profile_dir / "storage_state.json"))
+            self._run_authenticated_navigation(context, p_kind, profile_dir, url, timeout_ms)
         except BrowserRuntimeMissingError:
             raise
         except Exception as exc:  # noqa: BLE001
@@ -522,6 +588,114 @@ class AuthSessionManager:
                 with contextlib.suppress(Exception):
                     playwright_obj.stop()
             self.clean_stale_locks(profile_dir)
+            self._release_auth_slot()
+
+    def _resolve_system_browser_executable(self) -> Path | None:
+        preferred = getattr(self.config, "preferred_browser", "auto")
+        for channel in detect_os_default_browser(preferred_browser=preferred):
+            exe = _default_executable_finder(channel, sys.platform)
+            if exe is not None:
+                return exe
+        return None
+
+    def launch_system_browser_signin(
+        self,
+        provider: ProviderKind | str,
+        *,
+        executable_path: Path | None = None,
+        popen_factory: Callable[..., Any] | None = None,
+        timeout_seconds: float = 180.0,
+        cancel_event: threading.Event | None = None,
+    ) -> ProviderConnectionStatus:
+        """Launch a non-automated system browser via subprocess.Popen for sign-in.
+
+        Uses a dedicated ``--user-data-dir`` with no Playwright automation flags,
+        enforces a single-flight ``_is_authenticating`` guard, and deterministically
+        terminates the process and clears stale locks in ``try/finally``.
+        """
+        p_kind = normalize_provider(provider)
+        profile_dir = self.get_profile_dir(p_kind)
+        if not self._try_acquire_auth_slot():
+            return self._in_progress_status(p_kind, profile_dir)
+
+        proc: Any = None
+        wait_event = cancel_event if cancel_event is not None else threading.Event()
+        try:
+            exe = executable_path or self._resolve_system_browser_executable()
+            if exe is None:
+                browsers_dir = (
+                    self._runtime_resolver.resolve_browsers_dir()
+                    if self._runtime_resolver is not None
+                    else BrowserRuntimeResolver().resolve_browsers_dir()
+                )
+                return self._handle_missing_runtime(browsers_dir)
+
+            profile_dir.mkdir(parents=True, exist_ok=True)
+            self.clean_stale_locks(profile_dir)
+
+            url = PROVIDER_LOGIN_URLS.get(p_kind, "https://accounts.google.com")
+            cmd = [
+                str(exe),
+                f"--user-data-dir={profile_dir}",
+                "--no-first-run",
+                "--no-default-browser-check",
+                url,
+            ]
+            launcher = subprocess.Popen if popen_factory is None else popen_factory
+            proc = launcher(cmd)
+            self._active_browser_process = proc
+
+            outcome = self._wait_for_browser_process(proc, wait_event, timeout_seconds)
+        except BrowserRuntimeMissingError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            return self._handle_auth_exception(exc, p_kind, profile_dir)
+        else:
+            if outcome == "cancelled":
+                return ProviderConnectionStatus(
+                    provider=p_kind,
+                    status="cancelled",
+                    message=f"Authentication for {self._display_name(p_kind)} cancelled by user.",
+                    profile_dir=profile_dir,
+                )
+            if outcome == "expired":
+                return ProviderConnectionStatus(
+                    provider=p_kind,
+                    status="expired",
+                    message=f"Authentication for {self._display_name(p_kind)} timed out.",
+                    profile_dir=profile_dir,
+                )
+            status = ProviderConnectionStatus(
+                provider=p_kind,
+                status="connected",
+                message=f"Completed browser sign-in for {self._display_name(p_kind)}.",
+                profile_dir=profile_dir,
+            )
+            self._connected_providers[p_kind] = status
+            return status
+        finally:
+            self._terminate_process(proc)
+            self.clean_stale_locks(profile_dir)
+            self._release_auth_slot()
+
+    @staticmethod
+    def _handle_missing_runtime(browsers_dir: Path) -> ProviderConnectionStatus:
+        raise BrowserRuntimeMissingError(browsers_dir=browsers_dir)
+
+    @staticmethod
+    def _wait_for_browser_process(
+        proc: Any,  # noqa: ANN401
+        wait_event: threading.Event,
+        timeout_seconds: float,
+    ) -> str:
+        deadline = time.monotonic() + max(timeout_seconds, 0.0)
+        while proc.poll() is None:
+            if wait_event.is_set():
+                return "cancelled"
+            if time.monotonic() >= deadline:
+                return "expired"
+            wait_event.wait(0.05)
+        return "connected"
 
     def test_imap_connection(  # noqa: PLR0913
         self,
