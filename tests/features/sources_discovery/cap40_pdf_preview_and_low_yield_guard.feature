@@ -24,6 +24,21 @@ Feature: Full Source Content Preservation and Low-Yield PDF Guard
     And Source Preview displays the amber low-yield warning banner
     And toggling "Upload original PDF directly" persists raw_pdf_passthrough on the candidate
 
+  Scenario: Preserve NotebookLM-parity structure across PDF tables, DOCX notes/lists, PPTX speaker notes, and XLSX comments
+    Given representative PDF, DOCX, PPTX, and XLSX sources containing embedded tables, headers/footers, footnotes, hyperlinks, list markers, speaker notes, grouped shapes, cell comments, and uncalculated formulas
+    When the corresponding parsers extract context into SourceDocument instances
+    Then PDF and Office tables are preserved as Markdown tables
+    And DOCX headers/footers, footnotes, hyperlinks, list markers, inline emphasis, and image captions are retained
+    And PPTX speaker notes, grouped shape text, and chart labels are retained
+    And XLSX cell comments are retained while uncalculated formulas and hidden sheets emit fidelity_warnings
+
+  Scenario: Extract Podcasting 2.0 transcripts and preserve structured paragraphs and speaker labels in media transcripts
+    Given a podcast RSS feed with a podcast:transcript tag and a YouTube or Vimeo caption track containing speaker labels and paragraphs
+    When MediaTranscriptExtractor and MediaTranscriptionWaterfall extract the media context
+    Then podcast:transcript is preferred over raw show notes and HTML show notes preserve paragraph structure
+    And video captions retain paragraph breaks and speaker labels instead of collapsing into one line
+    And fallback or auto-generated transcripts attach explicit transcription_tier and fidelity_warnings with a direct URL passthrough option
+
   Scenario: Validate cloud storage URLs and mark queued items as unresolved remote refs
     Given the user enters a blank or invalid URL scheme in the Cloud panel
     When the user clicks Queue cloud storage path

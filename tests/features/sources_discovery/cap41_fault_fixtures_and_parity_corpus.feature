@@ -10,7 +10,15 @@ Feature: Shared Fault-Injection Fixture Library and GUI-CLI Parity Corpus
     Then each fixture is generated deterministically offline without opaque oversized binaries in git
     And HTTP 429/500, expired auth, missing Edge/Chromium runtime, and read-only destination stubs are injectable cleanly
 
+  Scenario: Verify NotebookLM-parity extraction fidelity across golden PDF, DOCX, PPTX, XLSX, podcast, and video fixtures
+    Given the shared golden fidelity fixture library in tests/fixtures/fidelity/
+    When parsers and media extractors process golden PDF, DOCX, PPTX, XLSX, podcast RSS, and video caption fixtures
+    Then embedded tables remain valid Markdown tables with zero silent truncation
+    And DOCX headers/footers/footnotes, PPTX speaker notes, XLSX comments, and podcast:transcript content are all retained
+    And media transcripts preserve speaker labels and paragraph structure without collapsing into a single line
+    And degraded or low-yield extractions emit explicit extraction_quality and fidelity_warnings metadata
+
   Scenario: Verify identical persisted state between CLI and GUI parity corpus journeys
     Given shared fixture inputs including spaces, Unicode characters, and long Windows-style paths
     When overlapping parity journeys execute via CLI and GUI
-    Then persisted config.json, sync_ledger.json, and compacted Markdown outputs match exactly
+    Then persisted config.json, sync_ledger.json, full extracted content, fidelity metadata, and compacted Markdown outputs match exactly

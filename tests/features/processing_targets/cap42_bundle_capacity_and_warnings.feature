@@ -16,6 +16,11 @@ Feature: Bundle Capacity Overhead, Oversize Warnings, and Wikilink Precision
     Then the document is placed into its own isolated bundle
     And a WARNING log is emitted referencing the source identifier and word counts
 
+  Scenario: Preserve extracted Markdown tables, headings, speaker notes, and transcripts losslessly during bundling
+    Given SourceDocument items containing Markdown tables, headings, footnotes, speaker notes, and structured media transcripts
+    When BundleOptimizer.create_optimal_bundles packs the documents into output bundles
+    Then every document body is preserved byte-for-byte without truncating tables, notes, or paragraph breaks
+
   Scenario: Avoid wrapping arbitrary capitalized prose after See in wikilinks by default
     Given an ObsidianExporter with default phrase auto-linking disabled
     When convert_wikilinks processes prose containing "See Chapter 2" and "See Example Note"
