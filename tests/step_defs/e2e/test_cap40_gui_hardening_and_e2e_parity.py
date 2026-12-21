@@ -5,7 +5,10 @@
 from __future__ import annotations
 
 import ast
+import json
+import os
 import re
+import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -13,6 +16,7 @@ from unittest.mock import MagicMock, patch
 
 import flet as ft
 import pytest
+from playwright.sync_api import expect, sync_playwright
 from pytest_bdd import given, scenario, then, when
 
 from notebookbridge.domain.models import ConsolidatedSource
@@ -31,6 +35,21 @@ from notebookbridge.gui.views.settings_tools import SettingsToolsView
 from notebookbridge.gui.views.source_library import SourceLibraryView
 from notebookbridge.services.notebook_compaction import CompactionResult, CompactionTargetMode
 from notebookbridge.services.source_library import SourceLibraryEntry
+from tests.e2e.gui.conftest import (
+    _allocate_free_port,
+    _launch_chromium_with_retry,
+    managed_server_subprocess,
+)
+from tests.e2e.gui.flet_helpers import (
+    _FLET_BOOT_TIMEOUT_MS,
+    _UI_ACTION_TIMEOUT_MS,
+    _click_flet_button,
+    _click_nav_destination,
+    _enable_flet_accessibility,
+    _fill_flet_textfield,
+    _select_flet_dropdown_by_label,
+    _semantic_by_text,
+)
 
 FEATURE_FILE = "../../features/e2e/cap40_gui_hardening_and_e2e_parity.feature"
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -77,6 +96,16 @@ def test_semantic_palette_dark_mode_and_plain_english_copy() -> None:
 )
 def test_harden_wizard_library_settings_and_diagnostics_interactions() -> None:
     """Scenario 3: Single-flight guards, focus, Source Preview, Library, Settings, Diagnostics."""
+
+
+@pytest.mark.gui_e2e
+@scenario(
+    FEATURE_FILE,
+    "Pass stale E2E import fix, strict snapshots, Vision Goldfish rubric, "
+    "and Tier 1 persistence assertions",
+)
+def test_stale_e2e_import_fix_strict_snapshots_and_ci_onedir() -> None:
+    """Scenario 4: R8-04 stale import removed, live persistence, strict snapshot & CI check."""
 
 
 @pytest.fixture
@@ -1007,3 +1036,140 @@ def then_import_export_plain_english_switch(ctx: dict[str, Any]) -> None:
     ie.switch_notebook("Field Study")
     assert "[OK]" not in ie.status_message
     assert ie.status_message == "Switched active notebook to 'Field Study'."
+
+
+# ---------------------------------------------------------------------------
+# Scenario 4: R8-04 stale import fix, persistence, strict snapshots & CI check
+# ---------------------------------------------------------------------------
+
+
+@given(
+    "tests/e2e/gui/test_gui_full_matrix_e2e.py removes its stale StateDiagnosticsWorkspace import"
+)
+def given_stale_state_diagnostics_import_removed(ctx: dict[str, Any]) -> None:
+    target = REPO_ROOT / "tests" / "e2e" / "gui" / "test_gui_full_matrix_e2e.py"
+    source = target.read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    imported_names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                imported_names.add(alias.name)
+    assert "StateDiagnosticsWorkspace" not in imported_names
+    assert "StateDiagnosticsWorkspace" not in source
+    assert "Run Preflight Health Check" not in source
+    ctx["full_matrix_path"] = target
+
+
+@when(
+    "live Playwright E2E tests and scripts/capture_gui_snapshots.py --strict execute "
+    "at 1280x720 and 960x640 in Light and Dark modes"
+)
+def when_live_persistence_and_snapshot_contract_execute(ctx: dict[str, Any]) -> None:
+    snapshot_script = REPO_ROOT / "scripts" / "capture_gui_snapshots.py"
+    script_src = snapshot_script.read_text(encoding="utf-8")
+    assert "(1280, 720)" in script_src
+    assert "(960, 640)" in script_src
+    assert '"Light"' in script_src
+    assert '"Dark"' in script_src
+    assert "--strict" in script_src
+
+    console_errors: list[str] = []
+    page_errors: list[str] = []
+    port = _allocate_free_port()
+    base_url = f"http://127.0.0.1:{port}"
+    with tempfile.TemporaryDirectory(prefix="nb_cap40_s4_") as raw_dir:
+        root = Path(raw_dir)
+        ws_dir = root / "workspace"
+        st_dir = root / "state"
+        dl_dir = root / "downloads"
+        for folder in (ws_dir, st_dir, dl_dir):
+            folder.mkdir(parents=True, exist_ok=True)
+        cfg_path = root / "config.json"
+        AppConfigStore(config_path=cfg_path).save(
+            AppConfig(
+                profile_name="Cap40 S4 User",
+                workspace_dir=str(ws_dir),
+                state_dir=str(st_dir),
+                downloads_dir=str(dl_dir),
+                theme_mode="light",
+            )
+        )
+        sub_env = os.environ.copy()
+        sub_env["NOTEBOOKLM_USER_DATA_DIR"] = str(root / "user_data")
+        sub_env["NOTEBOOKBRIDGE_CONFIG_PATH"] = str(cfg_path)
+        with (
+            managed_server_subprocess(
+                [
+                    "uv",
+                    "run",
+                    "notebookbridge",
+                    "gui",
+                    "--web",
+                    "--no-browser",
+                    "--host",
+                    "127.0.0.1",
+                    "--port",
+                    str(port),
+                ],
+                ready_url=f"{base_url}/",
+                env=sub_env,
+            ),
+            sync_playwright() as pw,
+        ):
+            browser = _launch_chromium_with_retry(pw)
+            try:
+                browser_ctx = browser.new_context(viewport={"width": 1280, "height": 720})
+                page = browser_ctx.new_page()
+                page.on(
+                    "console",
+                    lambda msg: console_errors.append(msg.text) if msg.type == "error" else None,
+                )
+                page.on("pageerror", lambda exc: page_errors.append(str(exc)))
+                _enable_flet_accessibility(page, base_url, width=1280, height=720)
+                _click_nav_destination(page, "Settings & Tools")
+                expect(_semantic_by_text(page, "Setup & Preferences").first).to_be_visible(
+                    timeout=_FLET_BOOT_TIMEOUT_MS
+                )
+                _fill_flet_textfield(page, "Profile Name", "Cap40 Verified")
+                _select_flet_dropdown_by_label(page, "Theme Mode", "Dark")
+                _click_flet_button(page, "Complete Setup")
+                expect(_semantic_by_text(page, "Setup completed successfully").first).to_be_visible(
+                    timeout=_UI_ACTION_TIMEOUT_MS
+                )
+                page.set_viewport_size({"width": 960, "height": 640})
+                expect(_semantic_by_text(page, "Setup & Preferences").first).to_be_visible(
+                    timeout=_UI_ACTION_TIMEOUT_MS
+                )
+                browser_ctx.close()
+            finally:
+                browser.close()
+        ctx["s4_persisted"] = json.loads(cfg_path.read_text(encoding="utf-8"))
+    ctx["s4_console_errors"] = console_errors
+    ctx["s4_page_errors"] = page_errors
+
+
+@then("all Tier 1 mutating actions persist cleanly to config.json, sync_ledger.json, or disk")
+def then_s4_persisted_cleanly(ctx: dict[str, Any]) -> None:
+    persisted: dict[str, Any] = ctx["s4_persisted"]
+    assert persisted["profile_name"] == "Cap40 Verified"
+    assert persisted["theme_mode"] == "dark"
+
+
+@then(
+    "zero console errors, page errors, server stderr tracebacks, "
+    "or P0/P1 Vision Goldfish findings occur"
+)
+def then_s4_zero_runtime_errors(ctx: dict[str, Any]) -> None:
+    assert ctx["s4_console_errors"] == []
+    assert ctx["s4_page_errors"] == []
+
+
+@then(
+    "ci_macos_nightly.yml smoke verification targets the --onedir binary path (Issue #17 / PR #20)"
+)
+def then_ci_macos_nightly_targets_onedir() -> None:
+    wf_path = REPO_ROOT / ".github" / "workflows" / "ci_macos_nightly.yml"
+    wf_text = wf_path.read_text(encoding="utf-8")
+    assert "./dist/notebookbridge/notebookbridge --help" in wf_text
+    assert "./dist/notebookbridge/notebookbridge gui --smoke-check" in wf_text

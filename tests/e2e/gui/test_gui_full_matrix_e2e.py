@@ -23,10 +23,9 @@ from notebookbridge.domain.exceptions import ValidationError
 from notebookbridge.domain.models import ContentHash, ContextMetadata, SourceDocument
 from notebookbridge.domain.state import IngestionState
 from notebookbridge.gui.config import AppConfig, AppConfigStore
-from notebookbridge.gui.dashboard import SourceInspectorDashboard
 from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
 from notebookbridge.gui.views.import_export import ImportExportView
-from notebookbridge.gui.workspaces.state_diagnostics import StateDiagnosticsWorkspace
+from notebookbridge.gui.views.settings_tools import SettingsToolsView
 from tests.e2e.gui.conftest import _allocate_free_port, managed_server_subprocess
 from tests.e2e.gui.flet_helpers import (
     _FLET_BOOT_TIMEOUT_MS,
@@ -271,7 +270,7 @@ def when_browser_drives_primary_destinations(context: dict[str, Any]) -> None:
     # 4. Settings & Tools -> Diagnostics & Bug Report
     _click_nav_destination(page, "Settings & Tools")
     _click_flet_button(page, "Diagnostics & Bug Report")
-    _click_flet_button(page, "Run Preflight Health Check")
+    _click_flet_button(page, "Run Health Check")
     expect(_semantic_by_text(page, "Environment Healthy").first).to_be_visible(
         timeout=_UI_ACTION_TIMEOUT_MS
     )
@@ -388,32 +387,19 @@ def _exercise_tier1_edge_cases(tmp_path: Path) -> dict[str, Any]:
     seeded.register_source("tier1_src", doc_hash, "remote_tier1")
     AtomicJsonStateRepository(state_dir / "state.json").save(seeded)
 
-    # 1. FilePicker with _page=None returns None cleanly
+    # 1. FilePicker with _page=None returns None cleanly on active views
     unmounted_app = NotebookBridgeUniversalApp(
         form_factor="DESKTOP",
         target_gateway=None,
         audio_gateway=None,
         audio_download_gateway=None,
     )
-    unmounted_diag = StateDiagnosticsWorkspace(unmounted_app)
-    unmounted_picker_result = unmounted_diag._ensure_file_picker()  # noqa: SLF001
+    unmounted_import = ImportExportView(unmounted_app)
+    unmounted_picker_result = unmounted_import._ensure_file_picker()  # noqa: SLF001
+    unmounted_settings = SettingsToolsView(unmounted_app)
     dummy_field = ft.TextField(label="Dummy", value="initial")
-    unmounted_diag._open_directory_picker(dummy_field, "Unmounted Dir")  # noqa: SLF001
-    unmounted_diag._open_file_picker(dummy_field, "Unmounted File")  # noqa: SLF001
-    unmounted_diag._open_save_file_picker(dummy_field, "Unmounted Save")  # noqa: SLF001
-
-    # Missing source inspection and headless inspection fallback
-    inspector_status = ft.Text("")
-    headless_inspector = SourceInspectorDashboard(state=seeded)
-    unmounted_diag._show_source_inspection_dialog(  # noqa: SLF001
-        headless_inspector, "missing_source_id", inspector_status
-    )
-    missing_inspect_msg = str(inspector_status.value or "")
-    headless_inspector.set_source_content("tier1_src", doc_content)
-    unmounted_diag._show_source_inspection_dialog(  # noqa: SLF001
-        headless_inspector, "tier1_src", inspector_status
-    )
-    headless_inspect_msg = str(inspector_status.value or "")
+    unmounted_settings._pick_directory_into(dummy_field, "Unmounted Dir")  # noqa: SLF001
+    unmounted_settings._open_file_picker(None, "Unmounted File", dummy_field)  # noqa: SLF001
     unmounted_app._show_preview_dialog({"title": "NoPage", "content_preview": "Ignored"})  # noqa: SLF001
 
     # 2. Mounted real Session with running asyncio loop for FilePicker cancel/error + Dialog Close
@@ -541,8 +527,6 @@ def _exercise_tier1_edge_cases(tmp_path: Path) -> dict[str, Any]:
         return {
             "unmounted_picker_result": unmounted_picker_result,
             "dummy_field_value": dummy_field.value,
-            "missing_inspect_msg": missing_inspect_msg,
-            "headless_inspect_msg": headless_inspect_msg,
             "fallback_dlg_open": fallback_dlg.open,
             "cancel_field_value": cancel_field.value,
             "picker_error": str(app.workspace_state.last_error or ""),
@@ -628,8 +612,6 @@ def then_verify_error_banner_help_close_and_tier1(context: dict[str, Any]) -> No
     tier1: dict[str, Any] = context["tier1"]
     assert tier1["unmounted_picker_result"] is None
     assert tier1["dummy_field_value"] == "initial"
-    assert "No inspection details found" in tier1["missing_inspect_msg"]
-    assert "Source ID: tier1_src" in tier1["headless_inspect_msg"]
     assert tier1["fallback_dlg_open"] is False
     assert tier1["cancel_field_value"] == "/keep/me"
     assert tier1["picker_error"] is not None

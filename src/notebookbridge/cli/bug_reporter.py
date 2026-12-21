@@ -1,15 +1,52 @@
 """1-Click PII-Scrubbed GitHub Bug Reporter module for NotebookLM CLI."""
 
 import platform
+import re
 import shutil
 import subprocess
 import sys
 import urllib.parse
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, ClassVar
 
 from notebookbridge import __version__
 from notebookbridge.utils.diagnostics import sanitize_pii
+
+_COOKIE_HEADER_REGEX = re.compile(
+    r"((?:Set-Cookie|Cookie)\s*:\s*)[^\r\n]+",
+    re.IGNORECASE,
+)
+_COOKIE_KV_REGEX = re.compile(
+    r"(\b(?:SID|HSID|SSID|APISID|SAPISID|__Secure-[A-Za-z0-9_.-]+|sessionid|session_id|csrf(?:token)?)\s*=\s*)[^\s;,'\"]+",
+    re.IGNORECASE,
+)
+
+
+def _redact_journey_text(value: str) -> str:
+    """Scrub PII, auth tokens, and cookies from bug-report text."""
+    redacted = _COOKIE_HEADER_REGEX.sub(r"\1[REDACTED_COOKIE]", value)
+    redacted = _COOKIE_KV_REGEX.sub(r"\1[REDACTED_COOKIE]", redacted)
+    return sanitize_pii(redacted)
+
+
+@dataclass(frozen=True)
+class JourneyContext:
+    """Typed Primary Workflow context attached to Create GitHub Issue reports."""
+
+    workflow: str
+    screen_step: str
+    last_action: str
+    browser_runtime_redacted: str = ""
+
+    def redacted(self) -> "JourneyContext":
+        """Return a copy with PII, auth tokens, and cookies scrubbed from all fields."""
+        return JourneyContext(
+            workflow=_redact_journey_text(self.workflow.strip()),
+            screen_step=_redact_journey_text(self.screen_step.strip()),
+            last_action=_redact_journey_text(self.last_action.strip()),
+            browser_runtime_redacted=_redact_journey_text(self.browser_runtime_redacted.strip()),
+        )
 
 
 class GitHubBugReporter:
@@ -26,7 +63,7 @@ class GitHubBugReporter:
             "architecture": platform.architecture()[0],
         }
 
-    def generate_report_markdown(
+    def generate_report_markdown(  # noqa: PLR0913
         self,
         error_message: str,
         traceback_str: str,
@@ -34,10 +71,11 @@ class GitHubBugReporter:
         *,
         active_view: str = "",
         attachment_path: Path | str | None = None,
+        journey_context: JourneyContext | None = None,
     ) -> str:
         """Generate sanitized Markdown report content."""
-        sanitized_error = sanitize_pii(error_message)
-        sanitized_traceback = sanitize_pii(traceback_str)
+        sanitized_error = _redact_journey_text(error_message)
+        sanitized_traceback = _redact_journey_text(traceback_str)
         sys_info = self.collect_system_context()
 
         lines = [
@@ -53,17 +91,30 @@ class GitHubBugReporter:
             f"- **Architecture**: {sys_info['architecture']}",
         ]
         if active_view.strip():
-            lines.append(f"- **Active View**: {sanitize_pii(active_view.strip())}")
+            lines.append(f"- **Active View**: {_redact_journey_text(active_view.strip())}")
+        if journey_context is not None:
+            redacted_ctx = journey_context.redacted()
+            lines.extend(
+                [
+                    "",
+                    "### Journey Context",
+                    f"- **Primary Workflow**: {redacted_ctx.workflow}",
+                    f"- **Screen / Step**: {redacted_ctx.screen_step}",
+                    f"- **Last Action**: {redacted_ctx.last_action}",
+                ]
+            )
+            if redacted_ctx.browser_runtime_redacted:
+                lines.append(f"- **Browser / Runtime**: {redacted_ctx.browser_runtime_redacted}")
         if attachment_path is not None and str(attachment_path).strip():
-            att_name = Path(str(attachment_path)).name or sanitize_pii(str(attachment_path))
+            att_name = Path(str(attachment_path)).name or _redact_journey_text(str(attachment_path))
             lines.append(
-                f"- **Diagnostic Archive**: `{sanitize_pii(att_name)}` "
+                f"- **Diagnostic Archive**: `{_redact_journey_text(att_name)}` "
                 "(attach PII-scrubbed ZIP to this issue)"
             )
 
         if extra_context:
             for key, value in extra_context.items():
-                sanitized_val = sanitize_pii(str(value))
+                sanitized_val = _redact_journey_text(str(value))
                 lines.append(f"- **{key}**: {sanitized_val}")
 
         lines.extend(

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import re
 import sys
 from collections import defaultdict
@@ -13,11 +14,22 @@ from pathlib import Path
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_CATALOG = ROOT_DIR / "docs" / "USER_JOURNEYS_GUI.md"
 DEFAULT_FEATURES_DIR = ROOT_DIR / "tests" / "features"
+DEFAULT_VIEWS_DIR = ROOT_DIR / "src" / "notebookbridge" / "gui" / "views"
+DEFAULT_TESTS_DIR = ROOT_DIR / "tests"
 
 JOURNEY_ID_RE = re.compile(r"^(ADD|LIB|CMP|MRG|SET|NAV)-[HEXR][1-9][0-9]*$")
 JOURNEY_TAG_RE = re.compile(r"@journey:([^\s]+)")
 ISSUE_TAG_RE = re.compile(r"@issue:([1-9][0-9]*)")
 SEPARATOR_ROW_RE = re.compile(r"^\|[\s:|\-]+\|$")
+
+
+@dataclass(frozen=True)
+class HandlerRecord:
+    file_name: str
+    class_name: str
+    handler_name: str
+    lineno: int
+    referenced: bool
 
 
 @dataclass(frozen=True)
@@ -245,6 +257,66 @@ def verify_journey_coverage(
     return errors, stats
 
 
+def audit_gui_handlers(
+    views_dir: Path,
+    tests_dir: Path,
+) -> tuple[list[HandlerRecord], dict[str, int]]:
+    """Audit class-level on_*/_on_* event handlers in GUI views against test references."""
+    if not views_dir.is_dir():
+        return [], {"total": 0, "referenced": 0, "unreferenced": 0}
+
+    test_identifiers: set[str] = set()
+    if tests_dir.is_dir():
+        ident_re = re.compile(r"\b_?on_[A-Za-z0-9_]+\b")
+        for test_file in sorted(tests_dir.rglob("*.py")):
+            text = test_file.read_text(encoding="utf-8", errors="ignore")
+            test_identifiers.update(ident_re.findall(text))
+
+    records: list[HandlerRecord] = []
+    for view_file in sorted(views_dir.glob("*.py")):
+        if view_file.name == "__init__.py":
+            continue
+        tree = ast.parse(view_file.read_text(encoding="utf-8"))
+        for node in tree.body:
+            if not isinstance(node, ast.ClassDef):
+                continue
+            records.extend(
+                HandlerRecord(
+                    file_name=_ascii(view_file.name),
+                    class_name=_ascii(node.name),
+                    handler_name=_ascii(item.name),
+                    lineno=item.lineno,
+                    referenced=item.name in test_identifiers,
+                )
+                for item in node.body
+                if isinstance(item, ast.FunctionDef | ast.AsyncFunctionDef)
+                and item.name.startswith(("on_", "_on_"))
+            )
+
+    referenced = sum(1 for r in records if r.referenced)
+    stats = {
+        "total": len(records),
+        "referenced": referenced,
+        "unreferenced": len(records) - referenced,
+    }
+    return records, stats
+
+
+def _print_handler_audit(views_dir: Path, tests_dir: Path) -> None:
+    records, h_stats = audit_gui_handlers(views_dir, tests_dir)
+    total = h_stats["total"]
+    referenced = h_stats["referenced"]
+    unreferenced = h_stats["unreferenced"]
+    pct = (referenced / total * 100.0) if total else 0.0
+    print(
+        f"[INFO] GUI handler audit: {referenced}/{total} ({pct:.1f}%) "
+        f"directly referenced in tests/, {unreferenced} not directly referenced."
+    )
+    for rec in records:
+        if not rec.referenced:
+            print(f"  - {rec.file_name}:{rec.lineno} {rec.class_name}.{rec.handler_name}")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Verify canonical GUI journey IDs and @journey:<ID> pytest-bdd tag bindings."
@@ -262,9 +334,26 @@ def main(argv: list[str] | None = None) -> int:
         help="Directory containing Gherkin .feature files.",
     )
     parser.add_argument(
+        "--views-dir",
+        type=Path,
+        default=DEFAULT_VIEWS_DIR,
+        help="Directory containing GUI view modules for --check-handlers.",
+    )
+    parser.add_argument(
+        "--tests-dir",
+        type=Path,
+        default=DEFAULT_TESTS_DIR,
+        help="Directory containing test files scanned by --check-handlers.",
+    )
+    parser.add_argument(
         "--allow-planned",
         action="store_true",
         help="Allow unmapped catalog journeys while @journey:* backfill is in progress.",
+    )
+    parser.add_argument(
+        "--check-handlers",
+        action="store_true",
+        help="Audit class-level on_*/_on_* event handlers in GUI views against tests/.",
     )
     args = parser.parse_args(argv)
 
@@ -277,6 +366,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[FAIL] Journey coverage gate found {len(errors)} violation(s):", file=sys.stderr)
         for err in errors:
             print(f"  - {_ascii(err)}", file=sys.stderr)
+        if args.check_handlers:
+            _print_handler_audit(args.views_dir.resolve(), args.tests_dir.resolve())
         return 1
 
     mode = "allow-planned" if args.allow_planned else "strict"
@@ -286,6 +377,8 @@ def main(argv: list[str] | None = None) -> int:
         f"{stats['mapped_total']} mapped, "
         f"{stats['regression_verified']}/{stats['regression_total']} regression R-class verified."
     )
+    if args.check_handlers:
+        _print_handler_audit(args.views_dir.resolve(), args.tests_dir.resolve())
     return 0
 
 
