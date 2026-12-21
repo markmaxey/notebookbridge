@@ -716,7 +716,9 @@ class CompactNotebookView:
             if not content and raw_path:
                 candidate_path = Path(raw_path)
                 if candidate_path.is_file():
-                    content = candidate_path.read_text(encoding="utf-8", errors="ignore").strip()
+                    content = SourceLibraryService.read_text_file(
+                        candidate_path, encoding="utf-8", errors="ignore"
+                    ).strip()
                     is_local = True
             if not content:
                 content = str(item.get("content_preview", "")).strip() or title

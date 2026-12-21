@@ -851,9 +851,7 @@ class AddSyncWizardView:
             with contextlib.suppress(Exception):
                 page.update()
 
-    def _set_status(
-        self, message: str, *, is_error: bool = False, progress: int | None = None
-    ) -> None:
+    def _set_status(self, message: str, *, is_error: bool = False, progress: float = 0.0) -> None:
         self.status_message = message
         if is_error:
             logger.warning("AddSyncWizardView status error: %s", message)
@@ -861,10 +859,10 @@ class AddSyncWizardView:
         set_bar_fn = getattr(self.app, "set_status_bar", None)
         if callable(set_bar_fn):
             with contextlib.suppress(Exception):
-                set_bar_fn(message, progress=progress or 0.0)
+                set_bar_fn(message, progress=progress)
         elif hasattr(self.app, "_stage_status_label"):
             self.app._stage_status_label = message  # noqa: SLF001
-            if progress is not None and hasattr(self.app, "_job_progress"):
+            if hasattr(self.app, "_job_progress"):
                 self.app._job_progress = progress  # noqa: SLF001
 
         self.update_page()
@@ -966,9 +964,6 @@ class AddSyncWizardView:
             if existing is not None:
                 self._file_picker = existing
                 return existing
-        if self._file_picker is None:
-            with contextlib.suppress(Exception):
-                self._file_picker = ft.FilePicker()
         if (
             self._file_picker is not None
             and isinstance(services, list)
@@ -1540,7 +1535,9 @@ class AddSyncWizardView:
                 p = Path(raw_path)
                 if p.is_file():
                     with contextlib.suppress(OSError):
-                        content = p.read_text(encoding="utf-8", errors="replace")
+                        content = SourceLibraryService.read_text_file(
+                            p, encoding="utf-8", errors="replace"
+                        )
 
             doc = SourceDocument(
                 id=cid,
@@ -1587,7 +1584,9 @@ class AddSyncWizardView:
                 text = str(cand.get("content") or "")
                 if not text and cand_path:
                     with contextlib.suppress(OSError):
-                        text = Path(cand_path).read_text(encoding="utf-8", errors="replace")
+                        text = SourceLibraryService.read_text_file(
+                            cand_path, encoding="utf-8", errors="replace"
+                        )
                 doc = SourceDocument(
                     id=cand_id,
                     title=cand_title,
@@ -1619,7 +1618,9 @@ class AddSyncWizardView:
         else:
             self._skipped_placeholders = []
             try:
-                text = target_path.read_text(encoding="utf-8", errors="replace")
+                text = SourceLibraryService.read_text_file(
+                    target_path, encoding="utf-8", errors="replace"
+                )
             except OSError:
                 return 0
             cid = f"file_{hashlib.sha256(str(target_path).encode('utf-8')).hexdigest()[:8]}"
@@ -2275,10 +2276,12 @@ class AddSyncWizardView:
                 names.add(t)
         cfg = self.config_store.load()
         ws_nb_dir = Path(cfg.workspace_dir) / "notebooks"
-        if ws_nb_dir.is_dir():
-            for d in ws_nb_dir.iterdir():
-                if d.is_dir() and not d.name.startswith("."):
-                    names.add(d.name)
+        for d in SourceLibraryService.list_directory_entries(
+            ws_nb_dir,
+            dirs_only=True,
+            include_hidden=False,
+        ):
+            names.add(d.name)
         sorted_names = sorted(names)
         self._existing_notebooks_dd.options = [ft.dropdown.Option(n, n) for n in sorted_names]
         if sorted_names and not self._existing_notebooks_dd.value:
@@ -2292,7 +2295,9 @@ class AddSyncWizardView:
             if nb_dir.is_dir():
                 for f in nb_dir.glob("*.md"):
                     with contextlib.suppress(OSError):
-                        text = f.read_text(encoding="utf-8", errors="replace")
+                        text = SourceLibraryService.read_text_file(
+                            f, encoding="utf-8", errors="replace"
+                        )
                         docs.append(
                             SourceDocument(
                                 id=f.stem,
@@ -3293,7 +3298,11 @@ class AddSyncWizardView:
         dest_cloud_dir.mkdir(parents=True, exist_ok=True)
         for doc in docs:
             safe_id = sanitize_notebook_slug(doc.id or doc.title)
-            (dest_cloud_dir / f"{safe_id}.md").write_text(doc.content, encoding="utf-8")
+            SourceLibraryService.write_text_file_atomic(
+                dest_cloud_dir / f"{safe_id}.md",
+                doc.content,
+                encoding="utf-8",
+            )
         return f"Cloud Backup ({len(docs)} files) [OK]"
 
     def _export_to_local_rag(self, docs: list[SourceDocument], cfg: AppConfig) -> str:

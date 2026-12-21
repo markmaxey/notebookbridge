@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -23,6 +25,14 @@ from notebookbridge.gui.theme import (
 from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
 
 FEATURE_FILE = "../../features/core_domain/cap40_flet_api_and_service_boundaries.feature"
+
+
+@scenario(
+    FEATURE_FILE,
+    "Clear all static UX AST violations across src/notebookbridge/gui/",
+)
+def test_static_ux_ast_gate_zero() -> None:
+    """Scenario 1: audit_ux_patterns.py exits 0 with zero violations across all rules."""
 
 
 @scenario(
@@ -79,6 +89,63 @@ def _make_fake_page() -> MagicMock:
     page.pop_dialog = MagicMock()
     page.update = MagicMock()
     return page
+
+
+@when("scripts/audit_ux_patterns.py runs against the repository")
+def when_audit_ux_patterns_runs(ctx: dict[str, Any]) -> None:
+    repo_root = Path(__file__).resolve().parents[3]
+    proc = subprocess.run(  # noqa: S603
+        [sys.executable, str(repo_root / "scripts" / "audit_ux_patterns.py")],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60.0,
+    )
+    ctx["repo_root"] = repo_root
+    ctx["audit_proc"] = proc
+
+
+@then("zero violations are reported across all rules")
+def then_audit_reports_zero_violations(ctx: dict[str, Any]) -> None:
+    proc: subprocess.CompletedProcess[str] = ctx["audit_proc"]
+    assert proc.returncode == 0, f"stdout={proc.stdout}\nstderr={proc.stderr}"
+    assert "violation" not in proc.stdout.lower() or "0 violation" in proc.stdout.lower()
+
+
+@then("add_sync_wizard.py no longer instantiates a competing ft.FilePicker()")
+def then_add_sync_wizard_has_no_file_picker_instantiation(ctx: dict[str, Any]) -> None:
+    wizard_path: Path = (
+        ctx["repo_root"] / "src" / "notebookbridge" / "gui" / "views" / "add_sync_wizard.py"
+    )
+    tree = ast.parse(wizard_path.read_text(encoding="utf-8"), filename=str(wizard_path))
+    file_picker_calls = [
+        node.lineno
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and (
+            (isinstance(node.func, ast.Name) and node.func.id == "FilePicker")
+            or (isinstance(node.func, ast.Attribute) and node.func.attr == "FilePicker")
+        )
+    ]
+    assert file_picker_calls == [], f"Unexpected FilePicker() call(s) at lines {file_picker_calls}"
+
+
+@then("all 9 synchronous filesystem calls in gui/views/ are delegated to headless services")
+def then_views_have_no_direct_sync_io(ctx: dict[str, Any]) -> None:
+    views_dir: Path = ctx["repo_root"] / "src" / "notebookbridge" / "gui" / "views"
+    banned_attrs = {"iterdir", "read_text", "write_text"}
+    violations: list[str] = []
+    for py_file in sorted(views_dir.glob("*.py")):
+        tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
+        violations.extend(
+            f"{py_file.name}:{node.lineno}: .{node.func.attr}()"
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr in banned_attrs
+        )
+    assert violations == [], f"Unexpected direct sync I/O in gui/views/: {violations}"
 
 
 @when("GUI views construct interactive controls, bug-report actions, and Undo snackbars")

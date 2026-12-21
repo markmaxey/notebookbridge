@@ -12,7 +12,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, cast
 
 import flet as ft
-import yaml
 
 from notebookbridge.domain.exceptions import ValidationError
 from notebookbridge.domain.models import ContextMetadata, SourceDocument
@@ -563,22 +562,12 @@ class SourceLibraryView:
         """Read local Markdown file and split YAML frontmatter metadata from body."""
         meta: dict[str, str] = {}
         body = ""
-        frontmatter_parts_count = 3
         if entry.path and entry.path.is_file():
             with contextlib.suppress(OSError):
-                raw = entry.path.read_text(encoding="utf-8")
-                if raw.startswith("---"):
-                    parts = raw.split("---", 2)
-                    if len(parts) >= frontmatter_parts_count:
-                        with contextlib.suppress(Exception):
-                            parsed = yaml.safe_load(parts[1])
-                            if isinstance(parsed, dict):
-                                meta = {str(k): str(v) for k, v in parsed.items() if v is not None}
-                        body = parts[2].strip()
-                    else:
-                        body = raw
-                else:
-                    body = raw
+                raw = SourceLibraryService.read_text_file(entry.path, encoding="utf-8")
+                parsed, parsed_body = SourceLibraryService.split_frontmatter(raw)
+                meta = {str(k): str(v) for k, v in parsed.items() if v is not None}
+                body = parsed_body.strip() if parsed_body != raw else parsed_body
         if not body:
             body = "_No local Markdown body found on disk._"
         return meta, body

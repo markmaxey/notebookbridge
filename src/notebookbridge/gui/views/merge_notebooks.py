@@ -1151,7 +1151,11 @@ class MergeNotebooksView:
         for bundle in result.bundles:
             safe_title = sanitize_notebook_slug(bundle.title)
             bundle_file = dest_dir / f"{safe_title}_{bundle.id[:8]}.md"
-            bundle_file.write_text(bundle.content, encoding="utf-8")
+            SourceLibraryService.write_text_file_atomic(
+                bundle_file,
+                bundle.content,
+                encoding="utf-8",
+            )
 
         session = self.state.switch_notebook(dest_name)
         session.consolidated_bundles = list(result.bundles)
