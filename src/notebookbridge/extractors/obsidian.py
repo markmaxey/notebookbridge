@@ -45,7 +45,11 @@ class ObsidianExporter:
             content,
         )
 
-    def convert_wikilinks(self, text: str) -> str:
+    def convert_wikilinks(
+        self,
+        text: str,
+        auto_link_phrases: bool = False,  # noqa: FBT001, FBT002
+    ) -> str:
         """Convert breadcrumbs and chapter markers into Obsidian [[wikilink]] syntax."""
         # Convert breadcrumbs like "Section A > Topic B" to "[[Section A]] > [[Topic B]]"
         text = re.sub(
@@ -53,12 +57,12 @@ class ObsidianExporter:
             r"[[\1]] > [[\2]]",
             text,
         )
-        # Convert references like "See Chapter 1" or "See Section 2" or "See 'Title'"
-        return re.sub(
-            r"\bSee\s+(Chapter\s+\d+|Section\s+\d+|[A-Z][a-zA-Z0-9_]*(?:\s+[A-Z0-9][a-zA-Z0-9_]*)*)",
-            r"See [[\1]]",
-            text,
+        pattern = (
+            r"\bSee\s+(Chapter\s+\d+|Section\s+\d+|[A-Z][a-zA-Z0-9_]*(?:\s+[A-Z0-9][a-zA-Z0-9_]*)*)"
+            if auto_link_phrases
+            else r"\bSee\s+(Chapter\s+\d+|Section\s+\d+)"
         )
+        return re.sub(pattern, r"See [[\1]]", text)
 
     def format_front_matter(self, doc: SourceDocument | ConsolidatedSource) -> str:
         """Format document metadata into YAML front matter block."""
