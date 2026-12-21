@@ -113,6 +113,14 @@ class RedundancyPruningService:
             else:
                 # Normal paragraph (>= 4 words): fuzzy normalized comparison & exact check
                 p_norm = re.sub(r"\W+", " ", p_exact.lower()).strip()
+                if not p_norm:
+                    # Punctuation/symbol/emoji-only paragraphs share empty p_norm; match exactly
+                    if p_exact in seen_exact:
+                        continue
+                    seen_exact.add(p_exact)
+                    kept_paragraphs.append(p)
+                    continue
+
                 p_hash = hashlib.sha256(p_norm.encode("utf-8")).hexdigest()
 
                 if p_exact in seen_exact or p_norm in seen_fuzzy or p_hash in seen_fuzzy:
@@ -155,6 +163,13 @@ class RedundancyPruningService:
                     kept_paragraphs.append(p)
                 else:
                     p_norm = re.sub(r"\W+", " ", p_exact.lower()).strip()
+                    if not p_norm:
+                        if p_exact in seen_exact:
+                            continue
+                        seen_exact.add(p_exact)
+                        kept_paragraphs.append(p)
+                        continue
+
                     p_hash = hashlib.sha256(p_norm.encode("utf-8")).hexdigest()
 
                     if p_exact in seen_exact or p_norm in seen_fuzzy or p_hash in seen_fuzzy:

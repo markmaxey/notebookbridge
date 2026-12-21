@@ -1,9 +1,12 @@
 """Optional Cloud Sync Gateway and Multi-Account Profile Adapter."""
 
+import os
 import shutil
+from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from uuid import uuid4
 
 
 @dataclass
@@ -64,6 +67,23 @@ class CloudSyncGateway:
             return None
         return self._profiles.get(self._active_account_id)
 
+    @staticmethod
+    def _atomic_copy_file(src_path: Path, dest_path: Path) -> None:
+        """Copy src_path to dest_path atomically via temp file, fsync, and os.replace."""
+        temp_path = dest_path.parent / f"{dest_path.name}.tmp.{uuid4().hex}"
+        try:
+            with src_path.open("rb") as src_handle, temp_path.open("wb") as dst_handle:
+                shutil.copyfileobj(src_handle, dst_handle)
+                dst_handle.flush()
+                os.fsync(dst_handle.fileno())
+            with suppress(OSError):
+                shutil.copystat(src_path, temp_path)
+            temp_path.replace(dest_path)
+        finally:
+            if temp_path.exists():
+                with suppress(OSError):
+                    temp_path.unlink()
+
     def sync_archive_to_cloud(self, account_id: str) -> CloudSyncResult:
         """Perform opt-in cloud archive sync for the specified account profile."""
         profile = self.get_profile(account_id)
@@ -102,7 +122,7 @@ class CloudSyncGateway:
             if not dest_path.is_relative_to(resolved_target):
                 continue
             dest_path.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(real_file, dest_path)
+            self._atomic_copy_file(real_file, dest_path)
             synced_files.append(str(rel_path))
             total_bytes += real_file.stat().st_size
 

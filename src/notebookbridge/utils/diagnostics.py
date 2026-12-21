@@ -18,13 +18,13 @@ import platformdirs
 from notebookbridge import __version__
 
 EMAIL_REGEX = re.compile(r"[a-zA-Z0-9_\-\.\+]+@[a-zA-Z0-9_\-\.]+\.[a-zA-Z]+")
-TOKEN_REGEX = re.compile(r"Bearer\s+[A-Za-z0-9_\-\.\+\/=]+", re.IGNORECASE)
+TOKEN_REGEX = re.compile(r"Bearer\s+[A-Za-z0-9_\-\.\+\/=%]+", re.IGNORECASE)
 PATH_REGEX = re.compile(
     r"((?:/home|/Users)/[a-zA-Z0-9_\-\.]+(?:/[^\s,;'\"]*)?|[A-Za-z]:\\[Uu]sers\\[a-zA-Z0-9_\-\.]+(?:\\[^\s,;'\"]*)?)"
 )
 IP_REGEX = re.compile(r"\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b")
 SECRET_KEY_REGEX = re.compile(
-    r'((?:(?:"?\b(?:password|passwd|passphrase|pass_phrase|secret|gemini_api_key|api_key|apikey|user_key|private_key|key|access_token|token|pin|pin_number|pincode|auth|credential|creds)"?))\s*[:=]\s*)(?:"[^"]*"|\'[^\']*\'|[^\s,;&]+)',
+    r'((?:(?:"?\b(?:password|passwd|passphrase|pass_phrase|secret|gemini_api_key|api_key|apikey|user_key|private_key|key|access_token|token|pin|pin_number|pincode|auth|credential|creds)"?))\s*[:=]\s*)(?:"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|[^\s,;&}]+)',
     re.IGNORECASE,
 )
 GEMINI_KEY_REGEX = re.compile(r"\bAIza[0-9A-Za-z_-]{20,}\b")
@@ -41,14 +41,18 @@ PROVIDER_TOKEN_REGEX = re.compile(
     r"|npm_[A-Za-z0-9]{20,}"
     r")\b"
 )
-CREDENTIALED_URL_REGEX = re.compile(r"([a-zA-Z][a-zA-Z0-9+.-]*://)([^/\s:@]+):([^/\s@]+)@")
+CREDENTIALED_URL_REGEX = re.compile(r"([a-zA-Z][a-zA-Z0-9+.-]*://)([^/\s:@]+):([^/\s]+)@")
+PEM_PRIVATE_KEY_REGEX = re.compile(
+    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----"
+)
 
 _MIN_PII_TOKEN_LEN = 2
 
 
 def sanitize_pii(text: str) -> str:
     """Scrub sensitive PII (emails, tokens, passwords, user home paths, IPs, env dirs) from text."""
-    sanitized = CREDENTIALED_URL_REGEX.sub(r"\1[REDACTED_SECRET]@", text)
+    sanitized = PEM_PRIVATE_KEY_REGEX.sub("[REDACTED_SECRET]", text)
+    sanitized = CREDENTIALED_URL_REGEX.sub(r"\1[REDACTED_SECRET]@", sanitized)
     sanitized = EMAIL_REGEX.sub("[REDACTED_EMAIL]", sanitized)
     sanitized = TOKEN_REGEX.sub("[REDACTED_TOKEN]", sanitized)
     sanitized = IP_REGEX.sub("[REDACTED_IP]", sanitized)

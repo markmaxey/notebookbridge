@@ -105,7 +105,7 @@ class MediaTranscriptionWaterfall:
                 return raw.strip(), bool(meta.get("auto_generated_captions")), warnings
         if "vimeo.com" in url.lower() and fetcher is not None:
             body = fetcher(url)
-            if body.lstrip().startswith("WEBVTT"):
+            if body and body.lstrip().startswith("WEBVTT"):
                 parsed = self._extractor._parse_vtt(body)  # noqa: SLF001
                 if parsed:
                     return parsed.strip(), False, ()
@@ -251,6 +251,11 @@ class MediaTranscriptionWaterfall:
                     fidelity_warnings=(notice,),
                     direct_url_passthrough=url,
                 )
+            msg = (
+                "Unable to transcribe media: no native captions found, Google sign-in was skipped, "
+                "and local faster-whisper returned an empty transcript."
+            )
+            raise MediaExtractionError(msg)
 
         msg = (
             "Unable to transcribe media: no native captions found, Google sign-in was skipped, "

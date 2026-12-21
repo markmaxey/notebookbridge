@@ -139,20 +139,25 @@ def _derive_expected_filename(doc: SourceDocument) -> str:
     """Derive deterministic .md filename matching SourceLibraryService.write_source."""
     meta = doc.metadata
     if meta and meta.filename:
-        return meta.filename if meta.filename.endswith(".md") else f"{meta.filename}.md"
+        safe_name = Path(meta.filename).name
+        if safe_name and safe_name not in {".", ".."}:
+            return safe_name if safe_name.endswith(".md") else f"{safe_name}.md"
     base = doc.title or doc.id or doc.source_id or "source"
     return f"{sanitize_notebook_slug(base)}.md"
 
 
-def _propose_keep_both_path(local_path: Path, date_str: str) -> Path:
+def _propose_keep_both_path(
+    local_path: Path, date_str: str, reserved_paths: set[Path] | None = None
+) -> Path:
     """Generate a non-colliding <stem>_pulled_<date>.md path alongside local_path."""
+    taken = reserved_paths if reserved_paths is not None else set()
     candidate = local_path.parent / f"{local_path.stem}_pulled_{date_str}.md"
-    if not candidate.exists():
+    if not candidate.exists() and candidate not in taken:
         return candidate
     idx = 2
     while True:
         numbered = local_path.parent / f"{local_path.stem}_pulled_{date_str}_{idx}.md"
-        if not numbered.exists():
+        if not numbered.exists() and numbered not in taken:
             return numbered
         idx += 1
 
@@ -618,6 +623,7 @@ class TargetPullService:
                 existing_source_ids.add(item.local_entry.source_id)
 
         pending_writes: list[tuple[SourceDocument, str, str]] = []  # (doc, subdir, classification)
+        reserved_keep_paths: set[Path] = set()
         linked_ids: list[str] = []
         ff_ids: list[str] = []
         local_ahead_ids: list[str] = []
@@ -632,7 +638,8 @@ class TargetPullService:
             if item.status == "new_remote":
                 pending_writes.append((doc, bundle.clean_subdir, "new_remote"))
             elif item.status == "identical":
-                linked_ids.append(sid)
+                if sid not in linked_ids:
+                    linked_ids.append(sid)
                 ledger_entries.append(
                     self._build_pull_ledger_entry(
                         doc=doc,
@@ -669,7 +676,8 @@ class TargetPullService:
                     base_local = item.local_path or (
                         bundle.target_dir / _derive_expected_filename(doc)
                     )
-                    keep_path = _propose_keep_both_path(base_local, date_str)
+                    keep_path = _propose_keep_both_path(base_local, date_str, reserved_keep_paths)
+                    reserved_keep_paths.add(keep_path)
                     kb_doc, kb_subdir = _prepare_keep_both_doc(
                         doc=doc,
                         keep_path=keep_path,

@@ -26,6 +26,25 @@ class WebCandidateResource:
     source: str = "web_search"
 
 
+def _canonical_url_key(url: str) -> str:
+    parsed_url = urlparse(url)
+    if not (parsed_url.scheme and parsed_url.netloc):
+        return url
+    norm_path = parsed_url.path.rstrip("/") or "/"
+    query = f"?{parsed_url.query}" if parsed_url.query else ""
+    return f"{parsed_url.scheme.lower()}://{parsed_url.netloc.lower()}{norm_path}{query}"
+
+
+def _extract_valid_url(item: object) -> tuple[dict[str, Any], str] | None:
+    if not isinstance(item, dict):
+        return None
+    raw_url = item.get("url", "")
+    if not isinstance(raw_url, str):
+        return None
+    url = raw_url.strip()
+    return (item, url) if url else None
+
+
 class WebResourceDiscoveryService:
     """Engine for discovering external web resources using search adapters."""
 
@@ -83,7 +102,7 @@ class WebResourceDiscoveryService:
             return False
 
         parsed = urlparse(url)
-        domain = parsed.netloc.lower()
+        domain = (parsed.hostname or "").lower()
         if not domain:
             return False
 
@@ -131,19 +150,28 @@ class WebResourceDiscoveryService:
         candidates: list[WebCandidateResource] = []
         seen_urls: set[str] = set()
 
-        for item in raw_candidates:
-            url = item.get("url", "")
-            if not url or url in seen_urls or self.is_blacklisted(url):
+        for raw_item in raw_candidates:
+            extracted = _extract_valid_url(raw_item)
+            if extracted is None:
+                continue
+            item, url = extracted
+            canonical_key = _canonical_url_key(url)
+            if canonical_key in seen_urls or self.is_blacklisted(url):
                 continue
 
-            seen_urls.add(url)
+            seen_urls.add(canonical_key)
             title = item.get("title", url)
             snippet = item.get("snippet", "")
             source = item.get("source", "web_search")
 
             # Check if pre-computed relevance or compute it
-            if "relevance_score" in item and isinstance(item["relevance_score"], float | int):
-                rel_score = float(item["relevance_score"])
+            raw_score = item.get("relevance_score")
+            if (
+                "relevance_score" in item
+                and not isinstance(raw_score, bool)
+                and isinstance(raw_score, float | int)
+            ):
+                rel_score = float(raw_score)
             else:
                 combined_candidate_text = f"{title} {snippet}"
                 rel_score = self.compute_relevance(keywords, combined_candidate_text)

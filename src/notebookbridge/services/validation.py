@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import math
 import shutil
 import sqlite3
 import time
@@ -72,14 +73,15 @@ def _extract_cookies_from_sqlite(user_data_dir: Path) -> dict[str, str]:
     ):
         db_path = user_data_dir / db_rel_path
         if db_path.is_file():
-            with contextlib.suppress(Exception):
-                conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+            with (
+                contextlib.suppress(Exception),
+                contextlib.closing(sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)) as conn,
+            ):
                 cursor = conn.cursor()
                 cursor.execute("SELECT name, value FROM cookies WHERE host_key LIKE '%google%'")
                 for row in cursor.fetchall():
                     if row[0] and row[1]:
                         cookies[str(row[0])] = str(row[1])
-                conn.close()
     return cookies
 
 
@@ -110,7 +112,7 @@ class PreflightValidator:
     """Validates local environment health (disk space, environment readiness) and PII profiles."""
 
     def __init__(self, min_disk_gb: float = 1.0) -> None:
-        if min_disk_gb <= 0:
+        if not math.isfinite(min_disk_gb) or min_disk_gb <= 0:
             msg = f"min_disk_gb must be greater than 0, got {min_disk_gb}"
             raise ValidationError(msg)
         self.min_disk_gb = min_disk_gb
@@ -164,7 +166,7 @@ class PreflightValidator:
             ValidationResult containing health status and disk metrics.
         """
         threshold = min_disk_gb if min_disk_gb is not None else self.min_disk_gb
-        if threshold <= 0:
+        if not math.isfinite(threshold) or threshold <= 0:
             msg = f"min_disk_gb must be greater than 0, got {threshold}"
             raise ValidationError(msg)
 
@@ -536,7 +538,9 @@ class PreflightValidator:
         network_timeout: float = 1.0,
     ) -> SystemHealthReport:
         """Execute 6 synchronous bounded health check probes."""
-        effective_timeout = min(max(network_timeout, 0.1), 1.0)
+        effective_timeout = (
+            1.0 if not math.isfinite(network_timeout) else min(max(network_timeout, 0.1), 1.0)
+        )
         probes: list[HealthCheckProbe] = [
             self._probe_disk_space(workspace_dir),
             self._probe_writable_paths(workspace_dir, state_dir, downloads_dir),

@@ -8,6 +8,7 @@ import inspect
 import json
 import logging
 import mimetypes
+import os
 import shutil
 from abc import ABC, abstractmethod
 from collections import deque
@@ -17,6 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar, Literal, Protocol, cast, runtime_checkable
 from urllib.parse import quote, urlparse
 from urllib.request import url2pathname
+from uuid import uuid4
 
 import httpx
 from bs4 import BeautifulSoup
@@ -617,7 +619,17 @@ class CloudDriveBrowserService:
             raise ValidationError(msg)
 
         items: list[CloudDriveItem] = []
-        for entry in sorted(target_dir.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower())):
+
+        def _safe_is_dir(entry_path: Path) -> bool:
+            try:
+                return entry_path.is_dir()
+            except OSError:
+                return False
+
+        for entry in sorted(
+            target_dir.iterdir(),
+            key=lambda p: (not _safe_is_dir(p), p.name.lower()),
+        ):
             if entry.name.startswith("."):
                 continue
             item = self._build_local_drive_item(entry, resolved_root)
@@ -641,10 +653,12 @@ class CloudDriveBrowserService:
             rel_str = entry.relative_to(resolved_root).as_posix()
             stat = entry.stat()
             mtime_iso = datetime.fromtimestamp(stat.st_mtime, tz=UTC).isoformat()
+            is_dir = entry.is_dir()
+            is_file = entry.is_file()
         except OSError:
             return None
 
-        if entry.is_dir():
+        if is_dir:
             return CloudDriveItem(
                 item_id=rel_str,
                 name=entry.name,
@@ -655,7 +669,7 @@ class CloudDriveBrowserService:
                 mime_type="inode/directory",
                 download_url=resolved_entry.as_uri(),
             )
-        if entry.is_file():
+        if is_file:
             return CloudDriveItem(
                 item_id=rel_str,
                 name=entry.name,
@@ -1211,16 +1225,48 @@ class CloudDriveBrowserService:
             return ""
 
         if src_path != target_file.resolve():
-            shutil.copy2(src_path, target_file)
+            CloudDriveBrowserService._atomic_copy_file(src_path, target_file)
         try:
             return target_file.read_text(encoding="utf-8")
         except UnicodeDecodeError:
             return target_file.read_text(encoding="latin-1")
 
     @staticmethod
+    def _atomic_write_bytes(target_file: Path, raw_bytes: bytes) -> None:
+        """Atomically write bytes to target_file via temp file, fsync, and os.replace."""
+        temp_path = target_file.parent / f"{target_file.name}.tmp.{uuid4().hex}"
+        try:
+            with temp_path.open("wb") as handle:
+                handle.write(raw_bytes)
+                handle.flush()
+                os.fsync(handle.fileno())
+            temp_path.replace(target_file)
+        finally:
+            if temp_path.exists():
+                with contextlib.suppress(OSError):
+                    temp_path.unlink()
+
+    @staticmethod
+    def _atomic_copy_file(src_path: Path, target_file: Path) -> None:
+        """Atomically copy src_path to target_file via temp file, fsync, and os.replace."""
+        temp_path = target_file.parent / f"{target_file.name}.tmp.{uuid4().hex}"
+        try:
+            with src_path.open("rb") as src_handle, temp_path.open("wb") as dst_handle:
+                shutil.copyfileobj(src_handle, dst_handle)
+                dst_handle.flush()
+                os.fsync(dst_handle.fileno())
+            with contextlib.suppress(OSError):
+                shutil.copystat(src_path, temp_path)
+            temp_path.replace(target_file)
+        finally:
+            if temp_path.exists():
+                with contextlib.suppress(OSError):
+                    temp_path.unlink()
+
+    @staticmethod
     def _write_and_decode_bytes(target_file: Path, raw_bytes: bytes) -> str:
-        """Persist raw bytes to target_file and decode as UTF-8 with Latin-1 fallback."""
-        target_file.write_bytes(raw_bytes)
+        """Persist raw bytes atomically to target_file and decode as UTF-8 with Latin-1 fallback."""
+        CloudDriveBrowserService._atomic_write_bytes(target_file, raw_bytes)
         try:
             return raw_bytes.decode("utf-8")
         except UnicodeDecodeError:
@@ -1273,7 +1319,7 @@ class CloudDriveBrowserService:
         if isinstance(res, bytes):
             return self._write_and_decode_bytes(target_file, res)
         content = str(res)
-        target_file.write_text(content, encoding="utf-8")
+        self._atomic_write_bytes(target_file, content.encode("utf-8"))
         return content
 
     def _fetch_remote_via_http(self, item: CloudDriveItem, target_file: Path) -> str:
@@ -1288,7 +1334,7 @@ class CloudDriveBrowserService:
         if isinstance(raw_content, bytes | bytearray):
             return self._write_and_decode_bytes(target_file, bytes(raw_content))
         content = str(getattr(response, "text", ""))
-        target_file.write_text(content, encoding="utf-8")
+        self._atomic_write_bytes(target_file, content.encode("utf-8"))
         return content
 
     def _fetch_remote_item_content(

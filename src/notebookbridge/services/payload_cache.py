@@ -3,10 +3,13 @@
 import hashlib
 import json
 import logging
+import os
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 logger = logging.getLogger(__name__)
 
@@ -101,6 +104,7 @@ class PayloadCache:
     ) -> str:
         """Store a parsed result in the in-memory index and disk store."""
         digest = self.compute_digest(content, config)
+        self._save_to_disk(digest, result)
 
         if doc_id:
             old_digest = self._doc_map.get(doc_id)
@@ -111,7 +115,6 @@ class PayloadCache:
                 self._doc_config[doc_id] = config
 
         self._index[digest] = result
-        self._save_to_disk(digest, result)
         return digest
 
     def invalidate_digest(self, digest: str) -> bool:
@@ -197,19 +200,35 @@ class PayloadCache:
         self._doc_map.clear()
         self._doc_config.clear()
 
+    @staticmethod
+    def _atomic_write_bytes(target_path: Path, data: bytes) -> None:
+        """Atomically write bytes to target_path via temp file, fsync, and os.replace."""
+        temp_path = target_path.parent / f"{target_path.name}.tmp.{uuid4().hex}"
+        try:
+            with temp_path.open("wb") as handle:
+                handle.write(data)
+                handle.flush()
+                os.fsync(handle.fileno())
+            temp_path.replace(target_path)
+        finally:
+            if temp_path.exists():
+                with suppress(OSError):
+                    temp_path.unlink()
+
     def _save_to_disk(self, digest: str, result: Any) -> None:  # noqa: ANN401
-        """Save payload result to disk as JSON or binary."""
+        """Save payload result to disk atomically as JSON or binary."""
         if isinstance(result, bytes):
             bin_path = self.cache_dir / f"{digest}.bin"
-            bin_path.write_bytes(result)
+            self._atomic_write_bytes(bin_path, result)
         else:
             json_path = self.cache_dir / f"{digest}.json"
             envelope = {"digest": digest, "payload": result}
             try:
                 content_str = json.dumps(envelope, indent=2)
-                json_path.write_text(content_str, encoding="utf-8")
             except (TypeError, ValueError) as err:
                 logger.warning("Could not serialize cache payload for digest %s: %s", digest, err)
+                return
+            self._atomic_write_bytes(json_path, content_str.encode("utf-8"))
 
     def _load_from_disk(self, digest: str) -> Any | None:  # noqa: ANN401
         """Load payload result from disk if present."""
@@ -225,7 +244,7 @@ class PayloadCache:
             try:
                 text = json_path.read_text(encoding="utf-8")
                 envelope = json.loads(text)
-            except (json.JSONDecodeError, OSError) as err:
+            except (json.JSONDecodeError, UnicodeDecodeError, OSError) as err:
                 logger.warning("Could not read JSON cache file %s: %s", json_path, err)
             else:
                 if isinstance(envelope, dict) and "payload" in envelope:

@@ -1,5 +1,6 @@
 import hashlib
 import json
+import math
 import os
 import time
 from dataclasses import asdict, dataclass, field
@@ -27,37 +28,50 @@ def _compute_config_hash(config_data: dict[str, Any]) -> str:
     return hashlib.sha256(canonical_json.encode("utf-8")).hexdigest()
 
 
+def _parse_finite_float(raw: object) -> float | None:
+    if isinstance(raw, bool) or not isinstance(raw, int | float):
+        return None
+    value = float(raw)
+    return value if math.isfinite(value) else None
+
+
 def _parse_checkpoint(data: object) -> SessionCheckpoint | None:
     """Validate and construct a SessionCheckpoint from parsed JSON, or return None."""
     if not isinstance(data, dict):
         return None
     session_id = data.get("session_id")
     current_step = data.get("current_step")
-    if not isinstance(session_id, str) or not isinstance(current_step, str):
+    started_at = _parse_finite_float(data.get("started_at", time.time()))
+    if not isinstance(session_id, str) or not isinstance(current_step, str) or started_at is None:
         return None
-
-    started_at_raw = data.get("started_at", time.time())
-    if isinstance(started_at_raw, bool) or not isinstance(started_at_raw, int | float):
-        return None
-    started_at = float(started_at_raw)
 
     ttl_raw = data.get("ttl_timestamp")
     if ttl_raw is None:
         ttl_timestamp = started_at + 86400.0
-    elif isinstance(ttl_raw, bool) or not isinstance(ttl_raw, int | float):
-        return None
     else:
-        ttl_timestamp = float(ttl_raw)
-        if ttl_timestamp <= 0.0:
-            ttl_timestamp = started_at + 86400.0
+        parsed_ttl = _parse_finite_float(ttl_raw)
+        if parsed_ttl is None:
+            return None
+        ttl_timestamp = parsed_ttl if parsed_ttl > 0.0 else started_at + 86400.0
+
+    config_hash = data.get("config_hash", "")
+    completed_raw = data.get("completed_source_ids", [])
+    in_flight_raw = data.get("in_flight_source_id")
+    if (
+        not isinstance(config_hash, str)
+        or not isinstance(completed_raw, list)
+        or not all(isinstance(s, str) for s in completed_raw)
+        or (in_flight_raw is not None and not isinstance(in_flight_raw, str))
+    ):
+        return None
 
     return SessionCheckpoint(
         session_id=session_id,
-        config_hash=data.get("config_hash", ""),
+        config_hash=config_hash,
         started_at=started_at,
         current_step=current_step,
-        completed_source_ids=data.get("completed_source_ids", []),
-        in_flight_source_id=data.get("in_flight_source_id"),
+        completed_source_ids=list(completed_raw),
+        in_flight_source_id=in_flight_raw,
         ttl_timestamp=ttl_timestamp,
     )
 
@@ -76,7 +90,11 @@ class SessionRecoveryEngine:
             tmp_path.replace(self.file_path)
         except OSError:
             time.sleep(0.05)
-            tmp_path.replace(self.file_path)
+            try:
+                tmp_path.replace(self.file_path)
+            except OSError:
+                tmp_path.unlink(missing_ok=True)
+                raise
 
     def create_checkpoint(self, session_id: str, config_data: dict[str, Any]) -> SessionCheckpoint:
         cfg_hash = _compute_config_hash(config_data)
@@ -124,7 +142,7 @@ class SessionRecoveryEngine:
                 with self.file_path.open(encoding="utf-8") as f:
                     data = json.load(f)
                 break
-            except (json.JSONDecodeError, KeyError):
+            except (json.JSONDecodeError, KeyError, UnicodeDecodeError):
                 self.purge_checkpoint()
                 return None
             except OSError:

@@ -51,15 +51,22 @@ class ObsidianExporter:
         auto_link_phrases: bool = False,  # noqa: FBT001, FBT002
     ) -> str:
         """Convert breadcrumbs and chapter markers into Obsidian [[wikilink]] syntax."""
-        code_placeholders: list[str] = []
+        placeholders: list[str] = []
+        sentinel_prefix = "NB_CODE_"
+        while sentinel_prefix in text:
+            sentinel_prefix += "X_"
 
-        def _stash_code(match: re.Match[str]) -> str:
-            token = f"\x00CODE{len(code_placeholders)}\x00"
-            code_placeholders.append(match.group(0))
+        def _stash_protected(match: re.Match[str]) -> str:
+            token = f"\x00{sentinel_prefix}{len(placeholders)}\x00"
+            placeholders.append(match.group(0))
             return token
 
-        # Protect fenced code blocks and inline code spans from link rewriting
-        masked = re.sub(r"```[\s\S]*?```|`[^`\n]+`", _stash_code, text)
+        # Protect fenced code blocks, inline code spans, and existing wikilinks/embeds
+        masked = re.sub(
+            r"```[\s\S]*?```|`[^`\n]+`|!?\[\[[^\[\]\n]+\]\]",
+            _stash_protected,
+            text,
+        )
 
         # Convert breadcrumbs like "Section A > Topic B" to "[[Section A]] > [[Topic B]]"
         # Require capitalized segment starts to avoid rewriting comparison prose
@@ -76,8 +83,8 @@ class ObsidianExporter:
         )
         masked = re.sub(pattern, r"See [[\1]]", masked)
 
-        for idx, original in enumerate(code_placeholders):
-            masked = masked.replace(f"\x00CODE{idx}\x00", original)
+        for idx, original in enumerate(placeholders):
+            masked = masked.replace(f"\x00{sentinel_prefix}{idx}\x00", original)
         return masked
 
     def format_front_matter(self, doc: SourceDocument | ConsolidatedSource) -> str:

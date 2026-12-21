@@ -86,7 +86,8 @@ def _should_poll(entry: WatchlistEntry, now: datetime, *, force: bool) -> bool:
         last_dt = datetime.fromisoformat(entry.last_checked_at)
         if last_dt.tzinfo is None:
             last_dt = last_dt.replace(tzinfo=UTC)
-        return (now - last_dt).total_seconds() >= entry.interval_seconds
+        now_utc = now.replace(tzinfo=UTC) if now.tzinfo is None else now
+        return (now_utc - last_dt).total_seconds() >= entry.interval_seconds
     except Exception:  # noqa: BLE001
         return True
 
@@ -432,9 +433,14 @@ class WatchlistMonitorService:
     ) -> list[ChangeSummaryArtifact]:
         """Generate What's New change summaries, write to disk, and dispatch alerts."""
         with self._lock:
-            outcomes = list(changed_outcomes) if changed_outcomes is not None else []
-            if not outcomes and self._last_cycle_result:
-                outcomes = list(self._last_cycle_result.changed_outcomes)
+            if changed_outcomes is None:
+                outcomes = (
+                    list(self._last_cycle_result.changed_outcomes)
+                    if self._last_cycle_result
+                    else []
+                )
+            else:
+                outcomes = list(changed_outcomes)
 
             effective_outcomes = [
                 o
@@ -510,9 +516,10 @@ class WatchlistMonitorService:
                     and hasattr(gw, "summarize_changes")
                     and callable(gw.summarize_changes)
                 ):
-                    summary_markdown = gw.summarize_changes(
+                    raw_summary = gw.summarize_changes(
                         effective_notebook_id, delta_docs, prompt=prompt
                     )
+                    summary_markdown = str(raw_summary) if raw_summary is not None else ""
 
                 if not summary_markdown.strip():
                     lines = [

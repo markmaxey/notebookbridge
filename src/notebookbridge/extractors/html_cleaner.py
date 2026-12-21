@@ -37,6 +37,16 @@ def clean_html_to_markdown(raw_html: str, url: str = "") -> str:
     return "\n".join(lines)
 
 
+def _resolve_feed_url(base_url: str, href: str) -> str | None:
+    """Resolve feed href against base_url, returning None for malformed URLs."""
+    if not base_url:
+        return href
+    try:
+        return urljoin(base_url, href)
+    except ValueError:
+        return None
+
+
 def discover_rss_feeds(raw_html: str, base_url: str = "") -> list[str]:
     """Scan raw HTML head/DOM for RSS and Atom feed URLs.
 
@@ -84,8 +94,8 @@ def discover_rss_feeds(raw_html: str, base_url: str = "") -> list[str]:
             continue
 
         if link_type in feed_types or "rss" in link_type or "atom" in link_type:
-            full_url = urljoin(base_url, href) if base_url else href
-            if full_url not in feed_urls:
+            full_url = _resolve_feed_url(base_url, href)
+            if full_url and full_url not in feed_urls:
                 feed_urls.append(full_url)
 
     return feed_urls

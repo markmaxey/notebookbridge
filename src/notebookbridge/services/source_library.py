@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import tempfile
+import threading
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -334,6 +335,7 @@ class SourceLibraryService:
 
     def __init__(self) -> None:
         self._index_cache: dict[str, tuple[int, int, SourceLibraryEntry]] = {}
+        self._cache_lock = threading.RLock()
 
     @staticmethod
     def split_frontmatter(raw_text: str) -> tuple[dict[str, object], str]:
@@ -493,16 +495,32 @@ class SourceLibraryService:
 
         yaml_str = yaml.safe_dump(frontmatter, sort_keys=False, allow_unicode=True)
         full_text = f"---\n{yaml_str}---\n{body}"
-        md_path.write_text(full_text, encoding="utf-8")
+        self.write_text_file_atomic(md_path, full_text, encoding="utf-8")
 
-        # Write CAS body blob and metadata sidecar
+        # Write CAS body blob and metadata sidecar atomically
         body_hash, _ = self.compute_body_content_hash(full_text)
         sha256 = body_hash.hash_value
         blobs_dir = ws_path / ".library" / "blobs"
         blobs_dir.mkdir(parents=True, exist_ok=True)
 
         blob_path = blobs_dir / sha256
-        blob_path.write_bytes(body.encode("utf-8"))
+        tmp_blob: Path | None = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="wb",
+                dir=blobs_dir,
+                delete=False,
+                suffix=".tmp",
+            ) as tmp_file:
+                tmp_blob = Path(tmp_file.name)
+                tmp_file.write(body.encode("utf-8"))
+                tmp_file.flush()
+            tmp_blob.replace(blob_path)
+        except Exception:
+            if tmp_blob is not None:
+                with suppress(OSError):
+                    tmp_blob.unlink()
+            raise
 
         meta_payload: dict[str, object] = {
             "source_id": source_id,
@@ -525,7 +543,8 @@ class SourceLibraryService:
         }
         meta_record = BlobMetadataRecord(sha256=sha256, title=title, metadata=meta_payload)
         meta_path = blobs_dir / f"{sha256}.meta.json"
-        meta_path.write_text(
+        self.write_text_file_atomic(
+            meta_path,
             json.dumps(
                 {
                     "sha256": meta_record.sha256,
@@ -758,11 +777,12 @@ class SourceLibraryService:
         """Evict cached entries under ws_path that are no longer present on disk."""
         ws_str = str(ws_path)
         ws_prefix = ws_str if ws_str.endswith(os.sep) else f"{ws_str}{os.sep}"
-        stale_keys = [
-            k for k in self._index_cache if k.startswith(ws_prefix) and k not in seen_keys
-        ]
-        for key in stale_keys:
-            del self._index_cache[key]
+        with self._cache_lock:
+            stale_keys = [
+                k for k in self._index_cache if k.startswith(ws_prefix) and k not in seen_keys
+            ]
+            for key in stale_keys:
+                self._index_cache.pop(key, None)
 
     def index_workspace(
         self,
@@ -819,13 +839,15 @@ class SourceLibraryService:
         stat: os.stat_result,
     ) -> SourceLibraryEntry | None:
         """Return cached entry when mtime_ns and size match; otherwise parse from disk."""
-        cached = self._index_cache.get(abs_key)
+        with self._cache_lock:
+            cached = self._index_cache.get(abs_key)
         if cached is not None and cached[0] == stat.st_mtime_ns and cached[1] == stat.st_size:
             return cached[2]
         parsed = self._parse_library_entry(file_path, ws_path)
         if parsed is None:
             return None
-        self._index_cache[abs_key] = (stat.st_mtime_ns, stat.st_size, parsed)
+        with self._cache_lock:
+            self._index_cache[abs_key] = (stat.st_mtime_ns, stat.st_size, parsed)
         return parsed
 
     def inspect_blob_refcounts(
@@ -902,12 +924,16 @@ class SourceLibraryService:
                 if sha256 in b.member_content_hashes.values()
             )
             if refcount == 0:
-                if blob_path.exists():
+                try:
                     blob_path.unlink()
                     deleted_paths.append(blob_path)
-                if meta_path.exists():
+                except FileNotFoundError:
+                    pass
+                try:
                     meta_path.unlink()
                     deleted_paths.append(meta_path)
+                except FileNotFoundError:
+                    pass
 
         return deleted_paths
 
