@@ -1,6 +1,7 @@
 """Streaming buffer and zero-copy compaction pipeline service."""
 
 import hashlib
+import json
 import re
 import tracemalloc
 from collections.abc import Iterable, Sequence
@@ -11,6 +12,13 @@ from bs4 import BeautifulSoup
 from notebookbridge.domain.models import ContextMetadata, SourceDocument
 
 MIN_HEADER_PARTS = 3
+_YAML_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def _yaml_quote(value: object) -> str:
+    """Render a string value as a valid YAML double-quoted scalar."""
+    cleaned = _YAML_CTRL_RE.sub("", str(value) if value is not None else "")
+    return json.dumps(cleaned, ensure_ascii=False)
 
 
 @dataclass
@@ -58,7 +66,6 @@ class StreamingCompactor:
 
     def format_yaml_frontmatter(self, doc: SourceDocument) -> str:
         """Render a standardized YAML frontmatter header block for a source document."""
-        title = doc.title.replace('"', '\\"') if doc.title else ""
         meta = doc.metadata or ContextMetadata()
 
         res_loc = (
@@ -76,13 +83,13 @@ class StreamingCompactor:
 
         lines = [
             "---",
-            f'title: "{title}"',
-            f'id: "{doc.id}"',
-            f'resource_location: "{res_loc}"',
-            f'scraped_at: "{scraped_at}"',
-            f'creation_date: "{creation_date}"',
-            f'modification_date: "{modification_date}"',
-            f'file_format: "{file_format}"',
+            f"title: {_yaml_quote(doc.title)}",
+            f"id: {_yaml_quote(doc.id)}",
+            f"resource_location: {_yaml_quote(res_loc)}",
+            f"scraped_at: {_yaml_quote(scraped_at)}",
+            f"creation_date: {_yaml_quote(creation_date)}",
+            f"modification_date: {_yaml_quote(modification_date)}",
+            f"file_format: {_yaml_quote(file_format)}",
             "---",
         ]
         return "\n".join(lines)

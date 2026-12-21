@@ -3,6 +3,7 @@
 import email.utils
 import html
 import json
+import math
 import re
 import urllib.error
 import urllib.parse
@@ -40,6 +41,8 @@ _TIMESTAMP_PARTS_MS = 2
 
 def _format_seconds_timestamp(raw_seconds: float) -> str:
     """Format numeric seconds as [MM:SS] or [HH:MM:SS]."""
+    if not math.isfinite(raw_seconds):
+        return ""
     total = max(int(raw_seconds), 0)
     hours, rem = divmod(total, _SECONDS_PER_HOUR)
     minutes, secs = divmod(rem, _SECONDS_PER_MINUTE)
@@ -59,10 +62,10 @@ def _extract_cue_timestamp(cue_line: str) -> str:
                 + int(parts[1]) * _SECONDS_PER_MINUTE
                 + float(parts[2])
             )
-            return _format_seconds_timestamp(total)
+            return _format_seconds_timestamp(total) if math.isfinite(total) else ""
         if len(parts) == _TIMESTAMP_PARTS_MS:
             total = int(parts[0]) * _SECONDS_PER_MINUTE + float(parts[1])
-            return _format_seconds_timestamp(total)
+            return _format_seconds_timestamp(total) if math.isfinite(total) else ""
     except ValueError:
         pass
     return ""
@@ -273,7 +276,10 @@ class MediaTranscriptExtractor:
         Returns:
             The 11-character video ID if found, otherwise None.
         """
-        parsed = urllib.parse.urlparse(url)
+        try:
+            parsed = urllib.parse.urlparse(url)
+        except ValueError:
+            return None
         host = (parsed.hostname or "").lower()
         is_yt_host = host in {
             "www.youtube.com",
@@ -397,7 +403,12 @@ class MediaTranscriptExtractor:
                 paragraphs.append(" ".join(current))
                 current = []
 
-            if include_timestamps and start_val is not None and not current:
+            if (
+                include_timestamps
+                and start_val is not None
+                and math.isfinite(start_val)
+                and not current
+            ):
                 cleaned = f"{_format_seconds_timestamp(start_val)} {cleaned}"
             current.append(cleaned)
             prev_end = end_val
@@ -891,7 +902,12 @@ class MediaTranscriptExtractor:
             speaker = str(seg.get("speaker") or "").strip()
             line = f"{speaker}: {body}" if speaker and not body.startswith(f"{speaker}:") else body
             start_time = seg.get("startTime")
-            if include_timestamps and isinstance(start_time, int | float):
+            if (
+                include_timestamps
+                and not isinstance(start_time, bool)
+                and isinstance(start_time, int | float)
+                and math.isfinite(start_time)
+            ):
                 line = f"{_format_seconds_timestamp(float(start_time))} {line}"
             paragraphs.append(line)
         return "\n\n".join(paragraphs)
@@ -899,7 +915,10 @@ class MediaTranscriptExtractor:
     @staticmethod
     def _extract_vimeo_id(url: str, pattern: re.Pattern[str]) -> str | None:
         """Extract a numeric Vimeo ID only when the URL host is a genuine Vimeo domain."""
-        parsed = urllib.parse.urlparse(url)
+        try:
+            parsed = urllib.parse.urlparse(url)
+        except ValueError:
+            return None
         host = (parsed.hostname or "").lower()
         if host not in {"vimeo.com", "www.vimeo.com", "player.vimeo.com"}:
             return None

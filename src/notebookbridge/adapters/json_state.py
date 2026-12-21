@@ -8,7 +8,12 @@ from pathlib import Path
 from uuid import uuid4
 
 from notebookbridge.domain.exceptions import StateError
-from notebookbridge.domain.state import IngestionState, StateEntry, StateRepository
+from notebookbridge.domain.state import (
+    IngestionState,
+    StateEntry,
+    StateRepository,
+    normalize_source_id_key,
+)
 
 
 class JsonStateRepository(StateRepository):
@@ -20,7 +25,7 @@ class JsonStateRepository(StateRepository):
     def load(self) -> IngestionState:
         """Load and return the current IngestionState aggregate from state file."""
         try:
-            with self.file_path.open(encoding="utf-8") as f:
+            with self.file_path.open(encoding="utf-8-sig") as f:
                 data = json.load(f)
         except FileNotFoundError:
             return IngestionState()
@@ -50,7 +55,8 @@ class JsonStateRepository(StateRepository):
         entries: dict[str, StateEntry] = {}
         for source_id, raw_entry in entries_raw.items():
             if isinstance(raw_entry, dict):
-                entries[source_id] = StateEntry(
+                norm_key = normalize_source_id_key(source_id)
+                entries[norm_key] = StateEntry(
                     source_id=raw_entry.get("source_id", source_id),
                     content_hash=raw_entry.get("content_hash", ""),
                     notebooklm_id=raw_entry.get("notebooklm_id", ""),
@@ -64,7 +70,7 @@ class JsonStateRepository(StateRepository):
         self.file_path.parent.mkdir(parents=True, exist_ok=True)
         data = {
             "entries": {
-                source_id: {
+                normalize_source_id_key(source_id): {
                     "source_id": entry.source_id,
                     "content_hash": str(entry.content_hash),
                     "notebooklm_id": entry.notebooklm_id,

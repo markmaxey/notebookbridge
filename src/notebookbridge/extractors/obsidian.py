@@ -12,6 +12,26 @@ from notebookbridge.domain.models import (
     sanitize_notebook_slug,
 )
 
+_WINDOWS_RESERVED_STEMS = frozenset(
+    {
+        "con",
+        "prn",
+        "aux",
+        "nul",
+        *(f"com{i}" for i in range(1, 10)),
+        *(f"lpt{i}" for i in range(1, 10)),
+    }
+)
+_MAX_FILENAME_BYTES = 240
+
+
+def _truncate_utf8_bytes(text: str, max_bytes: int) -> str:
+    """Truncate string to at most max_bytes in UTF-8 without splitting multibyte chars."""
+    encoded = text.encode("utf-8")
+    if len(encoded) <= max_bytes:
+        return text
+    return encoded[:max_bytes].decode("utf-8", errors="ignore").rstrip("_")
+
 
 class ObsidianExporter:
     """Exporter for generating Obsidian-compatible Markdown files.
@@ -28,9 +48,12 @@ class ObsidianExporter:
         cleaned = re.sub(r"[-\s]+", "_", cleaned).strip("_").lower()
         if not cleaned:
             cleaned = "untitled_note"
-        if hash_prefix:
-            cleaned = f"{cleaned}_{hash_prefix[:8]}"
-        return f"{cleaned}.md"
+        if cleaned in _WINDOWS_RESERVED_STEMS:
+            cleaned = f"note_{cleaned}"
+        suffix = f"_{hash_prefix[:8]}" if hash_prefix else ""
+        max_stem_bytes = max(1, _MAX_FILENAME_BYTES - len(suffix.encode("utf-8")) - 3)
+        cleaned = _truncate_utf8_bytes(cleaned, max_stem_bytes) or "untitled_note"
+        return f"{cleaned}{suffix}.md"
 
     def _sanitize_data_uris(self, content: str) -> str:
         """Strip or truncate embedded base64 data URIs to protect against token overflow."""
@@ -169,7 +192,21 @@ class ObsidianExporter:
                         else doc.id
                     )
                 )
-                exported = self.export_document(doc, vault_path, hash_prefix=h_val)
+                candidate = self.sanitize_filename(doc.title, hash_prefix=h_val)
+                if candidate in used_filenames:
+                    base_stem = candidate[:-3]
+                    counter = 2
+                    while candidate in used_filenames:
+                        counter_suffix = f"_{counter}"
+                        max_bytes = _MAX_FILENAME_BYTES - len(counter_suffix.encode("utf-8")) - 3
+                        stem = _truncate_utf8_bytes(base_stem, max(1, max_bytes))
+                        candidate = f"{stem}{counter_suffix}.md"
+                        counter += 1
+                    file_path = vault_path / candidate
+                    file_path.write_text(self.format_document(doc), encoding="utf-8")
+                    exported = file_path
+                else:
+                    exported = self.export_document(doc, vault_path, hash_prefix=h_val)
             else:
                 exported = self.export_document(doc, vault_path)
             used_filenames.add(exported.name)

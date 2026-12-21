@@ -240,6 +240,7 @@ class AuthSessionManager:
         self._is_authenticating: bool = False
         self._auth_lock = threading.Lock()
         self._active_browser_process: Any = None
+        self._active_cancel_event: threading.Event | None = None
 
     def _try_acquire_auth_slot(self) -> bool:
         with self._auth_lock:
@@ -252,6 +253,7 @@ class AuthSessionManager:
         with self._auth_lock:
             self._is_authenticating = False
             self._active_browser_process = None
+            self._active_cancel_event = None
 
     @staticmethod
     def _terminate_process(proc: Any) -> None:  # noqa: ANN401
@@ -270,6 +272,9 @@ class AuthSessionManager:
         """Terminate any active non-automated sign-in browser process."""
         with self._auth_lock:
             proc = self._active_browser_process
+            cancel_evt = self._active_cancel_event
+            if cancel_evt is not None:
+                cancel_evt.set()
         self._terminate_process(proc)
 
     @property
@@ -431,8 +436,9 @@ class AuthSessionManager:
         """Evaluate and return connection status for the specified provider."""
         p_kind = normalize_provider(provider)
 
-        if p_kind in self._connected_providers:
-            return self._connected_providers[p_kind]
+        with self._auth_lock:
+            if p_kind in self._connected_providers:
+                return self._connected_providers[p_kind]
 
         if p_kind in (ProviderKind.GDRIVE, ProviderKind.ONEDRIVE, ProviderKind.DROPBOX):
             cloud_status = self._eval_cloud_status(p_kind)
@@ -597,7 +603,8 @@ class AuthSessionManager:
                 message=f"Successfully authenticated {self._display_name(p_kind)}.",
                 profile_dir=profile_dir,
             )
-            self._connected_providers[p_kind] = status
+            with self._auth_lock:
+                self._connected_providers[p_kind] = status
             return status
         finally:
             if context is not None:
@@ -664,6 +671,7 @@ class AuthSessionManager:
             proc = launcher(cmd)
             with self._auth_lock:
                 self._active_browser_process = proc
+                self._active_cancel_event = wait_event
 
             outcome = self._wait_for_browser_process(proc, wait_event, timeout_seconds)
         except BrowserRuntimeMissingError:
@@ -691,7 +699,8 @@ class AuthSessionManager:
                 message=f"Completed browser sign-in for {self._display_name(p_kind)}.",
                 profile_dir=profile_dir,
             )
-            self._connected_providers[p_kind] = status
+            with self._auth_lock:
+                self._connected_providers[p_kind] = status
             return status
         finally:
             self._terminate_process(proc)
@@ -715,6 +724,8 @@ class AuthSessionManager:
             if time.monotonic() >= deadline:
                 return "expired"
             wait_event.wait(0.05)
+        if wait_event.is_set():
+            return "cancelled"
         return "connected"
 
     def test_imap_connection(  # noqa: PLR0913
@@ -758,14 +769,15 @@ class AuthSessionManager:
                 status="connected",
                 message=f"IMAP connection verified for {resolved_host}:{port} ({username}).",
             )
-            self._connected_providers[ProviderKind.IMAP] = status
+            with self._auth_lock:
+                self._connected_providers[ProviderKind.IMAP] = status
             return status
 
     def disconnect_provider(self, provider: ProviderKind | str) -> ProviderConnectionStatus:
         """Disconnect provider and remove saved profile session artifacts."""
         p_kind = normalize_provider(provider)
-        if p_kind in self._connected_providers:
-            del self._connected_providers[p_kind]
+        with self._auth_lock:
+            self._connected_providers.pop(p_kind, None)
 
         profile_dir = self.get_profile_dir(p_kind)
         if profile_dir.is_dir():

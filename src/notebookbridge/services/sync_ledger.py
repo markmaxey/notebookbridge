@@ -248,7 +248,7 @@ class SyncLedgerService:
             try:
                 with self.ledger_file.open(encoding="utf-8") as f:
                     data = json.load(f)
-            except json.JSONDecodeError as exc:
+            except (json.JSONDecodeError, UnicodeDecodeError) as exc:
                 msg = f"Sync ledger file at {self.ledger_file} is corrupted or invalid JSON: {exc}"
                 raise StateError(msg) from exc
             except OSError:

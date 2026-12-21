@@ -95,7 +95,7 @@ class CloudSyncGateway:
                 status="DISABLED",
             )
 
-        if not profile.archive_dir.exists():
+        if not profile.archive_dir.exists() or not profile.archive_dir.is_dir():
             return CloudSyncResult(
                 synced_files=[],
                 total_bytes=0,

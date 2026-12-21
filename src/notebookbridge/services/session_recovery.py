@@ -139,7 +139,7 @@ class SessionRecoveryEngine:
             if not self.file_path.exists():
                 return None
             try:
-                with self.file_path.open(encoding="utf-8") as f:
+                with self.file_path.open(encoding="utf-8-sig") as f:
                     data = json.load(f)
                 break
             except (json.JSONDecodeError, KeyError, UnicodeDecodeError):

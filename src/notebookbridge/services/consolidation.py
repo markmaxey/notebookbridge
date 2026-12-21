@@ -415,11 +415,13 @@ class ConsolidationService:
 
                 block_content = (
                     text[start_match.end() : end_match.start()]
+                    .removeprefix("\r\n")
                     .removeprefix("\n")
+                    .removesuffix("\r\n")
                     .removesuffix("\n")
                 )
 
-                fm_match = re.match(r"^---\n(.*?)\n---\n\n", block_content, re.DOTALL)
+                fm_match = re.match(r"^---\r?\n(.*?)\r?\n---\r?\n\r?\n", block_content, re.DOTALL)
                 if not fm_match:
                     msg = f"Missing or corrupted YAML frontmatter in block for id={s_id}"
                     raise CompactionIntegrityError(msg)

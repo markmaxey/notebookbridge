@@ -266,7 +266,9 @@ class WatchlistMonitorService:
             return WatchlistPollOutcome(entry=updated, status=SourceChangeStatus.UNCHANGED)
 
         status = SourceChangeStatus.MODIFIED if entry.last_content_hash else SourceChangeStatus.NEW
-        baseline = self.repository.load_baseline(entry.entry_id)
+        baseline = (
+            self.repository.load_baseline(entry.entry_id) if entry.last_content_hash else None
+        )
         snapshot_path = self.repository.save_baseline(entry.entry_id, text)
 
         entry.etag = new_etag
@@ -359,7 +361,9 @@ class WatchlistMonitorService:
             return WatchlistPollOutcome(entry=updated, status=SourceChangeStatus.UNCHANGED)
 
         status = SourceChangeStatus.MODIFIED if entry.last_content_hash else SourceChangeStatus.NEW
-        baseline = self.repository.load_baseline(entry.entry_id)
+        baseline = (
+            self.repository.load_baseline(entry.entry_id) if entry.last_content_hash else None
+        )
         snapshot_path = self.repository.save_baseline(entry.entry_id, text)
 
         entry.last_content_hash = new_hash
@@ -555,9 +559,11 @@ class WatchlistMonitorService:
             _atomic_write_text(dest_path, summary_markdown)
 
             for outcome in effective_outcomes:
-                entry = outcome.entry
-                entry.last_summary_path = str(dest_path.resolve())
-                self.repository.upsert_entry(entry)
+                current = self.repository.get_entry(outcome.entry.entry_id)
+                if current is None:
+                    continue
+                current.last_summary_path = str(dest_path.resolve())
+                self.repository.upsert_entry(current)
 
             artifact = ChangeSummaryArtifact(
                 summary_id=f"sum_{uuid8}",

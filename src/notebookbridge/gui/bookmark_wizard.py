@@ -297,6 +297,7 @@ class VisualSetupWizard(SetupWizardController):
         Returns:
             True if step advanced successfully, False otherwise.
         """
+        self.sync_base_step()
         if self.current_visual_step != VisualStep.BOOKMARK_IMPORT and self.current_step in (
             WizardStep.ACCOUNT_CREDENTIALS,
             WizardStep.STATE_STORAGE,

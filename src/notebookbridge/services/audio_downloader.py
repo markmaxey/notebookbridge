@@ -2,6 +2,7 @@ import hashlib
 import importlib
 import inspect
 import logging
+import os
 import pathlib
 import re
 import tempfile
@@ -332,23 +333,51 @@ class AudioSTTFallbackPipeline:
 
         audio_path, transcript_path = self._get_paths(media_url, target_dir)
 
+        if transcript_path.is_dir():
+            msg = f"Transcript path is a directory: '{transcript_path}'"
+            raise MediaExtractionError(msg)
+
         if transcript_path.exists() and transcript_path.stat().st_size > 0:
-            logger.info("Reusing cached transcript for %s at %s", media_url, transcript_path)
-            cached_text = transcript_path.read_text(encoding="utf-8")
-            return AudioFallbackResult(
-                audio_path=str(audio_path),
-                transcript_path=str(transcript_path),
-                transcript=cached_text,
-                cached=True,
-                status="success",
-            )
+            try:
+                cached_text = transcript_path.read_text(encoding="utf-8")
+            except (UnicodeDecodeError, OSError) as exc:
+                logger.warning(
+                    "Corrupt or unreadable cached transcript at %s (%s); regenerating",
+                    transcript_path,
+                    exc,
+                )
+            else:
+                logger.info("Reusing cached transcript for %s at %s", media_url, transcript_path)
+                return AudioFallbackResult(
+                    audio_path=str(audio_path),
+                    transcript_path=str(transcript_path),
+                    transcript=cached_text,
+                    cached=True,
+                    status="success",
+                )
 
         engine = self._resolve_stt_engine(stt_engine) if allow_local_stt else None
         if engine is not None:
             self._download_audio(media_url, audio_path)
 
             transcript_text = self._transcribe(audio_path, engine)
-            transcript_path.write_text(transcript_text, encoding="utf-8")
+            tmp_path: pathlib.Path | None = None
+            try:
+                with tempfile.NamedTemporaryFile(
+                    mode="w",
+                    encoding="utf-8",
+                    dir=transcript_path.parent,
+                    delete=False,
+                    suffix=".tmp",
+                ) as tmp_file:
+                    tmp_path = pathlib.Path(tmp_file.name)
+                    tmp_file.write(transcript_text)
+                    tmp_file.flush()
+                    os.fsync(tmp_file.fileno())
+                tmp_path.replace(transcript_path)
+            finally:
+                if tmp_path is not None and tmp_path.exists():
+                    tmp_path.unlink(missing_ok=True)
             logger.info("Generated STT transcript for %s at %s", media_url, transcript_path)
 
             return AudioFallbackResult(

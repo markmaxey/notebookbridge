@@ -45,7 +45,7 @@ class AtomicJsonStateRepository(StateRepository):
     def load(self) -> IngestionState:
         """Load and return the current IngestionState aggregate from state file."""
         try:
-            with self.file_path.open(encoding="utf-8") as f:
+            with self.file_path.open(encoding="utf-8-sig") as f:
                 data = json.load(f)
         except FileNotFoundError:
             return IngestionState()

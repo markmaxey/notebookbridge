@@ -19,9 +19,7 @@ from notebookbridge import __version__
 
 EMAIL_REGEX = re.compile(r"[a-zA-Z0-9_\-\.\+]+@[a-zA-Z0-9_\-\.]+\.[a-zA-Z]+")
 TOKEN_REGEX = re.compile(r"Bearer\s+[A-Za-z0-9_\-\.\+\/=%]+", re.IGNORECASE)
-PATH_REGEX = re.compile(
-    r"((?:/home|/Users)/[a-zA-Z0-9_\-\.]+(?:/[^\s,;'\"]*)?|[A-Za-z]:\\[Uu]sers\\[a-zA-Z0-9_\-\.]+(?:\\[^\s,;'\"]*)?)"
-)
+PATH_REGEX = re.compile(r"([A-Za-z]:[\\/][Uu]sers[\\/][^\s,;'\"]+|(?:/home|/Users)/[^\s,;'\"]+)")
 IP_REGEX = re.compile(r"\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b")
 SECRET_KEY_REGEX = re.compile(
     r'((?:(?:"?\b(?:password|passwd|passphrase|pass_phrase|secret|gemini_api_key|api_key|apikey|user_key|private_key|key|access_token|token|pin|pin_number|pincode|auth|credential|creds)"?))\s*[:=]\s*)(?:"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|[^\s,;&}]+)',
@@ -83,6 +81,9 @@ def sanitize_pii(text: str) -> str:
             for v in (val_clean, val_fwd, val_bwd):
                 sanitized = sanitized.replace(v, f"<{env_key}>")
 
+    # Scrub general Unix / Windows user home paths before standalone username substitution
+    sanitized = PATH_REGEX.sub("[REDACTED_PATH]", sanitized)
+
     # Tokenize username
     with contextlib.suppress(Exception):
         user_name = getpass.getuser()
@@ -93,8 +94,7 @@ def sanitize_pii(text: str) -> str:
         ):
             sanitized = re.sub(rf"\b{re.escape(user_name)}\b", "<USER>", sanitized)
 
-    # Scrub general Unix / Windows user home paths
-    return PATH_REGEX.sub("[REDACTED_PATH]", sanitized)
+    return sanitized
 
 
 class DiagnosticExporter:
@@ -127,7 +127,7 @@ class DiagnosticExporter:
             )
 
             if log_file_path and log_file_path.exists():
-                raw_logs = log_file_path.read_text(encoding="utf-8", errors="replace")
+                raw_logs = log_file_path.read_text(encoding="utf-8-sig", errors="replace")
                 lines = raw_logs.splitlines(keepends=True)
                 if len(lines) > self.MAX_LOG_LINES:
                     lines = lines[-self.MAX_LOG_LINES :]

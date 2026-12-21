@@ -152,8 +152,11 @@ class GoogleDriveScraper(CloudStorageScraper):
             if isinstance(data, dict):
                 if data.get("is_folder") or "items" in data:
                     folder_title = data.get("title", "Shared Folder")
-                    items = data.get("items", [])
+                    raw_items = data.get("items", [])
+                    items = raw_items if isinstance(raw_items, list) else []
                     for idx, item in enumerate(items, start=1):
+                        if not isinstance(item, dict):
+                            continue
                         item_id = str(item.get("id", f"item_{idx}"))
                         item_title = item.get("title", f"Document {idx}")
                         item_content = item.get("content", "")
@@ -247,8 +250,11 @@ class OneDriveScraper(CloudStorageScraper):
             if isinstance(data, dict):
                 if data.get("is_folder") or "items" in data:
                     folder_title = data.get("title", "Shared Folder")
-                    items = data.get("items", [])
+                    raw_items = data.get("items", [])
+                    items = raw_items if isinstance(raw_items, list) else []
                     for idx, item in enumerate(items, start=1):
+                        if not isinstance(item, dict):
+                            continue
                         item_id = str(item.get("id", f"item_{idx}"))
                         item_title = item.get("title", f"Document {idx}")
                         item_content = item.get("content", "")
@@ -340,8 +346,11 @@ class DropboxScraper(CloudStorageScraper):
             if isinstance(data, dict):
                 if data.get("is_folder") or "items" in data:
                     folder_title = data.get("title", "Shared")
-                    items = data.get("items", [])
+                    raw_items = data.get("items", [])
+                    items = raw_items if isinstance(raw_items, list) else []
                     for idx, item in enumerate(items, start=1):
+                        if not isinstance(item, dict):
+                            continue
                         item_id = str(item.get("id", f"item_{idx}"))
                         item_title = item.get("title", f"Document {idx}")
                         item_content = item.get("content", "")
@@ -986,7 +995,7 @@ class CloudDriveBrowserService:
                 if isinstance(raw_size, int | float | str) and str(raw_size).strip()
                 else 0
             )
-        except ValueError:
+        except (ValueError, OverflowError):
             size = 0
         mtime = str(raw_it.get("modified_at", raw_it.get("modified", "")))
         mime = str(raw_it.get("mime_type", ""))

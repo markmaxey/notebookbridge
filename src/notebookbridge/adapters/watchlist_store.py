@@ -126,12 +126,15 @@ class AtomicWatchlistRepository:
             return None
 
     def remove_entry(self, entry_id: str) -> bool:
-        """Remove a watchlist entry by entry_id. Returns True if removed."""
+        """Remove a watchlist entry by entry_id and clean up its baseline snapshot."""
         with self._lock:
             entries = self.load_entries()
             new_entries = [e for e in entries if e.entry_id != entry_id]
             if len(new_entries) < len(entries):
                 self.save_entries(new_entries)
+                snapshot_path = self.snapshots_dir / self._safe_entry_filename(entry_id)
+                with suppress(OSError):
+                    snapshot_path.unlink(missing_ok=True)
                 return True
             return False
 

@@ -757,10 +757,10 @@ def handle_test_health(args: argparse.Namespace) -> int:
     validator = validation_mod.PreflightValidator(min_disk_gb=args.min_disk_gb)
     result = validator.check_environment_health(path=args.path, min_disk_gb=args.min_disk_gb)
     if result.is_valid:
-        print(f"Health check passed: {result.metrics}")
+        print(f"Health check passed: {_ascii_safe(result.metrics)}")
         return 0
 
-    print(f"Health check failed: {result.errors}", file=sys.stderr)
+    print(f"Health check failed: {_ascii_safe(result.errors)}", file=sys.stderr)
     return 1
 
 
@@ -1013,7 +1013,25 @@ def _load_consolidate_inputs(args: argparse.Namespace) -> tuple[list[SourceDocum
                 file=sys.stderr,
             )
             return [], 1
-        selected = _load_selected_bookmarks(bm_path)
+        if bm_path.suffix.lower() == ".json":
+            try:
+                json.loads(bm_path.read_text(encoding="utf-8"))
+            except (json.JSONDecodeError, OSError, UnicodeDecodeError) as exc:
+                print(
+                    f"[ERROR] Invalid bookmarks file '{_ascii_safe(bookmarks_arg)}': "
+                    f"{_ascii_safe(exc)}",
+                    file=sys.stderr,
+                )
+                return [], 1
+        try:
+            selected = _load_selected_bookmarks(bm_path)
+        except (ValidationError, OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            print(
+                f"[ERROR] Failed to read bookmarks file '{_ascii_safe(bookmarks_arg)}': "
+                f"{_ascii_safe(exc)}",
+                file=sys.stderr,
+            )
+            return [], 1
         documents.extend(
             SourceDocument(
                 id=item.id,
@@ -1081,7 +1099,7 @@ def _run_compact_consolidate_cli(
         f"Consolidated {len(documents)} document(s) into "
         f"{len(result.consolidated_sources)} bundle(s)."
     )
-    print(result.format_metrics_summary())
+    print(_ascii_safe(result.format_metrics_summary()))
     return result, effective_notebook, 0
 
 
@@ -1211,7 +1229,7 @@ def _build_standard_consolidate_result(
         target_notebook_name=effective_notebook,
     )
     print(f"Consolidated {len(documents)} document(s) into {len(bundles)} bundle(s).")
-    print(result.format_metrics_summary())
+    print(_ascii_safe(result.format_metrics_summary()))
     return result
 
 
@@ -1256,7 +1274,10 @@ def handle_consolidate(args: argparse.Namespace) -> int:
         result = _build_standard_consolidate_result(documents, effective_notebook, args.max_words)
 
     if is_dry_run_mode:
-        print(f"[OK] Dry run complete for notebook '{effective_notebook}' (no files exported).")
+        print(
+            f"[OK] Dry run complete for notebook '{_ascii_safe(effective_notebook)}' "
+            "(no files exported)."
+        )
         return 0
 
     try:
@@ -1284,18 +1305,21 @@ def handle_sync_state(args: argparse.Namespace) -> int:
     """Handle sync-state subcommand execution."""
     json_state_mod = importlib.import_module("notebookbridge.adapters.json_state")
     repo = json_state_mod.JsonStateRepository(file_path=args.state_file)
-    state = repo.load()
-
-    if args.source_id:
-        state.register_source(
-            source_id=args.source_id,
-            content_hash=args.content_hash or "a" * 64,
-            notebooklm_id=args.notebooklm_id or f"nlm_{args.source_id}",
-        )
-        repo.save(state)
-        print(f"Saved state entry for source_id={_ascii_safe(args.source_id)}")
-    else:
-        print(f"State loaded: {len(state.entries)} entries.")
+    try:
+        state = repo.load()
+        if args.source_id:
+            state.register_source(
+                source_id=args.source_id,
+                content_hash=args.content_hash or "a" * 64,
+                notebooklm_id=args.notebooklm_id or f"nlm_{args.source_id}",
+            )
+            repo.save(state)
+            print(f"Saved state entry for source_id={_ascii_safe(args.source_id)}")
+        else:
+            print(f"State loaded: {len(state.entries)} entries.")
+    except (StateError, ValidationError, OSError) as exc:
+        print(f"[ERROR] Failed to access state file: {_ascii_safe(exc)}", file=sys.stderr)
+        return 1
 
     return 0
 
@@ -1306,19 +1330,43 @@ def handle_bug_report(args: argparse.Namespace) -> int:
     traceback_str = getattr(args, "traceback", None) or ""
     out_path = Path(args.out) if getattr(args, "out", None) else None
 
+    if out_path is not None and out_path.exists() and out_path.is_dir():
+        print(
+            f"[ERROR] Output report path is a directory: {_ascii_safe(out_path)}",
+            file=sys.stderr,
+        )
+        return 1
+
     if getattr(args, "output_zip", None):
         zip_path = Path(args.output_zip)
+        if zip_path.exists() and zip_path.is_dir():
+            print(
+                f"[ERROR] Output zip path is a directory: {_ascii_safe(zip_path)}",
+                file=sys.stderr,
+            )
+            return 1
         diag_mod = importlib.import_module("notebookbridge.utils.diagnostics")
         exporter = diag_mod.DiagnosticExporter()
-        exporter.export_bundle(zip_path)
+        try:
+            exporter.export_bundle(zip_path)
+        except (OSError, ValidationError) as exc:
+            print(
+                f"[ERROR] Failed to export diagnostic bundle: {_ascii_safe(exc)}",
+                file=sys.stderr,
+            )
+            return 1
         print(f"[OK] Exported diagnostic bundle to {_ascii_safe(zip_path)}")
 
     bug_mod = importlib.import_module("notebookbridge.cli.bug_reporter")
-    markdown_body, github_url = bug_mod.create_bug_report(
-        error_message=error_msg,
-        traceback_str=traceback_str,
-        output_path=out_path,
-    )
+    try:
+        markdown_body, github_url = bug_mod.create_bug_report(
+            error_message=error_msg,
+            traceback_str=traceback_str,
+            output_path=out_path,
+        )
+    except (OSError, ValidationError) as exc:
+        print(f"[ERROR] Failed to write bug report: {_ascii_safe(exc)}", file=sys.stderr)
+        return 1
     print("Generated Bug Report:")
     print(_ascii_safe(markdown_body))
     print(f"\nGitHub Issue URL: {_ascii_safe(github_url)}")
@@ -1598,12 +1646,13 @@ def handle_extract_notebook(args: argparse.Namespace) -> int:
             compact=args.compact,
             max_words=args.max_words,
         )
-    except ValidationError as exc:
+    except (ValidationError, OSError) as exc:
         print(f"Extraction failed: {_ascii_safe(exc)}", file=sys.stderr)
         return 1
     else:
         print(
-            f"Successfully extracted {len(written_files)} source document(s) to {args.output_dir}."
+            f"Successfully extracted {len(written_files)} source document(s) to "
+            f"{_ascii_safe(args.output_dir)}."
         )
         return 0
 

@@ -298,7 +298,7 @@ def create_bug_report(
     """Helper function to generate bug report markdown and GitHub URL, optionally saving to disk."""
     reporter = GitHubBugReporter()
     markdown_body = reporter.generate_report_markdown(error_message, traceback_str)
-    sanitized_title_msg = sanitize_pii(error_message)
+    sanitized_title_msg = _redact_journey_text(error_message)
     title = f"Bug: {sanitized_title_msg[:50]}"
     github_url = reporter.build_github_issue_url(title=title, body=markdown_body)
 
