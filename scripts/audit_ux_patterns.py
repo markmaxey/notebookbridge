@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import re
 import sys
 from pathlib import Path
 
@@ -93,6 +94,31 @@ _UNVIRTUALIZED_LIST_TOKENS: tuple[str, ...] = (
     "staged_list",
 )
 
+_INPUT_CONTROL_NAMES: frozenset[str] = frozenset(
+    {"ft.TextField", "TextField", "ft.Dropdown", "Dropdown"}
+)
+_PROGRESS_BAR_NAMES: frozenset[str] = frozenset({"ft.ProgressBar", "ProgressBar"})
+_FILE_PICKER_NAMES: frozenset[str] = frozenset({"ft.FilePicker", "FilePicker"})
+_SAFE_UI_UPDATE_FUNCTIONS: frozenset[str] = frozenset(
+    {"run_background_task", "_apply_mounted_update", "run_task"}
+)
+_STATUS_HELPER_TOKENS: tuple[str, ...] = (
+    "status",
+    "reset",
+    "idle",
+    "clear",
+    "progress",
+    "update",
+)
+_SYNC_IO_ATTR_NAMES: frozenset[str] = frozenset({"iterdir", "read_text", "write_text"})
+_HELP_LOOKUP_METHODS: frozenset[str] = frozenset(
+    {"open_topic", "get_help_markdown", "get_documentation_url", "open_help_in_browser"}
+)
+_MIN_ROW_INPUT_WIDTH: int = 120
+_HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
+_HTML_TAG_RE = re.compile(r"<[^>]+>")
+_EXPLICIT_ANCHOR_RE = re.compile(r"""<a\s+[^>]*id\s*=\s*["']([^"']+)["']""", re.IGNORECASE)
+
 
 def _is_type_checking_guard(node: ast.If) -> bool:
     test = node.test
@@ -178,6 +204,70 @@ def _check_unvirtualized_column_assign(node: ast.Assign, rel: str) -> list[str]:
     return errors
 
 
+def _is_expand_positive(node: ast.AST | None) -> bool:
+    if isinstance(node, ast.Constant):
+        if node.value is True:
+            return True
+        if isinstance(node.value, int) and not isinstance(node.value, bool):
+            return node.value > 0
+    return False
+
+
+def _is_zero_literal(node: ast.AST | None) -> bool:
+    return (
+        isinstance(node, ast.Constant)
+        and not isinstance(node.value, bool)
+        and isinstance(node.value, int | float)
+        and node.value == 0
+    )
+
+
+def _get_controls_elts(node: ast.Call) -> list[ast.expr] | None:
+    controls_node = next(
+        (kw.value for kw in node.keywords if kw.arg == "controls"),
+        node.args[0] if node.args else None,
+    )
+    if isinstance(controls_node, ast.List | ast.Tuple):
+        return controls_node.elts
+    return None
+
+
+def _check_row_input_sizing(node: ast.Call, rel: str, *, is_wrap: bool) -> list[str]:
+    elts = _get_controls_elts(node)
+    if elts is None:
+        return []
+    errors: list[str] = []
+    for child in elts:
+        if not isinstance(child, ast.Call):
+            continue
+        cname = _full_attr_name(child.func)
+        if cname not in _INPUT_CONTROL_NAMES:
+            continue
+        expand_kw = next((kw.value for kw in child.keywords if kw.arg == "expand"), None)
+        has_expand = _is_expand_positive(expand_kw)
+        if is_wrap:
+            if has_expand:
+                errors.append(
+                    f"{rel}:{child.lineno}: expand=True on {cname} inside ft.Row(wrap=True) "
+                    "collapses input control (grey collapsed input bug)"
+                )
+            continue
+        width_kw = next((kw.value for kw in child.keywords if kw.arg == "width"), None)
+        has_safe_width = False
+        if width_kw is not None:
+            if isinstance(width_kw, ast.Constant) and isinstance(width_kw.value, int | float):
+                has_safe_width = width_kw.value >= _MIN_ROW_INPUT_WIDTH
+            else:
+                # Non-literal dynamic width expression (skip static false positive)
+                has_safe_width = True
+        if not has_expand and not has_safe_width:
+            errors.append(
+                f"{rel}:{child.lineno}: {cname} inside non-wrapping ft.Row requires expand=True "
+                f"or explicit width>={_MIN_ROW_INPUT_WIDTH} (grey collapsed input bug)"
+            )
+    return errors
+
+
 def _find_container_kind(node: ast.Call) -> str | None:
     cname = _full_attr_name(node.func)
     if cname in {"ft.Column", "Column"}:
@@ -201,22 +291,325 @@ def _check_flet_layout_rules(tree: ast.Module, rel: str) -> list[str]:
             errors.extend(_check_unvirtualized_column_assign(node, rel))
         if not isinstance(node, ast.Call):
             continue
+        cname = _full_attr_name(node.func)
+        if cname in {"ft.Row", "Row"}:
+            is_wrap = any(kw.arg == "wrap" and _is_constant_true(kw.value) for kw in node.keywords)
+            errors.extend(_check_row_input_sizing(node, rel, is_wrap=is_wrap))
         container_kind = _find_container_kind(node)
         if container_kind is None:
             continue
-        controls_list = next(
-            (kw.value for kw in node.keywords if kw.arg == "controls"),
-            None,
-        )
-        if not isinstance(controls_list, ast.List):
+        elts = _get_controls_elts(node)
+        if elts is None:
             continue
         errors.extend(
             f"{rel}:{child.lineno}: expand=True on child inside {container_kind} "
             "causes Flet layout failure"
-            for child in controls_list.elts
+            for child in elts
             if isinstance(child, ast.Call)
-            and any(ckw.arg == "expand" and _is_constant_true(ckw.value) for ckw in child.keywords)
+            and any(
+                ckw.arg == "expand" and _is_expand_positive(ckw.value) for ckw in child.keywords
+            )
         )
+    return errors
+
+
+def _check_progress_bars_and_status_helpers(tree: ast.Module, rel: str) -> list[str]:
+    errors: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and _full_attr_name(node.func) in _PROGRESS_BAR_NAMES:
+            val_node = next(
+                (kw.value for kw in node.keywords if kw.arg == "value"),
+                node.args[0] if node.args else None,
+            )
+            if not _is_zero_literal(val_node):
+                errors.append(
+                    f"{rel}:{node.lineno}: ft.ProgressBar() must specify explicit value=0 or "
+                    "value=0.0 (infinite spinner bug)"
+                )
+        elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            lname = node.name.lower()
+            if not any(tok in lname for tok in _STATUS_HELPER_TOKENS):
+                continue
+            pos_args = node.args.posonlyargs + node.args.args
+            defaults = node.args.defaults
+            offset = len(pos_args) - len(defaults)
+            for idx, default in enumerate(defaults):
+                arg = pos_args[offset + idx]
+                if (
+                    arg.arg == "progress"
+                    and isinstance(default, ast.Constant)
+                    and default.value is None
+                ):
+                    errors.append(
+                        f"{rel}:{node.lineno}: status helper '{node.name}' defaults "
+                        "progress=None (infinite spinner bug)"
+                    )
+            for arg, default in zip(node.args.kwonlyargs, node.args.kw_defaults, strict=True):
+                if (
+                    arg.arg == "progress"
+                    and isinstance(default, ast.Constant)
+                    and default.value is None
+                ):
+                    errors.append(
+                        f"{rel}:{node.lineno}: status helper '{node.name}' defaults "
+                        "progress=None (infinite spinner bug)"
+                    )
+    return errors
+
+
+def _is_zero_arg_update_call(node: ast.Call) -> bool:
+    return (
+        isinstance(node.func, ast.Attribute)
+        and node.func.attr == "update"
+        and not node.args
+        and not node.keywords
+    )
+
+
+def _collect_thread_target_violations(tree: ast.Module, rel: str) -> tuple[set[str], list[str]]:
+    targets: set[str] = set()
+    errors: list[str] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        if _full_attr_name(node.func) not in {"threading.Thread", "Thread"}:
+            continue
+        target_kw = next((kw.value for kw in node.keywords if kw.arg == "target"), None)
+        if isinstance(target_kw, ast.Name):
+            targets.add(target_kw.id)
+        elif isinstance(target_kw, ast.Attribute):
+            targets.add(target_kw.attr)
+        elif isinstance(target_kw, ast.Lambda):
+            errors.extend(
+                f"{rel}:{sub.lineno}: direct .update() inside threading.Thread target; "
+                "use run_background_task / page.run_task / _apply_mounted_update"
+                for sub in ast.walk(target_kw)
+                if isinstance(sub, ast.Call) and _is_zero_arg_update_call(sub)
+            )
+    return targets, errors
+
+
+def _func_creates_thread(func_node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    return any(
+        isinstance(sub, ast.Call) and _full_attr_name(sub.func) in {"threading.Thread", "Thread"}
+        for sub in ast.walk(func_node)
+    )
+
+
+def _check_thread_updates_and_file_pickers(tree: ast.Module, rel: str) -> list[str]:
+    errors: list[str] = []
+    if rel != "src/notebookbridge/gui/universal_app.py":
+        errors.extend(
+            f"{rel}:{node.lineno}: ft.FilePicker() must only be instantiated in universal_app.py"
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call) and _full_attr_name(node.func) in _FILE_PICKER_NAMES
+        )
+
+    thread_targets, target_errors = _collect_thread_target_violations(tree, rel)
+    errors.extend(target_errors)
+
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            continue
+        if node.name in _SAFE_UI_UPDATE_FUNCTIONS:
+            continue
+        if node.name not in thread_targets and not _func_creates_thread(node):
+            continue
+        errors.extend(
+            f"{rel}:{sub.lineno}: direct '{_full_attr_name(sub.func)}()' in threaded context "
+            f"'{node.name}'; use run_background_task / page.run_task / _apply_mounted_update"
+            for sub in ast.walk(node)
+            if isinstance(sub, ast.Call) and _is_zero_arg_update_call(sub)
+        )
+    return errors
+
+
+def _check_sync_io_in_scope(nodes: list[ast.AST], rel: str, scope: str) -> list[str]:
+    errors: list[str] = []
+    seen: set[tuple[int, str]] = set()
+    for node in nodes:
+        if isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Attribute) and node.func.attr in _SYNC_IO_ATTR_NAMES:
+                key = (node.lineno, node.func.attr)
+                if key not in seen:
+                    seen.add(key)
+                    errors.append(
+                        f"{rel}:{node.lineno}: synchronous '{node.func.attr}()' I/O banned in "
+                        f"{scope}"
+                    )
+            elif _full_attr_name(node.func) in {
+                "CompositeDocumentParser",
+                "parsers.CompositeDocumentParser",
+            }:
+                key = (node.lineno, "CompositeDocumentParser")
+                if key not in seen:
+                    seen.add(key)
+                    errors.append(
+                        f"{rel}:{node.lineno}: synchronous 'CompositeDocumentParser()' banned in "
+                        f"{scope}"
+                    )
+        elif isinstance(node, ast.ImportFrom) and any(
+            alias.name == "CompositeDocumentParser" for alias in node.names
+        ):
+            key = (node.lineno, "import CompositeDocumentParser")
+            if key not in seen:
+                seen.add(key)
+                errors.append(
+                    f"{rel}:{node.lineno}: importing 'CompositeDocumentParser' banned in {scope}"
+                )
+    return errors
+
+
+def _check_sync_io_in_views_and_handlers(tree: ast.Module, rel: str) -> list[str]:
+    if rel.startswith("src/notebookbridge/gui/views/"):
+        return _check_sync_io_in_scope(list(ast.walk(tree)), rel, "gui/views/")
+    errors: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.name.startswith(
+            "_on_"
+        ):
+            errors.extend(
+                _check_sync_io_in_scope(
+                    list(ast.walk(node)), rel, f"UI-thread handler '{node.name}'"
+                )
+            )
+    return errors
+
+
+def _slugify_heading(text: str) -> str:
+    cleaned = _HTML_TAG_RE.sub("", text).replace("`", "").strip().lower()
+    return re.sub(r"[^a-z0-9]+", "-", cleaned).strip("-")
+
+
+def _extract_markdown_anchors(md_path: Path) -> set[str]:
+    anchors: set[str] = set()
+    in_code_block = False
+    for line in md_path.read_text(encoding="utf-8").splitlines():
+        if line.strip().startswith("```"):
+            in_code_block = not in_code_block
+            continue
+        if in_code_block:
+            continue
+        for match in _EXPLICIT_ANCHOR_RE.finditer(line):
+            anchors.add(match.group(1).lower())
+        h_match = _HEADING_RE.match(line)
+        if h_match:
+            anchors.add(_slugify_heading(h_match.group(2)))
+    return anchors
+
+
+def _extract_topic_dict(cls_node: ast.ClassDef) -> ast.Dict | None:
+    for stmt in cls_node.body:
+        if (
+            isinstance(stmt, ast.AnnAssign)
+            and isinstance(stmt.target, ast.Name)
+            and stmt.target.id == "TOPIC_TARGETS"
+            and isinstance(stmt.value, ast.Dict)
+        ):
+            return stmt.value
+        if (
+            isinstance(stmt, ast.Assign)
+            and len(stmt.targets) == 1
+            and isinstance(stmt.targets[0], ast.Name)
+            and stmt.targets[0].id == "TOPIC_TARGETS"
+            and isinstance(stmt.value, ast.Dict)
+        ):
+            return stmt.value
+    return None
+
+
+def _parse_topic_targets(help_linker_path: Path) -> dict[str, tuple[str, str]]:
+    tree = ast.parse(
+        help_linker_path.read_text(encoding="utf-8"),
+        filename=help_linker_path.as_posix(),
+    )
+    targets: dict[str, tuple[str, str]] = {}
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.ClassDef) or node.name != "HelpLinker":
+            continue
+        dict_node = _extract_topic_dict(node)
+        if dict_node is None:
+            continue
+        for k_node, v_node in zip(dict_node.keys, dict_node.values, strict=True):
+            if not isinstance(v_node, ast.Tuple) or len(v_node.elts) != 2:  # noqa: PLR2004
+                continue
+            doc_elt, anchor_elt = v_node.elts
+            if (
+                not isinstance(doc_elt, ast.Constant)
+                or not isinstance(doc_elt.value, str)
+                or not isinstance(anchor_elt, ast.Constant)
+                or not isinstance(anchor_elt.value, str)
+            ):
+                continue
+            doc_file, anchor = doc_elt.value, anchor_elt.value
+            if isinstance(k_node, ast.Constant) and isinstance(k_node.value, str):
+                targets[k_node.value] = (doc_file, anchor)
+            elif isinstance(k_node, ast.Attribute) and isinstance(k_node.value, ast.Name):
+                targets[f"{k_node.value.id}.{k_node.attr}"] = (doc_file, anchor)
+    return targets
+
+
+def _extract_help_call_key(node: ast.Call) -> str | None:
+    if _call_name(node) not in _HELP_LOOKUP_METHODS or not node.args:
+        return None
+    arg0 = node.args[0]
+    if isinstance(arg0, ast.Constant) and isinstance(arg0.value, str):
+        return arg0.value
+    if (
+        isinstance(arg0, ast.Attribute)
+        and isinstance(arg0.value, ast.Name)
+        and arg0.value.id == "HelpTopic"
+    ):
+        return f"HelpTopic.{arg0.attr}"
+    return None
+
+
+def _check_help_linker_call_sites(root: Path, targets: dict[str, tuple[str, str]]) -> list[str]:
+    gui_dir = root / "src" / "notebookbridge" / "gui"
+    if not gui_dir.is_dir():
+        return []
+    errors: list[str] = []
+    for py_file in sorted(gui_dir.rglob("*.py")):
+        py_rel = py_file.relative_to(root).as_posix()
+        tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=py_rel)
+        errors.extend(
+            f"{py_rel}:{node.lineno}: HelpLinker topic '{key}' not registered in "
+            "HelpLinker.TOPIC_TARGETS"
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call)
+            and (key := _extract_help_call_key(node)) is not None
+            and key not in targets
+        )
+    return errors
+
+
+def _check_help_linker_anchors(root: Path) -> list[str]:
+    help_linker_path = root / "src" / "notebookbridge" / "gui" / "help_linker.py"
+    if not help_linker_path.is_file():
+        return []
+    docs_dir = root / "docs"
+    rel = help_linker_path.relative_to(root).as_posix()
+    targets = _parse_topic_targets(help_linker_path)
+    errors: list[str] = []
+    anchor_cache: dict[str, set[str]] = {}
+    for topic_key, (doc_filename, anchor) in sorted(targets.items()):
+        doc_path = docs_dir / doc_filename
+        if not doc_path.is_file():
+            errors.append(
+                f"{rel}: HelpLinker topic '{topic_key}' targets missing doc 'docs/{doc_filename}'"
+            )
+            continue
+        if doc_filename not in anchor_cache:
+            anchor_cache[doc_filename] = _extract_markdown_anchors(doc_path)
+        anchor_slug = _slugify_heading(anchor)
+        if anchor.lower() not in anchor_cache[doc_filename] and (
+            anchor_slug not in anchor_cache[doc_filename]
+        ):
+            errors.append(
+                f"{rel}: HelpLinker topic '{topic_key}' anchor '#{anchor}' not found in "
+                f"'docs/{doc_filename}'"
+            )
+    errors.extend(_check_help_linker_call_sites(root, targets))
     return errors
 
 
@@ -349,12 +742,16 @@ def _audit_gui_files(root: Path) -> list[str]:
         errors.extend(_check_dialog_and_overlay_calls(tree, rel))
         errors.extend(_check_flet_layout_rules(tree, rel))
         errors.extend(_check_banned_ui_strings(tree, rel))
+        errors.extend(_check_progress_bars_and_status_helpers(tree, rel))
+        errors.extend(_check_thread_updates_and_file_pickers(tree, rel))
+        errors.extend(_check_sync_io_in_views_and_handlers(tree, rel))
     return errors
 
 
 def audit_repository(root: Path) -> list[str]:
-    """Run all 6 static UX/Flet/Import AST checks across the repository."""
+    """Run all static UX/Flet/Import/HelpLinker AST checks across the repository."""
     errors = _audit_gui_files(root)
+    errors.extend(_check_help_linker_anchors(root))
 
     cli_init = root / "src" / "notebookbridge" / "cli" / "__init__.py"
     if cli_init.is_file():

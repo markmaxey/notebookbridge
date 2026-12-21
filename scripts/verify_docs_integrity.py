@@ -43,6 +43,7 @@ EXCLUDED_DIRS: frozenset[str] = frozenset(
         ".scratch",
         "state",
         "downloads",
+        "graphify-out",
     }
 )
 

@@ -25,6 +25,7 @@ flowchart LR
     Dom --> F10["tech_debt_extractor_wizard_tray_fixes.feature"]
     Dom --> F11["cli_use_case_parity.feature"]
     Dom --> F12["target_agnostic_ledger.feature"]
+    Dom --> F13["cap40_flet_api_and_service_boundaries.feature"]
 ```
 
 ## Feature & Step Binding Matrix
@@ -44,3 +45,4 @@ flowchart LR
 | [tech_debt_extractor_wizard_tray_fixes.feature](tech_debt_extractor_wizard_tray_fixes.feature) | 30.4 Extractor, Zero-PII Wizard and TrayScheduler Hardening | 4 | Capability 30 (30.4) — Completed | [test_tech_debt_extractor_wizard_tray_fixes.py](../../step_defs/core_domain/test_tech_debt_extractor_wizard_tray_fixes.py) |
 | [cli_use_case_parity.feature](cli_use_case_parity.feature) | 32.4 CLI Use-Case Parity across Setup, Recommend, Merge, Backup, and Chained Consolidate | 2 | Capability 32 (32.4) — Implemented | `Implemented` |
 | [target_agnostic_ledger.feature](target_agnostic_ledger.feature) | 36.1 Target-Agnostic Source Library and Generalized Sync Ledger | 3 | Capability 36 (36.1) — Implemented | [test_target_agnostic_ledger.py](../../step_defs/core_domain/test_target_agnostic_ledger.py) |
+| [cap40_flet_api_and_service_boundaries.feature](cap40_flet_api_and_service_boundaries.feature) | [Flet](https://flet.dev) 1.1.4 API Compliance, Headless Services, and Static AST Gate Zero | 4 | Capability 40 (40.4) — Planned | *Planned (Stage D)* |

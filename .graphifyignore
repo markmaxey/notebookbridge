@@ -1,0 +1,19 @@
+# Exclude archived plans (keep out of agent context)
+docs/archive/
+
+# Exclude worktrees, scratch, build, and virtual environment directories
+.worktrees/
+worktrees/
+.superpowers/
+.scratch/
+test-results/
+htmlcov/
+dist/
+build/
+.venv/
+venv/
+env/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.ty_cache/

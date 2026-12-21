@@ -12,12 +12,13 @@ The +1 Scenarios View binds together the Logical, Process, Development, and Phys
 - [5. End-to-End Execution Trace: Scenario 3 — Delta State Tracking, Source Inspection & Diagnostics](#5-end-to-end-execution-trace-scenario-3--delta-state-tracking-source-inspection--diagnostics)
 - [6. End-to-End Execution Trace: Scenario 4 — Security Scan & Transitive SBOM Verification](#6-end-to-end-execution-trace-scenario-4--security-scan--transitive-sbom-verification)
 - [7. System Verification Targets & Quality Metrics](#7-system-verification-targets--quality-metrics)
-- [8. Active Capabilities 33-39 Gherkin Traceability Atlas](#8-active-capabilities-33-39-gherkin-traceability-atlas)
+- [8. Active Capabilities 33-40 Gherkin Traceability Atlas](#8-active-capabilities-33-40-gherkin-traceability-atlas)
   - [8.1 Capability 33: Shared Source Library, Metadata Selection & Multi-Notebook Sync Ledger](#81-capability-33-shared-source-library-metadata-selection--multi-notebook-sync-ledger)
   - [8.2 Capability 34: Streamlined Workflows, Zero-Blocker Defaults & Consolidated Diagnostics](#82-capability-34-streamlined-workflows-zero-blocker-defaults--consolidated-diagnostics)
   - [8.3 Capability 35: Material 3 Visual System, Form Ergonomics & Thread-Safe Views](#83-capability-35-material-3-visual-system-form-ergonomics--thread-safe-views)
   - [8.4 Capabilities 36–38: Target-Agnostic Library, Bidirectional Sync & 3-Screen Wizard](#84-capabilities-3638-target-agnostic-library-bidirectional-sync--3-screen-wizard)
   - [8.5 Capability 39: Fast Installer Packaging, Non-Technical Wizard UX, JIT Transcription Waterfall & Behavioral GUI QA (Planned)](#85-capability-39-fast-installer-packaging-non-technical-wizard-ux-jit-transcription-waterfall--behavioral-gui-qa-planned)
+  - [8.6 Capability 40: Windows App, Ingestion Fidelity & GUI Hardening (Planned)](#86-capability-40-windows-app-ingestion-fidelity--gui-hardening-planned)
 
 ## 1. Capability→Feature Affinity Atlas (Cap 0–35)
 
@@ -371,11 +372,11 @@ sequenceDiagram
 | **[Mermaid](https://mermaid.js.org) Diagram Syntax** | 0 parse errors | `validate-mermaid docs/architecture/*.md` |
 | **Folder READMEs, TOCs & 3rd-Party Links** | 100% tracked folders indexed; active docs `>= 80` lines / `>= 4` headings have TOC | `scripts/verify_docs_integrity.py` (Cap 29.1) |
 | **Gherkin 9-Domain Parity & Drift Guard** | 0 root `.feature` / `test_*.py` files; 1:1 domain parity (`Planned` exempted) | `scripts/verify_docs_integrity.py` (Cap 29.2) |
-| **Capability -> Feature -> Gherkin Traceability** | 100% Cap 0–39 mapping verified in `tests/features/README.md` | `scripts/verify_docs_integrity.py` (Cap 29.3 / Cap 35 / Cap 38 / Cap 39) |
+| **Capability -> Feature -> Gherkin Traceability** | 100% Cap 0–40 mapping verified in `tests/features/README.md` | `scripts/verify_docs_integrity.py` (Cap 29.3 / Cap 35 / Cap 38 / Cap 39 / Cap 40) |
 
 ---
 
-## 8. Active Capabilities 33-39 Gherkin Traceability Atlas
+## 8. Active Capabilities 33-40 Gherkin Traceability Atlas
 
 All implemented feature specifications (`Cap 33–38`) are organized across the canonical domain structure in [tests/features/README.md](../../tests/features/README.md) matching [ADR 0009](../adr/0009-wsjf-feature-prioritization-matrix.md):
 
@@ -475,3 +476,14 @@ Per the Goldfish-reviewed [Capability 39 Spec](../superpowers/specs/2026-12-19-c
 | **39.3** Media Search, Playlists & Transcription Waterfall | Zero-key YouTube/Vimeo/Podcast browse, 1 source/video, description+transcript, Google-preferred waterfall & JIT notices | [media_browse_and_transcription_waterfall.feature](../../tests/features/audio_studio/media_browse_and_transcription_waterfall.feature) | Planned |
 | **39.4** Origin-Tree Preview, All-View Polish & Help | Collapsible origin tree + preview pane, unified modals, Step 2 cleanup, 5-view async locks, `(i)` tips & `Help` docs | [gui_staged_tree_and_all_view_polish.feature](../../tests/features/e2e/gui_staged_tree_and_all_view_polish.feature) | Planned |
 | **39.5** Behavioral GUI/CLI Parity & Visual QA Gate | Click-every-CTA [Playwright](https://playwright.dev) journeys, negative/modal invariants, frozen-binary probe & `1280x720` AI visual audit | [gui_behavioral_parity_and_visual_qa.feature](../../tests/features/e2e/gui_behavioral_parity_and_visual_qa.feature) | Planned |
+
+### 8.6 Capability 40: Windows App, Ingestion Fidelity & GUI Hardening (Planned)
+Per the UX-approved [Capability 40 UX Contract](../superpowers/specs/2026-12-20-cap40-ux-contract.md), Goldfish-reviewed [Capability 40 Spec](../superpowers/specs/2026-12-20-cap40-windows-ingestion-gui-hardening-design.md), and [ADR 0009](../adr/0009-wsjf-feature-prioritization-matrix.md), all 5 features below are planned:
+
+| Feature | Summary | `.feature` File | Status |
+| :--- | :--- | :--- | :--- |
+| **40.1** `.doc` Magic-Byte Routing & OneDrive Hydration | OLE2 vs ZIP magic-byte sniffing + cancellable off-thread OneDrive hydration (`#16`, `NF-01`) | [cap40_doc_and_onedrive_hydration.feature](../../tests/features/sources_discovery/cap40_doc_and_onedrive_hydration.feature) | Planned |
+| **40.2** Full Source Content & Low-Yield PDF Guard | Preserve full `"content"` separately from `[:280]` preview + low-yield PDF warning & raw-PDF toggle (`#18`) | [cap40_pdf_preview_and_low_yield_guard.feature](../../tests/features/sources_discovery/cap40_pdf_preview_and_low_yield_guard.feature) | Planned |
+| **40.3** Windows `UserChoice` Browser & Non-Automated Auth | Detect Windows `UserChoice` `ProgId`, `preferred_browser`, strip Linux sandbox flags, real subprocess sign-in (`#19`) | [cap40_browser_runtime_selection.feature](../../tests/features/security_resilience/cap40_browser_runtime_selection.feature) | Planned |
+| **40.4** [Flet](https://flet.dev) `1.1.4` API, Services & AST Gate Zero | Replace removed Flet APIs, `ft.Semantics`, clear all 10 `audit_ux_patterns.py` violations, harden `config.json` & modal stack | [cap40_flet_api_and_service_boundaries.feature](../../tests/features/core_domain/cap40_flet_api_and_service_boundaries.feature) | Planned |
+| **40.5** All-View Hardening, Dark Mode & Live E2E Parity | Migrate ~65+ light tokens to `SemanticPalette`, cross-notebook resets, fix `R8-04`, strict snapshots & Vision Goldfish | [cap40_gui_hardening_and_e2e_parity.feature](../../tests/features/e2e/cap40_gui_hardening_and_e2e_parity.feature) | Planned |

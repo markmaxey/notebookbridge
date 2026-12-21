@@ -20,6 +20,7 @@ flowchart LR
     Dom --> F5["session_recovery.feature"]
     Dom --> F6["subprocess_guard.feature"]
     Dom --> F7["cross_os_wsl_hardening.feature"]
+    Dom --> F8["cap40_browser_runtime_selection.feature"]
 ```
 
 ## Feature & Step Binding Matrix
@@ -34,3 +35,4 @@ flowchart LR
 | [session_recovery.feature](session_recovery.feature) | Resumable Session Checkpoint & Run Recovery | 3 | Capability 12 (12.6), Capability 12 (12.6) | [test_session_recovery.py](../../step_defs/security_resilience/test_session_recovery.py) |
 | [subprocess_guard.feature](subprocess_guard.feature) | Subprocess Execution Guard | 9 | Capability 8 (8.2), Capability 8 (8.2) | [test_subprocess_guard.py](../../step_defs/security_resilience/test_subprocess_guard.py) |
 | [cross_os_wsl_hardening.feature](cross_os_wsl_hardening.feature) | 30.3 Cross-Platform, WSL and Windows Resilience Hardening | 4 | Capability 30 (30.3) — Completed | [test_cross_os_wsl_hardening.py](../../step_defs/security_resilience/test_cross_os_wsl_hardening.py) |
+| [cap40_browser_runtime_selection.feature](cap40_browser_runtime_selection.feature) | Windows Default Browser Detection and Non-Automated Sign-In | 4 | Capability 40 (40.3) — Planned | *Planned (Stage D)* |
