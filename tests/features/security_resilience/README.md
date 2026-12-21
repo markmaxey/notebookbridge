@@ -21,6 +21,7 @@ flowchart LR
     Dom --> F6["subprocess_guard.feature"]
     Dom --> F7["cross_os_wsl_hardening.feature"]
     Dom --> F8["cap40_browser_runtime_selection.feature"]
+    Dom --> F9["auth_google_signin_hardening.feature"]
 ```
 
 ## Feature & Step Binding Matrix
@@ -36,3 +37,4 @@ flowchart LR
 | [subprocess_guard.feature](subprocess_guard.feature) | Subprocess Execution Guard | 9 | Capability 8 (8.2), Capability 8 (8.2) | [test_subprocess_guard.py](../../step_defs/security_resilience/test_subprocess_guard.py) |
 | [cross_os_wsl_hardening.feature](cross_os_wsl_hardening.feature) | 30.3 Cross-Platform, WSL and Windows Resilience Hardening | 4 | Capability 30 (30.3) — Completed | [test_cross_os_wsl_hardening.py](../../step_defs/security_resilience/test_cross_os_wsl_hardening.py) |
 | [cap40_browser_runtime_selection.feature](cap40_browser_runtime_selection.feature) | Windows Default Browser Detection and Non-Automated Sign-In | 4 | Capability 40 (40.3) — Planned | *Planned (Stage D)* |
+| [auth_google_signin_hardening.feature](auth_google_signin_hardening.feature) | Hardened [Google NotebookLM](https://notebooklm.google.com) Browser Sign-In | 3 | Bugfix (`fix/auth-google-signin`) | [test_auth_google_signin_hardening.py](../../step_defs/security_resilience/test_auth_google_signin_hardening.py) |
