@@ -45,6 +45,14 @@ class TranscriptionWaterfallResult:
     tier_used: TranscriptionTier
     jit_fallback_notice: str = ""
     markdown_body: str = ""
+    transcription_tier: str = ""
+    auto_generated_captions: bool = False
+    fidelity_warnings: tuple[str, ...] = ()
+    direct_url_passthrough: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.transcription_tier:
+            object.__setattr__(self, "transcription_tier", self.tier_used.value)
 
 
 def format_media_markdown(description: str, transcript: str) -> str:
@@ -87,18 +95,21 @@ class MediaTranscriptionWaterfall:
         self,
         url: str,
         fetcher: Callable[[str], str] | None,
-    ) -> str:
+    ) -> tuple[str, bool, tuple[str, ...]]:
         if self._extractor.extract_youtube_id(url):
-            raw = self._extractor.extract_youtube_transcript(url, fetcher=fetcher)
+            meta = self._extractor.extract_youtube_transcript_with_metadata(url, fetcher=fetcher)
+            raw = str(meta.get("transcript") or "")
             if raw and not raw.startswith("[Transcript unavailable"):
-                return raw.strip()
+                raw_warnings = meta.get("fidelity_warnings") or []
+                warnings = tuple(str(w) for w in raw_warnings if str(w).strip())
+                return raw.strip(), bool(meta.get("auto_generated_captions")), warnings
         if "vimeo.com" in url.lower() and fetcher is not None:
             body = fetcher(url)
             if body.lstrip().startswith("WEBVTT"):
                 parsed = self._extractor._parse_vtt(body)  # noqa: SLF001
                 if parsed:
-                    return parsed.strip()
-        return ""
+                    return parsed.strip(), False, ()
+        return "", False, ()
 
     def _try_gemini_api(self, url: str) -> str:
         api_key = (self._config.gemini_api_key or os.environ.get("GEMINI_API_KEY", "")).strip()
@@ -125,7 +136,7 @@ class MediaTranscriptionWaterfall:
         result = self._notebooklm_passthrough(url)
         return result.strip() if result else ""
 
-    def _build_result(
+    def _build_result(  # noqa: PLR0913
         self,
         *,
         title: str,
@@ -133,6 +144,9 @@ class MediaTranscriptionWaterfall:
         transcript: str,
         tier_used: TranscriptionTier,
         jit_fallback_notice: str = "",
+        auto_generated_captions: bool = False,
+        fidelity_warnings: tuple[str, ...] = (),
+        direct_url_passthrough: str = "",
     ) -> TranscriptionWaterfallResult:
         return TranscriptionWaterfallResult(
             title=title,
@@ -141,6 +155,10 @@ class MediaTranscriptionWaterfall:
             tier_used=tier_used,
             jit_fallback_notice=jit_fallback_notice,
             markdown_body=format_media_markdown(description, transcript),
+            transcription_tier=tier_used.value,
+            auto_generated_captions=auto_generated_captions,
+            fidelity_warnings=fidelity_warnings,
+            direct_url_passthrough=direct_url_passthrough,
         )
 
     def _transcribe_local_whisper(self, url: str, engine: FasterWhisperSTTEngine) -> str:
@@ -171,16 +189,19 @@ class MediaTranscriptionWaterfall:
     ) -> TranscriptionWaterfallResult:
         """Execute the 4-tier Google-preferred transcription waterfall for a media URL."""
         try:
-            native_text = self._try_native_captions(url, fetcher)
+            native_text, auto_gen, native_warnings = self._try_native_captions(url, fetcher)
         except Exception as exc:  # noqa: BLE001
             logger.warning("Tier 1 (NATIVE_CAPTIONS) failed, falling through: %s", exc)
-            native_text = ""
+            native_text, auto_gen, native_warnings = "", False, ()
         if native_text:
             return self._build_result(
                 title=title,
                 description=description,
                 transcript=native_text,
                 tier_used=TranscriptionTier.NATIVE_CAPTIONS,
+                auto_generated_captions=auto_gen,
+                fidelity_warnings=native_warnings,
+                direct_url_passthrough=url,
             )
 
         try:
@@ -194,6 +215,7 @@ class MediaTranscriptionWaterfall:
                 description=description,
                 transcript=gemini_text,
                 tier_used=TranscriptionTier.GEMINI_API,
+                direct_url_passthrough=url,
             )
 
         try:
@@ -207,6 +229,7 @@ class MediaTranscriptionWaterfall:
                 description=description,
                 transcript=notebooklm_text,
                 tier_used=TranscriptionTier.JIT_NOTEBOOKLM,
+                direct_url_passthrough=url,
             )
 
         engine = self._stt_engine or FasterWhisperSTTEngine(
@@ -225,6 +248,8 @@ class MediaTranscriptionWaterfall:
                     transcript=local_text.strip(),
                     tier_used=TranscriptionTier.LOCAL_FASTER_WHISPER,
                     jit_fallback_notice=notice,
+                    fidelity_warnings=(notice,),
+                    direct_url_passthrough=url,
                 )
 
         msg = (
