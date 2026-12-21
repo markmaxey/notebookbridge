@@ -80,11 +80,19 @@ class ContentHash:
     def from_logical_payload(cls, text: str) -> "ContentHash":
         """Compute a SHA-256 ContentHash from a logically normalized text payload.
 
-        Normalizes Unicode to NFC, normalizes line endings to LF, strips trailing line
-        whitespace, collapses runs of spaces/tabs and excessive blank lines outside
-        Markdown code fences, while preserving case and code fence leading indentation.
+        Normalizes Unicode to NFC, strips leading UTF-8 BOM, normalizes line endings
+        (CRLF, CR, U+2028, U+2029) to LF, strips trailing line whitespace, collapses runs
+        of spaces/tabs and excessive blank lines outside Markdown code fences, while
+        preserving case and code fence leading indentation.
         """
-        norm_text = unicodedata.normalize("NFC", text).replace("\r\n", "\n").replace("\r", "\n")
+        norm_text = (
+            unicodedata.normalize("NFC", text)
+            .lstrip("\ufeff")
+            .replace("\r\n", "\n")
+            .replace("\r", "\n")
+            .replace("\u2028", "\n")
+            .replace("\u2029", "\n")
+        )
 
         result: list[str] = []
         in_fence = False
@@ -514,7 +522,7 @@ WINDOWS_RESERVED_NAMES: frozenset[str] = frozenset(
         *(f"lpt{i}" for i in range(1, 10)),
     }
 )
-FORBIDDEN_SLUG_CHARS_REGEX = re.compile(r'[\\/:*?"<>|\s]+')
+FORBIDDEN_SLUG_CHARS_REGEX = re.compile(r'[\\/:*?"<>|\s\x00-\x1f\x7f]+')
 COLLAPSE_UNDERSCORES_REGEX = re.compile(r"_+")
 
 
@@ -551,6 +559,9 @@ def resolve_notebook_dir(root_dir: Path | str, notebook_name: str) -> Path:
     Raises ValidationError if notebook_name contains path traversal attempts
     or if the resolved directory escapes <root_dir>/notebooks/.
     """
+    if "\x00" in notebook_name:
+        msg = f"Null byte detected in notebook name: {notebook_name!r}"
+        raise ValidationError(msg)
     normalized_segments = notebook_name.replace("\\", "/").split("/")
     if any(segment == ".." for segment in normalized_segments):
         msg = f"Path traversal detected in notebook name: {notebook_name!r}"

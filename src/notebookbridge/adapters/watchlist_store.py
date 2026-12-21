@@ -13,7 +13,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
-from notebookbridge.adapters.atomic_json_state import atomic_replace_with_retry
+from notebookbridge.adapters.atomic_json_state import (
+    atomic_replace_with_retry,
+    reject_json_constant,
+)
 from notebookbridge.domain.exceptions import StateError
 from notebookbridge.domain.watchlist import WatchlistEntry
 
@@ -48,10 +51,10 @@ class AtomicWatchlistRepository:
         with self._lock:
             try:
                 with self.file_path.open(encoding="utf-8") as f:
-                    data = json.load(f)
+                    data = json.load(f, parse_constant=reject_json_constant)
             except FileNotFoundError:
                 return []
-            except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            except (json.JSONDecodeError, UnicodeDecodeError, RecursionError, ValueError) as exc:
                 msg = (
                     f"Watchlist repository file at {self.file_path} is corrupted "
                     f"or invalid JSON: {exc}"
@@ -93,13 +96,13 @@ class AtomicWatchlistRepository:
             temp_path = self.file_path.parent / f"{self.file_path.name}.tmp.{uuid4().hex}"
             try:
                 with temp_path.open("w", encoding="utf-8") as f:
-                    json.dump(data, f, indent=2)
+                    json.dump(data, f, indent=2, allow_nan=False)
                     f.flush()
                     os.fsync(f.fileno())
                 atomic_replace_with_retry(temp_path, self.file_path)
             finally:
-                if temp_path.exists():
-                    with suppress(OSError):
+                with suppress(OSError):
+                    if temp_path.exists():
                         temp_path.unlink()
 
     def upsert_entry(self, entry: WatchlistEntry) -> WatchlistEntry:
@@ -153,8 +156,8 @@ class AtomicWatchlistRepository:
                 atomic_replace_with_retry(temp_path, target_path)
                 return target_path
             finally:
-                if temp_path.exists():
-                    with suppress(OSError):
+                with suppress(OSError):
+                    if temp_path.exists():
                         temp_path.unlink()
 
     def load_baseline(self, entry_id: str) -> str | None:
@@ -166,6 +169,9 @@ class AtomicWatchlistRepository:
                 return target_path.read_text(encoding="utf-8")
             except FileNotFoundError:
                 return None
+            except UnicodeDecodeError as exc:
+                msg = f"Watchlist baseline snapshot at {target_path} is not valid UTF-8: {exc}"
+                raise StateError(msg) from exc
             except OSError as exc:
                 if exc.errno == errno.ENOENT:
                     return None

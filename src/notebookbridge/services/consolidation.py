@@ -18,6 +18,33 @@ from notebookbridge.domain.models import (
 )
 
 
+def _validate_positive_int(value: object, name: str) -> int:
+    """Validate value is a strictly positive int (excluding bool)."""
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        msg = f"{name} must be greater than 0, got {value}"
+        raise ConsolidationError(msg)
+    return value
+
+
+def _parse_int_field(value: object, field_name: str, source_id: str, default: int = 0) -> int:
+    """Parse a non-bool integer frontmatter field or raise CompactionIntegrityError."""
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        msg = f"Invalid boolean for '{field_name}' in document '{source_id}': {value!r}"
+        raise CompactionIntegrityError(msg)
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str):
+        try:
+            return int(value)
+        except ValueError as exc:
+            msg = f"Invalid integer for '{field_name}' in document '{source_id}': {value!r}"
+            raise CompactionIntegrityError(msg) from exc
+    msg = f"Invalid type for '{field_name}' in document '{source_id}': {type(value).__name__}"
+    raise CompactionIntegrityError(msg)
+
+
 class LosslessBundleCodec:
     """Deterministic lossless framing codec for bundling SourceDocuments.
 
@@ -121,9 +148,7 @@ class LosslessBundleCodec:
 
         Concatenating the resulting chunks ("".join(chunks)) restores text byte-for-byte.
         """
-        if max_words <= 0:
-            msg = f"max_words must be greater than 0, got {max_words}"
-            raise ConsolidationError(msg)
+        max_words = _validate_positive_int(max_words, "max_words")
 
         words = text.split()
         if len(words) <= max_words:
@@ -206,10 +231,7 @@ class ConsolidationService:
     """
 
     def __init__(self, default_max_words: int = 500_000) -> None:
-        if default_max_words <= 0:
-            msg = f"default_max_words must be greater than 0, got {default_max_words}"
-            raise ConsolidationError(msg)
-        self.default_max_words = default_max_words
+        self.default_max_words = _validate_positive_int(default_max_words, "default_max_words")
 
     def consolidate(  # noqa: C901, PLR0912, PLR0913, PLR0915
         self,
@@ -236,10 +258,10 @@ class ConsolidationService:
         Raises:
             ConsolidationError: If max_words is <= 0.
         """
-        cap = max_words if max_words is not None else self.default_max_words
-        if cap <= 0:
-            msg = f"max_words must be greater than 0, got {cap}"
-            raise ConsolidationError(msg)
+        cap = _validate_positive_int(
+            max_words if max_words is not None else self.default_max_words,
+            "max_words",
+        )
 
         if not documents:
             return []
@@ -428,15 +450,33 @@ class ConsolidationService:
 
                 fm_str = fm_match.group(1)
                 try:
-                    frontmatter = yaml.safe_load(fm_str) or {}
+                    loaded = yaml.safe_load(fm_str)
                 except Exception as exc:
                     msg = f"Failed to parse YAML frontmatter for id={s_id}: {exc}"
                     raise CompactionIntegrityError(msg) from exc
 
+                if loaded is None:
+                    frontmatter: dict[str, Any] = {}
+                elif isinstance(loaded, dict):
+                    frontmatter = loaded
+                else:
+                    msg = f"Frontmatter must be a mapping for id={s_id}"
+                    raise CompactionIntegrityError(msg)
+
                 raw_body = block_content[fm_match.end() :]
 
-                part_index = int(frontmatter.get("part_index", part_num - 1))
-                doc_total_parts = int(frontmatter.get("total_parts", total_parts))
+                part_index = _parse_int_field(
+                    frontmatter.get("part_index", part_num - 1),
+                    "part_index",
+                    s_id,
+                    default=part_num - 1,
+                )
+                doc_total_parts = _parse_int_field(
+                    frontmatter.get("total_parts", total_parts),
+                    "total_parts",
+                    s_id,
+                    default=total_parts,
+                )
                 doc_hash = str(frontmatter.get("content_hash") or expected_sha)
 
                 if s_id not in parts_by_id:
@@ -469,6 +509,10 @@ class ConsolidationService:
             total_parts = sorted_parts[0]["total_parts"]
             expected_sha = sorted_parts[0]["expected_sha"]
 
+            if any(p["total_parts"] != total_parts for p in sorted_parts):
+                msg = f"Inconsistent total_parts across parts for document '{s_id}'"
+                raise CompactionIntegrityError(msg)
+
             if len(sorted_parts) != total_parts:
                 msg = (
                     f"Incomplete parts for document '{s_id}': "
@@ -495,15 +539,21 @@ class ConsolidationService:
             parsed_tags = (
                 tuple(str(t) for t in raw_tags) if isinstance(raw_tags, list | tuple) else ()
             )
+            raw_breadcrumbs = fm.get("breadcrumbs") or ()
+            parsed_breadcrumbs = (
+                tuple(str(b) for b in raw_breadcrumbs)
+                if isinstance(raw_breadcrumbs, list | tuple)
+                else ()
+            )
             meta = ContextMetadata(
                 source_url=str(fm.get("source_url") or fm.get("original_source_location") or ""),
                 title=str(fm.get("title") or ""),
                 author=str(fm.get("author") or ""),
                 created_at=str(fm.get("created_at") or fm.get("original_timestamp") or ""),
-                breadcrumbs=tuple(fm.get("breadcrumbs") or ()),
+                breadcrumbs=parsed_breadcrumbs,
                 filename=str(fm.get("filename") or ""),
                 content_type=str(fm.get("content_type") or fm.get("original_content_type") or ""),
-                file_size=int(fm.get("file_size") or 0),
+                file_size=_parse_int_field(fm.get("file_size"), "file_size", s_id),
                 sender=str(fm.get("sender") or ""),
                 subject=str(fm.get("subject") or ""),
                 date=str(fm.get("date") or ""),
@@ -516,7 +566,9 @@ class ConsolidationService:
                 resource_location=str(
                     fm.get("resource_location") or fm.get("original_source_location") or ""
                 ),
-                duration_seconds=int(fm.get("duration_seconds") or 0),
+                duration_seconds=_parse_int_field(
+                    fm.get("duration_seconds"), "duration_seconds", s_id
+                ),
                 file_format=str(fm.get("file_format") or fm.get("original_content_type") or ""),
                 origin_provider=str(fm.get("origin_provider") or ""),
                 origin_uri=str(fm.get("origin_uri") or ""),
@@ -547,7 +599,11 @@ class ConsolidationService:
         if mode == ConsolidationMode.CONSOLIDATE_ONLY:
             return [doc for doc in documents if cls._is_local_or_cached(doc)]
         if mode == ConsolidationMode.FILL_CAPACITY:
-            if target_capacity < 0:
+            if (
+                isinstance(target_capacity, bool)
+                or not isinstance(target_capacity, int)
+                or target_capacity < 0
+            ):
                 msg = f"target_capacity must be non-negative, got {target_capacity}"
                 raise ConsolidationError(msg)
             return list(documents)[:target_capacity]

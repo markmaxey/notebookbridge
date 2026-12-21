@@ -1,5 +1,6 @@
 """Multi-Notebook Consolidation and Compaction Engine."""
 
+import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
@@ -37,10 +38,12 @@ def validate_merge_destination_name(
     if allow_overwrite:
         return True, cleaned_dest
 
-    dest_lower = cleaned_dest.lower()
-    collision_set = {t.strip().lower() for t in selected_source_titles if t.strip()} | {
-        t.strip().lower() for t in existing_titles if t.strip()
-    }
+    dest_lower = unicodedata.normalize("NFC", cleaned_dest).casefold()
+    collision_set = {
+        unicodedata.normalize("NFC", t).strip().casefold()
+        for t in selected_source_titles
+        if t.strip()
+    } | {unicodedata.normalize("NFC", t).strip().casefold() for t in existing_titles if t.strip()}
 
     if dest_lower in collision_set:
         today_str = datetime.now(UTC).strftime("%Y-%m-%d")
@@ -123,7 +126,9 @@ class MultiNotebookConsolidationEngine:
         docs: list[object] = []
         unextractable: list[str] = []
         if isinstance(item, dict):
-            docs = item.get("documents") or item.get("sources") or item.get("docs") or []
+            raw_docs = item.get("documents") or item.get("sources") or item.get("docs")
+            if isinstance(raw_docs, list | tuple):
+                docs = list(raw_docs)
             unext = item.get("skipped_unextractable") or item.get("unextractable_sources")
             if isinstance(unext, list | tuple):
                 unextractable.extend(str(u) for u in unext if u)
@@ -176,9 +181,9 @@ class MultiNotebookConsolidationEngine:
                 content=str(item.get("content") or ""),
                 url=url_str,
             )
-        doc_id = str(getattr(item, "id", None) or getattr(item, "source_id", "doc"))
-        title = str(getattr(item, "title", "Untitled"))
-        content = str(getattr(item, "content", ""))
+        doc_id = str(getattr(item, "id", None) or getattr(item, "source_id", None) or "doc")
+        title = str(getattr(item, "title", None) or "Untitled")
+        content = str(getattr(item, "content", None) or "")
         raw_url = getattr(item, "url", None)
         url_str = str(raw_url) if raw_url else ""
         return SourceDocument(id=doc_id, title=title, content=content, url=url_str)

@@ -192,7 +192,10 @@ class NotebookBridgeUniversalApp:
         self._search_query: str = ""
 
         # Configuration overrides state (Feature 24.3)
-        self._config_defaults: dict[str, Any] = dict(DEFAULT_CONFIG_SETTINGS)
+        self._config_defaults: dict[str, Any] = {
+            **DEFAULT_CONFIG_SETTINGS,
+            "state_dir": str(self.workspace_state.state_dir),
+        }
         self._config_overrides: dict[str, Any] = {}
 
         # Dual-mode runtime & progress monitoring state (Feature 24.4)
@@ -869,7 +872,12 @@ class NotebookBridgeUniversalApp:
         if key == "max_words":
             self.workspace_state.max_words = int(value)
         elif key == "state_dir":
-            self.workspace_state.state_dir = Path(str(value)).expanduser()
+            if value is None:
+                return
+            raw_dir = str(value).strip()
+            if not raw_dir:
+                return
+            self.workspace_state.sync_state_dir(raw_dir)
         elif key == "log_level":
             self.workspace_state.log_level = str(value)
         elif key == "auto_compaction":

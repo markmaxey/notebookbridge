@@ -156,6 +156,18 @@ DEFAULT_STOP_WORDS: set[str] = {
 TOKEN_PATTERN = re.compile(r"\b[a-zA-Z0-9_]+\b")
 
 
+def _validate_similarity_threshold(value: object) -> float:
+    """Validate similarity_threshold is a finite real number (not bool) in [0.0, 1.0]."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        msg = f"similarity_threshold must be a real number in [0.0, 1.0], got {value!r}"
+        raise ValidationError(msg)
+    threshold = float(value)
+    if not math.isfinite(threshold) or not (0.0 <= threshold <= 1.0):
+        msg = f"similarity_threshold must be between 0.0 and 1.0, got {value}"
+        raise ValidationError(msg)
+    return threshold
+
+
 class SemanticClusteringEngine:
     """Engine for computing TF-IDF similarity and clustering documents into topic sub-bundles."""
 
@@ -170,10 +182,7 @@ class SemanticClusteringEngine:
             similarity_threshold: Cosine similarity threshold for grouping documents (default: 0.3).
             stop_words: Optional custom stop words set to ignore during tokenization.
         """
-        if not (0.0 <= similarity_threshold <= 1.0):
-            msg = f"similarity_threshold must be between 0.0 and 1.0, got {similarity_threshold}"
-            raise ValidationError(msg)
-        self.similarity_threshold = similarity_threshold
+        self.similarity_threshold = _validate_similarity_threshold(similarity_threshold)
         self.stop_words = stop_words if stop_words is not None else DEFAULT_STOP_WORDS
 
     def _tokenize_text(self, text: str) -> list[str]:
@@ -326,12 +335,14 @@ class SemanticClusteringEngine:
         Returns:
             List of TopicCluster domain aggregate sub-bundles.
         """
+        threshold = (
+            _validate_similarity_threshold(similarity_threshold)
+            if similarity_threshold is not None
+            else self.similarity_threshold
+        )
+
         if not documents:
             return []
-
-        threshold = (
-            similarity_threshold if similarity_threshold is not None else self.similarity_threshold
-        )
 
         vectors = self.compute_tf_idf_vectors(documents)
         adj = self._build_adjacency_graph(vectors, threshold)

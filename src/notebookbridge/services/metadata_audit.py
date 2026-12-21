@@ -299,7 +299,9 @@ def _audit_ledger_consistency(
     # Check stale ledger content hashes
     for doc in docs:
         fm, body = _split_frontmatter(doc.content)
-        sid = doc.id or doc.source_id or str(fm.get("source_id", ""))
+        sid = doc.id or doc.source_id or str(fm.get("source_id") or "")
+        if not sid or not sid.strip():
+            continue
         expected_body_hash = ContentHash.from_payload(body).hash_value
         norm_sid = normalize_source_id_key(sid)
 
@@ -376,6 +378,7 @@ def _repair_single_document(
     raw_ct = (
         (doc.metadata.content_type if doc.metadata else "")
         or str(new_fm.get("original_content_type") or "")
+        or str(new_fm.get("content_type") or "")
         or doc.content_type
     )
     repaired_ct = raw_ct if (raw_ct and "/" in raw_ct) else "text/markdown"
@@ -387,6 +390,7 @@ def _repair_single_document(
         (doc.metadata.resource_location if doc.metadata else "")
         or (doc.metadata.source_url if doc.metadata else "")
         or str(new_fm.get("original_source_location") or "")
+        or str(new_fm.get("resource_location") or "")
         or doc.url
         or (doc.metadata.filename if doc.metadata else "")
     )
@@ -554,14 +558,14 @@ class MetadataAuditService:
         fixable_by_id: dict[str, list[MetadataIssue]] = {}
         for issue in report.issues:
             if issue.can_auto_fix and issue.source_id:
-                fixable_by_id.setdefault(issue.source_id, []).append(issue)
+                fixable_by_id.setdefault(normalize_source_id_key(issue.source_id), []).append(issue)
 
         repaired_docs: list[SourceDocument] = []
         now_iso = datetime.now(UTC).isoformat()
 
         for doc in docs:
             sid = doc.id or doc.source_id
-            doc_issues = fixable_by_id.get(sid, [])
+            doc_issues = fixable_by_id.get(normalize_source_id_key(sid), [])
             if not doc_issues and doc.content_hash:
                 repaired_docs.append(doc)
             else:

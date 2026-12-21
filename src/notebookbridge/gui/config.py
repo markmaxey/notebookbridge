@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 from contextlib import suppress
 from dataclasses import dataclass, field
@@ -17,6 +18,8 @@ from notebookbridge.domain.exceptions import StateError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+logger = logging.getLogger(__name__)
 
 
 def resolve_default_storage_roots() -> tuple[Path, Path, Path]:
@@ -124,14 +127,16 @@ class AppConfig:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> AppConfig:
         """Create AppConfig aggregate from dictionary, ignoring legacy keys."""
-        theme_raw = str(data.get("theme_mode", "system")).strip().lower()
+        theme_val = data.get("theme_mode")
+        theme_raw = theme_val.strip().lower() if isinstance(theme_val, str) else "system"
         theme_mode = theme_raw if theme_raw in {"system", "light", "dark"} else "system"
-        browser_raw = str(data.get("preferred_browser", "auto")).strip().lower()
+        browser_val = data.get("preferred_browser")
+        browser_raw = browser_val.strip().lower() if isinstance(browser_val, str) else "auto"
         preferred_browser = browser_raw if browser_raw in {"auto", "chrome", "msedge"} else "auto"
         gemini_raw = data.get("gemini_api_key")
-        gemini_api_key = str(gemini_raw).strip() if gemini_raw is not None else ""
+        gemini_api_key = gemini_raw.strip() if isinstance(gemini_raw, str) else ""
         whisper_raw = data.get("whisper_model_size")
-        whisper_norm = str(whisper_raw).strip().lower() if whisper_raw is not None else "base"
+        whisper_norm = whisper_raw.strip().lower() if isinstance(whisper_raw, str) else "base"
         whisper_model_size: Literal["base", "small", "medium"]
         if whisper_norm == "small":
             whisper_model_size = "small"
@@ -180,22 +185,39 @@ class AppConfigStore:
         """Load and return current AppConfig aggregate from config.json."""
         if not self.config_path.exists():
             return AppConfig()
+        if self.config_path.is_dir():
+            msg = f"AppConfig path at {self.config_path} is a directory, not a file."
+            raise StateError(msg)
 
         try:
-            with self.config_path.open(encoding="utf-8") as f:
+            with self.config_path.open(encoding="utf-8-sig") as f:
                 data = json.load(f)
-        except json.JSONDecodeError as exc:
+        except (json.JSONDecodeError, UnicodeDecodeError, RecursionError) as exc:
             msg = f"AppConfig file at {self.config_path} is corrupted or invalid JSON: {exc}"
             raise StateError(msg) from exc
-        except OSError:
+        except IsADirectoryError as exc:
+            msg = f"AppConfig path at {self.config_path} is a directory, not a file."
+            raise StateError(msg) from exc
+        except OSError as exc:
+            logger.warning("Failed to read AppConfig at %s: %s", self.config_path, exc)
             return AppConfig()
 
         if not isinstance(data, dict):
+            logger.warning(
+                "AppConfig at %s has non-object JSON root (%s); falling back to defaults.",
+                self.config_path,
+                type(data).__name__,
+            )
             return AppConfig()
 
         try:
             return AppConfig.from_dict(data)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError) as exc:
+            logger.warning(
+                "AppConfig at %s has invalid field values (%s); falling back to defaults.",
+                self.config_path,
+                exc,
+            )
             return AppConfig()
 
     def save(self, config: AppConfig) -> Path:
@@ -218,12 +240,14 @@ class AppConfigStore:
 
     @staticmethod
     def _is_dir_writable(path_str: str) -> bool:
-        if not path_str:
+        if not path_str or not path_str.strip():
             return False
         p = Path(path_str).expanduser()
         try:
             if not p.exists():
                 p.mkdir(parents=True, exist_ok=True)
+            if not p.is_dir():
+                return False
             return os.access(p, os.W_OK)
         except OSError:
             return False

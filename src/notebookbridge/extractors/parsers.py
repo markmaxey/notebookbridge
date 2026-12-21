@@ -366,7 +366,12 @@ def _get_binary_stream_and_stem(source: bytes | str | Path) -> tuple[io.BytesIO,
             if _looks_like_file_path(source):
                 msg = f"File not found: {source}"
                 raise FileNotFoundError(msg)
-        return io.BytesIO(source.encode("latin-1")), None
+        try:
+            encoded = source.encode("latin-1")
+        except UnicodeEncodeError as exc:
+            msg = "Failed to encode string source as binary stream"
+            raise DocumentCorruptedError(msg) from exc
+        return io.BytesIO(encoded), None
 
     msg = f"Unsupported source type: {type(source)}"
     raise ParserError(msg)
@@ -980,6 +985,8 @@ class XlsxParser(BaseParser):
         if raw_bytes.startswith(_OLE2_MAGIC):
             msg = "XLSX workbook is encrypted or password-protected"
             raise DocumentCorruptedError(msg)
+        wb: openpyxl.Workbook | None = None
+        wb_formulas: openpyxl.Workbook | None = None
         try:
             wb = openpyxl.load_workbook(io.BytesIO(raw_bytes), data_only=True)
             wb_formulas = openpyxl.load_workbook(io.BytesIO(raw_bytes), data_only=False)
@@ -1016,6 +1023,11 @@ class XlsxParser(BaseParser):
         except Exception as exc:
             msg = "Failed to parse XLSX workbook"
             raise DocumentCorruptedError(msg) from exc
+        finally:
+            if wb is not None:
+                wb.close()
+            if wb_formulas is not None:
+                wb_formulas.close()
 
 
 def _decode_pdf_value(value: object) -> str:

@@ -7,6 +7,7 @@ from contextlib import suppress
 from pathlib import Path
 from uuid import uuid4
 
+from notebookbridge.adapters.atomic_json_state import reject_json_constant
 from notebookbridge.domain.exceptions import StateError
 from notebookbridge.domain.state import (
     IngestionState,
@@ -26,10 +27,10 @@ class JsonStateRepository(StateRepository):
         """Load and return the current IngestionState aggregate from state file."""
         try:
             with self.file_path.open(encoding="utf-8-sig") as f:
-                data = json.load(f)
+                data = json.load(f, parse_constant=reject_json_constant)
         except FileNotFoundError:
             return IngestionState()
-        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        except (json.JSONDecodeError, UnicodeDecodeError, RecursionError, ValueError) as exc:
             msg = f"State repository file at {self.file_path} is corrupted or invalid JSON: {exc}"
             raise StateError(msg) from exc
         except OSError as exc:
@@ -83,11 +84,11 @@ class JsonStateRepository(StateRepository):
         temp_path = self.file_path.parent / f"{self.file_path.name}.tmp.{uuid4().hex}"
         try:
             with temp_path.open("w", encoding="utf-8") as f:
-                json.dump(data, f, indent=2)
+                json.dump(data, f, indent=2, allow_nan=False)
                 f.flush()
                 os.fsync(f.fileno())
             temp_path.replace(self.file_path)
         finally:
-            if temp_path.exists():
-                with suppress(OSError):
+            with suppress(OSError):
+                if temp_path.exists():
                     temp_path.unlink()

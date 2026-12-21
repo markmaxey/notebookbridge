@@ -157,10 +157,10 @@ _DASHBOARD_HTML_TEMPLATE = """<!DOCTYPE html>
             }
 
             function renderMetrics(m) {
-                if (typeof m.cpu_percent === "number") {
+                if (typeof m.cpu_percent === "number" && Number.isFinite(m.cpu_percent)) {
                     cpuEl.textContent = m.cpu_percent.toFixed(1);
                 }
-                if (typeof m.ram_usage_mb === "number") {
+                if (typeof m.ram_usage_mb === "number" && Number.isFinite(m.ram_usage_mb)) {
                     ramEl.textContent = m.ram_usage_mb.toFixed(1);
                 }
             }
@@ -202,16 +202,20 @@ _DASHBOARD_HTML_TEMPLATE = """<!DOCTYPE html>
                 wsIndicatorEl.textContent = "Disconnected";
             };
             statusWs.onmessage = function (msg) {
-                const evt = JSON.parse(msg.data);
-                renderEventItem(evt);
-                const currentCount = parseInt(eventCountEl.textContent || "0", 10);
-                const nextCount = (Number.isNaN(currentCount) ? 0 : currentCount) + 1;
-                eventCountEl.textContent = String(nextCount);
+                try {
+                    const evt = JSON.parse(msg.data);
+                    renderEventItem(evt);
+                    const currentCount = parseInt(eventCountEl.textContent || "0", 10);
+                    const nextCount = (Number.isNaN(currentCount) ? 0 : currentCount) + 1;
+                    eventCountEl.textContent = String(nextCount);
+                } catch (_err) { /* ignore malformed status frame */ }
             };
 
             const metricsWs = new WebSocket(wsBase + "/ws/metrics");
             metricsWs.onmessage = function (msg) {
-                renderMetrics(JSON.parse(msg.data));
+                try {
+                    renderMetrics(JSON.parse(msg.data));
+                } catch (_err) { /* ignore malformed metrics frame */ }
             };
 
             emitForm.addEventListener("submit", async function (e) {
@@ -269,7 +273,7 @@ def _reject_non_finite_floats(value: Any, *, depth: int = 0) -> None:  # noqa: A
     if isinstance(value, dict):
         for item in value.values():
             _reject_non_finite_floats(item, depth=depth + 1)
-    elif isinstance(value, list):
+    elif isinstance(value, list | tuple):
         for item in value:
             _reject_non_finite_floats(item, depth=depth + 1)
 
@@ -278,11 +282,11 @@ def _sanitize_validation_errors(value: Any) -> Any:  # noqa: ANN401
     """Replace non-finite floats in FastAPI validation error payloads so JSON encoding succeeds."""
     if isinstance(value, float) and not math.isfinite(value):
         return str(value)
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="replace")
     if isinstance(value, dict):
         return {k: _sanitize_validation_errors(v) for k, v in value.items()}
-    if isinstance(value, list):
-        return [_sanitize_validation_errors(v) for v in value]
-    if isinstance(value, tuple):
+    if isinstance(value, list | tuple | set | frozenset):
         return [_sanitize_validation_errors(v) for v in value]
     if isinstance(value, BaseException):
         return str(value)
@@ -318,7 +322,7 @@ class RemoteIngestRequest(BaseModel):
     target_endpoint: str = ""
     target_api_key: str = ""
     vault_dir: str | None = None
-    max_words: int = 500_000
+    max_words: int = Field(default=500_000, gt=0)
     consolidation_mode: str = "full_sync"
     documents: list[dict[str, str]] = Field(default_factory=list)
 
@@ -349,7 +353,7 @@ class WebDashboard:
         job_executor: Callable[[RemoteIngestRequest], dict[str, Any]] | None = None,
     ) -> None:
         """Initialize WebDashboard with dependencies and FastAPI app instance."""
-        self.event_hub: EventHub = event_hub or EventHub()
+        self.event_hub: EventHub = event_hub if event_hub is not None else EventHub()
         self.metrics_collector: SystemMetricsCollector | None = metrics_collector
         self.job_executor: Callable[[RemoteIngestRequest], dict[str, Any]] | None = job_executor
         self.app: FastAPI = create_app(

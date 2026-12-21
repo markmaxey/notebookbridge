@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
+import sys
 import threading
+import time
 import urllib.parse
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -16,12 +19,78 @@ from uuid import uuid4
 from notebookbridge.adapters.atomic_json_state import (
     AtomicJsonStateRepository,
     atomic_replace_with_retry,
+    reject_json_constant,
 )
 from notebookbridge.domain.exceptions import StateError
 from notebookbridge.domain.state import normalize_source_id_key
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Generator, Sequence
+
+if sys.platform == "win32":
+    import msvcrt
+else:
+    import fcntl
+
+_PROCESS_LOCKS_GUARD = threading.Lock()
+_PROCESS_LOCKS: dict[Path, threading.RLock] = {}
+_THREAD_LOCK_STATE = threading.local()
+
+
+def _get_process_lock(lock_path: Path) -> threading.RLock:
+    """Return a process-wide re-entrant lock keyed by the resolved lock file path."""
+    resolved = lock_path.resolve()
+    with _PROCESS_LOCKS_GUARD:
+        lock = _PROCESS_LOCKS.get(resolved)
+        if lock is None:
+            lock = threading.RLock()
+            _PROCESS_LOCKS[resolved] = lock
+        return lock
+
+
+def _try_lock_fd_once(fd: int) -> bool:
+    """Attempt a single non-blocking exclusive advisory OS lock; return True if acquired."""
+    if sys.platform == "win32":
+        try:
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        except OSError as exc:
+            if exc.errno in (errno.EACCES, errno.EAGAIN):
+                return False
+            raise
+        return True
+
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return False
+    return True
+
+
+def _lock_fd_exclusive(fd: int, timeout: float = 30.0) -> None:
+    """Acquire an exclusive non-blocking advisory OS lock with bounded retry backoff."""
+    if sys.platform == "win32" and os.fstat(fd).st_size == 0:
+        os.write(fd, b"\0")
+        os.lseek(fd, 0, os.SEEK_SET)
+    deadline = time.monotonic() + timeout
+    attempt = 0
+    while not _try_lock_fd_once(fd):
+        if time.monotonic() >= deadline:
+            msg = f"Timed out acquiring ledger lock after {timeout:.1f}s"
+            raise TimeoutError(msg)
+        time.sleep(min(0.001 * (2 ** min(attempt, 5)), 0.02))
+        attempt += 1
+
+
+def _unlock_fd(fd: int) -> None:
+    """Release an advisory OS lock held on fd."""
+    if sys.platform == "win32":
+        with suppress(OSError):
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+    else:
+        with suppress(OSError):
+            fcntl.flock(fd, fcntl.LOCK_UN)
 
 
 @dataclass(frozen=True)
@@ -205,7 +274,7 @@ def _parse_ledger_int(value: object, default: int, field_name: str, ledger_file:
         raise StateError(msg)
     try:
         return int(value)
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, OverflowError) as exc:
         msg = f"Sync ledger file at {ledger_file} is corrupted: '{field_name}' must be an integer."
         raise StateError(msg) from exc
 
@@ -237,18 +306,56 @@ class SyncLedgerService:
         self.state_dir = Path(state_dir)
         self.ledger_file = self.state_dir / "sync_ledger.json"
         self.audit_file = self.state_dir / "ledger_audit.jsonl"
+        self._lock_file = self.state_dir / ".sync_ledger.lock"
         self._lock = threading.RLock()
+
+    @contextmanager
+    def _ledger_lock(self, timeout: float = 30.0) -> Generator[None]:
+        """Acquire both an in-process per-path RLock and a cross-process advisory file lock."""
+        resolved = self._lock_file.resolve()
+        proc_lock = _get_process_lock(resolved)
+
+        with proc_lock:
+            depths: dict[Path, int] = getattr(_THREAD_LOCK_STATE, "depths", None) or {}
+            current_depth = depths.get(resolved, 0)
+            if current_depth > 0:
+                depths[resolved] = current_depth + 1
+                _THREAD_LOCK_STATE.depths = depths
+                try:
+                    yield
+                finally:
+                    depths[resolved] = current_depth
+                return
+
+            self.state_dir.mkdir(parents=True, exist_ok=True)
+            fd = os.open(self._lock_file, os.O_CREAT | os.O_RDWR, 0o600)
+            try:
+                _lock_fd_exclusive(fd, timeout=timeout)
+                depths[resolved] = 1
+                _THREAD_LOCK_STATE.depths = depths
+                try:
+                    yield
+                finally:
+                    depths.pop(resolved, None)
+                    _unlock_fd(fd)
+            finally:
+                with suppress(OSError):
+                    os.close(fd)
 
     def load_ledger(self) -> SyncMappingLedger:
         """Load active ledger, running one-way migration if sync_ledger.json is absent."""
-        with self._lock:
+        with self._ledger_lock():
             if not self.ledger_file.exists():
                 return self.migrate_from_legacy_state()
 
+            if self.ledger_file.is_dir():
+                msg = f"Sync ledger path at {self.ledger_file} is a directory, not a file."
+                raise StateError(msg)
+
             try:
                 with self.ledger_file.open(encoding="utf-8") as f:
-                    data = json.load(f)
-            except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+                    data = json.load(f, parse_constant=reject_json_constant)
+            except (json.JSONDecodeError, UnicodeDecodeError, RecursionError, ValueError) as exc:
                 msg = f"Sync ledger file at {self.ledger_file} is corrupted or invalid JSON: {exc}"
                 raise StateError(msg) from exc
             except OSError:
@@ -322,14 +429,14 @@ class SyncLedgerService:
 
     def save_ledger(self, ledger: SyncMappingLedger) -> Path:
         """Atomically persist ledger to sync_ledger.json with fsync and safe temp cleanup."""
-        with self._lock:
+        with self._ledger_lock():
             self.state_dir.mkdir(parents=True, exist_ok=True)
             data = {
                 "schema_version": ledger.schema_version,
                 "entries": {k: asdict(v) for k, v in ledger.entries.items()},
                 "bundles": {k: asdict(v) for k, v in ledger.bundles.items()},
             }
-            content = json.dumps(data, indent=2, ensure_ascii=True)
+            content = json.dumps(data, indent=2, ensure_ascii=True, allow_nan=False)
             temp_path = self.state_dir / f"sync_ledger.json.tmp.{uuid4().hex}"
             try:
                 with temp_path.open("w", encoding="utf-8") as f:
@@ -345,9 +452,9 @@ class SyncLedgerService:
 
     def append_audit(self, record: LedgerAuditRecord) -> None:
         """Append a transaction record line to ledger_audit.jsonl."""
-        with self._lock:
+        with self._ledger_lock():
             self.state_dir.mkdir(parents=True, exist_ok=True)
-            line = json.dumps(asdict(record), ensure_ascii=True)
+            line = json.dumps(asdict(record), ensure_ascii=True, allow_nan=False)
             with self.audit_file.open("a", encoding="utf-8") as f:
                 f.write(line + "\n")
 
@@ -360,7 +467,7 @@ class SyncLedgerService:
         txn_id: str | None = None,
     ) -> SyncMappingLedger:
         """Commit export mapping entries and bundles for a notebook target with audit log."""
-        with self._lock:
+        with self._ledger_lock():
             ledger = self.load_ledger()
             txn = txn_id or f"txn_{uuid4().hex[:12]}"
             now = datetime.now(UTC).isoformat()
@@ -483,7 +590,7 @@ class SyncLedgerService:
         replacement_bundle: BundleManifest | None = None,
     ) -> SyncMappingLedger:
         """Mark a bundle as pending deletion during two-phase selective remote removal."""
-        with self._lock:
+        with self._ledger_lock():
             ledger = self.load_ledger()
             bk = make_bundle_key(target_type, notebook_slug, bundle_id)
             remote_source_id = ""
@@ -517,7 +624,7 @@ class SyncLedgerService:
         self, target_type: str, notebook_slug: str, bundle_id: str
     ) -> SyncMappingLedger:
         """Clear a pending delete by removing the finalized bundle from the active ledger."""
-        with self._lock:
+        with self._ledger_lock():
             ledger = self.load_ledger()
             bk = make_bundle_key(target_type, notebook_slug, bundle_id)
             removed = ledger.bundles.pop(bk, None)
@@ -542,7 +649,7 @@ class SyncLedgerService:
 
     def migrate_from_legacy_state(self, state_dir: Path | None = None) -> SyncMappingLedger:
         """Import legacy v1 state.json files under 'default' and notebooks/<slug>/ under <slug>."""
-        with self._lock:
+        with self._ledger_lock():
             target_dir = Path(state_dir) if state_dir is not None else self.state_dir
             entries: dict[str, SyncLedgerEntry] = {}
             bundles: dict[str, BundleManifest] = {}

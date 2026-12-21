@@ -19,6 +19,7 @@ import yaml
 
 from notebookbridge.domain.exceptions import ValidationError
 from notebookbridge.domain.models import (
+    HASH_HEX_REGEX,
     BlobMetadataRecord,
     ContentHash,
     ContextMetadata,
@@ -48,7 +49,8 @@ __all__ = [
 FORBIDDEN_FOLDER_CHARS = frozenset('<>:"|?*')
 SHA256_HEX_LENGTH = 64
 ISO_DATE_ONLY_LENGTH = 10
-FRONTMATTER_PATTERN = re.compile(r"^---\r?\n(.*?)\r?\n(?:---|\.\.\.)\r?\n?(.*)$", re.DOTALL)
+FRONTMATTER_OPEN_RE = re.compile(r"^---\r?\n")
+FRONTMATTER_CLOSE_RE = re.compile(r"^(?:---|\.\.\.)[ \t]*\r?$", re.MULTILINE)
 
 
 @dataclass(frozen=True)
@@ -98,25 +100,59 @@ def _extract_tags(val: object) -> list[str]:
 
 def _extract_int(val: object) -> int:
     """Safely extract integer value from unknown object."""
+    if isinstance(val, bool):
+        return 0
     if isinstance(val, int):
         return val
-    if isinstance(val, str) and val.isdigit():
+    if isinstance(val, str) and val.isascii() and val.isdigit():
         return int(val)
     return 0
 
 
+def _strip_single_newline(text: str) -> str:
+    """Strip a single leading CRLF or LF if present."""
+    if text.startswith("\r\n"):
+        return text[2:]
+    if text.startswith("\n"):
+        return text[1:]
+    return text
+
+
 def _split_frontmatter(raw_text: str) -> tuple[dict[str, object], str]:
-    """Split raw markdown text into frontmatter dict and body text."""
-    match = FRONTMATTER_PATTERN.match(raw_text)
-    if not match:
+    """Split raw markdown text into frontmatter dict and body text.
+
+    Handles leading UTF-8 BOM, empty frontmatter blocks, and YAML quoted or
+    block scalars containing '---' or '...' lines.
+    """
+    text = raw_text.lstrip("\ufeff")
+    open_match = FRONTMATTER_OPEN_RE.match(text)
+    if not open_match:
         return {}, raw_text
-    fm_raw = match.group(1)
-    body = match.group(2)
-    with suppress(yaml.YAMLError, ValueError, TypeError):
-        data = yaml.safe_load(fm_raw)
+
+    rest = text[open_match.end() :]
+    first_body: str | None = None
+
+    for close_match in FRONTMATTER_CLOSE_RE.finditer(rest):
+        fm_raw = rest[: close_match.start()]
+        body = _strip_single_newline(rest[close_match.end() :])
+        if first_body is None:
+            first_body = body
+
+        if not fm_raw.strip():
+            return {}, body
+
+        try:
+            data = yaml.safe_load(fm_raw)
+        except (yaml.YAMLError, ValueError, TypeError):
+            continue
+
         if isinstance(data, dict):
             return data, body
-    return {}, body
+        return {}, body
+
+    if first_body is not None:
+        return {}, first_body
+    return {}, raw_text
 
 
 def _parse_iso_datetime(value: str) -> datetime | None:
@@ -458,23 +494,40 @@ class SourceLibraryService:
         ws_path = Path(workspace_dir).resolve()
         clean_subdir = validate_library_folder_name(relative_subdir)
         target_dir = (ws_path / clean_subdir).resolve() if clean_subdir else ws_path
+        if not target_dir.is_relative_to(ws_path):
+            msg = f"Target directory {target_dir} escapes workspace {ws_path}"
+            raise ValidationError(msg)
         target_dir.mkdir(parents=True, exist_ok=True)
 
         meta = doc.metadata or ContextMetadata()
         if meta.filename:
-            filename = meta.filename if meta.filename.endswith(".md") else f"{meta.filename}.md"
+            raw_fn = meta.filename
+            if (
+                not raw_fn.strip()
+                or "\x00" in raw_fn
+                or "/" in raw_fn
+                or "\\" in raw_fn
+                or raw_fn.strip() in {".", ".."}
+                or any(c in FORBIDDEN_FOLDER_CHARS for c in raw_fn)
+            ):
+                msg = f"Invalid source filename: {raw_fn!r}"
+                raise ValidationError(msg)
+            filename = raw_fn if raw_fn.endswith(".md") else f"{raw_fn}.md"
         else:
             base = doc.title or doc.id or doc.source_id or "source"
             filename = f"{sanitize_notebook_slug(base)}.md"
 
-        md_path = target_dir / filename
+        md_path = (target_dir / filename).resolve()
+        if not md_path.is_relative_to(target_dir):
+            msg = f"Source path {md_path} escapes target directory {target_dir}"
+            raise ValidationError(msg)
 
         existing_fm, body = _split_frontmatter(doc.content)
 
-        source_id = doc.id or doc.source_id or str(existing_fm.get("source_id", "")) or filename
-        title = doc.title or str(existing_fm.get("title", "")) or source_id
-        author = meta.author or str(existing_fm.get("author", ""))
-        created_at = meta.created_at or str(existing_fm.get("created_at", ""))
+        source_id = doc.id or doc.source_id or str(existing_fm.get("source_id") or "") or filename
+        title = doc.title or str(existing_fm.get("title") or "") or source_id
+        author = meta.author or str(existing_fm.get("author") or "")
+        created_at = meta.created_at or str(existing_fm.get("created_at") or "")
         original_ts = str(existing_fm.get("original_timestamp") or created_at or meta.date)
         processed_ts = str(
             existing_fm.get("processed_timestamp")
@@ -484,16 +537,17 @@ class SourceLibraryService:
         res_loc = str(
             meta.resource_location
             or meta.source_url
-            or existing_fm.get("original_source_location", "")
+            or existing_fm.get("original_source_location")
             or str(md_path.relative_to(ws_path))
         )
         content_type = str(
             meta.content_type
             or doc.content_type
-            or existing_fm.get("original_content_type", "text/markdown")
+            or existing_fm.get("original_content_type")
+            or "text/markdown"
         )
-        origin_prov = meta.origin_provider or str(existing_fm.get("origin_provider", ""))
-        origin_uri = meta.origin_uri or str(existing_fm.get("origin_uri", ""))
+        origin_prov = meta.origin_provider or str(existing_fm.get("origin_provider") or "")
+        origin_uri = meta.origin_uri or str(existing_fm.get("origin_uri") or "")
         resolved_tags = (
             list(tags)
             if tags
@@ -574,6 +628,9 @@ class SourceLibraryService:
     def list_library_folders(self, workspace_dir: Path | str) -> list[str]:
         """Enumerate relative subdirectories excluding .library, .git, and legacy notebooks/."""
         ws_path = Path(workspace_dir).resolve()
+        if ws_path.exists() and not ws_path.is_dir():
+            msg = f"Workspace path is not a directory: {ws_path}"
+            raise ValidationError(msg)
         if not ws_path.is_dir():
             return []
 
@@ -669,6 +726,8 @@ class SourceLibraryService:
         self, sha256: str, workspace_dir: Path | str
     ) -> SourceDocument | None:
         """Reconstruct a SourceDocument from CAS body blob and metadata sidecar."""
+        if not HASH_HEX_REGEX.match(sha256):
+            return None
         blobs_dir = Path(workspace_dir).resolve() / ".library" / "blobs"
         blob_path = blobs_dir / sha256
         meta_path = blobs_dir / f"{sha256}.meta.json"
@@ -745,10 +804,11 @@ class SourceLibraryService:
             if fm_data.get("id")
             else file_path.stem
         )
-        title = str(fm_data.get("title", file_path.stem))
-        author = str(fm_data.get("author", ""))
-        original_ts = str(fm_data.get("original_timestamp") or fm_data.get("created_at", ""))
-        processed_ts = str(fm_data.get("processed_timestamp") or fm_data.get("scraped_at", ""))
+        raw_title = fm_data.get("title")
+        title = str(raw_title) if raw_title is not None else file_path.stem
+        author = str(fm_data.get("author") or "")
+        original_ts = str(fm_data.get("original_timestamp") or fm_data.get("created_at") or "")
+        processed_ts = str(fm_data.get("processed_timestamp") or fm_data.get("scraped_at") or "")
         orig_loc = str(
             fm_data.get("original_source_location")
             or fm_data.get("resource_location")
@@ -760,8 +820,8 @@ class SourceLibraryService:
         raw_tags = fm_data.get("tags")
         tags = tuple(str(t) for t in raw_tags) if isinstance(raw_tags, list) else ()
         word_count = len(body.split())
-        origin_prov = str(fm_data.get("origin_provider", ""))
-        origin_uri = str(fm_data.get("origin_uri", ""))
+        origin_prov = str(fm_data.get("origin_provider") or "")
+        origin_uri = str(fm_data.get("origin_uri") or "")
         extraction_quality = str(fm_data.get("extraction_quality") or "").strip()
         fidelity_warnings = _extract_fidelity_warnings(fm_data.get("fidelity_warnings"))
 
@@ -809,6 +869,9 @@ class SourceLibraryService:
         """
         entries: list[SourceLibraryEntry] = []
         ws_path = Path(workspace_dir).resolve()
+        if ws_path.exists() and not ws_path.is_dir():
+            msg = f"Workspace path is not a directory: {ws_path}"
+            raise ValidationError(msg)
         if not ws_path.is_dir():
             self._evict_stale_cache_entries(ws_path, set())
             return entries

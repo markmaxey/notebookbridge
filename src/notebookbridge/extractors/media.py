@@ -121,9 +121,9 @@ class ItemSelectionFilter:
             return self.date_after
         if isinstance(self.date_after, str) and self.date_after.strip():
             date_str = self.date_after.strip()
-            if "T" in date_str:
-                return datetime.fromisoformat(date_str)
             try:
+                if "T" in date_str:
+                    return datetime.fromisoformat(date_str)
                 return datetime.strptime(date_str, "%Y-%m-%d").replace(tzinfo=UTC)
             except ValueError as err:
                 msg = (
@@ -155,11 +155,10 @@ def parse_selection_indices(user_input: str, max_count: int) -> list[int]:
         if "-" in part:
             bounds = part.split("-", 1)
             if bounds[0].isdigit() and bounds[1].isdigit():
-                start = int(bounds[0]) - 1
-                end = int(bounds[1]) - 1
-                for idx in range(start, end + 1):
-                    if 0 <= idx < max_count:
-                        selected_indices.add(idx)
+                start = max(0, int(bounds[0]) - 1)
+                end = min(max_count - 1, int(bounds[1]) - 1)
+                if start <= end:
+                    selected_indices.update(range(start, end + 1))
         elif part.isdigit():
             idx = int(part) - 1
             if 0 <= idx < max_count:
@@ -363,6 +362,22 @@ class MediaTranscriptExtractor:
         return html.unescape(raw_url) if raw_url else ""
 
     @staticmethod
+    def _parse_timedtext_bounds(
+        start_attr: str | None, dur_attr: str | None
+    ) -> tuple[float | None, float | None]:
+        """Parse finite (start, end) seconds from timedtext XML attributes."""
+        if start_attr is None:
+            return None, None
+        try:
+            start_val = float(start_attr)
+            dur_val = float(dur_attr) if dur_attr is not None else 0.0
+        except ValueError:
+            return None, None
+        if not math.isfinite(start_val) or not math.isfinite(dur_val):
+            return None, None
+        return start_val, start_val + max(dur_val, 0.0)
+
+    @staticmethod
     def _parse_timedtext_xml(xml_text: str, *, include_timestamps: bool = False) -> str:
         """Parse YouTube timedtext XML (<transcript><text> or <timedtext><body><p>) into text."""
         try:
@@ -380,18 +395,9 @@ class MediaTranscriptExtractor:
             cleaned = " ".join(html.unescape(raw_text).split())
             if not cleaned:
                 continue
-            start_attr = elem.attrib.get("start")
-            dur_attr = elem.attrib.get("dur")
-            start_val: float | None = None
-            end_val: float | None = None
-            if start_attr is not None:
-                try:
-                    start_val = float(start_attr)
-                    dur_val = float(dur_attr) if dur_attr is not None else 0.0
-                    end_val = start_val + max(dur_val, 0.0)
-                except ValueError:
-                    start_val = None
-                    end_val = None
+            start_val, end_val = MediaTranscriptExtractor._parse_timedtext_bounds(
+                elem.attrib.get("start"), elem.attrib.get("dur")
+            )
 
             is_speaker = bool(_SPEAKER_LINE_RE.match(cleaned))
             has_gap = (
@@ -801,8 +807,11 @@ class MediaTranscriptExtractor:
             }
 
         title = "Episode Title"
-        parsed = urllib.parse.urlparse(url)
-        path_parts = [p for p in parsed.path.split("/") if p]
+        try:
+            parsed = urllib.parse.urlparse(url)
+            path_parts = [p for p in parsed.path.split("/") if p]
+        except ValueError:
+            path_parts = []
         if len(path_parts) >= MIN_APPLE_PATH_PARTS and path_parts[0] in (
             "us",
             "podcast",
@@ -1114,8 +1123,11 @@ class MediaTranscriptExtractor:
             items = self.extract_podcast_rss_transcript(raw_rss)
         else:
             show_name = "Apple Podcast Show"
-            parsed = urllib.parse.urlparse(url)
-            path_parts = [p for p in parsed.path.split("/") if p]
+            try:
+                parsed = urllib.parse.urlparse(url)
+                path_parts = [p for p in parsed.path.split("/") if p]
+            except ValueError:
+                path_parts = []
             if len(path_parts) >= MIN_APPLE_PATH_PARTS and path_parts[0] in ("us", "podcast"):
                 show_slug = path_parts[1]
                 show_name = show_slug.replace("-", " ").title()
