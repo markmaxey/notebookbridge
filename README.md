@@ -79,6 +79,8 @@ For full workflow diagrams and step-by-step details, see:
 | **Any (Python)** | `.whl` / `uv` | `pip install notebookbridge-3.12.0-py3-none-any.whl` (or `pipx`) | `notebookbridge --version` |
 | **Any (Container)** | [Docker](https://www.docker.com) | `docker run -p 8000:8000 ghcr.io/markmaxey/notebookbridge` (or `podman`) | Navigate to `http://localhost:8000` |
 
+> **macOS Support Tier (Best-Effort / Unsigned):** macOS builds are currently unsigned (`APPLE_DEVELOPER_ID` not configured). If Gatekeeper quarantines a downloaded binary, clear the quarantine attribute before running: `xattr -dr com.apple.quarantine ./dist/notebookbridge` (or the extracted app folder).
+
 > *Developers:* Use `verify_published_packages.py` or `test_published_packages_probe.py` to validate distribution artifacts locally.
 
 ---

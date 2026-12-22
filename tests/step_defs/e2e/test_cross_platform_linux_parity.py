@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import importlib
 import json
 import os
 import platform
 import re
 import sys
+import types
 import xml.etree.ElementTree as ET
 from typing import TYPE_CHECKING, Any
 
 import pytest
 from pytest_bdd import given, scenario, then, when
+from scripts.check_case_collisions import find_case_collisions
 
 from notebookbridge.adapters.atomic_json_state import AtomicJsonStateRepository
 from notebookbridge.adapters.playwright_gateway import PlaywrightNotebookLMGateway
@@ -20,6 +23,9 @@ from notebookbridge.domain.exceptions import ValidationError
 from notebookbridge.domain.state import IngestionState
 from notebookbridge.gui.desktop_installer import DesktopInstallerGenerator
 from notebookbridge.gui.state import GuiWorkspaceState
+from notebookbridge.gui.universal_app import should_fallback_to_web_gui
+from notebookbridge.gui.views import settings_tools as st
+from notebookbridge.services import metrics_service as ms
 from notebookbridge.services.parallel_extractor import (
     BatchExtractionResult,
     ParallelExtractor,
@@ -57,6 +63,17 @@ def test_symlinked_tmp_paths_macos_parity() -> None:
 )
 def test_mocked_darwin_win32_platform_branches() -> None:
     """Scenario 3: darwin and win32 platform branch verification."""
+
+
+@scenario(
+    _FEATURE_PATH,
+    (
+        "Simulated darwin branches cover RAM units, file manager reveal, "
+        "headless guard, and APFS collisions"
+    ),
+)
+def test_simulated_darwin_branches_and_apfs_collisions() -> None:
+    """Scenario 4: uncovered darwin runtime branches and APFS collision detection."""
 
 
 @pytest.fixture
@@ -278,3 +295,67 @@ def then_verify_platform_artifacts(context: dict[str, Any]) -> None:
         assert res["sys_info"]["system"] in {"Darwin", "Windows"}
         assert "## Bug Report" in res["report_md"]
         assert "### System Context" in res["report_md"]
+
+
+# --- Scenario 4: Uncovered darwin branches & APFS collision detection ---
+
+
+@given("a mocked darwin runtime environment without psutil")
+def given_mocked_darwin_no_psutil(
+    context: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(sys, "platform", "darwin")
+
+    real_import = importlib.import_module
+
+    def fake_import(name: str, package: str | None = None) -> Any:
+        if name == "psutil":
+            msg = "psutil disabled"
+            raise ImportError(msg)
+        return real_import(name, package)
+
+    monkeypatch.setattr(ms.importlib, "import_module", fake_import)
+    fake_resource = types.SimpleNamespace(
+        RUSAGE_SELF=0,
+        getrusage=lambda _who: types.SimpleNamespace(ru_maxrss=64 * 1024 * 1024),
+    )
+    monkeypatch.setattr(ms, "resource", fake_resource)
+    context["metrics_module"] = ms
+
+
+@when(
+    "invoking RAM metrics fallback, file manager reveal, headless fallback detection, "
+    "and case collision check"
+)
+def when_invoking_darwin_branches(
+    context: dict[str, Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    metrics_mod = context["metrics_module"]
+    ram_mb = metrics_mod.SystemMetricsCollector()._get_ram_usage_mb()  # noqa: SLF001
+
+    popen_calls: list[list[str]] = []
+    monkeypatch.setattr(st.subprocess, "Popen", lambda cmd: popen_calls.append(list(cmd)))
+    st._reveal_in_os_file_manager(tmp_path)  # noqa: SLF001
+
+    fallback = should_fallback_to_web_gui(env={}, platform_name="darwin")
+    collisions = find_case_collisions(["src/Foo.py", "src/foo.py", "README.md"])
+
+    context["darwin_ram_mb"] = ram_mb
+    context["darwin_popen_calls"] = popen_calls
+    context["darwin_expected_path"] = str(tmp_path.resolve())
+    context["darwin_headless_fallback"] = fallback
+    context["apfs_collisions"] = collisions
+
+
+@then(
+    "darwin uses byte divisor for ru_maxrss, invokes open, skips Linux headless fallback, "
+    "and flags case collisions"
+)
+def then_verify_darwin_branches_and_collisions(context: dict[str, Any]) -> None:
+    assert context["darwin_ram_mb"] == 64.0
+    assert context["darwin_popen_calls"] == [["open", context["darwin_expected_path"]]]
+    assert context["darwin_headless_fallback"] is False
+    assert context["apfs_collisions"] == [("src/foo.py", ["src/Foo.py", "src/foo.py"])]

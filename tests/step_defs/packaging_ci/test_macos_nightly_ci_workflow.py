@@ -25,53 +25,75 @@ def load_nightly_macos_workflow(workflow_path: str) -> dict[str, Any]:
 def inspect_nightly_workflow(context: dict[str, Any]) -> None:
     data = context["data"]
     assert "jobs" in data
+    assert "plan-matrix" in data["jobs"]
     assert "macos-nightly" in data["jobs"]
-
-
-@then(parsers.parse('it should schedule cron "{cron_expr}" with workflow_dispatch'))
-def verify_cron_and_dispatch(context: dict[str, Any], cron_expr: str) -> None:
-    data = context["data"]
-    triggers = data.get("on") if data.get("on") is not None else data.get(True)
-    assert triggers is not None, "Workflow has no triggers defined"
-    assert "schedule" in triggers, "Workflow does not define a schedule trigger"
-    schedules = triggers["schedule"]
-    assert any(s.get("cron") == cron_expr for s in schedules), (
-        f"Cron {cron_expr} not found in {schedules}"
-    )
-    assert "workflow_dispatch" in triggers, "Workflow does not define workflow_dispatch"
 
 
 @then(
     parsers.parse(
-        'it should target both "{runner1}" and "{runner2}" '
+        'it should schedule daily cron "{daily_cron}" and weekly cron "{weekly_cron}" '
+        "with workflow_dispatch"
+    )
+)
+def verify_cron_and_dispatch(
+    context: dict[str, Any],
+    daily_cron: str,
+    weekly_cron: str,
+) -> None:
+    data = context["data"]
+    triggers = data.get("on") if data.get("on") is not None else data.get(True)
+    assert triggers is not None, "Workflow has no triggers defined"
+    assert "schedule" in triggers, "Workflow does not define a schedule trigger"
+    crons = [s.get("cron") for s in triggers["schedule"]]
+    assert daily_cron in crons, f"Daily cron {daily_cron} not found in {crons}"
+    assert weekly_cron in crons, f"Weekly cron {weekly_cron} not found in {crons}"
+    dispatch = triggers.get("workflow_dispatch")
+    assert dispatch is not None, "Workflow does not define workflow_dispatch"
+    inputs = dispatch.get("inputs", {})
+    assert "include_intel" in inputs, "workflow_dispatch missing include_intel input"
+    assert "fast_mode" in inputs, "workflow_dispatch missing fast_mode input"
+
+
+@then(
+    parsers.parse(
+        'it should plan "{arm64_runner}" daily and add "{intel_runner}" weekly '
         "with fail-fast false and no continue-on-error"
     )
 )
-def verify_runner_matrix(context: dict[str, Any], runner1: str, runner2: str) -> None:
+def verify_runner_matrix(
+    context: dict[str, Any],
+    arm64_runner: str,
+    intel_runner: str,
+) -> None:
+    plan_job = context["data"]["jobs"]["plan-matrix"]
+    plan_script = "\n".join(s.get("run", "") for s in plan_job.get("steps", []))
+    assert arm64_runner in plan_script, f"{arm64_runner} missing from plan-matrix"
+    assert intel_runner in plan_script, f"{intel_runner} missing from plan-matrix"
+    assert "17 5 * * 0" in plan_script, "Weekly Intel schedule guard missing from plan-matrix"
+
     job = context["data"]["jobs"]["macos-nightly"]
     strategy = job.get("strategy", {})
     assert strategy.get("fail-fast") is False, "fail-fast must be explicitly false"
-    matrix = strategy.get("matrix", {})
-    os_list = matrix.get("os", [])
-    assert runner1 in os_list, f"{runner1} not in matrix.os"
-    assert runner2 in os_list, f"{runner2} not in matrix.os"
     assert "continue-on-error" not in job or job["continue-on-error"] is False, (
         "continue-on-error must not be true"
     )
 
 
-@then("it should execute ruff, ty check, pytest, security gate, and PyInstaller smoke checks")
+@then(
+    "it should skip duplicate Ubuntu gates and run pytest with --no-cov "
+    "plus PyInstaller smoke checks"
+)
 def verify_quality_gate_steps(context: dict[str, Any]) -> None:
     job = context["data"]["jobs"]["macos-nightly"]
     steps = job.get("steps", [])
     run_commands = [step.get("run", "") for step in steps if "run" in step]
     all_runs = "\n".join(run_commands)
 
-    assert "ruff check" in all_runs, "ruff check missing from steps"
-    assert "ruff format" in all_runs, "ruff format missing from steps"
-    assert "ty check" in all_runs, "ty check missing from steps"
-    assert "pytest" in all_runs, "pytest missing from steps"
-    assert "CISecurityGate" in all_runs, "CISecurityGate missing from steps"
+    assert "ruff check" not in all_runs, "redundant ruff check should be removed from macOS"
+    assert "ruff format" not in all_runs, "redundant ruff format should be removed from macOS"
+    assert "ty check" not in all_runs, "redundant ty check should be removed from macOS"
+    assert "CISecurityGate" not in all_runs, "redundant CISecurityGate should be removed from macOS"
+    assert "pytest --no-cov" in all_runs, "macOS pytest must pass --no-cov"
     assert "pyinstaller" in all_runs, "pyinstaller build missing from steps"
     assert "notebookbridge --help" in all_runs, "startup smoke check missing from steps"
 

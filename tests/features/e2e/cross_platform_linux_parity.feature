@@ -16,6 +16,11 @@ Feature: 28.3 Cross-Platform Linux Parity Suite and Multi-Viewport Sweeps
     When generating desktop installer configs, platform regex matchers, and environment diagnostics
     Then each platform branch produces valid target artifacts without raising platform errors
 
+  Scenario: Simulated darwin branches cover RAM units, file manager reveal, headless guard, and APFS collisions
+    Given a mocked darwin runtime environment without psutil
+    When invoking RAM metrics fallback, file manager reveal, headless fallback detection, and case collision check
+    Then darwin uses byte divisor for ru_maxrss, invokes open, skips Linux headless fallback, and flags case collisions
+
   @gui_e2e
   Scenario: Playwright Chromium renders all desktop and mobile viewports without horizontal overflow
     Given a live Flet web server running NotebookBridgeUniversalApp for viewport sweeps

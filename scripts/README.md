@@ -17,6 +17,7 @@ flowchart LR
 | :--- | :--- |
 | [__init__.py](__init__.py) | Package marker enabling typed imports in verification tests |
 | [build_packages.sh](build_packages.sh) | Builds `.whl`, `.deb`, `.rpm`, and binary release artifacts |
+| [check_case_collisions.py](check_case_collisions.py) | Fails if git-tracked paths collide on case-insensitive filesystems (macOS APFS / Windows NTFS) |
 | [ci_probe_verify.py](ci_probe_verify.py) | Executes automated DOM selector drift checks for nightly canary workflows |
 | [measure_lloc.py](measure_lloc.py) | Calculates Python logical lines of code (LLOC) telemetry and syncs docs |
 | [setup_test_config.py](setup_test_config.py) | Generates zero-PII `.env.test` templates and verifies `.gitignore` exclusions |
