@@ -4,15 +4,18 @@ from __future__ import annotations
 
 import json
 import threading
-from typing import TYPE_CHECKING, Any
+import time
+from pathlib import Path
+from typing import Any
 
 import pytest
 from pytest_bdd import given, scenario, then, when
 
-if TYPE_CHECKING:
-    from pathlib import Path
-
-from notebookbridge.adapters.atomic_json_state import AtomicJsonStateRepository, get_path_lock
+from notebookbridge.adapters.atomic_json_state import (
+    AtomicJsonStateRepository,
+    atomic_replace_with_retry,
+    get_path_lock,
+)
 from notebookbridge.adapters.json_state import JsonStateRepository
 from notebookbridge.adapters.watchlist_store import AtomicWatchlistRepository
 from notebookbridge.domain.models import ContextMetadata, SourceDocument
@@ -114,6 +117,15 @@ def test_source_library_concurrent_write_and_resolve_blob() -> None:
     "SourceLibraryService concurrent tombstone_and_vacuum tolerates already-deleted blobs",
 )
 def test_source_library_concurrent_vacuum() -> None:
+    pass
+
+
+@scenario(
+    FEATURE_FILE,
+    "atomic_replace_with_retry holds path lock across backoff to prevent "
+    "Windows PermissionError starvation",
+)
+def test_atomic_replace_holds_lock_across_backoff() -> None:
     pass
 
 
@@ -671,3 +683,62 @@ def then_vacuum_clean(context: dict[str, Any]) -> None:
     assert sum(context["deleted_counts"]) == 2, (
         f"Expected blob + sidecar deleted once (2 total), got {context['deleted_counts']}"
     )
+
+
+# --- atomic_replace_with_retry lock-hold steps ---
+
+
+@given("a target file protected by a simulated Windows scanner lock on replace")
+def given_scanner_locked_target(context: dict[str, Any], tmp_path: Path) -> None:
+    target = tmp_path / "scanner_state.json"
+    target.write_text("initial", encoding="utf-8")
+    context["scanner_target"] = target
+    context["scanner_tmp_dir"] = tmp_path
+
+
+@when("8 threads concurrently call atomic_replace_with_retry with short backoff delays")
+def when_concurrent_replace_under_scanner(
+    context: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target: Path = context["scanner_target"]
+    tmp_dir: Path = context["scanner_tmp_dir"]
+    n_threads = 8
+    barrier = threading.Barrier(n_threads, timeout=10.0)
+    state_lock = threading.Lock()
+    state: dict[str, float] = {"busy_until": 0.0}
+    real_replace = Path.replace
+
+    def _scanner_replace(self: Path, dst: str | Path) -> Path:
+        if Path(dst) == target:
+            now = time.monotonic()
+            with state_lock:
+                # Any attempt during the busy window simulates Defender/SearchIndexer
+                # holding the handle open and extending the scan window if another
+                # writer barges in before the retrying thread finishes backing off.
+                if now < state["busy_until"]:
+                    state["busy_until"] = now + 0.04
+                    raise PermissionError(13, "Access is denied")
+                # First call after quiet window triggers a brief transient lock.
+                if state["busy_until"] == 0.0:
+                    state["busy_until"] = now + 0.04
+                    raise PermissionError(13, "Access is denied")
+                state["busy_until"] = 0.0
+        return real_replace(self, dst)
+
+    monkeypatch.setattr(Path, "replace", _scanner_replace)
+
+    def _worker(idx: int) -> None:
+        src = tmp_dir / f"scanner_tmp_{idx}.tmp"
+        src.write_text(f"payload-{idx}", encoding="utf-8")
+        barrier.wait()
+        atomic_replace_with_retry(src, target, backoff_delays=(0.06, 0.06))
+
+    context["scanner_errors"] = _run_barrier_threads(
+        [lambda i=i: _worker(i) for i in range(n_threads)]
+    )
+
+
+@then("all 8 threads succeed without raising PermissionError")
+def then_scanner_replace_succeeds(context: dict[str, Any]) -> None:
+    errors: list[BaseException] = context["scanner_errors"]
+    assert not errors, f"Concurrent atomic_replace_with_retry starved under lock: {errors}"

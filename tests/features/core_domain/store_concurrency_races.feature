@@ -56,3 +56,8 @@ Feature: Store and ledger concurrency safety
     Given a SourceLibraryService workspace containing a tombstoned CAS blob
     When 8 threads concurrently call tombstone_and_vacuum behind a barrier
     Then no thread raises FileNotFoundError and the tombstoned blob is removed exactly once
+
+  Scenario: atomic_replace_with_retry holds path lock across backoff to prevent Windows PermissionError starvation
+    Given a target file protected by a simulated Windows scanner lock on replace
+    When 8 threads concurrently call atomic_replace_with_retry with short backoff delays
+    Then all 8 threads succeed without raising PermissionError

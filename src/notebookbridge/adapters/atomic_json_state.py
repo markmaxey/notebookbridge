@@ -51,16 +51,14 @@ def atomic_replace_with_retry(
     backoff_delays: tuple[float, ...] = _DEFAULT_RETRY_BACKOFF,
 ) -> None:
     """Atomically replace target_path with temp_path, retrying on Windows PermissionError."""
-    lock = get_path_lock(target_path)
-    for delay in backoff_delays:
-        try:
-            with lock:
+    with get_path_lock(target_path):
+        for delay in backoff_delays:
+            try:
                 temp_path.replace(target_path)
-        except PermissionError:
-            threading.Event().wait(delay)
-        else:
-            return
-    with lock:
+            except PermissionError:
+                threading.Event().wait(delay)
+            else:
+                return
         temp_path.replace(target_path)
 
 
@@ -70,14 +68,12 @@ def _open_read_with_retry(
     backoff_delays: tuple[float, ...] = _DEFAULT_RETRY_BACKOFF,
 ) -> str:
     """Read text from path, retrying transient Windows PermissionError during atomic replace."""
-    lock = get_path_lock(path)
-    for delay in backoff_delays:
-        try:
-            with lock:
+    with get_path_lock(path):
+        for delay in backoff_delays:
+            try:
                 return path.read_text(encoding=encoding)
-        except PermissionError:
-            threading.Event().wait(delay)
-    with lock:
+            except PermissionError:
+                threading.Event().wait(delay)
         return path.read_text(encoding=encoding)
 
 
