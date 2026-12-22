@@ -199,7 +199,7 @@ def _local_ok_html_server(body_text: str) -> Iterator[str]:
     robots = b"User-agent: *\nAllow: /\n"
 
     class _Handler(BaseHTTPRequestHandler):
-        def do_GET(self) -> None:  # noqa: N802
+        def do_GET(self) -> None:
             payload = robots if self.path == "/robots.txt" else html
             ctype = "text/plain" if self.path == "/robots.txt" else "text/html; charset=utf-8"
             self.send_response(200)
