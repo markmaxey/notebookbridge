@@ -12,7 +12,7 @@ from pytest_bdd import given, scenario, then, when
 if TYPE_CHECKING:
     from pathlib import Path
 
-from notebookbridge.adapters.atomic_json_state import AtomicJsonStateRepository
+from notebookbridge.adapters.atomic_json_state import AtomicJsonStateRepository, get_path_lock
 from notebookbridge.adapters.json_state import JsonStateRepository
 from notebookbridge.adapters.watchlist_store import AtomicWatchlistRepository
 from notebookbridge.domain.models import ContextMetadata, SourceDocument
@@ -523,12 +523,15 @@ def when_concurrent_index_workspace(context: dict[str, Any]) -> None:
         barrier.wait()
         for round_idx in range(15):
             churn_file = ws / f"churn_{tid}_{round_idx}.md"
-            churn_file.write_text(
-                f"---\nsource_id: churn_{tid}_{round_idx}\ntitle: Churn\n---\nHello\n",
-                encoding="utf-8",
-            )
+            lock = get_path_lock(churn_file)
+            with lock:
+                churn_file.write_text(
+                    f"---\nsource_id: churn_{tid}_{round_idx}\ntitle: Churn\n---\nHello\n",
+                    encoding="utf-8",
+                )
             service.index_workspace(ws)
-            churn_file.unlink(missing_ok=True)
+            with lock:
+                churn_file.unlink(missing_ok=True)
             service.index_workspace(ws)
 
     context["sl_errors"] = _run_barrier_threads(
