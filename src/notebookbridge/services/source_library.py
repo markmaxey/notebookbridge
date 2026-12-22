@@ -487,6 +487,16 @@ class SourceLibraryService:
         logical_hash = ContentHash.from_logical_payload(body)
         return raw_hash, logical_hash
 
+    def _ensure_cas_blob(self, blob_path: Path, body_bytes: bytes) -> None:
+        """Persist immutable CAS body blob if missing or size-mismatched."""
+        with get_path_lock(blob_path):
+            try:
+                blob_exists = blob_path.is_file() and blob_path.stat().st_size == len(body_bytes)
+            except OSError:
+                blob_exists = False
+            if not blob_exists:
+                self._write_bytes_file_atomic(blob_path, body_bytes)
+
     def write_source(
         self,
         doc: SourceDocument,
@@ -591,7 +601,7 @@ class SourceLibraryService:
         blobs_dir.mkdir(parents=True, exist_ok=True)
 
         blob_path = blobs_dir / sha256
-        self._write_bytes_file_atomic(blob_path, body.encode("utf-8"))
+        self._ensure_cas_blob(blob_path, body.encode("utf-8"))
 
         meta_payload: dict[str, object] = {
             "source_id": source_id,
