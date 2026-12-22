@@ -199,7 +199,7 @@ def _local_ok_html_server(body_text: str) -> Iterator[str]:
     robots = b"User-agent: *\nAllow: /\n"
 
     class _Handler(BaseHTTPRequestHandler):
-        def do_GET(self) -> None:
+        def do_GET(self) -> None:  # noqa: N802
             payload = robots if self.path == "/robots.txt" else html
             ctype = "text/plain" if self.path == "/robots.txt" else "text/html; charset=utf-8"
             self.send_response(200)
@@ -937,6 +937,7 @@ def when_stage_build_step3(add_ctx: dict[str, Any]) -> None:
 @when("the user selects Source Library, Obsidian Vault, and Local RAG and executes Sync to Targets")
 def when_multi_target_sync(add_ctx: dict[str, Any]) -> None:
     page: Page = add_ctx["page"]
+    wiz: AddSyncWizardView = add_ctx["wiz"]
     url = add_ctx["stack"].enter_context(_local_ok_html_server(_LONG_TEXT))
     _install_mock_adapters(add_ctx["stack"], url, add_ctx["gateway"])
     obsidian_dir = add_ctx["tmp_path"] / "obsidian_vault"
@@ -947,10 +948,11 @@ def when_multi_target_sync(add_ctx: dict[str, Any]) -> None:
     _type_flet_textfield(page, "Obsidian Vault Directory", str(obsidian_dir))
     _click_checkbox_by_label(page, "Local RAG", expected_checked=True)
     _click_flet_button(page, "Sync to Targets")
-    ledger_file = add_ctx["tmp_path"] / "state" / "sync_ledger.json"
     _wait_until(
-        ledger_file.is_file,
-        message="sync_ledger.json not created after multi-target sync",
+        lambda: "Export completed:" in str(wiz._export_feedback_text.value),  # noqa: SLF001
+        message=(
+            f"Multi-target export did not complete: {wiz._export_feedback_text.value}"  # noqa: SLF001
+        ),
     )
 
 
