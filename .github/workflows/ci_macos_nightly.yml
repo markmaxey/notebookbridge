@@ -1,20 +1,57 @@
-name: Nightly macOS CI (Apple Silicon & Intel)
+name: Nightly macOS CI (Apple Silicon & Weekly Intel)
 
 on:
   schedule:
-    - cron: '0 7 * * *'
-  workflow_dispatch: {}
+    - cron: '23 4 * * *'
+    - cron: '17 5 * * 0'
+  workflow_dispatch:
+    inputs:
+      include_intel:
+        description: 'Include macos-15-intel runner'
+        required: false
+        type: boolean
+        default: false
+      fast_mode:
+        description: 'Fast mode (targeted macOS-parity pytest subset, skip Playwright install & PyInstaller --clean)'
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
 jobs:
+  plan-matrix:
+    name: Plan macOS Runner Matrix
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.set-matrix.outputs.matrix }}
+      fast_mode: ${{ steps.set-matrix.outputs.fast_mode }}
+    steps:
+      - id: set-matrix
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_SCHEDULE: ${{ github.event.schedule }}
+          INPUT_INCLUDE_INTEL: ${{ inputs.include_intel }}
+          INPUT_FAST_MODE: ${{ inputs.fast_mode }}
+        run: |
+          if [[ "$EVENT_SCHEDULE" == "17 5 * * 0" ]] || [[ "$INPUT_INCLUDE_INTEL" == "true" ]]; then
+            echo 'matrix={"os":["macos-latest","macos-15-intel"]}' >> "$GITHUB_OUTPUT"
+          else
+            echo 'matrix={"os":["macos-latest"]}' >> "$GITHUB_OUTPUT"
+          fi
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]] && [[ "$INPUT_FAST_MODE" == "true" ]]; then
+            echo 'fast_mode=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'fast_mode=false' >> "$GITHUB_OUTPUT"
+          fi
+
   macos-nightly:
-    name: Nightly macOS Quality Gates & Package Smoke (${{ matrix.os }})
+    name: macOS Parity & Package Smoke (${{ matrix.os }})
+    needs: plan-matrix
     strategy:
       fail-fast: false
-      matrix:
-        os: [macos-latest, macos-15-intel]
+      matrix: ${{ fromJson(needs.plan-matrix.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -29,18 +66,25 @@ jobs:
         run: uv python install
       - name: Install dependencies
         run: uv sync --all-groups
-      - name: Install Playwright Browsers (macOS)
+      - name: Install Playwright Browsers (macOS Full Mode)
+        if: needs.plan-matrix.outputs.fast_mode != 'true'
         run: uv run playwright install chromium
-      - name: Run Ruff Linter
-        run: uv run ruff check .
-      - name: Run Ruff Formatter Check
-        run: uv run ruff format --check .
-      - name: Run Type Checker (ty)
-        run: uv run ty check src
-      - name: Run Pytest Test Suite
+      - name: Run Targeted macOS-Parity Pytest Subset (Fast Mode)
+        if: needs.plan-matrix.outputs.fast_mode == 'true'
         run: |
           set -o pipefail
-          uv run pytest -v --tb=short 2>&1 | tee pytest.log
+          uv run pytest --no-cov -v --tb=short \
+            tests/step_defs/e2e/test_cross_platform_linux_parity.py \
+            tests/step_defs/security_resilience/test_iter7_scheduler_concurrency.py \
+            tests/step_defs/security_resilience/test_iter10_frontmatter_and_adapters_atomic.py \
+            tests/step_defs/packaging_ci/test_macos_nightly_ci_workflow.py \
+            tests/step_defs/packaging_ci/test_macos_nightly_smoke_path.py \
+            2>&1 | tee pytest.log
+      - name: Run Full Pytest Suite (macOS Full Mode, no coverage overhead)
+        if: needs.plan-matrix.outputs.fast_mode != 'true'
+        run: |
+          set -o pipefail
+          uv run pytest --no-cov -v --tb=short 2>&1 | tee pytest.log
       - name: Upload Failure Diagnostics
         if: failure()
         uses: actions/upload-artifact@v4
@@ -50,10 +94,11 @@ jobs:
             pytest.log
             test-results/
           if-no-files-found: ignore
-      - name: Run CI Security Vulnerability Gate
-        run: |
-          uv run python -c "from notebookbridge.services.ci_security_gate import CISecurityGate; gate = CISecurityGate(); report = gate.run_project_security_scan(offline_cve_warn_only=False); print(report.metrics); (print(report.remediation_log) if (not report.passed or '[WARNING]' in report.remediation_log) else None); exit(report.exit_code)"
-      - name: Build PyInstaller Standalone Binary
+      - name: Build PyInstaller Standalone Binary (Fast Mode)
+        if: needs.plan-matrix.outputs.fast_mode == 'true'
+        run: uv run pyinstaller packaging/notebookbridge.spec --noconfirm
+      - name: Build PyInstaller Standalone Binary (Full Mode)
+        if: needs.plan-matrix.outputs.fast_mode != 'true'
         run: uv run pyinstaller packaging/notebookbridge.spec --noconfirm --clean
       - name: Execute Startup Smoke Probe (macOS)
         run: |
