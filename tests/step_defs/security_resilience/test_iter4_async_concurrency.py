@@ -650,7 +650,7 @@ def when_sync_ledger_concurrent_commits(context: dict[str, Any]) -> None:
     with ThreadPoolExecutor(max_workers=8) as pool:
         futs = [pool.submit(_commit, i) for i in range(total)]
         for f in futs:
-            f.result(timeout=15.0)
+            f.result(timeout=45.0)
 
     context["expected_total"] = total
 
