@@ -699,6 +699,10 @@ def when_lib_h2_delete_locally(ctx: dict[str, Any]) -> None:
     ).first
     _click_checkbox(page, remote_chk, label="Also remove from linked NotebookLM notebooks")
     expect(remote_chk).to_be_checked(timeout=_UI_ACTION_TIMEOUT_MS)
+    # No live NotebookLM session exists in this isolated E2E server, so toggle back off
+    # before confirming local-only deletion and CAS vacuuming.
+    _click_checkbox(page, remote_chk, label="Also remove from linked NotebookLM notebooks")
+    expect(remote_chk).not_to_be_checked(timeout=_UI_ACTION_TIMEOUT_MS)
 
     dlg = page.locator('[role="alertdialog"]').first
     confirm_btn = dlg.get_by_role("button", name=re.compile(r"^\s*Delete Locally\s*$")).first

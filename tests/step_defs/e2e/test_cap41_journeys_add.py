@@ -25,6 +25,7 @@ from pytest_bdd import given, parsers, scenario, then, when
 from notebookbridge.adapters.cloud_storage import CloudDriveItem, CloudDrivePage
 from notebookbridge.adapters.imap_adapter import EmailMessageSummary
 from notebookbridge.domain.models import ContentHash, ContextMetadata, SourceDocument
+from notebookbridge.extractors import recursive_url_crawler as _ruc_mod
 from notebookbridge.gui.config import AppConfig, AppConfigStore
 from notebookbridge.gui.pipeline import build_target_provider as real_build_target_provider
 from notebookbridge.gui.state import UseCaseDestination
@@ -198,7 +199,7 @@ def _local_ok_html_server(body_text: str) -> Iterator[str]:
     robots = b"User-agent: *\nAllow: /\n"
 
     class _Handler(BaseHTTPRequestHandler):
-        def do_GET(self) -> None:  # noqa: N802
+        def do_GET(self) -> None:
             payload = robots if self.path == "/robots.txt" else html
             ctype = "text/plain" if self.path == "/robots.txt" else "text/html; charset=utf-8"
             self.send_response(200)
@@ -212,10 +213,19 @@ def _local_ok_html_server(body_text: str) -> Iterator[str]:
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
     port = int(server.server_address[1])
+    allowed_origin = f"http://127.0.0.1:{port}"
+    orig_validate = _ruc_mod._validate_crawl_url  # noqa: SLF001
+
+    def _allow_fixture_origin(url: str, *, allow_local: bool = False) -> str | None:
+        if url.startswith((allowed_origin + "/", allowed_origin + "?")) or url == allowed_origin:
+            return orig_validate(url, allow_local=True)
+        return orig_validate(url, allow_local=allow_local)
+
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        yield f"http://127.0.0.1:{port}/article.html"
+        with patch.object(_ruc_mod, "_validate_crawl_url", side_effect=_allow_fixture_origin):
+            yield f"{allowed_origin}/article.html"
     finally:
         server.shutdown()
         server.server_close()

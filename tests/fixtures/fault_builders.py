@@ -164,7 +164,7 @@ def local_http_fault_server(
     state = _FaultHTTPServerState(status_codes=status_codes, retry_after=retry_after)
 
     class _Handler(BaseHTTPRequestHandler):
-        def do_GET(self) -> None:  # noqa: N802
+        def do_GET(self) -> None:
             code = state.next_status(self.path)
             body = json.dumps({"status": code, "path": self.path}).encode("utf-8")
             self.send_response(code)

@@ -467,7 +467,7 @@ def given_loopback_server(ctx: dict[str, Any], ra: str) -> None:
     state = {"count": 0}
 
     class _Handler(http.server.BaseHTTPRequestHandler):
-        def do_POST(self) -> None:  # noqa: N802
+        def do_POST(self) -> None:
             length = int(self.headers.get("Content-Length", "0"))
             _ = self.rfile.read(length)
             state["count"] += 1

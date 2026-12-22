@@ -50,7 +50,7 @@ def ctx() -> dict[str, Any]:
 
 
 class _QuietHandler(http.server.BaseHTTPRequestHandler):
-    def do_GET(self) -> None:  # noqa: N802
+    def do_GET(self) -> None:
         body = b"<html><title>Local OK</title><body><p>Hello Local</p></body></html>"
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")

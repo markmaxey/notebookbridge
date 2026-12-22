@@ -70,7 +70,7 @@ def test_setup_test_config_git_timeout() -> None:
 
 @given("a mocked synchronized repository for sync_version")
 def given_mocked_sync_version(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sync_version, "get_canonical_version", lambda: "3.11.0")
+    monkeypatch.setattr(sync_version, "get_canonical_version", lambda: "3.12.0")
     monkeypatch.setattr(sync_version, "audit_or_sync_versions", lambda *_a, **_kw: [])
     monkeypatch.setattr(sys, "argv", ["sync_version.py"])
 

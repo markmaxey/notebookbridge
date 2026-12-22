@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import json
 import math
-from typing import TYPE_CHECKING, Any
+from pathlib import Path
+from typing import Any
 
 import pytest
 from pytest_bdd import given, scenario, then, when
@@ -26,9 +27,6 @@ from notebookbridge.services.sync_ledger import (
 )
 from notebookbridge.services.validation import PreflightValidator
 from notebookbridge.services.watchlist_monitor import WatchlistMonitorService
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 FEATURE = "../../features/security_resilience/iter13_adversarial_fuzz_audit.feature"
 
@@ -217,9 +215,7 @@ def given_watchlist_symlink_dir(ctx: dict[str, Any], tmp_path: Path) -> None:
 def when_read_local_content(ctx: dict[str, Any]) -> None:
     service: WatchlistMonitorService = ctx["watchlist"]
     ctx["dir_content"], ctx["dir_err"] = service._read_local_content(ctx["monitored"])  # noqa: SLF001
-    from pathlib import Path as _Path
-
-    ctx["null_content"], ctx["null_err"] = service._read_local_content(_Path("foo\x00bar"))  # noqa: SLF001
+    ctx["null_content"], ctx["null_err"] = service._read_local_content(Path("foo\x00bar"))  # noqa: SLF001
 
 
 @then("the escaping symlink target is excluded and the null-byte path returns an error")
