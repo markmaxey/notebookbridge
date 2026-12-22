@@ -2486,7 +2486,7 @@ class AddSyncWizardView:
         self._media_url_field.value = url
         self._on_extract_media_clicked()
 
-    def _on_extract_media_clicked(self, _e: Any = None) -> None:  # noqa: ANN401, C901
+    def _on_extract_media_clicked(self, _e: Any = None) -> None:  # noqa: ANN401, C901, PLR0915
         if self._is_extracting_media:
             return
         url = (self._media_url_field.value or "").strip()
@@ -2573,12 +2573,15 @@ class AddSyncWizardView:
             self._is_extracting_media = False
             self.record_error(exc)
 
-        self.coordinator.run_background_task(
-            _worker,
-            page=getattr(self.app, "_page", None),
-            on_complete=_on_complete,
-            on_error=_on_error,
-        )
+        try:
+            self.coordinator.run_background_task(
+                _worker,
+                page=getattr(self.app, "_page", None),
+                on_complete=_on_complete,
+                on_error=_on_error,
+            )
+        except Exception as exc:  # noqa: BLE001
+            _on_error(exc)
 
     def _on_save_imap_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
         email_val = (self._imap_user_field.value or "").strip()
@@ -3084,8 +3087,12 @@ class AddSyncWizardView:
 
     def _on_max_words_changed(self, e: Any) -> None:  # noqa: ANN401
         raw = str(getattr(getattr(e, "control", e), "value", "") or "").strip()
-        if raw.isdigit() and int(raw) > 0:
-            self.max_words = int(raw)
+        try:
+            parsed = int(raw)
+        except ValueError:
+            parsed = 0
+        if parsed > 0:
+            self.max_words = parsed
         self.invalidate_compaction()
 
     def _clean_documents_with_diffs(

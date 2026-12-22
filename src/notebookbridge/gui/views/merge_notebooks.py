@@ -490,16 +490,16 @@ class MergeNotebooksView:
             elif isinstance(s, dict):
                 doc_list.append(
                     SourceDocument(
-                        id=str(s.get("id", "")),
-                        title=str(s.get("title") or s.get("id", "")),
-                        content=str(s.get("content", "")),
+                        id="" if s.get("id") is None else str(s.get("id", "")),
+                        title=str(s.get("title") or s.get("id") or ""),
+                        content="" if s.get("content") is None else str(s.get("content", "")),
                     )
                 )
         self._custom_source_groups[notebook_name] = doc_list
         if unextractable is not None:
             self._custom_unextractable[notebook_name] = list(unextractable)
 
-        existing_ids = {nb.get("id") for nb in self.live_notebooks}
+        existing_ids = {nb.get("id") for nb in self.live_notebooks if isinstance(nb, dict)}
         if notebook_name not in existing_ids:
             self.live_notebooks.append(
                 {
@@ -572,8 +572,10 @@ class MergeNotebooksView:
                 if isinstance(fetched, list):
                     normalized: list[dict[str, str]] = [
                         {
-                            "id": str(item.get("id", "")),
-                            "title": str(item.get("title", "")),
+                            "id": "" if item.get("id") is None else str(item.get("id", "")),
+                            "title": (
+                                "" if item.get("title") is None else str(item.get("title", ""))
+                            ),
                             "source_count": str(item.get("source_count", "0")),
                         }
                         for item in fetched
@@ -581,6 +583,9 @@ class MergeNotebooksView:
                     ]
                     self.live_notebooks = normalized
                     self.state.live_notebooks = normalized
+                    valid_ids = {nb["id"] or nb["title"] for nb in normalized}
+                    valid_ids.update(self._custom_source_groups.keys())
+                    self.selected_source_ids.intersection_update(valid_ids)
             except Exception as exc:  # noqa: BLE001
                 logger.warning("Failed to refresh live notebooks from provider: %s", exc)
                 self._set_status(f"Failed to refresh notebooks: {exc}", is_error=True)
@@ -647,7 +652,14 @@ class MergeNotebooksView:
 
         dest_lower = dest_name.lower()
         selected_lower = {t.strip().lower() for t in selected_titles if t.strip()}
-        if dest_lower in selected_lower and num_selected >= MINIMUM_SOURCE_NOTEBOOKS:
+        if not dest_name and num_selected >= MINIMUM_SOURCE_NOTEBOOKS:
+            self._execute_merge_button.disabled = True
+            self.suggested_destination_name = None
+            warning_msg = "Destination notebook name cannot be empty."
+            self._execute_merge_button.tooltip = warning_msg
+            self.collision_warning = warning_msg
+            self._update_collision_banner(warning_msg)
+        elif dest_lower in selected_lower and num_selected >= MINIMUM_SOURCE_NOTEBOOKS:
             self._execute_merge_button.disabled = True
             self.suggested_destination_name = suggested
             warning_msg = (
@@ -776,6 +788,12 @@ class MergeNotebooksView:
             return None
 
         selected_titles = self.selected_source_titles
+        if len(selected_titles) < MINIMUM_SOURCE_NOTEBOOKS:
+            msg = f"Please select at least {MINIMUM_SOURCE_NOTEBOOKS} source notebooks to merge."
+            self._set_status(msg, is_error=True)
+            self._selection_warning.visible = True
+            self.update_page()
+            return None
         existing_titles = self._get_existing_titles()
         is_valid, suggested = validate_merge_destination_name(
             dest_name=dest_name,
@@ -1021,9 +1039,15 @@ class MergeNotebooksView:
 
     def _sync_inventory_from_state(self) -> None:
         """Sync live inventory from state.live_notebooks and custom sources."""
-        titles_seen = {nb.get("title") for nb in self.live_notebooks if nb.get("title")}
+        titles_seen = {
+            t
+            for nb in self.live_notebooks
+            if isinstance(nb, dict) and (t := nb.get("title") or nb.get("id", ""))
+        }
         if self.state.live_notebooks:
             for nb in self.state.live_notebooks:
+                if not isinstance(nb, dict):
+                    continue
                 nb_title = nb.get("title") or nb.get("id", "")
                 if nb_title and nb_title not in titles_seen:
                     self.live_notebooks.append(nb)
@@ -1032,7 +1056,7 @@ class MergeNotebooksView:
         options = [
             ft.dropdown.Option(key=title, text=title)
             for nb in self.live_notebooks
-            if (title := nb.get("title") or nb.get("id", ""))
+            if isinstance(nb, dict) and (title := nb.get("title") or nb.get("id", ""))
         ]
         self._dest_dropdown.options = options
 
@@ -1135,14 +1159,15 @@ class MergeNotebooksView:
             if not isinstance(s, dict):
                 continue
             is_ext = str(s.get("extractable", "true")).strip().lower() != "false"
-            content = str(s.get("content", "")).strip()
-            s_title = str(s.get("title") or s.get("id", "Untitled"))
+            raw_content = "" if s.get("content") is None else str(s.get("content", ""))
+            content = raw_content.strip()
+            s_title = str(s.get("title") or s.get("id") or "Untitled")
             if is_ext and content:
                 docs.append(
                     SourceDocument(
-                        id=str(s.get("id", "")),
+                        id="" if s.get("id") is None else str(s.get("id", "")),
                         title=s_title,
-                        content=str(s.get("content", "")),
+                        content=raw_content,
                     )
                 )
             else:
@@ -1197,7 +1222,8 @@ class MergeNotebooksView:
 
         for bundle in result.bundles:
             safe_title = sanitize_notebook_slug(bundle.title)
-            bundle_file = dest_dir / f"{safe_title}_{bundle.id[:8]}.md"
+            safe_id = sanitize_notebook_slug(bundle.id)[:8]
+            bundle_file = dest_dir / f"{safe_title}_{safe_id}.md"
             SourceLibraryService.write_text_file_atomic(
                 bundle_file,
                 bundle.content,

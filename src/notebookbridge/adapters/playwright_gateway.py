@@ -357,11 +357,17 @@ def _upload_file_or_paste(
         _fill_pasted_text_modal(page, document.title, document.content)
 
 
+def _escape_css_attr(value: str) -> str:
+    """Escape a value for interpolation in a single-quoted CSS attribute selector."""
+    return value.replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\A ").replace("\r", "")
+
+
 def _extract_source_attributes(page: Any, remote_source_id: str) -> dict[str, str]:  # noqa: ANN401
     if not hasattr(page, "locator"):
         return {}
+    escaped_id = _escape_css_attr(remote_source_id)
     container = page.locator(
-        f"[data-source-id='{remote_source_id}'], div.source-drawer, [data-testid='source-drawer']"
+        f"[data-source-id='{escaped_id}'], div.source-drawer, [data-testid='source-drawer']"
     ).first
     if not hasattr(container, "get_attribute"):
         return {}
@@ -383,9 +389,10 @@ def _extract_source_attributes(page: Any, remote_source_id: str) -> dict[str, st
 def _extract_source_dom_texts(page: Any, remote_source_id: str) -> dict[str, str]:  # noqa: ANN401
     if not hasattr(page, "locator"):
         return {}
+    escaped_id = _escape_css_attr(remote_source_id)
     res: dict[str, str] = {}
     title_loc = page.locator(
-        f"[data-source-id='{remote_source_id}'] .source-title, "
+        f"[data-source-id='{escaped_id}'] .source-title, "
         ".source-drawer .source-title, [data-testid='source-title']"
     ).first
     title = _extract_locator_text(title_loc)
@@ -433,7 +440,8 @@ def _open_source_row_menu_if_present(row: Any) -> None:  # noqa: ANN401
 def _open_source_detail_drawer_if_present(page: Any, remote_source_id: str) -> None:  # noqa: ANN401
     if not hasattr(page, "locator"):
         return
-    row = page.locator(f"[data-source-id='{remote_source_id}']")
+    escaped_id = _escape_css_attr(remote_source_id)
+    row = page.locator(f"[data-source-id='{escaped_id}']")
     count_val = row.count() if hasattr(row, "count") and callable(row.count) else 0
     if not (isinstance(count_val, int | float) and count_val > 0):
         return

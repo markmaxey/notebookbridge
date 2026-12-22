@@ -6,6 +6,7 @@ import json
 import re
 import subprocess
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,15 @@ SEVERITY_LEVELS: dict[str, int] = {
     "MEDIUM": 2,
     "HIGH": 3,
     "CRITICAL": 4,
+}
+
+# Time-bounded ignores for upstream advisories with no published fix version yet.
+# Entries automatically stop applying once a fix version exists or the expiry passes.
+TEMPORARY_IGNORED_CVES: dict[str, tuple[str, str]] = {
+    "CVE-2026-137940": (
+        "2027-01-31",
+        "pillow==13.0.0 has no upstream fix on PyPI (fix_versions=[]) as of 2026-12-22.",
+    ),
 }
 
 
@@ -225,6 +235,15 @@ class CISecurityGate:
 
             fix_versions = vul.get("fix_versions", [])
             details = f"version={vul.get('version', 'unknown')}, fix_versions={fix_versions}"
+            ignore_entry = TEMPORARY_IGNORED_CVES.get(vul_id)
+            if ignore_entry is not None and not fix_versions:
+                expires_str, reason = ignore_entry
+                today_str = datetime.now(UTC).strftime("%Y-%m-%d")
+                if today_str <= expires_str:
+                    raw_log_lines.append(
+                        f"[TEMP-IGNORE] {vul_id} (expires {expires_str}): {reason} ({details})"
+                    )
+                    continue
             vulns.append(
                 {
                     "cve_id": vul_id,
