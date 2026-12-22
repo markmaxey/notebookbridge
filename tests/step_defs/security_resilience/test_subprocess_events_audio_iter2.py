@@ -396,7 +396,7 @@ def when_metrics_faults(context: dict[str, Any]) -> None:
         return real_import(name, package)
 
     with (
-        patch("os.getloadavg", return_value=(float("nan"), 0.0, 0.0)),
+        patch("os.getloadavg", return_value=(float("nan"), 0.0, 0.0), create=True),
         patch(
             "notebookbridge.services.metrics_service.importlib.import_module",
             side_effect=fake_import,

@@ -8,6 +8,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from notebookbridge.adapters.atomic_json_state import (
+    _open_read_with_retry,
     atomic_replace_with_retry,
     reject_json_constant,
 )
@@ -29,8 +30,8 @@ class JsonStateRepository(StateRepository):
     def load(self) -> IngestionState:
         """Load and return the current IngestionState aggregate from state file."""
         try:
-            with self.file_path.open(encoding="utf-8-sig") as f:
-                data = json.load(f, parse_constant=reject_json_constant)
+            raw_text = _open_read_with_retry(self.file_path, encoding="utf-8-sig")
+            data = json.loads(raw_text, parse_constant=reject_json_constant)
         except FileNotFoundError:
             return IngestionState()
         except (json.JSONDecodeError, UnicodeDecodeError, RecursionError, ValueError) as exc:

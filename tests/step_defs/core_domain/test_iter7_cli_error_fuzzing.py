@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import re
 import shlex
 from typing import TYPE_CHECKING, Any
@@ -31,7 +32,7 @@ def ctx(tmp_path: Path) -> dict[str, Any]:
 
 def _format_cmd(cmd: str, ctx: dict[str, Any]) -> list[str]:
     formatted = cmd.format(**{k: str(v) for k, v in ctx.items() if isinstance(v, str | object)})
-    return shlex.split(formatted)
+    return shlex.split(formatted, posix=(os.name != "nt"))
 
 
 def _run_cli(args: list[str], ctx: dict[str, Any], monkeypatch: MonkeyPatch) -> None:

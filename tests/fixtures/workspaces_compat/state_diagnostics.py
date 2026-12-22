@@ -635,12 +635,12 @@ class StateDiagnosticsWorkspace(BaseWorkspace):
             controls.max_words_field.value = str(self.state.max_words)
 
         sd = payload.get("state_dir")
-        if isinstance(sd, str) and sd and "[REDACTED_" not in sd:
+        if isinstance(sd, str) and sd and "[REDACTED_" not in sd and "<" not in sd:
             controls.state_dir_field.value = sd
             self._on_state_dir_change(sd)
 
         dd = payload.get("downloads_dir")
-        if isinstance(dd, str) and dd and "[REDACTED_" not in dd:
+        if isinstance(dd, str) and dd and "[REDACTED_" not in dd and "<" not in dd:
             controls.downloads_dir_field.value = dd
             self._on_downloads_dir_change(dd)
 

@@ -327,7 +327,7 @@ def when_ocr_to_source_doc(ctx: dict[str, Any]) -> None:
 def then_ocr_source_doc_metadata(ctx: dict[str, Any]) -> None:
     doc = ctx["doc"]
     assert doc.title == "scan_page.png"
-    assert doc.metadata.source_url == f"file://{ctx['img_path'].resolve()}"
+    assert doc.metadata.source_url == ctx["img_path"].resolve().as_uri()
     assert doc.content == "Extracted text"
 
 

@@ -27,7 +27,7 @@ def reject_json_constant(token: str) -> Never:
 def atomic_replace_with_retry(
     temp_path: Path,
     target_path: Path,
-    backoff_delays: tuple[float, ...] = (0.02, 0.04, 0.08, 0.16, 0.20),
+    backoff_delays: tuple[float, ...] = (0.01, 0.02, 0.04, 0.08, 0.16, 0.25, 0.35, 0.50),
 ) -> None:
     """Atomically replace target_path with temp_path, retrying on Windows PermissionError."""
     for delay in backoff_delays:
@@ -38,6 +38,20 @@ def atomic_replace_with_retry(
         else:
             return
     temp_path.replace(target_path)
+
+
+def _open_read_with_retry(
+    path: Path,
+    encoding: str = "utf-8-sig",
+    backoff_delays: tuple[float, ...] = (0.01, 0.02, 0.04, 0.08, 0.16, 0.25, 0.35, 0.50),
+) -> str:
+    """Read text from path, retrying transient Windows PermissionError during atomic replace."""
+    for delay in backoff_delays:
+        try:
+            return path.read_text(encoding=encoding)
+        except PermissionError:
+            threading.Event().wait(delay)
+    return path.read_text(encoding=encoding)
 
 
 _replace_with_retry = atomic_replace_with_retry
@@ -52,8 +66,8 @@ class AtomicJsonStateRepository(StateRepository):
     def load(self) -> IngestionState:
         """Load and return the current IngestionState aggregate from state file."""
         try:
-            with self.file_path.open(encoding="utf-8-sig") as f:
-                data = json.load(f, parse_constant=reject_json_constant)
+            raw_text = _open_read_with_retry(self.file_path, encoding="utf-8-sig")
+            data = json.loads(raw_text, parse_constant=reject_json_constant)
         except FileNotFoundError:
             return IngestionState()
         except (json.JSONDecodeError, UnicodeDecodeError, RecursionError, ValueError) as exc:

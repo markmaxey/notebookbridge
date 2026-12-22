@@ -14,6 +14,7 @@ import re
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -107,6 +108,10 @@ def test_lib_x1_iso_date_validation_and_corrupt_ledger() -> None:
     """LIB-X1: Invalid ISO date filter inline validation & corrupt ledger warning."""
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="POSIX directory chmod(0o555) read-only semantics are not enforced on Windows NTFS.",
+)
 @scenario(
     FEATURE_FILE,
     "Surface read-only blob directory error and reconcile interrupted pending deletion",

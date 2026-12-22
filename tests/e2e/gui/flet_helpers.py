@@ -281,9 +281,13 @@ def _focus_and_clear_flet_textfield(
     try:
         expect(field).to_be_focused(timeout=5_000)
     except AssertionError:
-        if is_last_attempt:
-            raise
-        return False
+        field.focus()
+        try:
+            expect(field).to_be_focused(timeout=5_000)
+        except AssertionError:
+            if is_last_attempt:
+                raise
+            return False
     # Let Flutter Web DomTextEditingStrategy attach and hydrate the focused input.
     page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
     page.wait_for_function("() => document.activeElement !== null")

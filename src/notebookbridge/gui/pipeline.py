@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import concurrent.futures
 import inspect
+import json
 import logging
 import threading
 import time
@@ -634,6 +635,18 @@ class PipelineCoordinator:
             raise ValidationError(msg)
         return result
 
+    @staticmethod
+    def _event_dedup_key(ev_type: str, ev_ts: str, payload: dict[str, Any]) -> tuple[str, str, str]:
+        norm_type = "pipeline_progress" if ev_type == "remote_pipeline_stage" else ev_type
+        norm_payload = dict(payload)
+        if "remote_progress" in norm_payload and "progress" not in norm_payload:
+            norm_payload["progress"] = norm_payload.pop("remote_progress")
+        return (
+            norm_type,
+            ev_ts,
+            json.dumps(norm_payload, sort_keys=True, default=str),
+        )
+
     def _forward_remote_events(
         self,
         normalized_endpoint: str,
@@ -648,7 +661,8 @@ class PipelineCoordinator:
             if not isinstance(remote_events, list):
                 return
             existing_keys = {
-                (ev.event_type, ev.timestamp) for ev in self.event_hub.get_recent_events(limit=100)
+                self._event_dedup_key(ev.event_type, ev.timestamp, ev.payload)
+                for ev in self.event_hub.get_recent_events(limit=100)
             }
             last_pct = min_progress
             for item in remote_events:
@@ -658,11 +672,11 @@ class PipelineCoordinator:
                 if not ev_type or ev_type == "pipeline_completed":
                     continue
                 ev_ts = str(item.get("timestamp", ""))
-                original_key = (ev_type, ev_ts)
-                if original_key in existing_keys:
-                    continue
                 raw_payload = item.get("payload")
                 ev_payload = dict(raw_payload) if isinstance(raw_payload, dict) else {}
+                original_key = self._event_dedup_key(ev_type, ev_ts, ev_payload)
+                if original_key in existing_keys:
+                    continue
 
                 if ev_type == "pipeline_progress":
                     remote_pct = ev_payload.get("progress")
@@ -685,7 +699,7 @@ class PipelineCoordinator:
                     )
                 )
                 existing_keys.add(original_key)
-                existing_keys.add((ev_type, ev_ts))
+                existing_keys.add(self._event_dedup_key(ev_type, ev_ts, ev_payload))
 
     def run_remote_ingestion(
         self,

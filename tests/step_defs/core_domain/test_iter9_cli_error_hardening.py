@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import io
+import os
 import shlex
 from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock
@@ -157,7 +158,7 @@ def given_health_fallback_error(monkeypatch: MonkeyPatch) -> None:
 @when(parsers.parse('I invoke CLI main with "{cmd}"'))
 def when_invoke_cli(cmd: str, ctx: dict[str, Any], monkeypatch: MonkeyPatch) -> None:
     formatted = cmd.format(**{k: str(v) for k, v in ctx.items()})
-    _run_cli(shlex.split(formatted), ctx, monkeypatch)
+    _run_cli(shlex.split(formatted, posix=(os.name != "nt")), ctx, monkeypatch)
 
 
 @when("I invoke library list handler directly")

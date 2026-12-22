@@ -9,6 +9,8 @@ import sys
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
+from urllib.parse import urlparse
+from urllib.request import url2pathname
 
 import flet as ft
 import pytest
@@ -334,7 +336,7 @@ def when_loading_config_and_exercising_shell(ctx: dict[str, Any]) -> None:
     linker.open_topic(malicious_topic)
     ctx["opened_uris"] = opened_uris
     if opened_uris:
-        html_path = Path(opened_uris[0].removeprefix("file://"))
+        html_path = Path(url2pathname(urlparse(opened_uris[0]).path))
         ctx["help_html"] = html_path.read_text(encoding="utf-8")
     else:
         ctx["help_html"] = ""

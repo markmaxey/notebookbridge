@@ -929,7 +929,8 @@ def when_atomic_copy_is_dir(ctx: dict[str, Any]) -> None:
 
 @then("IsADirectoryError is raised and no temporary files remain")
 def then_isdir_no_tmp(ctx: dict[str, Any]) -> None:
-    assert isinstance(ctx["exc"], IsADirectoryError)
+    # On Windows, opening/replacing a directory raises PermissionError(13).
+    assert isinstance(ctx["exc"], IsADirectoryError | PermissionError)
     assert not list(ctx["sync_dest_dir"].glob("*.tmp.*"))
 
 

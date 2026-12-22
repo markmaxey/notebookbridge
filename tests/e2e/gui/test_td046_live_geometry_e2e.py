@@ -238,10 +238,7 @@ def expand_technical_details_and_assert_geometry(browser_page: Page) -> None:
     _wait_for_locator_settled(tech_details)
     tech_details.click(timeout=_UI_ACTION_TIMEOUT_MS)
 
-    detail_node = browser_page.locator(
-        "flt-semantics",
-        has_text=re.compile(re.escape(_NONEXISTENT_ERROR_PATH)),
-    ).last
+    detail_node = _semantic_by_text(browser_page, _NONEXISTENT_ERROR_PATH).last
     detail_node.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
     _wait_for_locator_settled(detail_node)
     detail_box = _assert_bounding_box_in_viewport(

@@ -914,22 +914,16 @@ class AddSyncWizardView:
     def _palette(self) -> SemanticPalette:
         return get_semantic_palette(resolve_is_dark(self.page))
 
-    def record_error(self, exc: BaseException, feedback: ft.Text | None = None) -> None:
-        """Translate exception via FriendlyErrorTranslator and surface to user."""
-        msg = str(exc).lower()
-        if "not authenticated" in msg or "notebookbridge auth" in msg:
-            self.state.auth_required = True
-        report = FriendlyErrorTranslator.translate(exc)
-        self.state.last_error = report
-        if hasattr(self.app, "_last_error_exc") or hasattr(self.app, "_sync_error_banner"):
+    def _dismiss_error_card(self, _e: Any = None) -> None:  # noqa: ANN401
+        self._error_card_container.visible = False
+        self._error_card_container.content = None
+        self.state.last_error = None
+        if hasattr(self.app, "_clear_error_banner"):
             with contextlib.suppress(Exception):
-                self.app._last_error_exc = exc  # noqa: SLF001
-        warning_str = f"{report.title}: {report.user_guidance}"
-        if feedback is not None:
-            feedback.value = warning_str
-            feedback.color = self._palette().error
-        self._set_status(report.title, is_error=True)
+                self.app._clear_error_banner()  # noqa: SLF001
+        self.update_page()
 
+    def _build_error_card(self, exc: BaseException, report: Any) -> ft.Card:  # noqa: ANN401
         palette = self._palette()
         card_controls: list[ft.Control] = [
             ft.Row(
@@ -949,39 +943,94 @@ class AddSyncWizardView:
             ft.Text(report.user_guidance, size=12),
         ]
         detail_text = str(exc).strip()
-        if detail_text:
-            card_controls.append(
-                ft.ExpansionTile(
-                    title=ft.Text("Technical Details", size=12),
-                    dense=True,
-                    min_tile_height=32,
-                    tile_padding=ft.Padding.symmetric(horizontal=SPACING_S, vertical=0),
-                    controls_padding=ft.Padding.only(top=SPACING_XS),
-                    controls=[
-                        ft.Container(
-                            content=ft.Text(
-                                detail_text,
-                                size=11,
-                                font_family="monospace",
-                                color=palette.on_surface,
-                            ),
-                            padding=SPACING_S,
-                            bgcolor=palette.surface_container,
-                            border_radius=4,
-                        )
-                    ],
-                )
+        details_box = (
+            ft.Container(
+                content=ft.Text(
+                    detail_text,
+                    size=11,
+                    font_family="monospace",
+                    color=palette.on_surface,
+                ),
+                padding=SPACING_S,
+                bgcolor=palette.surface_container,
+                border_radius=4,
             )
-        self._error_card_container.content = ft.Card(
+            if detail_text
+            else None
+        )
+        details_btn: ft.OutlinedButton | None = None
+        card_col = ft.Column(controls=card_controls, spacing=SPACING_XS)
+
+        def _on_toggle_details(_e: Any = None) -> None:  # noqa: ANN401
+            if details_box is None:
+                return
+            if details_box in card_col.controls:
+                card_col.controls.remove(details_box)
+                if details_btn is not None:
+                    details_btn.icon = ft.Icons.EXPAND_MORE
+            else:
+                card_col.controls.append(details_box)
+                if details_btn is not None:
+                    details_btn.icon = ft.Icons.EXPAND_LESS
+            self._apply_mounted_update(card_col)
+            self._apply_mounted_update(self._error_card_container)
+            self.update_page()
+
+        def _on_report_error(_e: Any = None) -> None:  # noqa: ANN401
+            if hasattr(self.app, "open_bug_report_modal_for_error"):
+                with contextlib.suppress(Exception):
+                    self.app.open_bug_report_modal_for_error(
+                        exc=exc,
+                        view_name=getattr(self.app, "_active_view", "add_sync_wizard"),
+                    )
+
+        action_btns: list[ft.Control] = [
+            ft.FilledButton(
+                "Create GitHub Issue",
+                icon=ft.Icons.BUG_REPORT,
+                on_click=_on_report_error,
+            ),
+        ]
+        if details_box is not None:
+            details_btn = ft.OutlinedButton(
+                "Technical Details",
+                icon=ft.Icons.EXPAND_MORE,
+                on_click=_on_toggle_details,
+            )
+            action_btns.append(details_btn)
+        action_btns.append(
+            ft.TextButton(
+                "Dismiss",
+                icon=ft.Icons.CLOSE,
+                on_click=self._dismiss_error_card,
+            )
+        )
+        card_controls.append(ft.Row(controls=action_btns, spacing=SPACING_S, wrap=True))
+        return ft.Card(
             margin=0,
             content=ft.Container(
-                content=ft.Column(
-                    controls=card_controls,
-                    spacing=SPACING_XS,
-                ),
+                content=card_col,
                 padding=ft.Padding.symmetric(horizontal=SPACING_M, vertical=SPACING_S),
             ),
         )
+
+    def record_error(self, exc: BaseException, feedback: ft.Text | None = None) -> None:
+        """Translate exception via FriendlyErrorTranslator and surface to user."""
+        msg = str(exc).lower()
+        if "not authenticated" in msg or "notebookbridge auth" in msg:
+            self.state.auth_required = True
+        report = FriendlyErrorTranslator.translate(exc)
+        self.state.last_error = report
+        if hasattr(self.app, "_last_error_exc") or hasattr(self.app, "_sync_error_banner"):
+            with contextlib.suppress(Exception):
+                self.app._last_error_exc = exc  # noqa: SLF001
+        warning_str = f"{report.title}: {report.user_guidance}"
+        if feedback is not None:
+            feedback.value = warning_str
+            feedback.color = self._palette().error
+        self._set_status(report.title, is_error=True)
+
+        self._error_card_container.content = self._build_error_card(exc, report)
         self._error_card_container.visible = True
         self.update_page()
 
