@@ -20,7 +20,14 @@ from notebookbridge.gui.config import AppConfigStore
 from notebookbridge.gui.pipeline import PipelineCoordinator
 from notebookbridge.gui.state import FriendlyErrorTranslator, GuiWorkspaceState
 from notebookbridge.gui.targets import build_target_provider
-from notebookbridge.gui.theme import SPACING_M, SPACING_S, SPACING_XS
+from notebookbridge.gui.theme import (
+    SPACING_M,
+    SPACING_S,
+    SPACING_XS,
+    SemanticPalette,
+    get_semantic_palette,
+    resolve_is_dark,
+)
 from notebookbridge.services.auth_sessions import AuthSessionManager
 from notebookbridge.services.metadata_audit import MetadataAuditService
 from notebookbridge.services.notebook_compaction import (
@@ -97,8 +104,9 @@ class CompactNotebookView:
             tooltip="Refresh live Google NotebookLM notebook list",
             on_click=self._on_refresh_clicked,
         )
+        palette = self._palette()
         self.create_new_notebook_cta = ft.OutlinedButton(
-            "+ Create New Notebook",
+            "Create New Notebook",
             icon=ft.Icons.ADD,
             tooltip="Configure a new compacted destination notebook",
             on_click=self._on_create_new_cta_clicked,
@@ -112,11 +120,11 @@ class CompactNotebookView:
         self.sign_in_prompt_container = ft.Container(
             content=ft.Row(
                 controls=[
-                    ft.Icon(ft.Icons.LOCK_OUTLINE, color=ft.Colors.AMBER_900),
+                    ft.Icon(ft.Icons.LOCK_OUTLINE, color=palette.warning),
                     ft.Text(
                         "Sign in to Google NotebookLM to browse live notebooks.",
                         size=13,
-                        color=ft.Colors.AMBER_900,
+                        color=palette.warning,
                     ),
                     self.sign_in_button,
                 ],
@@ -124,14 +132,14 @@ class CompactNotebookView:
                 spacing=SPACING_S,
                 run_spacing=SPACING_S,
             ),
-            bgcolor=ft.Colors.AMBER_50,
-            border=ft.Border.all(1, ft.Colors.AMBER_300),
+            bgcolor=palette.warning_bg,
+            border=ft.Border.all(1, palette.warning),
             border_radius=8,
             padding=12,
             visible=False,
         )
         self.empty_notebooks_text = ft.Text(
-            "No notebooks found in Google NotebookLM. Click '+ Create New Notebook' to create one.",
+            "No notebooks found in Google NotebookLM. Click 'Create New Notebook' to create one.",
             size=13,
             italic=True,
             color=ft.Colors.ON_SURFACE_VARIANT,
@@ -181,7 +189,37 @@ class CompactNotebookView:
             value="",
             hint_text="Blank defaults to '<name> (Compacted YYYY-MM-DD)'",
             width=input_w,
+            on_change=self._on_new_notebook_name_changed,
             on_submit=self._on_field_submitted,
+        )
+        self.target_name_collision_text = ft.Text(
+            "",
+            size=13,
+            color=ft.Colors.ON_ERROR_CONTAINER,
+        )
+        self.target_name_collision_banner = ft.Container(
+            content=ft.Column(
+                controls=[
+                    ft.Row(
+                        controls=[
+                            ft.Icon(ft.Icons.ERROR_OUTLINE, color=ft.Colors.ERROR),
+                            ft.Text(
+                                "Target Name Already Exists",
+                                weight=ft.FontWeight.BOLD,
+                                color=ft.Colors.ON_ERROR_CONTAINER,
+                            ),
+                        ],
+                        spacing=SPACING_S,
+                    ),
+                    self.target_name_collision_text,
+                ],
+                spacing=6,
+            ),
+            bgcolor=ft.Colors.ERROR_CONTAINER,
+            border=ft.Border.all(1, ft.Colors.ERROR),
+            border_radius=8,
+            padding=12,
+            visible=False,
         )
         self.unextractable_warning_column = ft.Column(spacing=SPACING_XS)
         self.unextractable_warning_container = ft.Container(
@@ -189,11 +227,11 @@ class CompactNotebookView:
                 controls=[
                     ft.Row(
                         controls=[
-                            ft.Icon(ft.Icons.WARNING_AMBER, color=ft.Colors.AMBER_800),
+                            ft.Icon(ft.Icons.WARNING_AMBER, color=palette.warning),
                             ft.Text(
                                 "Unextractable Source Warning",
                                 weight=ft.FontWeight.BOLD,
-                                color=ft.Colors.AMBER_900,
+                                color=palette.warning,
                             ),
                         ],
                         spacing=SPACING_S,
@@ -202,14 +240,14 @@ class CompactNotebookView:
                         "The following unextractable sources remain only in the original "
                         "notebook and will not be copied:",
                         size=12,
-                        color=ft.Colors.AMBER_900,
+                        color=palette.warning,
                     ),
                     self.unextractable_warning_column,
                 ],
                 spacing=6,
             ),
-            bgcolor=ft.Colors.AMBER_50,
-            border=ft.Border.all(1, ft.Colors.AMBER_300),
+            bgcolor=palette.warning_bg,
+            border=ft.Border.all(1, palette.warning),
             border_radius=8,
             padding=12,
             visible=False,
@@ -217,6 +255,7 @@ class CompactNotebookView:
         self.create_new_section = ft.Column(
             controls=[
                 self.new_notebook_name_field,
+                self.target_name_collision_banner,
                 self.unextractable_warning_container,
             ],
             spacing=SPACING_S,
@@ -254,7 +293,7 @@ class CompactNotebookView:
     def _init_guardrail_section(self, input_w: int) -> None:
         _ = input_w
         self.force_prune_checkbox = ft.Checkbox(
-            label="Force Prune (override ContentLossGuardrail)",
+            label="Force prune (allow removing more content than usual)",
             value=False,
             on_change=self._on_force_prune_changed,
         )
@@ -523,10 +562,14 @@ class CompactNotebookView:
         if self.state.live_notebooks:
             return True
         cfg_store = getattr(self.app, "config_store", None)
-        auth_mgr = AuthSessionManager(
-            config_store=cfg_store if isinstance(cfg_store, AppConfigStore) else None
-        )
-        return auth_mgr.get_status("notebooklm").status == "connected"
+        try:
+            auth_mgr = AuthSessionManager(
+                config_store=cfg_store if isinstance(cfg_store, AppConfigStore) else None
+            )
+            return auth_mgr.get_status("notebooklm").status == "connected"
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Failed checking NotebookLM auth status: %s", exc)
+            return False
 
     def _sync_auth_prompt(self) -> None:
         """Show inline NotebookLM sign-in prompt when session is unauthenticated."""
@@ -537,7 +580,9 @@ class CompactNotebookView:
         notebooks = self.state.live_notebooks
         controls: list[ft.Control] = []
         titles: list[str] = []
-        for nb in notebooks:
+        for nb in notebooks or ():
+            if not isinstance(nb, dict):
+                continue
             title = str(nb.get("title") or nb.get("name") or nb.get("id") or "Untitled")
             count_str = str(nb.get("source_count", "")).strip()
             label = f"{title} ({count_str} sources)" if count_str else title
@@ -550,11 +595,19 @@ class CompactNotebookView:
         current = self._selected_notebook_name.strip()
         if current and current in titles:
             self.notebook_browser_group.value = current
+            self._sync_unextractable_warning_banner(
+                current, self.get_unextractable_sources(current)
+            )
         elif titles and not self._selected_notebook_name:
             self._selected_notebook_name = titles[0]
             self.notebook_browser_group.value = titles[0]
+            self._sync_unextractable_warning_banner(
+                titles[0], self.get_unextractable_sources(titles[0])
+            )
         elif not titles:
             self.notebook_browser_group.value = None
+        if hasattr(self, "confirm_compact_button"):
+            self._sync_target_name_collision()
         if hasattr(self, "execute_button"):
             self.execute_button.disabled = (
                 not bool(self.get_selected_notebook_name())
@@ -621,10 +674,21 @@ class CompactNotebookView:
 
         provider = self.target_provider or getattr(self.app, "_target_provider", None)
         if provider is not None and hasattr(provider, "list_sources"):
-            with contextlib.suppress(Exception):
+            try:
                 raw_sources = provider.list_sources(notebook_name)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(
+                    "Failed listing unextractable sources for %s: %s", notebook_name, exc
+                )
+                self._set_status(
+                    f"Failed checking unextractable sources for '{notebook_name}': {exc}",
+                    is_error=True,
+                )
+            else:
                 unext: list[str] = []
-                for item in raw_sources:
+                for item in raw_sources or ():
+                    if not isinstance(item, dict):
+                        continue
                     ext_val = str(item.get("extractable", "true")).strip().lower()
                     content = str(item.get("content", "")).strip()
                     if ext_val == "false" or not content:
@@ -660,11 +724,20 @@ class CompactNotebookView:
 
             lister = getattr(provider, "list_sources", None)
             if callable(lister):
-                with contextlib.suppress(Exception):
+                try:
                     raw_items = lister(notebook_name)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("Failed resolving sources for %s: %s", notebook_name, exc)
+                    self._set_status(
+                        f"Failed loading sources for '{notebook_name}': {exc}",
+                        is_error=True,
+                    )
+                else:
                     ext_docs: list[SourceDocument] = []
                     unext_items: list[str] = []
-                    for item in raw_items:
+                    for item in raw_items or ():
+                        if not isinstance(item, dict):
+                            continue
                         ext_val = str(item.get("extractable", "true")).strip().lower()
                         content = str(item.get("content", "")).strip()
                         if ext_val == "false" or not content:
@@ -716,7 +789,9 @@ class CompactNotebookView:
             if not content and raw_path:
                 candidate_path = Path(raw_path)
                 if candidate_path.is_file():
-                    content = candidate_path.read_text(encoding="utf-8", errors="ignore").strip()
+                    content = SourceLibraryService.read_text_file(
+                        candidate_path, encoding="utf-8", errors="ignore"
+                    ).strip()
                     is_local = True
             if not content:
                 content = str(item.get("content_preview", "")).strip() or title
@@ -782,6 +857,53 @@ class CompactNotebookView:
             gateway=gateway,
         )
 
+    def _find_existing_notebook_collision(self, target_name: str) -> str | None:
+        """Return matching existing notebook title if target_name collides case-insensitively."""
+        candidate = target_name.strip().casefold()
+        if not candidate:
+            return None
+        for nb in self.state.live_notebooks:
+            title = str(nb.get("title") or nb.get("name") or nb.get("id") or "").strip()
+            if title and title.casefold() == candidate:
+                return title
+        return None
+
+    def _sync_target_name_collision(self, candidate_name: str | None = None) -> str | None:
+        """Update inline collision warning and confirm button for target notebook name."""
+        if self.get_target_mode() != CompactionTargetMode.CREATE_NEW_NOTEBOOK:
+            self.new_notebook_name_field.error = None
+            self.target_name_collision_text.value = ""
+            self.target_name_collision_banner.visible = False
+            self.confirm_compact_button.disabled = self.is_compacting
+            return None
+
+        raw_name = (
+            candidate_name.strip()
+            if candidate_name is not None
+            else (
+                self.new_notebook_name_field.value.strip()
+                if self.new_notebook_name_field.value
+                else ""
+            )
+        )
+        matched_title = self._find_existing_notebook_collision(raw_name)
+        if matched_title is not None:
+            msg = (
+                f"A notebook named '{matched_title}' already exists. "
+                "Choose a different name or switch to Replace in Place."
+            )
+            self.new_notebook_name_field.error = msg
+            self.target_name_collision_text.value = msg
+            self.target_name_collision_banner.visible = True
+            self.confirm_compact_button.disabled = True
+            return matched_title
+
+        self.new_notebook_name_field.error = None
+        self.target_name_collision_text.value = ""
+        self.target_name_collision_banner.visible = False
+        self.confirm_compact_button.disabled = self.is_compacting
+        return None
+
     def _sync_unextractable_warning_banner(
         self, notebook_name: str, unextractable: list[str]
     ) -> None:
@@ -793,15 +915,18 @@ class CompactNotebookView:
                 if self.new_notebook_name_field.value
                 else f"{notebook_name} (Compacted {datetime.now(UTC).strftime('%Y-%m-%d')})"
             )
+            palette = self._palette()
             self.unextractable_warning_column.controls = [
                 ft.Text(
                     f"Unextractable source '{item}' remains only in original notebook "
                     f"'{notebook_name}' and was not copied to '{dest_name}'.",
                     size=12,
-                    color=ft.Colors.AMBER_900,
+                    color=palette.warning,
                 )
                 for item in unextractable
             ]
+            self.unextractable_warning_container.bgcolor = palette.warning_bg
+            self.unextractable_warning_container.border = ft.Border.all(1, palette.warning)
             self.unextractable_warning_container.visible = True
         else:
             self.unextractable_warning_column.controls = []
@@ -813,10 +938,11 @@ class CompactNotebookView:
         report: Any = getattr(exc, "audit_report", None)
         entities: list[str] = []
         if report is not None:
-            results = getattr(report, "results", [])
+            results = getattr(report, "results", None) or ()
             for r in results:
-                if getattr(r, "is_blocked", False) or getattr(r, "unique_entities", None):
-                    for ent in getattr(r, "unique_entities", []):
+                unique_ents = getattr(r, "unique_entities", None) or ()
+                if getattr(r, "is_blocked", False) or unique_ents:
+                    for ent in unique_ents:
                         if ent not in entities:
                             entities.append(ent)
         if not entities:
@@ -833,9 +959,10 @@ class CompactNotebookView:
         ]
         self.content_loss_banner.visible = True
 
+        preview_ents = ", ".join(str(e) for e in entities[:SUMMARY_ENTITIES_LIMIT])
         status_msg = (
             f"Content loss guardrail blocked compaction: {len(entities)} entity(ies) at risk "
-            f"({', '.join(entities[:SUMMARY_ENTITIES_LIMIT])}"
+            f"({preview_ents}"
             f"{'...' if len(entities) > SUMMARY_ENTITIES_LIMIT else ''}). "
             "Confirm force-prune to proceed."
         )
@@ -896,10 +1023,36 @@ class CompactNotebookView:
                 with contextlib.suppress(Exception):
                     set_status(message)
 
+    def _palette(self) -> SemanticPalette:
+        return get_semantic_palette(resolve_is_dark(self._page()))
+
     def _apply_mounted_update(self, control: ft.Control) -> None:
         with contextlib.suppress(RuntimeError, AttributeError):
             if getattr(control, "page", None) is not None:
                 control.update()
+
+    def _reset_target_selection_state(self) -> None:
+        """Reset destructive checkboxes, stale previews, guardrail banner, and ProgressBar."""
+        self._preview_result = None
+        self.preview_confirm_container.visible = False
+        self.destructive_warning_container.visible = False
+        self.confirm_replace_checkbox.value = False
+        self.force_prune_checkbox.value = False
+        self.guardrail_blocked = False
+        self.content_loss_banner.visible = False
+        self.preview_bundle_viewer.value = ""
+        self.progress_bar.value = 0.0
+        self.progress_bar.visible = False
+        for ctrl in (
+            self.confirm_replace_checkbox,
+            self.force_prune_checkbox,
+            self.preview_confirm_container,
+            self.destructive_warning_container,
+            self.content_loss_banner,
+            self.preview_bundle_viewer,
+            self.progress_bar,
+        ):
+            self._apply_mounted_update(ctrl)
 
     def _clear_preview(self) -> None:
         self._preview_result = None
@@ -1017,11 +1170,25 @@ class CompactNotebookView:
         raw_new_name = (
             self.new_notebook_name_field.value.strip() if self.new_notebook_name_field.value else ""
         )
+        colliding_title: str | None = None
         if target_mode == CompactionTargetMode.CREATE_NEW_NOTEBOOK:
             today_str = datetime.now(UTC).strftime("%Y-%m-%d")
             dest_new_name = raw_new_name or f"{notebook_name} (Compacted {today_str})"
+            colliding_title = self._sync_target_name_collision(dest_new_name)
+            if colliding_title is not None and not dry_run:
+                msg = (
+                    f"Cannot create compacted notebook '{dest_new_name}': a notebook named "
+                    f"'{colliding_title}' already exists. Choose a different name or switch "
+                    "to Replace in Place."
+                )
+                err = ValidationError(msg)
+                self._set_status(msg, is_error=True)
+                self.record_error(err, self.status_text)
+                self.update_page()
+                raise err
         else:
             dest_new_name = ""
+            self._sync_target_name_collision()
 
         archive_root = self._resolve_archive_dir()
         provider = self._resolve_target_provider(dry_run=dry_run)
@@ -1086,10 +1253,13 @@ class CompactNotebookView:
             self._clear_preview()
 
         if result.unextractable_warnings:
+            palette = self._palette()
             self.unextractable_warning_column.controls = [
-                ft.Text(f"- {w}", size=12, color=ft.Colors.AMBER_900)
+                ft.Text(f"- {w}", size=12, color=palette.warning)
                 for w in result.unextractable_warnings
             ]
+            self.unextractable_warning_container.bgcolor = palette.warning_bg
+            self.unextractable_warning_container.border = ft.Border.all(1, palette.warning)
             self.unextractable_warning_container.visible = True
         elif target_mode == CompactionTargetMode.CREATE_NEW_NOTEBOOK and unextractable:
             self._sync_unextractable_warning_banner(notebook_name, unextractable)
@@ -1119,6 +1289,7 @@ class CompactNotebookView:
 
     def _fetch_live_notebooks_io(self) -> list[dict[str, str]]:
         """Pure I/O fetcher for live notebooks without UI mutations."""
+        self._last_refresh_error: str | None = None
         gateway = getattr(self.app, "_target_gateway", None)
         provider = self.target_provider or getattr(self.app, "_target_provider", None)
 
@@ -1127,11 +1298,13 @@ class CompactNotebookView:
                 return list(gateway.list_notebooks())
             except Exception as exc:  # noqa: BLE001
                 logger.warning("Gateway list_notebooks failed: %s", exc)
+                self._last_refresh_error = f"Failed to refresh notebooks: {exc}"
         elif provider is not None and hasattr(provider, "list_notebooks"):
             try:
                 return list(provider.list_notebooks())
             except Exception as exc:  # noqa: BLE001
                 logger.warning("Provider list_notebooks failed: %s", exc)
+                self._last_refresh_error = f"Failed to refresh notebooks: {exc}"
         elif self.state.live_notebooks:
             return list(self.state.live_notebooks)
         return []
@@ -1139,16 +1312,42 @@ class CompactNotebookView:
     def refresh_live_notebooks(self, *, update_ui: bool = True) -> list[dict[str, str]]:
         """Refresh live notebook inventory via target gateway or provider."""
         notebooks = self._fetch_live_notebooks_io()
+        refresh_error = getattr(self, "_last_refresh_error", None)
         if update_ui:
-            self.state.live_notebooks = notebooks
-            self._sync_inventory_from_state()
-            self._sync_auth_prompt()
-            msg = f"Refreshed {len(notebooks)} live notebook(s)."
-            self._set_status(msg)
+            if refresh_error:
+                self._sync_auth_prompt()
+                self._set_status(str(refresh_error), is_error=True)
+            else:
+                self.state.live_notebooks = notebooks
+                self._sync_inventory_from_state()
+                self._sync_auth_prompt()
+                msg = f"Refreshed {len(notebooks)} live notebook(s)."
+                self._set_status(msg)
             self.update_page()
         return notebooks
 
     # --- UI Event Handlers ---
+
+    def _on_new_notebook_name_changed(self, e: Any = None) -> None:  # noqa: ANN401
+        val = getattr(getattr(e, "control", None), "value", None)
+        if val is not None:
+            self.new_notebook_name_field.value = str(val)
+        prev_error = self.new_notebook_name_field.error
+        prev_banner_visible = self.target_name_collision_banner.visible
+        prev_banner_text = self.target_name_collision_text.value
+        prev_confirm_disabled = self.confirm_compact_button.disabled
+
+        self._sync_target_name_collision()
+
+        if self.new_notebook_name_field.error != prev_error:
+            self._apply_mounted_update(self.new_notebook_name_field)
+        if (
+            self.target_name_collision_banner.visible != prev_banner_visible
+            or self.target_name_collision_text.value != prev_banner_text
+        ):
+            self._apply_mounted_update(self.target_name_collision_banner)
+        if self.confirm_compact_button.disabled != prev_confirm_disabled:
+            self._apply_mounted_update(self.confirm_compact_button)
 
     def _on_field_submitted(self, _e: Any = None) -> None:  # noqa: ANN401
         """Handle keyboard Enter on input fields by opening Preview & Confirm."""
@@ -1165,7 +1364,7 @@ class CompactNotebookView:
                 or self.is_compacting
                 or self.is_refreshing
             )
-            self._clear_preview()
+            self._reset_target_selection_state()
             self._on_notebook_name_changed(self._selected_notebook_name)
 
     def _on_notebook_name_changed(self, name: str) -> None:
@@ -1232,6 +1431,7 @@ class CompactNotebookView:
         is_replace = mode == CompactionTargetMode.REPLACE_IN_PLACE
         self.replace_section.visible = is_replace
         self.create_new_section.visible = not is_replace
+        self._sync_target_name_collision()
         nb_name = self.get_selected_notebook_name()
         unextractable = self.get_unextractable_sources(nb_name)
         self._sync_unextractable_warning_banner(nb_name, unextractable)
@@ -1295,12 +1495,15 @@ class CompactNotebookView:
             self.record_error(exc, self.status_text)
             self.update_page()
 
-        self.coordinator.run_background_task(
-            _task,
-            page=self._page(),
-            on_complete=_on_complete,
-            on_error=_on_error,
-        )
+        try:
+            self.coordinator.run_background_task(
+                _task,
+                page=self._page(),
+                on_complete=_on_complete,
+                on_error=_on_error,
+            )
+        except Exception as exc:  # noqa: BLE001
+            _on_error(exc)
 
     def _on_compact_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
         """Run Metadata Audit + lossless compaction and open Preview & Confirm."""
@@ -1317,12 +1520,13 @@ class CompactNotebookView:
         def _task() -> CompactionResult:
             return self.preview_compaction()
 
-        def _on_complete(_res: CompactionResult) -> None:
+        def _on_complete(res: CompactionResult) -> None:
             self.is_compacting = False
             self.execute_button.disabled = not bool(self.get_selected_notebook_name())
             self.refresh_button.disabled = False
             self.progress_bar.value = 0.0
             self.progress_bar.visible = False
+            self._sync_target_name_collision(res.target_notebook_name or None)
             self.update_page()
 
         def _on_error(exc: BaseException) -> None:
@@ -1335,14 +1539,18 @@ class CompactNotebookView:
                 self._handle_content_loss_blocked(exc)
             else:
                 self.record_error(exc, self.status_text)
+            self._sync_target_name_collision()
             self.update_page()
 
-        self.coordinator.run_background_task(
-            _task,
-            page=self._page(),
-            on_complete=_on_complete,
-            on_error=_on_error,
-        )
+        try:
+            self.coordinator.run_background_task(
+                _task,
+                page=self._page(),
+                on_complete=_on_complete,
+                on_error=_on_error,
+            )
+        except Exception as exc:  # noqa: BLE001
+            _on_error(exc)
 
     def _on_confirm_compact_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
         """Execute confirmed remote mutation from Preview & Confirm."""
@@ -1351,6 +1559,7 @@ class CompactNotebookView:
         self.is_compacting = True
         self.execute_button.disabled = True
         self.confirm_compact_button.disabled = True
+        self.cancel_preview_button.disabled = True
         self.refresh_button.disabled = True
         self.progress_bar.value = None
         self.progress_bar.visible = True
@@ -1363,7 +1572,7 @@ class CompactNotebookView:
         def _on_complete(res: CompactionResult) -> None:
             self.is_compacting = False
             self.execute_button.disabled = not bool(self.get_selected_notebook_name())
-            self.confirm_compact_button.disabled = False
+            self.cancel_preview_button.disabled = False
             self.refresh_button.disabled = False
             self.progress_bar.value = 0.0
             self.progress_bar.visible = False
@@ -1374,12 +1583,13 @@ class CompactNotebookView:
                     self.target_mode = CompactionTargetMode.CREATE_NEW_NOTEBOOK
                     self.target_mode_radio.value = CompactionTargetMode.CREATE_NEW_NOTEBOOK.value
                     self._sync_mode_visibility()
+            self._sync_target_name_collision()
             self.update_page()
 
         def _on_error(exc: BaseException) -> None:
             self.is_compacting = False
             self.execute_button.disabled = not bool(self.get_selected_notebook_name())
-            self.confirm_compact_button.disabled = False
+            self.cancel_preview_button.disabled = False
             self.refresh_button.disabled = False
             self.progress_bar.value = 0.0
             self.progress_bar.visible = False
@@ -1387,16 +1597,22 @@ class CompactNotebookView:
                 self._handle_content_loss_blocked(exc)
             else:
                 self.record_error(exc, self.status_text)
+            self._sync_target_name_collision()
             self.update_page()
 
-        self.coordinator.run_background_task(
-            _task,
-            page=self._page(),
-            on_complete=_on_complete,
-            on_error=_on_error,
-        )
+        try:
+            self.coordinator.run_background_task(
+                _task,
+                page=self._page(),
+                on_complete=_on_complete,
+                on_error=_on_error,
+            )
+        except Exception as exc:  # noqa: BLE001
+            _on_error(exc)
 
     def _on_cancel_preview_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
+        if self.is_compacting:
+            return
         self._clear_preview()
         self._set_status("Compaction preview cancelled. No remote changes made.")
         self.update_page()

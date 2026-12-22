@@ -48,6 +48,12 @@ class SystemBenchmarkRunner:
     ) -> BenchmarkResult:
         """Benchmark FastAPI REST endpoints under concurrent or sequential calls."""
         endpoints = [endpoint] if isinstance(endpoint, str) else list(endpoint)
+        if not endpoints:
+            msg = "endpoints must not be empty"
+            raise ValueError(msg)
+        if iterations <= 0:
+            msg = f"iterations must be positive, got {iterations}"
+            raise ValueError(msg)
         payloads: list[dict[str, Any]] = []
 
         if payload is None:
@@ -56,6 +62,9 @@ class SystemBenchmarkRunner:
             payloads = [payload] * len(endpoints)
         else:
             payloads = list(payload)
+            if not payloads:
+                msg = "payload list must not be empty"
+                raise ValueError(msg)
 
         tasks: list[tuple[str, dict[str, Any]]] = []
         for i in range(iterations):

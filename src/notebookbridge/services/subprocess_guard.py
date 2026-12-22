@@ -2,6 +2,7 @@
 
 import concurrent.futures
 import contextlib
+import math
 import os
 import signal
 import subprocess
@@ -60,11 +61,15 @@ class SubprocessExecutionError(SubprocessGuardError):
 class SubprocessGuard:
     """Thread-safe timeout-enforced execution guard for subprocess commands and calls."""
 
-    def __init__(self, default_timeout: float = 30.0) -> None:
-        if default_timeout <= 0:
-            msg = "default_timeout must be positive"
+    @staticmethod
+    def _validate_timeout(value: float, name: str) -> float:
+        if isinstance(value, bool) or not math.isfinite(value) or value <= 0:
+            msg = f"{name} must be positive and finite"
             raise ValueError(msg)
-        self.default_timeout = default_timeout
+        return float(value)
+
+    def __init__(self, default_timeout: float = 30.0) -> None:
+        self.default_timeout = self._validate_timeout(default_timeout, "default_timeout")
 
     @staticmethod
     def _terminate_process_tree(pid: int) -> None:
@@ -75,6 +80,8 @@ class SubprocessGuard:
                     ["taskkill", "/F", "/T", "/PID", str(pid)],  # noqa: S607
                     check=False,
                     capture_output=True,
+                    timeout=5.0,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 )
         else:
             with contextlib.suppress(OSError):
@@ -111,7 +118,7 @@ class SubprocessGuard:
 
         return stdin, stdout, stderr
 
-    def run(  # noqa: PLR0913
+    def run(  # noqa: C901, PLR0913
         self,
         cmd: list[str] | str,
         timeout: float | None = None,
@@ -124,7 +131,11 @@ class SubprocessGuard:
         **kwargs: Any,  # noqa: ANN401
     ) -> subprocess.CompletedProcess[Any]:
         """Execute a subprocess command with timeout enforcement and process-tree cleanup."""
-        effective_timeout = timeout if timeout is not None else self.default_timeout
+        effective_timeout = (
+            self._validate_timeout(timeout, "timeout")
+            if timeout is not None
+            else self.default_timeout
+        )
 
         stdin, stdout, stderr = self._prepare_stdio(
             kwargs,
@@ -140,6 +151,14 @@ class SubprocessGuard:
         elif "start_new_session" not in kwargs:
             kwargs["start_new_session"] = True
 
+        if kwargs.get("shell"):
+            msg = "shell=True is forbidden in SubprocessGuard"
+            raise ValueError(msg)
+
+        if (text or kwargs.get("universal_newlines")) and "encoding" not in kwargs:
+            kwargs["encoding"] = "utf-8"
+            kwargs.setdefault("errors", "replace")
+
         try:
             proc: subprocess.Popen[Any] = subprocess.Popen(  # noqa: S603
                 cmd,
@@ -151,7 +170,7 @@ class SubprocessGuard:
                 cwd=cwd,
                 **kwargs,
             )
-        except (FileNotFoundError, PermissionError, OSError) as err:
+        except (FileNotFoundError, PermissionError, OSError, ValueError) as err:
             raise SubprocessExecutionError(
                 message=str(err),
                 cmd=cmd,
@@ -178,6 +197,11 @@ class SubprocessGuard:
                 stdout=out_val,
                 stderr=err_val,
             ) from exc
+        except BaseException:
+            self._terminate_process_tree(proc.pid)
+            with contextlib.suppress(Exception):
+                proc.wait(timeout=1.0)
+            raise
 
         if check and proc.returncode != 0:
             raise SubprocessExecutionError(
@@ -202,38 +226,44 @@ class SubprocessGuard:
         **kwargs: Any,  # noqa: ANN401
     ) -> T:
         """Execute a function/callable with timeout enforcement and exception translation."""
-        effective_timeout = timeout if timeout is not None else self.default_timeout
+        effective_timeout = (
+            self._validate_timeout(timeout, "timeout")
+            if timeout is not None
+            else self.default_timeout
+        )
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
-            future = executor.submit(func, *args, **kwargs)
-            try:
-                return future.result(timeout=effective_timeout)
-            except concurrent.futures.TimeoutError as err:
-                cmd_name = getattr(func, "__name__", str(func))
-                raise SubprocessTimeoutError(
-                    cmd=cmd_name,
-                    timeout=effective_timeout,
-                ) from err
-            except SubprocessGuardError:
-                raise
-            except subprocess.TimeoutExpired as err:
-                cmd_name = getattr(func, "__name__", str(func))
-                raise SubprocessTimeoutError(
-                    cmd=cmd_name,
-                    timeout=effective_timeout,
-                    stdout=getattr(err, "stdout", None),
-                    stderr=getattr(err, "stderr", None),
-                ) from err
-            except (
-                subprocess.CalledProcessError,
-                FileNotFoundError,
-                PermissionError,
-                OSError,
-            ) as err:
-                cmd_name = getattr(func, "__name__", str(func))
-                returncode = getattr(err, "returncode", None)
-                raise SubprocessExecutionError(
-                    message=str(err),
-                    cmd=cmd_name,
-                    returncode=returncode,
-                ) from err
+        executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+        future = executor.submit(func, *args, **kwargs)
+        try:
+            return future.result(timeout=effective_timeout)
+        except concurrent.futures.TimeoutError as err:
+            cmd_name = getattr(func, "__name__", str(func))
+            raise SubprocessTimeoutError(
+                cmd=cmd_name,
+                timeout=effective_timeout,
+            ) from err
+        except SubprocessGuardError:
+            raise
+        except subprocess.TimeoutExpired as err:
+            cmd_name = getattr(func, "__name__", str(func))
+            raise SubprocessTimeoutError(
+                cmd=cmd_name,
+                timeout=effective_timeout,
+                stdout=getattr(err, "stdout", None),
+                stderr=getattr(err, "stderr", None),
+            ) from err
+        except (
+            subprocess.CalledProcessError,
+            FileNotFoundError,
+            PermissionError,
+            OSError,
+        ) as err:
+            cmd_name = getattr(func, "__name__", str(func))
+            returncode = getattr(err, "returncode", None)
+            raise SubprocessExecutionError(
+                message=str(err),
+                cmd=cmd_name,
+                returncode=returncode,
+            ) from err
+        finally:
+            executor.shutdown(wait=False, cancel_futures=True)

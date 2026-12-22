@@ -24,13 +24,16 @@ if TYPE_CHECKING:
 import flet as ft
 
 from notebookbridge.cli.bug_reporter import GitHubBugReporter, create_bug_report
+from notebookbridge.domain.exceptions import StateError
 from notebookbridge.gui.config import AppConfig, AppConfigStore
 from notebookbridge.gui.diagnostics import export_diagnostics_gui_action
 from notebookbridge.gui.state import FriendlyErrorTranslator
 from notebookbridge.gui.theme import (
     SPACING_S,
     SPACING_XS,
+    SemanticPalette,
     get_semantic_palette,
+    resolve_is_dark,
 )
 from notebookbridge.services.auth_sessions import (
     PROVIDER_DISPLAY_NAMES,
@@ -154,7 +157,15 @@ class SettingsToolsView:
         else:
             self.config_store = AppConfigStore()
 
-        self.config: AppConfig = self.config_store.load()
+        self._startup_warning: str | None = None
+        try:
+            self.config: AppConfig = self.config_store.load()
+        except StateError as exc:
+            self.config = AppConfig()
+            self._startup_warning = (
+                f"Could not read your saved settings file (config.json): {exc} "
+                "Loaded default settings so you can reconfigure safely."
+            )
 
         # Resolve auth manager
         if app is not None and hasattr(app, "auth_manager") and app.auth_manager is not None:
@@ -196,17 +207,22 @@ class SettingsToolsView:
         """Resize explicit input widths when viewport crosses desktop/mobile threshold."""
         is_mobile = str(form_factor).strip().upper() == "MOBILE"
         w = 240 if is_mobile else 340
+        path_w = 240 if is_mobile else 380
         for ctrl in (
             self.profile_name_field,
             self.primary_email_field,
-            self.workspace_dir_field,
-            self.state_dir_field,
-            self.downloads_dir_field,
             self.theme_mode_dropdown,
+            self.preferred_browser_dropdown,
             self.whisper_model_dropdown,
             self.gemini_api_key_field,
         ):
             ctrl.width = w
+        for ctrl in (
+            self.workspace_dir_field,
+            self.state_dir_field,
+            self.downloads_dir_field,
+        ):
+            ctrl.width = path_w
         bug_w = 260 if is_mobile else 380
         self.bug_error_field.width = bug_w
         self.bug_traceback_field.width = bug_w
@@ -316,7 +332,7 @@ class SettingsToolsView:
         )
         self._open_dialog(dlg)
 
-    def _make_field_row(
+    def _make_field_row(  # noqa: PLR0913
         self,
         control: ft.Control,
         label: str,
@@ -324,6 +340,7 @@ class SettingsToolsView:
         picker: ft.FilePicker | None = None,
         *,
         on_browse: Any = None,  # noqa: ANN401
+        wrap_row: bool = True,
     ) -> ft.Row:
         """Wrap control with Browse... button and companion '?' guidance modal trigger."""
         help_btn = ft.IconButton(
@@ -354,8 +371,8 @@ class SettingsToolsView:
             controls=row_controls,
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
             spacing=SPACING_S,
-            run_spacing=SPACING_S,
-            wrap=True,
+            run_spacing=SPACING_S if wrap_row else 0,
+            wrap=wrap_row,
         )
 
     def _init_controls(self) -> None:
@@ -366,6 +383,7 @@ class SettingsToolsView:
         self._downloads_picker: ft.FilePicker | None = None
 
         w = self._input_width(340, 240)
+        path_w = self._input_width(380, 240)
         bug_w = self._input_width(380, 260)
 
         # Preferences & Setup Controls
@@ -383,8 +401,8 @@ class SettingsToolsView:
             label="Primary Email (Optional)",
             value=self.config.primary_email or "",
             hint_text="user@example.com",
-            helper="Optional: Omitted from required setup for zero-PII local use",
-            tooltip="Optional primary email. Omitted from required setup for zero-PII local use.",
+            helper="Optional. Only used if you configure email imports.",
+            tooltip="Optional. Only used if you configure email imports.",
             width=w,
             on_submit=lambda _: self.complete_setup(),
         )
@@ -393,7 +411,7 @@ class SettingsToolsView:
             label="Workspace Folder",
             value=self.config.workspace_dir,
             tooltip="Directory where NotebookBridge workspace data and notebooks are stored.",
-            width=w,
+            width=path_w,
             on_submit=lambda _: self.complete_setup(),
         )
 
@@ -401,7 +419,7 @@ class SettingsToolsView:
             label="State Folder",
             value=self.config.state_dir,
             tooltip="Directory where state.json and runtime session files are stored.",
-            width=w,
+            width=path_w,
             on_submit=lambda _: self.complete_setup(),
         )
 
@@ -409,7 +427,7 @@ class SettingsToolsView:
             label="Downloads Folder",
             value=self.config.downloads_dir,
             tooltip="Directory where downloaded audio, transcripts, and export files are saved.",
-            width=w,
+            width=path_w,
             on_submit=lambda _: self.complete_setup(),
         )
 
@@ -426,6 +444,19 @@ class SettingsToolsView:
             on_select=self._on_theme_mode_changed,
         )
 
+        self.preferred_browser_dropdown = ft.Dropdown(
+            label="Preferred browser for sign-in",
+            value=(self.config.preferred_browser or "auto").lower(),
+            options=[
+                ft.dropdown.Option("auto", "System Default (Auto)"),
+                ft.dropdown.Option("chrome", "Google Chrome"),
+                ft.dropdown.Option("msedge", "Microsoft Edge"),
+            ],
+            tooltip="Browser used when opening provider sign-in windows.",
+            width=w,
+            on_select=self._on_preferred_browser_changed,
+        )
+
         self.whisper_model_dropdown = ft.Dropdown(
             label="Whisper Model Size",
             value=self.config.whisper_model_size or "base",
@@ -436,6 +467,7 @@ class SettingsToolsView:
             ],
             tooltip="Offline Whisper transcription model size when captions/Google are absent.",
             width=w,
+            on_select=self._on_whisper_model_changed,
         )
 
         self.gemini_api_key_field = ft.TextField(
@@ -450,11 +482,16 @@ class SettingsToolsView:
         )
 
         # Warning & Status Banners
-        self.warning_text = ft.Text("", color=ft.Colors.RED_800, weight=ft.FontWeight.W_500)
+        palette = self._palette()
+        self.warning_text = ft.Text(
+            self._startup_warning or "",
+            color=palette.error,
+            weight=ft.FontWeight.W_500,
+        )
         self.warning_container = ft.Container(
             content=ft.Row(
                 controls=[
-                    ft.Icon(ft.Icons.WARNING_AMBER_ROUNDED, color=ft.Colors.RED_800),
+                    ft.Icon(ft.Icons.WARNING_AMBER_ROUNDED, color=palette.error),
                     self.warning_text,
                     ft.OutlinedButton(
                         "Acknowledge & Proceed",
@@ -467,20 +504,20 @@ class SettingsToolsView:
                 run_spacing=SPACING_S,
                 wrap=True,
             ),
-            visible=False,
-            bgcolor=ft.Colors.RED_50,
-            border=ft.Border.all(1, ft.Colors.RED_300),
+            visible=bool(self._startup_warning),
+            bgcolor=palette.error_bg,
+            border=ft.Border.all(1, palette.error),
             border_radius=6,
             padding=10,
             margin=ft.Margin.only(bottom=10),
         )
 
-        self.status_text = ft.Text("", color=ft.Colors.GREEN_800, weight=ft.FontWeight.W_500)
+        self.status_text = ft.Text("", color=palette.success, weight=ft.FontWeight.W_500)
         self.status_container = ft.Container(
             content=self.status_text,
             visible=False,
-            bgcolor=ft.Colors.GREEN_50,
-            border=ft.Border.all(1, ft.Colors.GREEN_300),
+            bgcolor=palette.success_bg,
+            border=ft.Border.all(1, palette.success),
             border_radius=6,
             padding=10,
             margin=ft.Margin.only(bottom=10),
@@ -507,12 +544,10 @@ class SettingsToolsView:
 
         self.dashboard_status_text = ft.Text(
             "Web Dashboard: Stopped",
-            color=ft.Colors.GREY_700,
+            color=palette.on_surface_variant,
             weight=ft.FontWeight.W_500,
         )
-        self.dashboard_url_text = ft.Text(
-            "", selectable=True, visible=False, color=ft.Colors.BLUE_700
-        )
+        self.dashboard_url_text = ft.Text("", selectable=True, visible=False, color=palette.info)
 
         self.activity_log_list = ft.ListView(
             expand=True,
@@ -528,8 +563,9 @@ class SettingsToolsView:
         self.export_status_text = ft.Text("", size=13)
         self._health_probes_column = ft.Column(spacing=6)
 
+        self._is_checking_health: bool = False
         self.health_check_button = ft.FilledButton(
-            "Run Preflight Health Check",
+            "Run Health Check",
             icon=ft.Icons.HEALTH_AND_SAFETY,
             tooltip="Run 6 bounded system health probes.",
             on_click=lambda _: self.run_system_health_check(),
@@ -543,17 +579,15 @@ class SettingsToolsView:
             on_submit=lambda _: self.create_bug_report_action(),
         )
         self.bug_traceback_field = ft.TextField(
-            label="Traceback (Optional)",
+            label="Technical details (optional)",
             multiline=True,
             min_lines=3,
             max_lines=8,
-            hint_text="Paste traceback here if available",
-            tooltip="Traceback will be automatically scrubbed of PII.",
+            hint_text="Paste technical details here if available",
+            tooltip="Technical details will be automatically scrubbed of personal info.",
             width=bug_w,
         )
-        self.bug_report_url_text = ft.Text(
-            "", selectable=True, visible=False, color=ft.Colors.BLUE_700
-        )
+        self.bug_report_url_text = ft.Text("", selectable=True, visible=False, color=palette.info)
 
         # Navigation Header Bar
         self.section_nav_row = ft.Row(
@@ -579,6 +613,31 @@ class SettingsToolsView:
         self.config_store.save(self.config)
         if self.app is not None and hasattr(self.app, "apply_theme_mode"):
             self.app.apply_theme_mode(mode)
+
+    def _on_preferred_browser_changed(self, e: ft.ControlEvent | None = None) -> None:
+        """Persist preferred sign-in browser immediately to config.json."""
+        val = getattr(getattr(e, "control", None), "value", None) or getattr(
+            self.preferred_browser_dropdown, "value", "auto"
+        )
+        browser = str(val).strip().lower()
+        if browser not in ("auto", "chrome", "msedge"):
+            browser = "auto"
+        self.config.preferred_browser = browser
+        self.config_store.save(self.config)
+
+    def _on_whisper_model_changed(self, e: ft.ControlEvent | None = None) -> None:
+        """Persist Whisper transcription model choice immediately to config.json."""
+        val = getattr(getattr(e, "control", None), "value", None) or getattr(
+            self.whisper_model_dropdown, "value", "base"
+        )
+        raw_whisper = str(val).strip().lower()
+        if raw_whisper == "small":
+            self.config.whisper_model_size = "small"
+        elif raw_whisper == "medium":
+            self.config.whisper_model_size = "medium"
+        else:
+            self.config.whisper_model_size = "base"
+        self.config_store.save(self.config)
 
     def _open_reset_preferences_dialog(self) -> None:
         """Open the non-destructive Reset Preferences confirmation modal."""
@@ -820,6 +879,10 @@ class SettingsToolsView:
         self.config.state_dir = (self.state_dir_field.value or "").strip()
         self.config.downloads_dir = (self.downloads_dir_field.value or "").strip()
         self.config.theme_mode = (self.theme_mode_dropdown.value or "system").lower()
+        raw_browser = (self.preferred_browser_dropdown.value or "auto").strip().lower()
+        self.config.preferred_browser = (
+            raw_browser if raw_browser in ("auto", "chrome", "msedge") else "auto"
+        )
         raw_whisper = (self.whisper_model_dropdown.value or "base").strip().lower()
         if raw_whisper == "small":
             self.config.whisper_model_size = "small"
@@ -848,10 +911,13 @@ class SettingsToolsView:
         self.state_dir_field.value = reset_cfg.state_dir
         self.downloads_dir_field.value = reset_cfg.downloads_dir
         self.theme_mode_dropdown.value = reset_cfg.theme_mode.capitalize()
+        self.preferred_browser_dropdown.value = reset_cfg.preferred_browser or "auto"
+        self.whisper_model_dropdown.value = reset_cfg.whisper_model_size or "base"
+        if self.app is not None and hasattr(self.app, "apply_theme_mode"):
+            self.app.apply_theme_mode(reset_cfg.theme_mode)
 
         msg = (
-            "Setup has been reset (setup_completed=False). "
-            "Existing state.json and notebooks/ on disk have been preserved."
+            "Setup has been reset. Existing state.json and notebooks/ on disk have been preserved."
         )
         if self.app is not None and callable(getattr(self.app, "refresh_profile_badge", None)):
             self.app.refresh_profile_badge()
@@ -877,6 +943,9 @@ class SettingsToolsView:
         self.update_page()
         return metrics
 
+    def _palette(self) -> SemanticPalette:
+        return get_semantic_palette(resolve_is_dark(self.page, self.config))
+
     def start_dashboard(self) -> str:
         """Start the in-process WebDashboard server via coordinator."""
         if self.coordinator is not None and hasattr(self.coordinator, "start_dashboard_server"):
@@ -893,7 +962,7 @@ class SettingsToolsView:
             else:
                 self.dashboard_url = url
                 self.dashboard_status_text.value = f"Web Dashboard: Running at {url}"
-                self.dashboard_status_text.color = ft.Colors.GREEN_700
+                self.dashboard_status_text.color = self._palette().success
                 self.dashboard_url_text.value = url
                 self.dashboard_url_text.visible = True
                 self.append_log(f"Web Dashboard started at {url}")
@@ -912,27 +981,28 @@ class SettingsToolsView:
             else:
                 self.dashboard_url = None
                 self.dashboard_status_text.value = "Web Dashboard: Stopped"
-                self.dashboard_status_text.color = ft.Colors.GREY_700
+                self.dashboard_status_text.color = self._palette().on_surface_variant
                 self.dashboard_url_text.visible = False
                 self.append_log("Web Dashboard stopped.")
                 self.update_page()
+        else:
+            self.show_warning("Coordinator is not available to stop Web Dashboard.")
 
     def run_preflight_check(self) -> ValidationResult:
         """Run preflight environment health checks."""
         ws_dir = (self.workspace_dir_field.value or self.config.workspace_dir or ".").strip()
         result = self.validator.check_environment_health(path=ws_dir)
-        self.run_system_health_check()
         if result.is_valid:
             free_gb = result.metrics.get("free_disk_gb", "N/A")
             msg = f"Environment Healthy: {free_gb} GB free disk space. All checks passed."
             self.health_status_text.value = msg
-            self.health_status_text.color = ft.Colors.GREEN_700
+            self.health_status_text.color = self._palette().success
             self.append_log(msg)
         else:
             errs = "; ".join(result.errors)
             msg = f"Environment Issues: {errs}"
             self.health_status_text.value = msg
-            self.health_status_text.color = ft.Colors.RED_700
+            self.health_status_text.color = self._palette().error
             self.append_log(msg)
         self.update_page()
         return result
@@ -948,57 +1018,67 @@ class SettingsToolsView:
         )
 
     def _on_health_check_complete(self, report: SystemHealthReport) -> None:
-        is_dark = (
-            getattr(self.page, "theme_mode", None) == ft.ThemeMode.DARK
-            or getattr(self.config, "theme_mode", "") == "dark"
-        )
-        palette = get_semantic_palette(is_dark=is_dark)
+        self._is_checking_health = False
+        self.health_check_button.disabled = False
+        palette = self._palette()
         self._health_probes_column.controls.clear()
 
-        for probe in report.probes:
-            status = probe.status
-            if status == "PASS":
-                c_fg = palette.success
-                c_bg = palette.success_bg
-            elif status == "WARN":
-                c_fg = palette.warning
-                c_bg = palette.warning_bg
+        try:
+            for probe in getattr(report, "probes", None) or ():
+                status = probe.status
+                if status == "PASS":
+                    c_fg = palette.success
+                    c_bg = palette.success_bg
+                elif status == "WARN":
+                    c_fg = palette.warning
+                    c_bg = palette.warning_bg
+                else:
+                    c_fg = palette.error
+                    c_bg = palette.error_bg
+
+                badge = ft.Container(
+                    content=ft.Text(status, size=11, weight=ft.FontWeight.BOLD, color=c_fg),
+                    bgcolor=c_bg,
+                    border_radius=4,
+                    padding=ft.Padding.symmetric(horizontal=8, vertical=3),
+                )
+                latency_val = getattr(probe, "latency_ms", None)
+                latency_text = (
+                    f"{latency_val:.1f}ms" if isinstance(latency_val, int | float) else "N/A"
+                )
+                row = ft.Row(
+                    controls=[
+                        badge,
+                        ft.Text(probe.name, weight=ft.FontWeight.W_600, size=13),
+                        ft.Text(
+                            f"- {probe.message}",
+                            size=12,
+                            color=ft.Colors.ON_SURFACE_VARIANT,
+                        ),
+                        ft.Text(
+                            latency_text,
+                            size=11,
+                            color=palette.on_surface_variant,
+                        ),
+                    ],
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    spacing=SPACING_S,
+                    run_spacing=SPACING_S,
+                    wrap=True,
+                )
+                self._health_probes_column.controls.append(row)
+
+            if report.passed:
+                msg = f"Environment Healthy: System health check passed ({report.overall_status})."
+                self.health_status_text.value = msg
+                self.health_status_text.color = palette.success
             else:
-                c_fg = palette.error
-                c_bg = palette.error_bg
-
-            badge = ft.Container(
-                content=ft.Text(status, size=11, weight=ft.FontWeight.BOLD, color=c_fg),
-                bgcolor=c_bg,
-                border_radius=4,
-                padding=ft.Padding.symmetric(horizontal=8, vertical=3),
-            )
-            row = ft.Row(
-                controls=[
-                    badge,
-                    ft.Text(probe.name, weight=ft.FontWeight.W_600, size=13),
-                    ft.Text(
-                        f"- {probe.message}",
-                        size=12,
-                        color=ft.Colors.ON_SURFACE_VARIANT,
-                    ),
-                    ft.Text(f"{probe.latency_ms:.1f}ms", size=11, color=ft.Colors.GREY_600),
-                ],
-                vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                spacing=SPACING_S,
-                run_spacing=SPACING_S,
-                wrap=True,
-            )
-            self._health_probes_column.controls.append(row)
-
-        if report.passed:
-            msg = f"Environment Healthy: System health check passed ({report.overall_status})."
-            self.health_status_text.value = msg
-            self.health_status_text.color = ft.Colors.GREEN_700
-        else:
-            msg = f"Environment Issues: System health check failed ({report.overall_status})."
-            self.health_status_text.value = msg
-            self.health_status_text.color = ft.Colors.RED_700
+                msg = f"Environment Issues: System health check failed ({report.overall_status})."
+                self.health_status_text.value = msg
+                self.health_status_text.color = palette.error
+        except Exception as exc:  # noqa: BLE001
+            self._on_health_check_error(exc)
+            return
 
         self.append_log(msg)
         self._apply_mounted_update(self._health_probes_column)
@@ -1007,9 +1087,11 @@ class SettingsToolsView:
         self.update_page()
 
     def _on_health_check_error(self, exc: Exception) -> None:
+        self._is_checking_health = False
+        self.health_check_button.disabled = False
         msg = f"Health check failed with error: {exc}"
         self.health_status_text.value = msg
-        self.health_status_text.color = ft.Colors.RED_700
+        self.health_status_text.color = self._palette().error
         self.append_log(msg)
         self._apply_mounted_update(self.health_status_text)
         self._apply_mounted_update(self.health_check_button)
@@ -1017,17 +1099,25 @@ class SettingsToolsView:
 
     def run_system_health_check(self) -> None:
         """Run 6-probe bounded system health check off the UI thread."""
+        if self._is_checking_health:
+            return
+        self._is_checking_health = True
+        self.health_check_button.disabled = True
         self.health_status_text.value = "Running 6 system health probes..."
         self.health_status_text.color = ft.Colors.ON_SURFACE_VARIANT
         self._apply_mounted_update(self.health_status_text)
+        self._apply_mounted_update(self.health_check_button)
 
         if self.coordinator is not None and hasattr(self.coordinator, "run_background_task"):
-            self.coordinator.run_background_task(
-                self._health_check_worker,
-                page=self.page,
-                on_complete=self._on_health_check_complete,
-                on_error=self._on_health_check_error,
-            )
+            try:
+                self.coordinator.run_background_task(
+                    self._health_check_worker,
+                    page=self.page,
+                    on_complete=self._on_health_check_complete,
+                    on_error=self._on_health_check_error,
+                )
+            except Exception as exc:  # noqa: BLE001
+                self._on_health_check_error(exc)
         else:
             try:
                 rep = self._health_check_worker()
@@ -1043,7 +1133,7 @@ class SettingsToolsView:
         zip_path = export_diagnostics_gui_action(destination_dir=dl_dir)
         msg = f"PII-scrubbed diagnostic bundle exported to: {zip_path}"
         self.export_status_text.value = msg
-        self.export_status_text.color = ft.Colors.GREEN_700
+        self.export_status_text.color = self._palette().success
         self.append_log(msg)
         self.update_page()
         return zip_path
@@ -1101,12 +1191,45 @@ class SettingsToolsView:
         dlg.actions = actions
         self._open_dialog(dlg)
 
+    def _register_page_service(self, pg: Any, service: Any) -> None:  # noqa: ANN401
+        svcs: Any = getattr(pg, "services", None)
+        if svcs is None:
+            return
+        with contextlib.suppress(Exception):
+            if hasattr(svcs, "register_service"):
+                svcs.register_service(service)
+            elif isinstance(svcs, list):
+                if service not in svcs:
+                    svcs.append(service)
+            elif hasattr(svcs, "register"):
+                svcs.register(service)
+
     def _open_issue_url(self, url: str) -> None:
+        app_launch = getattr(self.app, "_launch_external_url", None)
+        if callable(app_launch):
+            with contextlib.suppress(Exception):
+                if app_launch(url):
+                    return
         pg = self.page
+        if pg is None:
+            return
         launch_fn: Any = getattr(pg, "launch_url", None)
         if callable(launch_fn):
             with contextlib.suppress(Exception):
                 launch_fn(url)
+            return
+        run_task_fn: Any = getattr(pg, "run_task", None)
+        loop = getattr(pg, "loop", None)
+        if (
+            callable(run_task_fn)
+            and loop is not None
+            and hasattr(loop, "is_running")
+            and loop.is_running()
+        ):
+            with contextlib.suppress(Exception):
+                launcher = ft.UrlLauncher()
+                self._register_page_service(pg, launcher)
+                run_task_fn(launcher.launch_url, url)
 
     def _build_gh_submit_button(
         self,
@@ -1131,6 +1254,9 @@ class SettingsToolsView:
                     check=False,
                     capture_output=True,
                     text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=30.0,
                 )
                 return res.returncode, res.stdout or res.stderr
 
@@ -1148,7 +1274,12 @@ class SettingsToolsView:
                         self.export_status_text.update()
 
             def _on_err(exc: Exception) -> None:
-                self.append_log(f"Failed to run gh CLI: {exc}")
+                msg = f"Failed to run gh CLI: {exc}"
+                self.append_log(msg)
+                self.export_status_text.value = msg
+                self.export_status_text.color = self._palette().error
+                self._apply_mounted_update(self.export_status_text)
+                self.show_warning(msg)
 
             if self.coordinator is not None and hasattr(self.coordinator, "run_background_task"):
                 self.coordinator.run_background_task(
@@ -1210,9 +1341,15 @@ class SettingsToolsView:
         traceback_str: str | None = None,
     ) -> tuple[str, str]:
         """Generate sanitized bug report markdown and GitHub issue URL via shared modal."""
-        err_msg = error_message or (self.bug_error_field.value or "Unexpected GUI Error").strip()
+        raw_field_err = (self.bug_error_field.value or "").strip()
+        err_msg = error_message or raw_field_err or "Unexpected GUI Error"
         tb = traceback_str or (self.bug_traceback_field.value or "").strip()
-        zip_path = self.export_diagnostic_bundle()
+        try:
+            zip_path = self.export_diagnostic_bundle()
+        except Exception as exc:  # noqa: BLE001
+            self.record_error(exc, self.export_status_text)
+            self.show_warning(f"Failed to export diagnostic bundle: {exc}")
+            return "", ""
         md_body = self.bug_reporter.generate_report_markdown(
             err_msg,
             tb,
@@ -1251,10 +1388,7 @@ class SettingsToolsView:
         pg = self.page
         if pg is not None:
             cb = ft.Clipboard()
-            svcs: Any = getattr(pg, "services", None)
-            if svcs is not None and hasattr(svcs, "register"):
-                with contextlib.suppress(Exception):
-                    svcs.register(cb)
+            self._register_page_service(pg, cb)
             loop = None
             with contextlib.suppress(Exception):
                 loop = getattr(pg, "loop", None)
@@ -1263,20 +1397,20 @@ class SettingsToolsView:
                 if callable(run_task_fn):
                     with contextlib.suppress(Exception):
                         run_task_fn(cb.set, md_body)
-            launch_url_fn: Any = getattr(pg, "launch_url", None)
-            if callable(launch_url_fn):
-                with contextlib.suppress(Exception):
-                    launch_url_fn(url)
+            self._open_issue_url(url)
 
         self._open_bug_report_modal(md_body, zip_path, url)
         self.update_page()
         return md_body, url
 
     def append_log(self, msg: str) -> None:
-        """Append an entry to the live activity log stream."""
+        """Append an entry to the live activity log stream (capped at 500 entries)."""
+        max_entries = 500
         timestamp = time.strftime("%H:%M:%S")
         entry_text = f"[{timestamp}] {msg}"
         self.activity_log_list.controls.append(ft.Text(entry_text, size=13))
+        if len(self.activity_log_list.controls) > max_entries:
+            del self.activity_log_list.controls[:-max_entries]
         self.update_page()
 
     def clear_activity_log(self) -> None:
@@ -1378,18 +1512,19 @@ class SettingsToolsView:
         p_kind = normalize_provider(status.provider)
         display_name = PROVIDER_DISPLAY_NAMES.get(p_kind, p_kind.value.capitalize())
 
+        palette = self._palette()
         if status.status == "connected":
             badge_text = "Connected"
-            badge_fg = ft.Colors.GREEN_800
-            badge_bg = ft.Colors.GREEN_100
+            badge_fg = palette.success
+            badge_bg = palette.success_bg
         elif status.status == "local_detected":
             badge_text = "Local Folder Detected"
-            badge_fg = ft.Colors.BLUE_800
-            badge_bg = ft.Colors.BLUE_100
+            badge_fg = palette.info
+            badge_bg = palette.info_bg
         else:
             badge_text = "Sign In Required"
-            badge_fg = ft.Colors.AMBER_800
-            badge_bg = ft.Colors.AMBER_100
+            badge_fg = palette.warning
+            badge_bg = palette.warning_bg
 
         status_badge = ft.Container(
             content=ft.Text(badge_text, size=11, weight=ft.FontWeight.BOLD, color=badge_fg),
@@ -1439,6 +1574,18 @@ class SettingsToolsView:
                 "Manage 1-click cloud sync folders, browser sessions, and provider connections.",
                 italic=True,
             ),
+            ft.Card(
+                content=ft.Container(
+                    content=ft.Column(
+                        controls=[
+                            ft.Text("Sign-In Browser Preference", weight=ft.FontWeight.W_600),
+                            self.preferred_browser_dropdown,
+                        ],
+                        spacing=SPACING_XS,
+                    ),
+                    padding=12,
+                )
+            ),
         ]
         statuses = self.auth_manager.list_all_statuses()
         cards.extend(self._build_provider_card(status) for status in statuses)
@@ -1482,7 +1629,11 @@ class SettingsToolsView:
 
     def _on_provider_disconnect_clicked(self, provider: ProviderKind) -> None:
         """Handle provider disconnection."""
-        status = self.auth_manager.disconnect_provider(provider)
+        try:
+            status = self.auth_manager.disconnect_provider(provider)
+        except Exception as exc:  # noqa: BLE001
+            self.show_warning(f"Disconnect failed: {exc}")
+            return
         self.show_status(status.message)
         self.content_area.content = self._render_section(self.active_section)
         self.update_page()
@@ -1518,7 +1669,7 @@ class SettingsToolsView:
             p = (pass_field.value or "").strip()
             if not h or not u:
                 result_label.value = "Host and Username are required."
-                result_label.color = ft.Colors.RED_700
+                result_label.color = self._palette().error
                 self.update_page()
                 return
 
@@ -1538,11 +1689,11 @@ class SettingsToolsView:
                 progress_bar.value = 0.0
                 if res.is_connected:
                     result_label.value = res.message
-                    result_label.color = ft.Colors.GREEN_700
+                    result_label.color = self._palette().success
                     self.show_status(res.message)
                 else:
                     result_label.value = res.message
-                    result_label.color = ft.Colors.RED_700
+                    result_label.color = self._palette().error
                     self.show_warning(res.message)
                 self.content_area.content = self._render_section(self.active_section)
                 self.update_page()
@@ -1553,18 +1704,21 @@ class SettingsToolsView:
                 progress_bar.value = 0.0
                 msg = f"Connection test failed: {exc}"
                 result_label.value = msg
-                result_label.color = ft.Colors.RED_700
+                result_label.color = self._palette().error
                 self.show_warning(msg)
                 self.content_area.content = self._render_section(self.active_section)
                 self.update_page()
 
             if self.coordinator is not None and hasattr(self.coordinator, "run_background_task"):
-                self.coordinator.run_background_task(
-                    _worker,
-                    page=self.page,
-                    on_complete=_on_done,
-                    on_error=_on_err,
-                )
+                try:
+                    self.coordinator.run_background_task(
+                        _worker,
+                        page=self.page,
+                        on_complete=_on_done,
+                        on_error=_on_err,
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    _on_err(exc)
             else:
                 try:
                     _on_done(_worker())
@@ -1606,6 +1760,7 @@ class SettingsToolsView:
 
     def _build_setup_section(self) -> ft.Control:
         """Build Preferences & Storage Folders panel."""
+        is_mobile = str(getattr(self.app, "form_factor", "DESKTOP")).upper() == "MOBILE"
         return ft.Column(
             controls=[
                 ft.Text("Setup & Preferences", size=18, weight=ft.FontWeight.BOLD),
@@ -1621,7 +1776,7 @@ class SettingsToolsView:
                 self._make_field_row(
                     self.primary_email_field,
                     "Primary Email",
-                    "Optional email address for notebook alerts. Omitted for zero-PII local use.",
+                    "Optional. Only used if you configure email imports.",
                 ),
                 self._make_field_row(
                     self.workspace_dir_field,
@@ -1630,6 +1785,7 @@ class SettingsToolsView:
                     on_browse=lambda: self._pick_directory_into(
                         self.workspace_dir_field, "Select Workspace Folder"
                     ),
+                    wrap_row=is_mobile,
                 ),
                 self._make_field_row(
                     self.state_dir_field,
@@ -1638,6 +1794,7 @@ class SettingsToolsView:
                     on_browse=lambda: self._pick_directory_into(
                         self.state_dir_field, "Select State Folder"
                     ),
+                    wrap_row=is_mobile,
                 ),
                 self._make_field_row(
                     self.downloads_dir_field,
@@ -1646,6 +1803,7 @@ class SettingsToolsView:
                     on_browse=lambda: self._pick_directory_into(
                         self.downloads_dir_field, "Select Downloads Folder"
                     ),
+                    wrap_row=is_mobile,
                 ),
                 self._make_field_row(
                     self.theme_mode_dropdown,
@@ -1762,7 +1920,7 @@ class SettingsToolsView:
                         ft.Container(
                             content=self.activity_log_list,
                             height=180,
-                            border=ft.Border.all(1, ft.Colors.GREY_300),
+                            border=ft.Border.all(1, ft.Colors.OUTLINE_VARIANT),
                             border_radius=4,
                             padding=8,
                         ),

@@ -2,6 +2,7 @@
 
 import contextlib
 import email
+import email.header
 import imaplib
 import re
 from dataclasses import dataclass, field
@@ -68,19 +69,23 @@ class IMAPEmailAdapter:
         host: str | None = None,
         port: int = 993,
         client: Any | None = None,  # noqa: ANN401
+        timeout: float = 30.0,
     ) -> None:
         self.username = username
         self.password = password
         self.provider = provider
         self.host = host or provider.value[0]
         self.port = port or provider.value[1]
+        self.timeout = timeout
         self._client = client
 
     def connect(self) -> None:
         """Establish IMAP SSL connection and authenticate."""
+        created_client = False
         if self._client is None:
             try:
-                self._client = imaplib.IMAP4_SSL(self.host, self.port)
+                self._client = imaplib.IMAP4_SSL(self.host, self.port, timeout=self.timeout)
+                created_client = True
             except (imaplib.IMAP4.error, OSError) as exc:
                 msg = f"Failed to connect to IMAP server {self.host}:{self.port}"
                 raise IMAPConnectionError(msg) from exc
@@ -89,11 +94,19 @@ class IMAPEmailAdapter:
             if hasattr(self._client, "login"):
                 self._client.login(self.username, self.password)
         except imaplib.IMAP4.error as exc:
+            if created_client:
+                self.disconnect()
             msg = f"Authentication failed for user {self.username}"
             raise IMAPAuthenticationError(msg) from exc
         except OSError as exc:
+            if created_client:
+                self.disconnect()
             msg = f"IMAP connection error during login: {exc}"
             raise IMAPConnectionError(msg) from exc
+        except Exception:
+            if created_client:
+                self.disconnect()
+            raise
 
     def disconnect(self) -> None:
         """Close mailbox and logout."""
@@ -132,10 +145,25 @@ class IMAPEmailAdapter:
     def _build_criteria(self, sender_query: str, subject_query: str) -> list[str]:
         criteria: list[str] = []
         if sender_query:
-            criteria.extend(["FROM", f'"{sender_query}"'])
+            criteria.extend(["FROM", f'"{self._sanitize_search_term(sender_query)}"'])
         if subject_query:
-            criteria.extend(["SUBJECT", f'"{subject_query}"'])
+            criteria.extend(["SUBJECT", f'"{self._sanitize_search_term(subject_query)}"'])
         return criteria or ["ALL"]
+
+    @staticmethod
+    def _sanitize_search_term(term: str) -> str:
+        if any(c in term for c in ("\r", "\n", "\x00")):
+            msg = "IMAP search query cannot contain control characters or null bytes"
+            raise ValueError(msg)
+        return term.replace("\\", "\\\\").replace('"', '\\"')
+
+    @staticmethod
+    def _decode_payload(payload: bytes, charset: str | None) -> str:
+        encoding = charset or "utf-8"
+        try:
+            return payload.decode(encoding, errors="replace")
+        except LookupError:
+            return payload.decode("utf-8", errors="replace")
 
     def _fetch_messages(self, msg_ids: list[bytes]) -> list[EmailMessageSummary]:
         results: list[EmailMessageSummary] = []
@@ -143,7 +171,11 @@ class IMAPEmailAdapter:
             return results
 
         for msg_id in msg_ids:
-            id_str = msg_id.decode("utf-8") if isinstance(msg_id, bytes) else str(msg_id)
+            id_str = (
+                msg_id.decode("utf-8", errors="replace")
+                if isinstance(msg_id, bytes)
+                else str(msg_id)
+            )
             fetch_status, fetch_data = self._client.fetch(id_str, "(RFC822)")
             if fetch_status != "OK" or not fetch_data:
                 continue
@@ -164,6 +196,27 @@ class IMAPEmailAdapter:
 
         return results
 
+    @staticmethod
+    def _decode_header_value(raw_value: Any) -> str:  # noqa: ANN401
+        if not raw_value:
+            return ""
+        text = str(raw_value)
+        try:
+            parts = email.header.decode_header(text)
+        except Exception:  # noqa: BLE001
+            return text
+        decoded: list[str] = []
+        for fragment, charset in parts:
+            if isinstance(fragment, bytes):
+                encoding = charset or "utf-8"
+                try:
+                    decoded.append(fragment.decode(encoding, errors="replace"))
+                except LookupError:
+                    decoded.append(fragment.decode("utf-8", errors="replace"))
+            else:
+                decoded.append(str(fragment))
+        return "".join(decoded)
+
     def parse_raw_mime(self, raw_mime: str | bytes, message_id: str = "") -> EmailMessageSummary:
         """Parse a raw MIME string or bytes into an EmailMessageSummary."""
         if isinstance(raw_mime, str):
@@ -171,10 +224,10 @@ class IMAPEmailAdapter:
         else:
             msg = email.message_from_bytes(raw_mime)
 
-        sender = msg.get("From", "")
-        subject = msg.get("Subject", "")
-        date_hdr = msg.get("Date", "")
-        msg_id = message_id or msg.get("Message-ID", "")
+        sender = self._decode_header_value(msg.get("From", ""))
+        subject = self._decode_header_value(msg.get("Subject", ""))
+        date_hdr = self._decode_header_value(msg.get("Date", ""))
+        msg_id = message_id or self._decode_header_value(msg.get("Message-ID", ""))
 
         body_text = ""
         body_html = ""
@@ -182,12 +235,12 @@ class IMAPEmailAdapter:
 
         for part in msg.walk():
             content_type = part.get_content_type()
-            disposition = str(part.get("Content-Disposition", ""))
+            disposition = str(part.get("Content-Disposition", "")).lower()
 
             if part.is_multipart():
                 continue
 
-            filename = part.get_filename()
+            filename = self._decode_header_value(part.get_filename()) or None
             payload = part.get_payload(decode=True)
             if not isinstance(payload, bytes):
                 continue
@@ -196,11 +249,9 @@ class IMAPEmailAdapter:
                 att_name = filename or "attachment"
                 attachments.append((att_name, payload))
             elif content_type == "text/plain" and not body_text:
-                charset = part.get_content_charset() or "utf-8"
-                body_text = payload.decode(charset, errors="replace")
+                body_text = self._decode_payload(payload, part.get_content_charset())
             elif content_type == "text/html" and not body_html:
-                charset = part.get_content_charset() or "utf-8"
-                body_html = payload.decode(charset, errors="replace")
+                body_html = self._decode_payload(payload, part.get_content_charset())
 
         return EmailMessageSummary(
             message_id=msg_id,

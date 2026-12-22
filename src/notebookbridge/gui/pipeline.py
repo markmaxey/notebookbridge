@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import concurrent.futures
 import inspect
+import json
 import logging
 import threading
 import time
@@ -18,6 +19,7 @@ import httpx
 from notebookbridge.adapters.atomic_json_state import AtomicJsonStateRepository
 from notebookbridge.domain.exceptions import ValidationError
 from notebookbridge.domain.models import ContentHash, ContextMetadata, SourceDocument
+from notebookbridge.domain.state import IngestionState, normalize_source_id_key
 from notebookbridge.gui.targets import (
     ObsidianTargetProvider,
     build_target_provider,
@@ -190,6 +192,8 @@ class PipelineCoordinator:
     ) -> T | None:
         try:
             result = invoke()
+        except (asyncio.CancelledError, KeyboardInterrupt, SystemExit):
+            raise
         except BaseException as exc:
             if on_error is not None:
                 on_error(exc)
@@ -222,6 +226,8 @@ class PipelineCoordinator:
             async def _run_on_page_loop() -> None:
                 try:
                     result = await self._invoke_async(fn, *args, **kwargs)
+                except (asyncio.CancelledError, KeyboardInterrupt, SystemExit):
+                    raise
                 except BaseException as exc:  # noqa: BLE001
                     _handle_error(exc)
                     return
@@ -244,11 +250,14 @@ class PipelineCoordinator:
             _handle_error if on_error is not None else None,
         )
 
-    def run_ingestion(
+    def run_ingestion(  # noqa: PLR0913
         self,
         workspace_state: GuiWorkspaceState,
         *,
         target_gateway: NotebookLMGateway | None = None,
+        target_provider: TargetProvider | None = None,
+        notebook_name: str | None = None,
+        documents: Sequence[SourceDocument] | None = None,
         progress_callback: Callable[[int, str], None] | None = None,
     ) -> dict[str, Any]:
         """Run preflight, checkpointing, consolidation, target upload, and atomic state save."""
@@ -256,6 +265,9 @@ class PipelineCoordinator:
             return self._run_ingestion_inner(
                 workspace_state,
                 target_gateway=target_gateway,
+                target_provider=target_provider,
+                notebook_name=notebook_name,
+                documents=documents,
                 progress_callback=progress_callback,
             )
         except BaseException as exc:
@@ -264,11 +276,14 @@ class PipelineCoordinator:
                 workspace_state.auth_required = True
             raise
 
-    def _run_ingestion_inner(
+    def _run_ingestion_inner(  # noqa: PLR0913
         self,
         workspace_state: GuiWorkspaceState,
         *,
         target_gateway: NotebookLMGateway | None = None,
+        target_provider: TargetProvider | None = None,
+        notebook_name: str | None = None,
+        documents: Sequence[SourceDocument] | None = None,
         progress_callback: Callable[[int, str], None] | None = None,
     ) -> dict[str, Any]:
         def _emit(
@@ -309,10 +324,12 @@ class PipelineCoordinator:
         )
 
         _emit(20, "Collecting selected documents")
-        documents = self._collect_documents(workspace_state)
+        collected_documents = (
+            list(documents) if documents is not None else self._collect_documents(workspace_state)
+        )
         state_file = workspace_state.state_dir / "state.json"
 
-        if not documents:
+        if not collected_documents:
             recovery.purge_checkpoint()
             _emit(100, "Ingestion complete", event_type="pipeline_completed", extra={"skipped": 1})
             return {
@@ -323,17 +340,16 @@ class PipelineCoordinator:
                 "state_file": str(state_file),
             }
 
-        for doc in documents:
+        for doc in collected_documents:
             recovery.record_progress(session_id, doc.id, "loaded")
 
         _emit(50, "Consolidating source bundles")
         consolidation = ConsolidationService(default_max_words=workspace_state.max_words)
         notebook_title = (
-            workspace_state.active_notebook.strip()
-            or f"NotebookBridge {workspace_state.target_backend}"
-        )
+            notebook_name or workspace_state.active_notebook or ""
+        ).strip() or f"NotebookBridge {workspace_state.target_backend}"
         bundles = consolidation.consolidate(
-            documents,
+            collected_documents,
             notebook_name=notebook_title,
             max_words=workspace_state.max_words,
             mode=workspace_state.consolidation_mode,
@@ -342,18 +358,23 @@ class PipelineCoordinator:
         recovery.record_progress(session_id, "consolidation", "consolidated")
 
         _emit(75, f"Uploading bundles to {workspace_state.target_backend}")
-        provider = build_target_provider(
-            workspace_state.target_backend,
-            base_url=workspace_state.target_endpoint,
-            api_key=workspace_state.target_api_key,
-            vault_dir=workspace_state.downloads_dir / "obsidian_vault",
-            gateway=target_gateway,
+        provider = (
+            target_provider
+            if target_provider is not None
+            else build_target_provider(
+                workspace_state.target_backend,
+                base_url=workspace_state.target_endpoint,
+                api_key=workspace_state.target_api_key,
+                vault_dir=workspace_state.downloads_dir / "obsidian_vault",
+                gateway=target_gateway,
+            )
         )
         registry = TargetProviderRegistry()
         registry.register(provider)
 
         uploaded: list[dict[str, str]] = []
         state_repo = AtomicJsonStateRepository(state_file)
+        staged_state = IngestionState(entries=dict(workspace_state.ingestion_state.entries))
         for bundle in bundles:
             bundle_doc = SourceDocument(
                 id=bundle.id,
@@ -368,7 +389,7 @@ class PipelineCoordinator:
                 bundle_doc,
             )
             content_hash = bundle.composite_hash or ContentHash.from_payload(bundle.content)
-            workspace_state.ingestion_state.register_source(
+            staged_state.register_source(
                 source_id=bundle.id,
                 content_hash=content_hash,
                 notebooklm_id=remote_doc_id,
@@ -382,7 +403,8 @@ class PipelineCoordinator:
             )
             recovery.record_progress(session_id, bundle.id, "uploaded")
 
-        state_repo.save(workspace_state.ingestion_state)
+        state_repo.save(staged_state)
+        workspace_state.ingestion_state = staged_state
         recovery.purge_checkpoint()
 
         _emit(
@@ -393,7 +415,7 @@ class PipelineCoordinator:
         )
         return {
             "status": "completed",
-            "documents_count": len(documents),
+            "documents_count": len(collected_documents),
             "bundles_count": len(bundles),
             "uploaded": uploaded,
             "state_file": str(state_file),
@@ -425,11 +447,31 @@ class PipelineCoordinator:
         title = (
             notebook_name or workspace_state.active_notebook or ""
         ).strip() or f"NotebookBridge {workspace_state.target_backend}"
+        added_ids = {
+            normalize_source_id_key(doc.id or doc.source_id)
+            for doc in added_or_updated
+            if doc.id or doc.source_id
+        }
+        ingestion_state = workspace_state.ingestion_state
+        registered_ids = (
+            {normalize_source_id_key(k) for k in ingestion_state.sources}
+            if ingestion_state is not None and hasattr(ingestion_state, "sources")
+            else set()
+        )
+        existing_sources = [
+            doc
+            for doc in workspace_state.extracted_documents
+            if (
+                not added_ids
+                or normalize_source_id_key(doc.id or doc.source_id) not in added_ids
+                or normalize_source_id_key(doc.id or doc.source_id) in registered_ids
+            )
+        ]
         return engine.apply_source_mutations(
             notebook_name=title,
             added_or_updated=added_or_updated,
             removed_source_ids=removed_source_ids,
-            existing_sources=workspace_state.extracted_documents,
+            existing_sources=existing_sources,
             target_provider=provider,
             archive_dir=workspace_state.downloads_dir / "archives",
             max_words=workspace_state.max_words,
@@ -459,7 +501,12 @@ class PipelineCoordinator:
                 obsolete_remote_ids=obsolete_remote_ids,
                 dry_run=dry_run,
             )
-        return self.run_ingestion(workspace_state)
+        return self.run_ingestion(
+            workspace_state,
+            target_provider=target_provider,
+            notebook_name=notebook_name,
+            documents=added_or_updated or None,
+        )
 
     @staticmethod
     def _collect_documents(workspace_state: GuiWorkspaceState) -> list[SourceDocument]:
@@ -478,11 +525,16 @@ class PipelineCoordinator:
             content = str(item.get("content", "")).strip()
             is_local = False
 
-            if not content and raw_path:
+            if not content and raw_path and not raw_path.startswith(("http://", "https://")):
                 candidate_path = Path(raw_path)
-                if candidate_path.is_file():
-                    content = candidate_path.read_text(encoding="utf-8", errors="ignore").strip()
-                    is_local = True
+                try:
+                    if candidate_path.is_file():
+                        content = candidate_path.read_text(
+                            encoding="utf-8", errors="ignore"
+                        ).strip()
+                        is_local = True
+                except (OSError, ValueError):
+                    pass
 
             if not content:
                 content = str(item.get("content_preview", "")).strip() or title
@@ -570,8 +622,30 @@ class PipelineCoordinator:
             )
             raise ValidationError(msg)
 
-        result: dict[str, Any] = response.json()
+        try:
+            result = response.json()
+        except ValueError as exc:
+            msg = f"Remote ingestion returned invalid JSON from {normalized_endpoint}: {exc}"
+            raise ValidationError(msg) from exc
+        if not isinstance(result, dict):
+            msg = (
+                f"Remote ingestion returned unexpected JSON type "
+                f"{type(result).__name__} from {normalized_endpoint}."
+            )
+            raise ValidationError(msg)
         return result
+
+    @staticmethod
+    def _event_dedup_key(ev_type: str, ev_ts: str, payload: dict[str, Any]) -> tuple[str, str, str]:
+        norm_type = "pipeline_progress" if ev_type == "remote_pipeline_stage" else ev_type
+        norm_payload = dict(payload)
+        if "remote_progress" in norm_payload and "progress" not in norm_payload:
+            norm_payload["progress"] = norm_payload.pop("remote_progress")
+        return (
+            norm_type,
+            ev_ts,
+            json.dumps(norm_payload, sort_keys=True, default=str),
+        )
 
     def _forward_remote_events(
         self,
@@ -579,7 +653,7 @@ class PipelineCoordinator:
         *,
         min_progress: int = 0,
     ) -> None:
-        with suppress(httpx.HTTPError):
+        with suppress(httpx.HTTPError, ValueError):
             events_resp = httpx.get(f"{normalized_endpoint}/api/v1/events", timeout=10.0)
             if events_resp.status_code != _REMOTE_HTTP_OK:
                 return
@@ -587,7 +661,8 @@ class PipelineCoordinator:
             if not isinstance(remote_events, list):
                 return
             existing_keys = {
-                (ev.event_type, ev.timestamp) for ev in self.event_hub.get_recent_events(limit=100)
+                self._event_dedup_key(ev.event_type, ev.timestamp, ev.payload)
+                for ev in self.event_hub.get_recent_events(limit=100)
             }
             last_pct = min_progress
             for item in remote_events:
@@ -597,20 +672,23 @@ class PipelineCoordinator:
                 if not ev_type or ev_type == "pipeline_completed":
                     continue
                 ev_ts = str(item.get("timestamp", ""))
-                if (ev_type, ev_ts) in existing_keys:
-                    continue
                 raw_payload = item.get("payload")
                 ev_payload = dict(raw_payload) if isinstance(raw_payload, dict) else {}
+                original_key = self._event_dedup_key(ev_type, ev_ts, ev_payload)
+                if original_key in existing_keys:
+                    continue
 
                 if ev_type == "pipeline_progress":
                     remote_pct = ev_payload.get("progress")
-                    if isinstance(remote_pct, int) and (
-                        remote_pct <= last_pct or remote_pct >= _REMOTE_PROGRESS_COMPLETE
+                    if (
+                        isinstance(remote_pct, int)
+                        and not isinstance(remote_pct, bool)
+                        and (remote_pct <= last_pct or remote_pct >= _REMOTE_PROGRESS_COMPLETE)
                     ):
                         ev_type = "remote_pipeline_stage"
                         ev_payload.pop("progress", None)
                         ev_payload["remote_progress"] = remote_pct
-                    elif isinstance(remote_pct, int):
+                    elif isinstance(remote_pct, int) and not isinstance(remote_pct, bool):
                         last_pct = remote_pct
 
                 self.event_hub.publish_sync(
@@ -620,7 +698,8 @@ class PipelineCoordinator:
                         timestamp=ev_ts or PipelineEvent(event_type=ev_type).timestamp,
                     )
                 )
-                existing_keys.add((ev_type, ev_ts))
+                existing_keys.add(original_key)
+                existing_keys.add(self._event_dedup_key(ev_type, ev_ts, ev_payload))
 
     def run_remote_ingestion(
         self,
@@ -740,7 +819,8 @@ class PipelineCoordinator:
 
             self._dashboard_server = server
             self._dashboard_thread = thread
-            self.dashboard_url = f"http://{host}:{actual_port}"
+            url_host = f"[{host}]" if ":" in host and not host.startswith("[") else host
+            self.dashboard_url = f"http://{url_host}:{actual_port}"
 
         with suppress(Exception):
             self.event_hub.publish_sync(
@@ -767,17 +847,21 @@ class PipelineCoordinator:
 
     def attach_tray_scheduler(self, scheduler: Any) -> None:  # noqa: ANN401
         """Register an active TrayScheduler instance for lifecycle shutdown cleanup."""
-        self._tray_scheduler = scheduler
+        with self._server_lock:
+            self._tray_scheduler = scheduler
 
     def shutdown(self) -> None:
         """Cleanly stop attached tray scheduler and in-process WebDashboard server."""
-        if self._tray_scheduler is not None:
+        with self._server_lock:
+            scheduler = self._tray_scheduler
+            self._tray_scheduler = None
+
+        if scheduler is not None:
             for method_name in ("stop", "shutdown", "cancel"):
-                stop_fn = getattr(self._tray_scheduler, method_name, None)
+                stop_fn = getattr(scheduler, method_name, None)
                 if callable(stop_fn):
                     with suppress(Exception):
                         stop_fn()
                     break
-            self._tray_scheduler = None
 
         self.stop_dashboard_server()

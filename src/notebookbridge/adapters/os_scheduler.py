@@ -8,10 +8,13 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
+from contextlib import suppress
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 
+from notebookbridge.adapters.atomic_json_state import atomic_replace_with_retry
 from notebookbridge.services.subprocess_guard import SubprocessExecutionError, SubprocessGuard
 
 CRON_BEGIN_MARKER = "# BEGIN NOTEBOOKBRIDGE SCHEDULE"
@@ -84,8 +87,10 @@ class OSSchedulerAdapter:
             msg = "Notebook name cannot contain newlines or null bytes"
             raise ValueError(msg)
 
-        if command is not None and any(c in command for c in ("\r", "\n", "\x00")):
-            msg = "Command cannot contain newlines or null bytes"
+        if command is not None and (
+            any(c in command for c in ("\r", "\n", "\x00")) or not command.strip()
+        ):
+            msg = "Command cannot be empty or contain newlines or null bytes"
             raise ValueError(msg)
 
         freq_str = (
@@ -180,7 +185,12 @@ class OSSchedulerAdapter:
             "weekly": "0 9 * * 1",
         }
         cron_expr = cron_expr_map.get(frequency, "0 9 * * *")
-        block = f"{CRON_BEGIN_MARKER}\n{cron_expr} {cmd}\n{CRON_END_MARKER}\n"
+        cron_cmd = re.sub(
+            r"(\\*)%",
+            lambda m: m.group(1) + (r"\%" if len(m.group(1)) % 2 == 0 else "%"),
+            cmd,
+        )
+        block = f"{CRON_BEGIN_MARKER}\n{cron_expr} {cron_cmd}\n{CRON_END_MARKER}\n"
 
         existing = self._get_crontab_content()
         cleaned = self._strip_crontab_block(existing).strip("\n")
@@ -307,7 +317,25 @@ class OSSchedulerAdapter:
             "StartInterval": interval_seconds,
             "RunAtLoad": True,
         }
-        plist_path.write_bytes(plistlib.dumps(plist_data))
+        plist_bytes = plistlib.dumps(plist_data)
+        tmp_path: Path | None = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                dir=plist_path.parent,
+                prefix=".com.notebookbridge.watch.",
+                suffix=".tmp",
+                delete=False,
+            ) as tmp_file:
+                tmp_path = Path(tmp_file.name)
+                tmp_file.write(plist_bytes)
+                tmp_file.flush()
+                os.fsync(tmp_file.fileno())
+            atomic_replace_with_retry(tmp_path, plist_path)
+            tmp_path = None
+        finally:
+            if tmp_path is not None:
+                with suppress(OSError):
+                    tmp_path.unlink(missing_ok=True)
 
         load_res = self.guard.run(
             ["launchctl", "load", str(plist_path)],
@@ -367,12 +395,13 @@ class OSSchedulerAdapter:
                 frequency=freq,
                 command=cmd,
             )
-        except Exception:  # noqa: BLE001
+        except Exception as err:  # noqa: BLE001
             return ScheduleStatus(
                 installed=True,
                 backend="launchd",
                 frequency="daily",
                 command="",
+                warning=f"Failed to parse launchd plist: {err}",
             )
 
     # -----------------------------------------------------------------------

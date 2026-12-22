@@ -1,19 +1,24 @@
 """Web Clipper HTTP endpoint adapter for NotebookLM ingestion."""
 
 import hashlib
+import hmac
 import json
 import logging
 import threading
 from dataclasses import dataclass, field
+from email.message import Message
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from types import TracebackType
 from typing import Any, Self, cast
+from urllib.parse import urlsplit
 
 from notebookbridge.domain.models import ContentHash
 from notebookbridge.domain.state import IngestionState
 from notebookbridge.extractors.html_cleaner import clean_html_to_markdown
 
 logger = logging.getLogger(__name__)
+
+MAX_CLIP_PAYLOAD_BYTES = 10 * 1024 * 1024  # 10 MiB
 
 
 @dataclass
@@ -73,6 +78,12 @@ class WebClipperHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         """Handle GET requests for health check."""
+        if not _is_valid_host_header(self.headers.get("Host"), self.endpoint.host):
+            self._send_json(
+                403,
+                {"status": "error", "message": "Forbidden: Invalid or untrusted Host header"},
+            )
+            return
         if self.path == "/api/health":
             self._send_json(200, {"status": "ok", "service": "web_clipper"})
         else:
@@ -80,19 +91,41 @@ class WebClipperHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         """Handle POST requests for web clipping."""
+        allowed, reason = _is_allowed_csrf_request(self.headers, self.endpoint.host)
+        if not allowed:
+            self._send_json(403, {"status": "error", "message": reason})
+            return
         if self.path == "/api/clip":
             self._handle_clip()
         else:
             self._send_json(404, {"status": "error", "message": "Not Found"})
 
     def _handle_clip(self) -> None:
-        content_length = int(self.headers.get("Content-Length", 0))
+        raw_length = self.headers.get("Content-Length", "0")
+        try:
+            content_length = int(raw_length)
+        except ValueError:
+            self._send_json(400, {"status": "error", "message": "Invalid Content-Length header"})
+            return
+
+        if content_length < 0:
+            self._send_json(400, {"status": "error", "message": "Invalid Content-Length header"})
+            return
+
+        if content_length > MAX_CLIP_PAYLOAD_BYTES:
+            self._send_json(413, {"status": "error", "message": "Payload too large"})
+            return
+
         body = self.rfile.read(content_length) if content_length > 0 else b""
 
         try:
             payload_dict = json.loads(body.decode("utf-8")) if body else {}
-        except json.JSONDecodeError:
+        except (UnicodeDecodeError, json.JSONDecodeError):
             self._send_json(400, {"status": "error", "message": "Invalid JSON body"})
+            return
+
+        if not isinstance(payload_dict, dict):
+            self._send_json(400, {"status": "error", "message": "JSON body must be an object"})
             return
 
         token_header = self.headers.get("Authorization")
@@ -104,8 +137,9 @@ class WebClipperHandler(BaseHTTPRequestHandler):
             self._send_json(401, {"status": "error", "message": str(exc)})
         except ValueError as exc:
             self._send_json(400, {"status": "error", "message": str(exc)})
-        except Exception as exc:  # noqa: BLE001
-            self._send_json(500, {"status": "error", "message": f"Internal server error: {exc}"})
+        except Exception:
+            logger.exception("WebClipper internal error while handling /api/clip")
+            self._send_json(500, {"status": "error", "message": "Internal server error"})
 
     def _send_json(self, status_code: int, data: dict[str, Any]) -> None:
         response_bytes = json.dumps(data).encode("utf-8")
@@ -114,6 +148,138 @@ class WebClipperHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(response_bytes)))
         self.end_headers()
         self.wfile.write(response_bytes)
+
+
+_ASCII_SPACE = 32
+_ASCII_DEL = 127
+_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+_EXTENSION_ORIGIN_SCHEMES = frozenset(
+    {"chrome-extension", "moz-extension", "safari-web-extension", "extension"}
+)
+_WILDCARD_HOSTS = frozenset({"", "0.0.0.0", "::"})  # noqa: S104  # nosec B104
+_FORBIDDEN_HOST_CHARS = frozenset({"/", "\\", "@", "?", "#", " ", "\t"})
+
+
+def _has_control_chars(value: str) -> bool:
+    return any(ord(ch) < _ASCII_SPACE or ord(ch) == _ASCII_DEL for ch in value)
+
+
+def _allowed_hosts(bound_host: str) -> frozenset[str]:
+    normalized = bound_host.strip().lower().strip("[]")
+    if normalized and normalized not in _WILDCARD_HOSTS:
+        return _LOOPBACK_HOSTS | {normalized}
+    return _LOOPBACK_HOSTS
+
+
+def _is_valid_host_header(host_header: str | None, bound_host: str) -> bool:
+    """Validate Host header to prevent DNS rebinding against the local endpoint."""
+    if host_header is None:
+        return True
+    if not host_header or _has_control_chars(host_header):
+        return False
+    if any(ch in host_header for ch in _FORBIDDEN_HOST_CHARS):
+        return False
+    try:
+        parsed = urlsplit(f"http://{host_header}")
+        hostname = parsed.hostname
+        _ = parsed.port
+    except ValueError:
+        return False
+    if (
+        not hostname
+        or parsed.path
+        or parsed.query
+        or parsed.fragment
+        or parsed.username is not None
+        or parsed.password is not None
+    ):
+        return False
+    return hostname.lower() in _allowed_hosts(bound_host)
+
+
+def _is_trusted_extension_origin(origin_header: str | None) -> bool:
+    if not origin_header or _has_control_chars(origin_header):
+        return False
+    try:
+        parsed = urlsplit(origin_header)
+    except ValueError:
+        return False
+    return parsed.scheme.lower() in _EXTENSION_ORIGIN_SCHEMES and bool(parsed.netloc)
+
+
+def _is_allowed_origin_header(origin_header: str | None, bound_host: str) -> bool:
+    """Allow omitted Origin (CLI/extensions) and loopback or extension origins only."""
+    if origin_header is None:
+        return True
+    stripped = origin_header.strip()
+    if _has_control_chars(origin_header) or not stripped or stripped.lower() == "null":
+        return False
+    try:
+        parsed = urlsplit(stripped)
+        hostname = parsed.hostname
+        _ = parsed.port
+    except ValueError:
+        return False
+    scheme = parsed.scheme.lower()
+    if scheme in _EXTENSION_ORIGIN_SCHEMES:
+        return bool(parsed.netloc)
+    return (
+        scheme in ("http", "https")
+        and bool(hostname)
+        and parsed.username is None
+        and parsed.password is None
+        and parsed.path in ("", "/")
+        and not parsed.query
+        and not parsed.fragment
+        and (hostname or "").lower() in _allowed_hosts(bound_host)
+    )
+
+
+def _is_allowed_csrf_request(headers: Message, bound_host: str) -> tuple[bool, str]:
+    """Check Host, Origin, and Sec-Fetch-Site headers for cross-origin CSRF/rebinding."""
+    if not _is_valid_host_header(headers.get("Host"), bound_host):
+        return False, "Forbidden: Invalid or untrusted Host header"
+    origin_header = headers.get("Origin")
+    if not _is_allowed_origin_header(origin_header, bound_host):
+        return False, "Forbidden: Untrusted Origin header"
+    sec_fetch_site = (headers.get("Sec-Fetch-Site") or "").strip().lower()
+    if sec_fetch_site == "cross-site" and not _is_trusted_extension_origin(origin_header):
+        return False, "Forbidden: Cross-site request blocked"
+    return True, ""
+
+
+def _validate_clip_url(url: str) -> None:
+    if not url:
+        msg = "Invalid payload: 'url' field is required"
+        raise ValueError(msg)
+    if _has_control_chars(url):
+        msg = "Invalid payload: 'url' contains control characters"
+        raise ValueError(msg)
+    try:
+        parsed_url = urlsplit(url)
+        host = parsed_url.hostname
+    except ValueError as exc:
+        msg = f"Invalid payload: malformed URL: {url!r}"
+        raise ValueError(msg) from exc
+    if parsed_url.scheme not in ("http", "https") or not parsed_url.netloc or not host:
+        msg = f"Invalid payload: disallowed URL scheme or host: {parsed_url.scheme!r}"
+        raise ValueError(msg)
+
+
+def _resolve_source_id(raw_source_id: Any, url: str) -> str:  # noqa: ANN401
+    if not raw_source_id:
+        url_hash = hashlib.sha256(url.encode("utf-8")).hexdigest()[:12]
+        return f"clip_{url_hash}"
+    source_id = str(raw_source_id)
+    if (
+        "/" in source_id
+        or "\\" in source_id
+        or ".." in source_id
+        or any(ord(ch) < _ASCII_SPACE or ord(ch) == _ASCII_DEL for ch in source_id)
+    ):
+        msg = f"Invalid payload: unsafe 'source_id': {source_id!r}"
+        raise ValueError(msg)
+    return source_id
 
 
 class WebClipperEndpoint:
@@ -143,25 +309,38 @@ class WebClipperEndpoint:
         if self._is_running:
             return
 
-        self._server = WebClipperServer((self.host, self.port), WebClipperHandler, endpoint=self)
-        self.port = self._server.server_port
-        self._is_running = True
+        server = WebClipperServer((self.host, self.port), WebClipperHandler, endpoint=self)
+        try:
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+        except Exception:
+            server.server_close()
+            self._server = None
+            self._thread = None
+            self._is_running = False
+            raise
 
-        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
-        self._thread.start()
+        self._server = server
+        self._thread = thread
+        self.port = server.server_port
+        self._is_running = True
 
     def stop(self) -> None:
         """Stop background HTTP server."""
         if not self._is_running or self._server is None:
             return
 
-        self._server.shutdown()
-        self._server.server_close()
-        if self._thread and self._thread.is_alive():
-            self._thread.join(timeout=2.0)
-        self._server = None
-        self._thread = None
-        self._is_running = False
+        server = self._server
+        thread = self._thread
+        try:
+            server.shutdown()
+        finally:
+            server.server_close()
+            if thread and thread.is_alive():
+                thread.join(timeout=2.0)
+            self._server = None
+            self._thread = None
+            self._is_running = False
 
     def __enter__(self) -> Self:
         self.start()
@@ -192,6 +371,9 @@ class WebClipperEndpoint:
                 "metadata": payload.metadata,
             }
         else:
+            if not isinstance(payload_dict, dict):
+                msg = "Invalid payload: JSON body must be an object"
+                raise ValueError(msg)  # noqa: TRY004
             raw_dict = payload_dict
             payload = ClipperPayload.from_dict(raw_dict)
 
@@ -205,21 +387,20 @@ class WebClipperEndpoint:
                     header_token = token_header.strip()
 
             token = header_token or payload.auth_token
-            if not token or token != self.auth_token:
+            if not token or not hmac.compare_digest(
+                token.encode("utf-8"), self.auth_token.encode("utf-8")
+            ):
                 msg = "Unauthorized: Invalid or missing authentication token"
                 raise PermissionError(msg)
 
         # Validate URL requirement
-        if not payload.url:
-            msg = "Invalid payload: 'url' field is required"
-            raise ValueError(msg)
+        _validate_clip_url(payload.url)
 
         # Perform HTML cleaning
         cleaned = clean_html_to_markdown(payload.content, url=payload.url)
         cleaned_content = cleaned if cleaned.strip() else payload.content.strip()
 
-        url_hash = hashlib.sha256(payload.url.encode("utf-8")).hexdigest()[:12]
-        source_id = str(raw_dict.get("source_id") or f"clip_{url_hash}")
+        source_id = _resolve_source_id(raw_dict.get("source_id"), payload.url)
         content_hash = ContentHash.from_payload(cleaned_content)
 
         # Register in state if state instance available

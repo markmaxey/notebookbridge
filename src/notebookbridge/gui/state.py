@@ -19,6 +19,7 @@ from notebookbridge.domain.watchlist import (
     WatchlistEntry,
     WatchlistSourceKind,
 )
+from notebookbridge.gui.config import resolve_default_storage_roots
 from notebookbridge.services.consolidation import ConsolidationMode
 from notebookbridge.services.deduplication_service import DeduplicationService
 from notebookbridge.utils.diagnostics import sanitize_pii
@@ -88,6 +89,7 @@ class ClearStagedSnapshot:
     candidate_sources: list[dict[str, Any]] = field(default_factory=list)
     extracted_documents: list[SourceDocument] = field(default_factory=list)
     consolidated_bundles: list[ConsolidatedSource] = field(default_factory=list)
+    notebook_slug: str = ""
 
 
 _ERROR_CATALOG: Final[dict[str, tuple[str, str]]] = {
@@ -97,7 +99,10 @@ _ERROR_CATALOG: Final[dict[str, tuple[str, str]]] = {
     ),
     "StateError": (
         "Ingestion State File Error",
-        "Verify the configured state directory is writable and state.json is valid JSON.",
+        (
+            "Verify the configured state directory is writable and local state/ledger files "
+            "(state.json or sync_ledger.json) are valid JSON."
+        ),
     ),
     "ConsolidationError": (
         "Document Consolidation Failed",
@@ -211,11 +216,11 @@ class FriendlyErrorTranslator:
 
 
 def _default_state_dir() -> Path:
-    return Path.home() / ".notebookbridge" / "state"
+    return resolve_default_storage_roots()[1]
 
 
 def _default_downloads_dir() -> Path:
-    return Path.home() / ".notebookbridge" / "downloads"
+    return resolve_default_storage_roots()[2]
 
 
 def _default_subtabs() -> dict[str, int]:
@@ -425,10 +430,13 @@ class GuiWorkspaceState:
         repo.save(self.active_session.ingestion_state)
         return target_file
 
-    def _load_or_seed_state(self, notebook_name: str) -> IngestionState:
+    def _load_or_seed_state(
+        self, notebook_name: str, *, state_dir: Path | None = None
+    ) -> IngestionState:
         """Load state from global state.json or legacy per-notebook state.json read-only."""
-        nb_file = self.notebook_state_file(notebook_name)
-        legacy_file = self.state_dir / "state.json"
+        base_dir = state_dir if state_dir is not None else self.state_dir
+        nb_file = resolve_notebook_dir(base_dir, notebook_name) / "state.json"
+        legacy_file = base_dir / "state.json"
         if legacy_file.is_file():
             return AtomicJsonStateRepository(legacy_file).load()
         if nb_file.is_file():
@@ -452,21 +460,21 @@ class GuiWorkspaceState:
 
     def sync_state_dir(self, new_dir: Path | str) -> None:
         """Update state_dir and reload ingestion_state and watchlist_entries atomically."""
+        prev_dir = self.state_dir.expanduser().resolve()
         resolved = Path(new_dir).expanduser().resolve()
-        self.state_dir = resolved
-        nb_file = resolve_notebook_dir(resolved, self.active_notebook) / "state.json"
-        if nb_file.is_file():
-            self.ingestion_state = AtomicJsonStateRepository(nb_file).load()
-        else:
-            repo = AtomicJsonStateRepository(resolved / "state.json")
-            self.ingestion_state = repo.load()
+        dir_changed = resolved != prev_dir
+        loaded_state = self._load_or_seed_state(self.active_notebook, state_dir=resolved)
         watchlist_repo = AtomicWatchlistRepository(resolved / "watchlist.json")
-        existing_wh = {
-            e.get("entry_id"): (e.get("webhook_url", ""), e.get("webhook_secret", ""))
-            for e in self.watchlist_entries
-            if e.get("entry_id")
-        }
-        self.watchlist_entries = [
+        existing_wh_secrets = (
+            {}
+            if dir_changed
+            else {
+                e.get("entry_id"): e.get("webhook_secret", "")
+                for e in self.watchlist_entries
+                if e.get("entry_id")
+            }
+        )
+        loaded_watchlist = [
             {
                 "entry_id": entry.entry_id,
                 "target_uri": entry.target_uri,
@@ -476,11 +484,20 @@ class GuiWorkspaceState:
                 "source_kind": entry.source_kind.value,
                 "enabled": entry.enabled,
                 "last_summary_path": entry.last_summary_path,
-                "webhook_url": existing_wh.get(entry.entry_id, ("", ""))[0],
-                "webhook_secret": existing_wh.get(entry.entry_id, ("", ""))[1],
+                "webhook_url": entry.webhook_url,
+                "webhook_secret_ref": entry.webhook_secret_ref,
+                "webhook_secret": existing_wh_secrets.get(entry.entry_id, ""),
             }
             for entry in watchlist_repo.load_entries()
         ]
+        self.state_dir = resolved
+        if dir_changed:
+            active_slug = self.active_notebook_slug
+            self.sessions = {
+                slug: session for slug, session in self.sessions.items() if slug == active_slug
+            }
+        self.ingestion_state = loaded_state
+        self.watchlist_entries = loaded_watchlist
 
     def register_watchlist_entry(  # noqa: PLR0913
         self,
@@ -493,6 +510,7 @@ class GuiWorkspaceState:
         notebook_name: str = "default",
         webhook_url: str = "",
         webhook_secret: str = "",
+        webhook_secret_ref: str = "",
     ) -> dict[str, Any]:
         """Register a watchlist entry in GUI state and persist it atomically."""
         e_id = entry_id or f"wl_{hashlib.sha256(target_uri.encode('utf-8')).hexdigest()[:12]}"
@@ -509,6 +527,8 @@ class GuiWorkspaceState:
             source_kind=kind_enum,
             interval_seconds=interval_seconds,
             enabled=True,
+            webhook_url=webhook_url,
+            webhook_secret_ref=webhook_secret_ref,
         )
         repo = AtomicWatchlistRepository(file_path=self.state_dir / "watchlist.json")
         saved = repo.upsert_entry(entry)
@@ -521,7 +541,8 @@ class GuiWorkspaceState:
             "source_kind": saved.source_kind.value,
             "enabled": saved.enabled,
             "last_summary_path": saved.last_summary_path,
-            "webhook_url": webhook_url,
+            "webhook_url": saved.webhook_url,
+            "webhook_secret_ref": saved.webhook_secret_ref,
             "webhook_secret": webhook_secret,
         }
         existing = next(

@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Table of Contents
 
+- [[3.12.0] - 2026-12-22](#3120---2026-12-22)
 - [[3.11.0] - 2026-12-19](#3110---2026-12-19)
 - [[3.10.0] - 2026-12-18](#3100---2026-12-18)
 - [[3.9.0] - 2026-12-17](#390---2026-12-17)
@@ -40,6 +41,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [[1.0.0] - 2026-12-09](#100---2026-12-09)
 
 ---
+
+## [3.12.0] - 2026-12-22
+
+### Added
+- **NotebookLM-Parity Extraction & Quality Hardening (Capability 40):** Delivered parity PDF/DOCX/PPTX/XLSX extraction, legacy `.doc` routing, Podcasting 2.0 / structured media metadata, `UserChoice` browser authentication, Flet `1.1.4` primitive hardening, and cleared all Static AST UX gate violations across `src/notebookbridge/gui/views/`.
+- **Deterministic Fault & Journey E2E Parity (Capability 41):** Added deterministic fault and golden fidelity corpora, journey coverage gate, Glossary traceability, and 38 `@journey:*` GUI + CLI parity E2E suites.
+- **Incremental SourceLibrary Index & Ethical Crawl Controls (Capability 42):** Added incremental `SourceLibraryService` caching, lossless bundle capacity and oversize warnings, ethical crawl-delay throttling, and dashboard emit/webhook persistence hardening.
+
+### Fixed
+- **Google NotebookLM Sign-In (PR #24, Refs #19):** Launch an un-automated system browser for Google NotebookLM sign-in, harden redirects, scope standard cache fallback to executable lookup, and restore `PLAYWRIGHT_BROWSERS_PATH` in `auth_ctx` fixture teardown (`91b9c37`).
+- **Parallel Bug-Hunt Hardening (Iterations 1–14):** Landed regression-hardened fixes across adapters, extractors, services, CLI, and GUI views (CSS attribute selector escaping in `playwright_gateway.py`, sync exception guard & Unicode digit parsing in `add_sync_wizard.py`, `None`/dict/empty-destination/selection/slug guards in `merge_notebooks.py`, and env/concurrency/partial-I/O resilience).
+- **CI Security Gate (Temporary Ignore):** Added time-bounded ignore (expires `2027-01-31`) for upstream `CVE-2026-137940` (`pillow==13.0.0`, `fix_versions=[]`) in `CISecurityGate`, which automatically re-enables once a patched release is published on PyPI.
 
 ## [3.11.0] - 2026-12-19
 

@@ -1,5 +1,5 @@
 Name:           notebookbridge
-Version:        3.11.0
+Version:        3.12.0
 Release:        1%{?dist}
 Summary:        Universal Knowledge Ingestion Software Factory CLI & Library
 
@@ -30,9 +30,8 @@ and multi-backend integration for Google NotebookLM, AnythingLLM, and local RAG 
 %files
 %doc README.md
 /usr/bin/notebookbridge
-/usr/bin/notebooklm
+/usr/bin/notebookbridge-gui
 %{python3_sitelib}/notebookbridge/
-%{python3_sitelib}/notebooklm/
 %{python3_sitelib}/notebookbridge-*.egg-info/
 
 %changelog

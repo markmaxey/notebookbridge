@@ -1,12 +1,13 @@
 """Multi-Notebook Consolidation and Compaction Engine."""
 
+import unicodedata
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any
 
 from notebookbridge.domain.exceptions import ConsolidationError
-from notebookbridge.domain.models import ConsolidatedSource, Notebook, SourceDocument
+from notebookbridge.domain.models import ConsolidatedSource, ContentHash, Notebook, SourceDocument
 from notebookbridge.services.consolidation import ConsolidationService
 from notebookbridge.services.notebook_compaction import SingleNotebookCompactionEngine
 from notebookbridge.services.redundancy_pruning import RedundancyPruningService
@@ -32,13 +33,17 @@ def validate_merge_destination_name(
         is False, returns (False, f"{dest_name} (Merged YYYY-MM-DD)").
     """
     cleaned_dest = dest_name.strip()
+    if not cleaned_dest:
+        return False, ""
     if allow_overwrite:
         return True, cleaned_dest
 
-    dest_lower = cleaned_dest.lower()
-    collision_set = {t.strip().lower() for t in selected_source_titles if t.strip()} | {
-        t.strip().lower() for t in existing_titles if t.strip()
-    }
+    dest_lower = unicodedata.normalize("NFC", cleaned_dest).casefold()
+    collision_set = {
+        unicodedata.normalize("NFC", t).strip().casefold()
+        for t in selected_source_titles
+        if t.strip()
+    } | {unicodedata.normalize("NFC", t).strip().casefold() for t in existing_titles if t.strip()}
 
     if dest_lower in collision_set:
         today_str = datetime.now(UTC).strftime("%Y-%m-%d")
@@ -121,7 +126,9 @@ class MultiNotebookConsolidationEngine:
         docs: list[object] = []
         unextractable: list[str] = []
         if isinstance(item, dict):
-            docs = item.get("documents") or item.get("sources") or item.get("docs") or []
+            raw_docs = item.get("documents") or item.get("sources") or item.get("docs")
+            if isinstance(raw_docs, list | tuple):
+                docs = list(raw_docs)
             unext = item.get("skipped_unextractable") or item.get("unextractable_sources")
             if isinstance(unext, list | tuple):
                 unextractable.extend(str(u) for u in unext if u)
@@ -131,7 +138,7 @@ class MultiNotebookConsolidationEngine:
             raw_docs = getattr(item, "documents", None)
             if isinstance(raw_docs, list | tuple):
                 docs = list(raw_docs)
-        elif hasattr(item, "sources"):
+        if not docs and not isinstance(item, dict | list | tuple) and hasattr(item, "sources"):
             raw_sources = getattr(item, "sources", None)
             if isinstance(raw_sources, list | tuple):
                 docs = list(raw_sources)
@@ -144,9 +151,14 @@ class MultiNotebookConsolidationEngine:
         extracted_docs: list[SourceDocument] = []
         for doc in docs:
             if isinstance(doc, dict):
-                ext_val = str(doc.get("extractable", "true")).strip().lower()
+                raw_ext = doc.get("extractable", True)
+                is_unextractable_flag = (
+                    raw_ext is False
+                    or (isinstance(raw_ext, int) and not isinstance(raw_ext, bool) and raw_ext == 0)
+                    or str(raw_ext).strip().lower() in {"false", "0"}
+                )
                 content_val = str(doc.get("content") or "").strip()
-                if ext_val == "false" or not content_val:
+                if is_unextractable_flag or not content_val:
                     name = str(doc.get("title") or doc.get("id") or "unextractable")
                     if name not in unextractable:
                         unextractable.append(name)
@@ -174,9 +186,9 @@ class MultiNotebookConsolidationEngine:
                 content=str(item.get("content") or ""),
                 url=url_str,
             )
-        doc_id = str(getattr(item, "id", None) or getattr(item, "source_id", "doc"))
-        title = str(getattr(item, "title", "Untitled"))
-        content = str(getattr(item, "content", ""))
+        doc_id = str(getattr(item, "id", None) or getattr(item, "source_id", None) or "doc")
+        title = str(getattr(item, "title", None) or "Untitled")
+        content = str(getattr(item, "content", None) or "")
         raw_url = getattr(item, "url", None)
         url_str = str(raw_url) if raw_url else ""
         return SourceDocument(id=doc_id, title=title, content=content, url=url_str)
@@ -246,6 +258,9 @@ class MultiNotebookConsolidationEngine:
                 allow_overwrite=bool(allow_overwrite),
             )
             if not is_valid:
+                if not suggested_name:
+                    msg = "Destination notebook name cannot be empty or whitespace-only."
+                    raise ConsolidationError(msg)
                 msg = (
                     f"Destination notebook name collision: '{target_notebook_name}' already exists "
                     f"or collides with source titles. Suggested: '{suggested_name}'. "
@@ -258,7 +273,7 @@ class MultiNotebookConsolidationEngine:
             msg = "No source documents found across provided source notebooks"
             raise ConsolidationError(msg)
 
-        aggregated_unextractable: list[str] = list(skipped_unextractable or [])
+        aggregated_unextractable: list[str] = list(dict.fromkeys(skipped_unextractable or []))
         for u in item_unextractable:
             if u not in aggregated_unextractable:
                 aggregated_unextractable.append(u)
@@ -274,10 +289,19 @@ class MultiNotebookConsolidationEngine:
         # 1. Document-level near-duplicate pruning across notebooks
         pruned_docs = self.redundancy_pruning_service.prune_near_duplicates(raw_documents)
 
-        # 2. Paragraph-level redundancy deduplication across documents
-        compacted_docs = self.redundancy_pruning_service.deduplicate_paragraphs_across_documents(
+        # 2. Paragraph-level redundancy deduplication across documents.
+        # Refresh content_hash because dataclasses.replace(..., content=...)
+        # retains the stale pre-deduplication hash.
+        deduped_docs = self.redundancy_pruning_service.deduplicate_paragraphs_across_documents(
             pruned_docs
         )
+        compacted_docs: list[SourceDocument] = []
+        for doc in deduped_docs:
+            computed_hash = ContentHash.from_payload(doc.content)
+            if doc.content_hash != computed_hash:
+                compacted_docs.append(replace(doc, content_hash=computed_hash))
+            else:
+                compacted_docs.append(doc)
 
         compacted_word_count = sum(len(doc.content.split()) for doc in compacted_docs)
 

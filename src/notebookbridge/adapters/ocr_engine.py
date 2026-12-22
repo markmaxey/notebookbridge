@@ -1,6 +1,9 @@
 """Bundled Tesseract OCR & Pillow Image Preprocessing Adapter."""
 
+import hashlib
 import io
+import logging
+import math
 import os
 import re
 import shutil
@@ -17,6 +20,8 @@ from notebookbridge.services.subprocess_guard import (
     SubprocessGuard,
     SubprocessTimeoutError,
 )
+
+logger = logging.getLogger(__name__)
 
 try:
     import pytesseract
@@ -93,7 +98,15 @@ def resolve_windows_tesseract_cmd(
 
 @dataclass
 class ImagePreprocessingOptions:
-    """Configuration options for OCR image preprocessing."""
+    """Configuration options for OCR image preprocessing.
+
+    Attributes:
+        grayscale: Convert image to grayscale (``L``) before enhancement.
+        binarize: Threshold image to pure black/white pixels.
+        deskew: Reserved for future skew correction; currently a no-op because
+            automatic deskewing is not implemented without a computer-vision dependency.
+        contrast_factor: Pillow contrast enhancement multiplier (1.0 leaves contrast unchanged).
+    """
 
     grayscale: bool = True
     binarize: bool = True
@@ -138,14 +151,35 @@ class OCREngineAdapter:
         image_bytes: bytes,
         options: ImagePreprocessingOptions | None = None,
     ) -> bytes:
-        """Apply grayscale, contrast enhancement, and binarization to image bytes."""
+        """Apply grayscale, contrast enhancement, and binarization to image bytes.
+
+        Note:
+            ``options.deskew`` is currently a reserved no-op; a warning is logged
+            when it is set to ``True``.
+        """
         options = options or ImagePreprocessingOptions()
-        img = Image.open(io.BytesIO(image_bytes))
+        if options.deskew:
+            logger.warning(
+                "ImagePreprocessingOptions.deskew=True is currently unsupported and ignored"
+            )
+        with Image.open(io.BytesIO(image_bytes)) as opened:
+            img = opened.copy()
 
         if options.grayscale and img.mode != "L":
             img = img.convert("L")
 
+        if (
+            isinstance(options.contrast_factor, bool)
+            or not isinstance(options.contrast_factor, int | float)
+            or not math.isfinite(options.contrast_factor)
+            or options.contrast_factor < 0.0
+        ):
+            msg = "contrast_factor must be a finite non-negative number"
+            raise ValueError(msg)
+
         if options.contrast_factor != 1.0:
+            if img.mode in ("P", "1"):
+                img = img.convert("L" if options.binarize else "RGB")
             enhancer = ImageEnhance.Contrast(img)
             img = enhancer.enhance(options.contrast_factor)
 
@@ -175,18 +209,17 @@ class OCREngineAdapter:
         else:
             image_bytes = image
 
-        if options:
-            image_bytes = self.preprocess_image(image_bytes, options)
-
         effective_timeout = timeout if timeout is not None else self.default_timeout
 
         try:
-            pil_img = Image.open(io.BytesIO(image_bytes))
-            raw_text = self.subprocess_guard.run_func(
-                pytesseract.image_to_string,
-                pil_img,
-                timeout=effective_timeout,
-            )
+            if options:
+                image_bytes = self.preprocess_image(image_bytes, options)
+            with Image.open(io.BytesIO(image_bytes)) as pil_img:
+                raw_text = self.subprocess_guard.run_func(
+                    pytesseract.image_to_string,
+                    pil_img,
+                    timeout=effective_timeout,
+                )
         except SubprocessTimeoutError as err:
             msg = f"Failed to extract text via PyTesseract: timed out after {effective_timeout}s"
             raise OCRExtractionError(msg) from err
@@ -208,9 +241,10 @@ class OCREngineAdapter:
         """Extract scanned image text into a SourceDocument entity."""
         text = self.extract_text(image, options=options, timeout=timeout)
 
-        if isinstance(image, Path):
-            default_title = image.name
-            default_url = f"file://{image.resolve()}"
+        if isinstance(image, str | Path):
+            image_path = Path(image)
+            default_title = image_path.name
+            default_url = image_path.resolve().as_uri()
         else:
             default_title = "Scanned Document"
             default_url = "ocr://image"
@@ -219,7 +253,10 @@ class OCREngineAdapter:
             metadata = ContextMetadata(title=default_title, source_url=default_url)
 
         title = metadata.title or default_title
-        doc_id = f"ocr_{hash(image) & 0xFFFFFFFF:08x}"
+        digest_input = (
+            str(Path(image).resolve()).encode("utf-8") if isinstance(image, str | Path) else image
+        )
+        doc_id = f"ocr_{hashlib.sha256(digest_input).hexdigest()[:8]}"
 
         return SourceDocument(
             id=doc_id,

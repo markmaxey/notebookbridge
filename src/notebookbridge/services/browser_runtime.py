@@ -11,6 +11,7 @@ import os
 import shutil
 import subprocess
 import sys
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -20,20 +21,90 @@ import platformdirs
 from notebookbridge.domain.exceptions import BrowserRuntimeMissingError
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Generator
 
     from playwright.sync_api import BrowserContext
 
 __all__ = [
     "BrowserChannelCandidate",
     "BrowserRuntimeResolver",
+    "build_default_launch_args",
+    "detect_os_default_browser",
 ]
 
-_DEFAULT_LAUNCH_ARGS: list[str] = [
+_LINUX_SANDBOX_FLAGS: tuple[str, ...] = (
     "--no-sandbox",
     "--disable-setuid-sandbox",
-    "--disable-dev-shm-usage",
+)
+_SHARED_LAUNCH_ARGS: tuple[str, ...] = ("--disable-dev-shm-usage",)
+_DEFAULT_LAUNCH_ARGS: list[str] = [
+    *_LINUX_SANDBOX_FLAGS,
+    *_SHARED_LAUNCH_ARGS,
 ]
+_VALID_BROWSER_PREFERENCES: frozenset[str] = frozenset({"auto", "chrome", "msedge"})
+_AUTOMATION_EVASION_ARGS: tuple[str, ...] = ("--disable-blink-features=AutomationControlled",)
+_IGNORED_DEFAULT_ARGS: tuple[str, ...] = ("--enable-automation",)
+
+
+def build_default_launch_args(platform_name: str | None = None) -> list[str]:
+    """Return Chromium launch flags appropriate for the target platform.
+
+    Strips Linux-only sandbox compatibility flags (``--no-sandbox`` and
+    ``--disable-setuid-sandbox``) on Windows and macOS while retaining them
+    on Linux.
+    """
+    target = sys.platform if platform_name is None else platform_name
+    if target in ("win32", "darwin"):
+        return list(_SHARED_LAUNCH_ARGS)
+    return [*_LINUX_SANDBOX_FLAGS, *_SHARED_LAUNCH_ARGS]
+
+
+def _read_windows_user_choice_prog_id() -> str | None:
+    """Read the default HTTPS browser ProgId from Windows HKCU UserChoice."""
+    if sys.platform != "win32":
+        return None
+    try:
+        import winreg
+
+        key_path = r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice"
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path) as key:
+            value, _ = winreg.QueryValueEx(key, "ProgId")
+            return str(value) if value is not None else None
+    except OSError:
+        return None
+
+
+def detect_os_default_browser(
+    preferred_browser: str = "auto",
+    prog_id_reader: Callable[[], str | None] | None = None,
+) -> tuple[str, str]:
+    """Resolve ``(primary, fallback)`` Chromium browser channel order.
+
+    Explicit ``preferred_browser`` (``"chrome"`` or ``"msedge"``) overrides OS
+    detection. When set to ``"auto"``, inspects ``prog_id_reader`` (defaulting
+    to the Windows HKCU ``UserChoice`` ProgId on ``win32``): ``ChromeHTML``
+    selects ``("chrome", "msedge")``, ``MSEdgeHTM`` selects
+    ``("msedge", "chrome")``, and unknown/non-Chromium/``None`` values fall
+    back safely to ``("chrome", "msedge")``.
+    """
+    pref = (preferred_browser or "auto").strip().lower()
+    if pref not in _VALID_BROWSER_PREFERENCES:
+        pref = "auto"
+
+    if pref == "msedge":
+        return ("msedge", "chrome")
+    if pref == "chrome":
+        return ("chrome", "msedge")
+
+    reader = _read_windows_user_choice_prog_id if prog_id_reader is None else prog_id_reader
+    prog_id = reader()
+    if prog_id:
+        normalized = prog_id.strip().lower()
+        if normalized.startswith("msedgehtm"):
+            return ("msedge", "chrome")
+        if normalized.startswith("chromehtml"):
+            return ("chrome", "msedge")
+    return ("chrome", "msedge")
 
 
 @dataclass(frozen=True)
@@ -105,6 +176,21 @@ def _default_command_runner(cmd: list[str], env: dict[str, str]) -> int:
     return int(proc.returncode)
 
 
+@contextmanager
+def _scoped_playwright_browsers_path(browsers_dir: Path) -> Generator[None]:
+    """Temporarily set PLAYWRIGHT_BROWSERS_PATH and restore its prior value or absence."""
+    had_prev = "PLAYWRIGHT_BROWSERS_PATH" in os.environ
+    prev_value = os.environ.get("PLAYWRIGHT_BROWSERS_PATH")
+    os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(browsers_dir)
+    try:
+        yield
+    finally:
+        if had_prev and prev_value is not None:
+            os.environ["PLAYWRIGHT_BROWSERS_PATH"] = prev_value
+        else:
+            os.environ.pop("PLAYWRIGHT_BROWSERS_PATH", None)
+
+
 class BrowserRuntimeResolver:
     """Resolves system Edge/Chrome channels and persistent platformdirs Chromium cache."""
 
@@ -119,6 +205,20 @@ class BrowserRuntimeResolver:
         self._executable_finder = executable_finder
         self._command_runner = command_runner or _default_command_runner
 
+    def _default_playwright_cache_dirs(self) -> tuple[Path, ...]:
+        """Return standard OS Playwright cache directories for fallback lookup."""
+        home = Path.home()
+        if self._platform_name == "win32":
+            local_app_data = os.environ.get("LOCALAPPDATA", "").strip()
+            candidates: list[Path] = []
+            if local_app_data:
+                candidates.append(Path(local_app_data) / "ms-playwright")
+            candidates.append(home / "AppData" / "Local" / "ms-playwright")
+            return tuple(candidates)
+        if self._platform_name == "darwin":
+            return (home / "Library" / "Caches" / "ms-playwright",)
+        return (home / ".cache" / "ms-playwright",)
+
     def resolve_browsers_dir(self) -> Path:
         """Return persistent Playwright browsers cache path outside _MEIPASS."""
         pinned = os.environ.get("PLAYWRIGHT_BROWSERS_PATH", "").strip()
@@ -127,9 +227,7 @@ class BrowserRuntimeResolver:
             if not _is_inside_meipass(pinned_path):
                 return pinned_path
 
-        cache_dir = Path(platformdirs.user_cache_dir("NotebookBridge")) / "ms-playwright"
-        os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(cache_dir)
-        return cache_dir
+        return Path(platformdirs.user_cache_dir("NotebookBridge")) / "ms-playwright"
 
     def _probe_channel(self, channel: str) -> Path | None:
         if self._executable_finder is not None:
@@ -204,6 +302,65 @@ class BrowserRuntimeResolver:
             progress_callback("Chromium browser runtime installed.")
         return browsers_dir
 
+    def _resolve_playwright_binary(self, base: Path) -> Path | None:
+        if base.is_file():
+            return base
+        rel_candidates = (
+            "chrome-linux64/chrome",
+            "chrome-linux/chrome",
+            "chrome-win64/chrome.exe",
+            "chrome-win/chrome.exe",
+            (
+                "chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/"
+                "Google Chrome for Testing"
+            ),
+            "chrome-mac-x64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
+            "chrome-mac/Chromium.app/Contents/MacOS/Chromium",
+        )
+        for rel in rel_candidates:
+            exe = base / rel
+            if exe.is_file():
+                return exe
+        return None
+
+    def resolve_executable_path(self) -> Path | None:
+        """Return the concrete browser executable binary for un-automated launch."""
+        candidate = self.detect_available_runtime()
+        if candidate is not None and candidate.executable_path is not None:
+            if candidate.source != "playwright_cache":
+                return candidate.executable_path
+            return self._resolve_playwright_binary(candidate.executable_path)
+
+        for fallback_dir in self._default_playwright_cache_dirs():
+            if not _is_inside_meipass(fallback_dir):
+                fallback_cached = self._find_cached_chromium(fallback_dir)
+                if fallback_cached is not None:
+                    return self._resolve_playwright_binary(fallback_cached)
+        return None
+
+    def launch_unautomated_browser(
+        self,
+        url: str,
+        user_data_dir: Path,
+        *,
+        popen_fn: Callable[..., subprocess.Popen[bytes]] = subprocess.Popen,
+    ) -> subprocess.Popen[bytes]:
+        """Launch a plain browser subprocess with no Playwright/CDP automation flags."""
+        browsers_dir = self.resolve_browsers_dir()
+        exe_path = self.resolve_executable_path()
+        if exe_path is None:
+            raise BrowserRuntimeMissingError(browsers_dir=browsers_dir)
+
+        user_data_dir.mkdir(parents=True, exist_ok=True)
+        cmd = [
+            str(exe_path),
+            f"--user-data-dir={user_data_dir}",
+            "--no-first-run",
+            "--no-default-browser-check",
+            url,
+        ]
+        return popen_fn(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
     def launch_persistent_context(
         self,
         playwright_obj: Any,  # noqa: ANN401
@@ -219,21 +376,27 @@ class BrowserRuntimeResolver:
         if candidate is None:
             raise BrowserRuntimeMissingError(browsers_dir=browsers_dir)
 
-        launch_args = list(_DEFAULT_LAUNCH_ARGS) if args is None else list(args)
+        base_args = build_default_launch_args(self._platform_name) if args is None else list(args)
+        launch_args = [
+            *base_args,
+            *(flag for flag in _AUTOMATION_EVASION_ARGS if flag not in base_args),
+        ]
         launch_kwargs: dict[str, Any] = {
             "user_data_dir": str(user_data_dir),
             "headless": headless,
             "args": launch_args,
+            "ignore_default_args": list(_IGNORED_DEFAULT_ARGS),
             "timeout": timeout_ms,
         }
-        if candidate.channel is not None:
-            launch_kwargs["channel"] = candidate.channel
-            try:
-                return playwright_obj.chromium.launch_persistent_context(**launch_kwargs)
-            except Exception:
-                cached = self._find_cached_chromium(browsers_dir)
-                if cached is None:
-                    raise
-                launch_kwargs.pop("channel", None)
+        with _scoped_playwright_browsers_path(browsers_dir):
+            if candidate.channel is not None:
+                launch_kwargs["channel"] = candidate.channel
+                try:
+                    return playwright_obj.chromium.launch_persistent_context(**launch_kwargs)
+                except Exception:
+                    cached = self._find_cached_chromium(browsers_dir)
+                    if cached is None:
+                        raise
+                    launch_kwargs.pop("channel", None)
 
-        return playwright_obj.chromium.launch_persistent_context(**launch_kwargs)
+            return playwright_obj.chromium.launch_persistent_context(**launch_kwargs)

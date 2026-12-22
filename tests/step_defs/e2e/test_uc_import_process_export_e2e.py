@@ -303,11 +303,15 @@ def when_user_completes_step1_step2_step3_notebooklm(context: dict[str, Any]) ->
     fallback_view.dest_disk_only = False
     fallback_view.dest_obsidian = True
     fallback_view._obsidian_dir_field.value = ""  # noqa: SLF001
-    assert any("[WARN]" in r for r in fallback_view.execute_export())
+    assert any(
+        "Obsidian vault directory path is required." in r for r in fallback_view.execute_export()
+    )
     fallback_view.dest_obsidian = False
     fallback_view.dest_cloud_backup = True
     fallback_view._cloud_backup_field.value = ""  # noqa: SLF001
-    assert any("[WARN]" in r for r in fallback_view.execute_export())
+    assert any(
+        "Cloud backup directory path is required." in r for r in fallback_view.execute_export()
+    )
 
 
 @then(
@@ -333,8 +337,8 @@ def then_imported_items_accounted_and_confirmed_in_status_bar(
         assert path.exists(), f"Processed file {path} must exist"
         assert path.is_relative_to(nb_dir), f"{path} must reside under {nb_dir}"
 
-    assert any("NotebookLM [OK]" in res for res in export_results)
-    assert "[OK] Export completed" in view.status_message
+    assert any(res == "NotebookLM" for res in export_results)
+    assert "Export completed:" in view.status_message
 
 
 # ---------------------------------------------------------------------------
@@ -458,7 +462,7 @@ def then_checked_bookmarks_persisted_with_zero_remote_uploads(
     assert "https://flet.dev" in all_content
     assert "https://pytest.org" not in all_content
 
-    assert export_results == ["Disk Only [OK]"]
+    assert export_results == ["Disk Only"]
     mock_gw: MagicMock = context["mock_gateway"]
     assert mock_gw.upload_sources.call_count == 0
 
@@ -795,7 +799,10 @@ def then_resources_processed_uploaded_and_mirrored(
 
     slug = view.state.active_notebook_slug
     local_nb_dir = resolve_notebook_dir(cfg.workspace_dir, view.state.active_notebook)
-    cloud_nb_dir = cloud_backup_dir / slug
+    cloud_matches = sorted(p for p in cloud_backup_dir.iterdir() if p.is_dir())
+    assert len(cloud_matches) == 1, f"Expected 1 timestamped backup for {slug}, got {cloud_matches}"
+    cloud_nb_dir = cloud_matches[0]
+    assert cloud_nb_dir.name.startswith(("default_", slug.replace("_", "-"), slug))
 
     assert local_nb_dir.exists()
     assert cloud_nb_dir.exists()
@@ -806,8 +813,8 @@ def then_resources_processed_uploaded_and_mirrored(
     assert len(local_files) >= 2
     assert len(cloud_files) >= 2
 
-    assert any("NotebookLM [OK]" in res for res in export_results)
-    assert any("Cloud Backup" in res and "[OK]" in res for res in export_results)
+    assert any(res == "NotebookLM" for res in export_results)
+    assert any(res.startswith("Cloud Backup (") for res in export_results)
 
 
 # ---------------------------------------------------------------------------
@@ -928,7 +935,7 @@ def then_matching_emails_and_attachments_cleaned_and_synced(
         "appendix_data" in f.name or "lr,0.001" in c for f, c in zip(files, contents, strict=False)
     )
 
-    assert any("AnythingLLM [OK]" in res for res in export_results)
+    assert any(res == "AnythingLLM" for res in export_results)
     assert cfg.primary_email == "researcher@example.com"
 
 
@@ -1117,7 +1124,7 @@ def then_app_prompts_jit_auth_and_completes_export_without_data_loss(
     results_before: list[str] = context["results_before"]
 
     # Export before auth returns deferred warning
-    assert any("NotebookLM (Deferred) [WARN]" in r for r in results_before)
+    assert any(r == "NotebookLM (Deferred)" for r in results_before)
 
     # Flag auth requirement on workspace state
     view.state.auth_required = True
@@ -1140,7 +1147,7 @@ def then_app_prompts_jit_auth_and_completes_export_without_data_loss(
 
     # Re-attempt export now that gateway is authenticated
     results_after = view.execute_export()
-    assert any("NotebookLM [OK]" in r for r in results_after)
+    assert any(r == "NotebookLM" for r in results_after)
 
 
 # ---------------------------------------------------------------------------
@@ -1240,7 +1247,12 @@ def then_changed_sources_reprocessed_and_exported(
 
     slug = view.state.active_notebook_slug
     local_nb_dir = resolve_notebook_dir(cfg.workspace_dir, view.state.active_notebook)
-    backup_nb_dir = backup_dir / slug
+    backup_matches = sorted(p for p in backup_dir.iterdir() if p.is_dir())
+    assert len(backup_matches) == 1, (
+        f"Expected 1 timestamped backup for {slug}, got {backup_matches}"
+    )
+    backup_nb_dir = backup_matches[0]
+    assert backup_nb_dir.name.startswith(("default_", slug.replace("_", "-"), slug))
 
     assert local_nb_dir.exists()
     assert backup_nb_dir.exists()
@@ -1257,7 +1269,7 @@ def then_changed_sources_reprocessed_and_exported(
 
     assert any("Specification V2.0" in t for t in local_texts)
     assert any("Specification V2.0" in t for t in backup_texts)
-    assert any("Cloud Backup" in r and "[OK]" in r for r in export_results)
+    assert any(r.startswith("Cloud Backup (") for r in export_results)
 
 
 # ---------------------------------------------------------------------------
@@ -1330,8 +1342,8 @@ def then_both_notebooklm_and_anythingllm_audited_exported_and_ledgered(
     dest_slug: str = context["multi_dest_slug"]
 
     assert any(issue.field_name == "ledger.content_hash" for issue in audit_report.issues)
-    assert any("NotebookLM [OK]" in r for r in export_results)
-    assert any("AnythingLLM [OK]" in r for r in export_results)
+    assert any(r == "NotebookLM" for r in export_results)
+    assert any(r == "AnythingLLM" for r in export_results)
 
     pipeline_mock: MagicMock = view.coordinator.execute_target_pipeline  # type: ignore[assignment]
     assert pipeline_mock.call_count == 2

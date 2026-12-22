@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import math
 import shutil
 import sqlite3
 import time
@@ -58,8 +59,16 @@ def _extract_cookies_from_json(user_data_dir: Path) -> dict[str, str]:
 
                 if isinstance(cookie_list, list):
                     for c in cookie_list:
-                        if isinstance(c, dict) and "name" in c and "value" in c:
-                            cookies[str(c["name"])] = str(c["value"])
+                        if isinstance(c, dict):
+                            name = c.get("name")
+                            value = c.get("value")
+                            if (
+                                name is not None
+                                and str(name).strip()
+                                and value is not None
+                                and str(value) != ""
+                            ):
+                                cookies[str(name)] = str(value)
     return cookies
 
 
@@ -72,14 +81,17 @@ def _extract_cookies_from_sqlite(user_data_dir: Path) -> dict[str, str]:
     ):
         db_path = user_data_dir / db_rel_path
         if db_path.is_file():
-            with contextlib.suppress(Exception):
-                conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+            with (
+                contextlib.suppress(Exception),
+                contextlib.closing(
+                    sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True)
+                ) as conn,
+            ):
                 cursor = conn.cursor()
                 cursor.execute("SELECT name, value FROM cookies WHERE host_key LIKE '%google%'")
                 for row in cursor.fetchall():
                     if row[0] and row[1]:
                         cookies[str(row[0])] = str(row[1])
-                conn.close()
     return cookies
 
 
@@ -110,7 +122,7 @@ class PreflightValidator:
     """Validates local environment health (disk space, environment readiness) and PII profiles."""
 
     def __init__(self, min_disk_gb: float = 1.0) -> None:
-        if min_disk_gb <= 0:
+        if isinstance(min_disk_gb, bool) or not math.isfinite(min_disk_gb) or min_disk_gb <= 0:
             msg = f"min_disk_gb must be greater than 0, got {min_disk_gb}"
             raise ValidationError(msg)
         self.min_disk_gb = min_disk_gb
@@ -164,14 +176,22 @@ class PreflightValidator:
             ValidationResult containing health status and disk metrics.
         """
         threshold = min_disk_gb if min_disk_gb is not None else self.min_disk_gb
-        if threshold <= 0:
+        if isinstance(threshold, bool) or not math.isfinite(threshold) or threshold <= 0:
             msg = f"min_disk_gb must be greater than 0, got {threshold}"
             raise ValidationError(msg)
 
         errors: list[str] = []
         warnings: list[str] = []
 
-        target_path = Path(path).resolve()
+        try:
+            target_path = Path(path).resolve()
+        except (OSError, ValueError) as exc:
+            errors.append(f"Invalid path for disk health check {path!r}: {exc}")
+            return ValidationResult(
+                is_valid=False,
+                errors=tuple(errors),
+                warnings=tuple(warnings),
+            )
         probe_path = target_path
         while not probe_path.exists() and probe_path.parent != probe_path:
             probe_path = probe_path.parent
@@ -253,6 +273,9 @@ class PreflightValidator:
         timeout: float = 0.5,
     ) -> ValidationResult:
         """Perform fast HTTP session health preflight check with latency and redirect metrics."""
+        if isinstance(timeout, bool) or not math.isfinite(timeout) or timeout <= 0:
+            msg = f"timeout must be a positive finite number, got {timeout!r}"
+            raise ValidationError(msg)
         user_path = (
             resolve_default_playwright_profile_dir()
             if user_data_dir is None
@@ -386,7 +409,13 @@ class PreflightValidator:
             Path(downloads_dir).resolve() if downloads_dir else Path.cwd() / "downloads",
         ]
         unwritable: list[str] = []
+        created_dirs: set[Path] = set()
         for p in paths_to_test:
+            missing_dirs: list[Path] = []
+            current = p
+            while not current.exists() and current != current.parent:
+                missing_dirs.append(current)
+                current = current.parent
             try:
                 p.mkdir(parents=True, exist_ok=True)
                 probe_file = p / f".probe_write_{uuid4().hex[:8]}"
@@ -394,6 +423,12 @@ class PreflightValidator:
                 probe_file.unlink(missing_ok=True)
             except Exception as exc:  # noqa: BLE001
                 unwritable.append(f"{p.name} ({exc})")
+            finally:
+                created_dirs.update(d for d in missing_dirs if d.exists())
+
+        for created_dir in sorted(created_dirs, key=lambda d: len(d.parts), reverse=True):
+            with contextlib.suppress(OSError):
+                created_dir.rmdir()
 
         if unwritable:
             write_status: Literal["PASS", "WARN", "FAIL"] = "FAIL"
@@ -524,7 +559,9 @@ class PreflightValidator:
         network_timeout: float = 1.0,
     ) -> SystemHealthReport:
         """Execute 6 synchronous bounded health check probes."""
-        effective_timeout = min(max(network_timeout, 0.1), 1.0)
+        effective_timeout = (
+            1.0 if not math.isfinite(network_timeout) else min(max(network_timeout, 0.1), 1.0)
+        )
         probes: list[HealthCheckProbe] = [
             self._probe_disk_space(workspace_dir),
             self._probe_writable_paths(workspace_dir, state_dir, downloads_dir),

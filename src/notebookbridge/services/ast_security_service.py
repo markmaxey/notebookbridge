@@ -51,10 +51,44 @@ class ASTSecurityReport:
 class _ASTSecurityVisitor(ast.NodeVisitor):
     """AST visitor for detecting security vulnerabilities and anti-patterns."""
 
+    _TRACKED_MODULES = frozenset({"os", "subprocess", "tempfile", "builtins"})
+    _SUBPROCESS_FUNCS = frozenset(
+        {"run", "Popen", "call", "check_call", "check_output", "getoutput", "getstatusoutput"}
+    )
+    _SUBPROCESS_SHELL_FUNCS = frozenset({"getoutput", "getstatusoutput"})
+
     def __init__(self, filename: str = "", source_lines: list[str] | None = None) -> None:
         self.filename = filename
         self.source_lines = source_lines or []
         self.findings: list[ASTSecurityFinding] = []
+        self._module_aliases: dict[str, str] = {}
+        self._symbol_aliases: dict[str, tuple[str, str]] = {}
+
+    def visit_Import(self, node: ast.Import) -> None:
+        for alias in node.names:
+            if alias.name in self._TRACKED_MODULES:
+                bound = alias.asname or alias.name
+                self._module_aliases[bound] = alias.name
+        self.generic_visit(node)
+
+    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+        module = node.module or ""
+        if module in self._TRACKED_MODULES:
+            for alias in node.names:
+                bound = alias.asname or alias.name
+                self._symbol_aliases[bound] = (module, alias.name)
+        self.generic_visit(node)
+
+    def _resolve_call(self, func_node: ast.AST) -> tuple[str | None, str]:
+        """Resolve an AST call target to (canonical_module, attr_name)."""
+        if isinstance(func_node, ast.Name):
+            if func_node.id in self._symbol_aliases:
+                return self._symbol_aliases[func_node.id]
+            return None, func_node.id
+        if isinstance(func_node, ast.Attribute) and isinstance(func_node.value, ast.Name):
+            mod = self._module_aliases.get(func_node.value.id, func_node.value.id)
+            return mod, func_node.attr
+        return None, ""
 
     def _is_suppressed(self, line_number: int, rule_id: str) -> bool:
         if line_number < 1 or line_number > len(self.source_lines):
@@ -85,7 +119,10 @@ class _ASTSecurityVisitor(ast.NodeVisitor):
         self.generic_visit(node)
 
     def _check_eval_exec(self, node: ast.Call) -> None:
-        if isinstance(node.func, ast.Name) and node.func.id == "eval":
+        mod, name = self._resolve_call(node.func)
+        if mod not in (None, "builtins"):
+            return
+        if name == "eval":
             self._add_finding(
                 ASTSecurityFinding(
                     rule_id="S307",
@@ -97,7 +134,7 @@ class _ASTSecurityVisitor(ast.NodeVisitor):
                     filename=self.filename,
                 )
             )
-        elif isinstance(node.func, ast.Name) and node.func.id == "exec":
+        elif name == "exec":
             self._add_finding(
                 ASTSecurityFinding(
                     rule_id="S307",
@@ -109,16 +146,22 @@ class _ASTSecurityVisitor(ast.NodeVisitor):
                     filename=self.filename,
                 )
             )
+        elif name == "__import__":
+            self._add_finding(
+                ASTSecurityFinding(
+                    rule_id="S307",
+                    severity="high",
+                    message="Use of dynamic __import__() call detected",
+                    line_number=node.lineno,
+                    column=node.col_offset,
+                    remediable=False,
+                    filename=self.filename,
+                )
+            )
 
     def _check_tempfile(self, node: ast.Call) -> None:
-        is_tempfile_attr = (
-            isinstance(node.func, ast.Attribute)
-            and isinstance(node.func.value, ast.Name)
-            and node.func.value.id == "tempfile"
-            and node.func.attr == "mktemp"
-        )
-        is_mktemp_name = isinstance(node.func, ast.Name) and node.func.id == "mktemp"
-        if is_tempfile_attr or is_mktemp_name:
+        mod, name = self._resolve_call(node.func)
+        if name == "mktemp" and mod in ("tempfile", None):
             self._add_finding(
                 ASTSecurityFinding(
                     rule_id="S108",
@@ -132,27 +175,35 @@ class _ASTSecurityVisitor(ast.NodeVisitor):
             )
 
     def _check_system(self, node: ast.Call) -> None:
-        is_os_system = (
-            isinstance(node.func, ast.Attribute)
-            and isinstance(node.func.value, ast.Name)
-            and node.func.value.id == "os"
-            and node.func.attr == "system"
-        )
-        is_system_name = isinstance(node.func, ast.Name) and node.func.id == "system"
-        if is_os_system or is_system_name:
+        mod, name = self._resolve_call(node.func)
+        if (name == "system" and mod in ("os", None)) or (name == "popen" and mod == "os"):
             self._add_finding(
                 ASTSecurityFinding(
                     rule_id="S602",
                     severity="high",
-                    message="Unsafe os.system call detected; potential shell injection",
+                    message=f"Unsafe os.{name} call detected; potential shell injection",
                     line_number=node.lineno,
                     column=node.col_offset,
-                    remediable=True,
+                    remediable=name == "system",
                     filename=self.filename,
                 )
             )
 
     def _check_subprocess(self, node: ast.Call) -> None:
+        mod, name = self._resolve_call(node.func)
+        if mod == "subprocess" and name in self._SUBPROCESS_SHELL_FUNCS:
+            self._add_finding(
+                ASTSecurityFinding(
+                    rule_id="S602",
+                    severity="high",
+                    message=f"Subprocess shell helper subprocess.{name}() detected",
+                    line_number=node.lineno,
+                    column=node.col_offset,
+                    remediable=False,
+                    filename=self.filename,
+                )
+            )
+            return
         if self._is_subprocess_call(node.func):
             for kw in node.keywords:
                 if kw.arg == "shell" and self._is_truthy_node(kw.value):
@@ -169,21 +220,32 @@ class _ASTSecurityVisitor(ast.NodeVisitor):
                     )
 
     def _check_chmod(self, node: ast.Call) -> None:
-        is_chmod = (
-            isinstance(node.func, ast.Attribute)
-            and isinstance(node.func.value, ast.Name)
-            and node.func.value.id == "os"
-            and node.func.attr == "chmod"
-        )
-        has_required_args = len(node.args) >= REQUIRED_ARG_COUNT
-        if is_chmod and has_required_args and isinstance(node.args[1], ast.Constant):
-            mode_val = node.args[1].value
-            if isinstance(mode_val, int) and mode_val == WORLD_WRITABLE_MODE:
+        mod, name = self._resolve_call(node.func)
+        if mod != "os" or name != "chmod":
+            return
+        mode_node: ast.expr | None = None
+        if len(node.args) >= REQUIRED_ARG_COUNT:
+            mode_node = node.args[1]
+        else:
+            for kw in node.keywords:
+                if kw.arg == "mode":
+                    mode_node = kw.value
+                    break
+        if isinstance(mode_node, ast.Constant):
+            mode_val = mode_node.value
+            if (
+                isinstance(mode_val, int)
+                and not isinstance(mode_val, bool)
+                and (mode_val == WORLD_WRITABLE_MODE or (mode_val & 0o002) != 0)
+            ):
                 self._add_finding(
                     ASTSecurityFinding(
                         rule_id="S108",
                         severity="high",
-                        message="Insecure world-writable file permissions (0o777) set via os.chmod",
+                        message=(
+                            f"Insecure world-writable file permissions ({oct(mode_val)}) "
+                            "set via os.chmod"
+                        ),
                         line_number=node.lineno,
                         column=node.col_offset,
                         remediable=True,
@@ -209,15 +271,8 @@ class _ASTSecurityVisitor(ast.NodeVisitor):
         self.generic_visit(node)
 
     def _is_subprocess_call(self, func_node: ast.AST) -> bool:
-        if isinstance(func_node, ast.Attribute) and isinstance(func_node.value, ast.Name):
-            return func_node.value.id == "subprocess" and func_node.attr in {
-                "run",
-                "Popen",
-                "call",
-                "check_call",
-                "check_output",
-            }
-        return False
+        mod, name = self._resolve_call(func_node)
+        return mod == "subprocess" and name in self._SUBPROCESS_FUNCS
 
     def _is_truthy_node(self, node: ast.AST) -> bool:
         if isinstance(node, ast.Constant):
@@ -257,13 +312,83 @@ class ASTSecurityService:
         visitor.visit(tree)
         return ASTSecurityReport(findings=visitor.findings)
 
+    def _safe_existing_file(self, filepath: str | Path) -> Path | None:
+        """Return a regular file Path or None for blank, missing, or invalid paths."""
+        if isinstance(filepath, str) and not filepath.strip():
+            return None
+        path = Path(filepath) if isinstance(filepath, str) else filepath
+        try:
+            if not path.is_file():
+                return None
+        except (OSError, ValueError):
+            return None
+        return path
+
+    @staticmethod
+    def _is_within_root(candidate: Path, root_resolved: Path) -> bool:
+        """Return True when *candidate* is a non-symlink file inside *root_resolved*."""
+        try:
+            if candidate.is_symlink():
+                return False
+            resolved = candidate.resolve(strict=True)
+            resolved.relative_to(root_resolved)
+        except (OSError, ValueError):
+            return False
+        return True
+
     def analyze_file(self, filepath: str | Path) -> ASTSecurityReport:
         """Analyze a Python source file for security vulnerabilities."""
-        path = Path(filepath)
-        if not path.exists():
+        path = self._safe_existing_file(filepath)
+        if path is None:
             return ASTSecurityReport()
         code = path.read_text(encoding="utf-8")
         return self.analyze_code(code, filename=str(path))
+
+    @staticmethod
+    def _insert_import_after_header(code: str, import_line: str) -> str:
+        """Insert import_line after shebang, encoding, docstring, and __future__ imports."""
+        try:
+            tree = ast.parse(code)
+        except SyntaxError:
+            return import_line + code
+        insert_after_line = 0
+        for idx, stmt in enumerate(tree.body):
+            is_docstring = (
+                idx == 0
+                and isinstance(stmt, ast.Expr)
+                and isinstance(stmt.value, ast.Constant)
+                and isinstance(stmt.value.value, str)
+            )
+            is_future_import = isinstance(stmt, ast.ImportFrom) and stmt.module == "__future__"
+            if is_docstring or is_future_import:
+                insert_after_line = stmt.end_lineno or stmt.lineno
+            else:
+                break
+        if insert_after_line <= 0:
+            return import_line + code
+        lines = code.splitlines(keepends=True)
+        prefix = "".join(lines[:insert_after_line])
+        if prefix and not prefix.endswith("\n"):
+            prefix += "\n"
+        suffix = "".join(lines[insert_after_line:])
+        return prefix + import_line + suffix
+
+    @staticmethod
+    def _apply_fix_rule(
+        code: str,
+        replacements: tuple[tuple[str, str], ...],
+        prefix_import: tuple[str, tuple[str, ...]] | None = None,
+    ) -> tuple[str, int]:
+        updated = code
+        for pattern, replacement in replacements:
+            updated = re.sub(pattern, replacement, updated)
+        if updated == code:
+            return code, 0
+        if prefix_import is not None:
+            import_line, markers = prefix_import
+            if not any(m in updated for m in markers):
+                updated = ASTSecurityService._insert_import_after_header(updated, import_line)
+        return updated, 1
 
     def auto_fix_code(self, code: str, filename: str = "<string>") -> tuple[str, ASTSecurityReport]:
         """Automatically repair remediable AST security warnings in python code string.
@@ -274,60 +399,73 @@ class ASTSecurityService:
         if not initial_report.findings:
             return code, initial_report
 
+        rules: list[
+            tuple[
+                bool,
+                tuple[tuple[str, str], ...],
+                tuple[str, tuple[str, ...]] | None,
+            ]
+        ] = [
+            (
+                any(f.rule_id == "S108" and "mktemp" in f.message for f in initial_report.findings),
+                (
+                    (r"\btempfile\.mktemp\(\)", "tempfile.NamedTemporaryFile().name"),
+                    (r"\bmktemp\(\)", "tempfile.NamedTemporaryFile().name"),
+                ),
+                None,
+            ),
+            (
+                any(
+                    f.rule_id == "S108" and "Hardcoded" in f.message
+                    for f in initial_report.findings
+                ),
+                (
+                    (
+                        r"(['\"])/tmp/([a-zA-Z0-9_\-\.]+)\1",
+                        r"str(Path(tempfile.gettempdir()) / '\2')",
+                    ),
+                    (
+                        r"(['\"])/var/tmp/([a-zA-Z0-9_\-\.]+)\1",
+                        r"str(Path(tempfile.gettempdir()) / '\2')",
+                    ),
+                ),
+                None,
+            ),
+            (
+                any(f.rule_id == "S108" and "0o777" in f.message for f in initial_report.findings),
+                ((r"0o777", "0o700"),),
+                None,
+            ),
+            (
+                any(
+                    f.rule_id == "S602" and "shell=True" in f.message
+                    for f in initial_report.findings
+                ),
+                ((r"\bshell\s*=\s*True\b", "shell=False"),),
+                None,
+            ),
+            (
+                any(f.rule_id == "S307" and "eval" in f.message for f in initial_report.findings),
+                ((r"\beval\(", "ast.literal_eval("),),
+                ("import ast\n", ("import ast", "from ast import")),
+            ),
+            (
+                any(
+                    f.rule_id == "S602" and "os.system" in f.message
+                    for f in initial_report.findings
+                ),
+                ((r"\bos\.system\(([^)]+)\)", r"subprocess.run([\1], shell=False, check=True)"),),
+                ("import subprocess\n", ("import subprocess",)),
+            ),
+        ]
+
         repaired_code = code
         repaired_count = 0
-
-        # Repair tempfile.mktemp() -> tempfile.NamedTemporaryFile().name
-        if any(f.rule_id == "S108" and "mktemp" in f.message for f in initial_report.findings):
-            repaired_code = re.sub(
-                r"\btempfile\.mktemp\(\)", "tempfile.NamedTemporaryFile().name", repaired_code
-            )
-            repaired_code = re.sub(
-                r"\bmktemp\(\)", "tempfile.NamedTemporaryFile().name", repaired_code
-            )
-            repaired_count += 1
-
-        # Repair hardcoded /tmp/ or /var/tmp/ paths -> tempfile.gettempdir()
-        if any(f.rule_id == "S108" and "Hardcoded" in f.message for f in initial_report.findings):
-            repaired_code = re.sub(
-                r"(['\"])/tmp/([a-zA-Z0-9_\-\.]+)\1",
-                r"str(Path(tempfile.gettempdir()) / '\2')",
-                repaired_code,
-            )
-            repaired_code = re.sub(
-                r"(['\"])/var/tmp/([a-zA-Z0-9_\-\.]+)\1",
-                r"str(Path(tempfile.gettempdir()) / '\2')",
-                repaired_code,
-            )
-            repaired_count += 1
-
-        # Repair os.chmod(..., 0o777) -> os.chmod(..., 0o700)
-        if any(f.rule_id == "S108" and "0o777" in f.message for f in initial_report.findings):
-            repaired_code = re.sub(r"0o777", "0o700", repaired_code)
-            repaired_count += 1
-
-        # Repair shell=True -> shell=False
-        if any(f.rule_id == "S602" and "shell=True" in f.message for f in initial_report.findings):
-            repaired_code = re.sub(r"\bshell\s*=\s*True\b", "shell=False", repaired_code)
-            repaired_count += 1
-
-        # Repair unsafe eval(...) -> ast.literal_eval(...) if simple eval
-        if any(f.rule_id == "S307" and "eval" in f.message for f in initial_report.findings):
-            if "import ast" not in repaired_code and "from ast import" not in repaired_code:
-                repaired_code = "import ast\n" + repaired_code
-            repaired_code = re.sub(r"\beval\(", "ast.literal_eval(", repaired_code)
-            repaired_count += 1
-
-        # Repair os.system(...) -> subprocess.run(..., shell=False)
-        if any(f.rule_id == "S602" and "os.system" in f.message for f in initial_report.findings):
-            if "import subprocess" not in repaired_code:
-                repaired_code = "import subprocess\n" + repaired_code
-            repaired_code = re.sub(
-                r"\bos\.system\(([^)]+)\)",
-                r"subprocess.run([\1], shell=False, check=True)",
-                repaired_code,
-            )
-            repaired_count += 1
+        for applies, replacements, prefix_import in rules:
+            if not applies:
+                continue
+            repaired_code, delta = self._apply_fix_rule(repaired_code, replacements, prefix_import)
+            repaired_count += delta
 
         new_report = self.analyze_code(repaired_code, filename=filename)
         new_report.repaired_count = repaired_count
@@ -335,13 +473,26 @@ class ASTSecurityService:
 
     def auto_fix_file(self, filepath: str | Path) -> ASTSecurityReport:
         """Auto-fix remediable security issues in a file and overwrite it."""
-        path = Path(filepath)
-        if not path.exists():
+        path = self._safe_existing_file(filepath)
+        if path is None:
             return ASTSecurityReport()
         code = path.read_text(encoding="utf-8")
         repaired_code, report = self.auto_fix_code(code, filename=str(path))
         path.write_text(repaired_code, encoding="utf-8")
         return report
+
+    def _remediate_directory(self, path: Path, *, auto_fix: bool) -> ASTSecurityReport:
+        """Scan or auto-fix Python files strictly inside *path* without following symlinks."""
+        all_findings: list[ASTSecurityFinding] = []
+        total_repaired = 0
+        root_resolved = path.resolve()
+        for py_file in path.glob("**/*.py"):
+            if not self._is_within_root(py_file, root_resolved):
+                continue
+            rep = self.auto_fix_file(py_file) if auto_fix else self.analyze_file(py_file)
+            all_findings.extend(rep.findings)
+            total_repaired += rep.repaired_count
+        return ASTSecurityReport(findings=all_findings, repaired_count=total_repaired)
 
     def run_remediation(
         self, target: str | Path | dict[str, str], *, auto_fix: bool = False
@@ -361,18 +512,22 @@ class ASTSecurityService:
                     all_findings.extend(rep.findings)
             return ASTSecurityReport(findings=all_findings, repaired_count=total_repaired)
 
+        if isinstance(target, str) and not target.strip():
+            return ASTSecurityReport()
+
         path = Path(target) if isinstance(target, str) else target
-        if path.is_file():
+        try:
+            is_file = path.is_file()
+            is_dir = False if is_file else path.is_dir()
+        except (OSError, ValueError):
+            is_file = False
+            is_dir = False
+
+        if is_file:
             return self.auto_fix_file(path) if auto_fix else self.analyze_file(path)
 
-        if path.is_dir():
-            all_findings = []
-            total_repaired = 0
-            for py_file in path.glob("**/*.py"):
-                rep = self.auto_fix_file(py_file) if auto_fix else self.analyze_file(py_file)
-                all_findings.extend(rep.findings)
-                total_repaired += rep.repaired_count
-            return ASTSecurityReport(findings=all_findings, repaired_count=total_repaired)
+        if is_dir:
+            return self._remediate_directory(path, auto_fix=auto_fix)
 
         code_str = str(target)
         if auto_fix:

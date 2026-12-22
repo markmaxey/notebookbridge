@@ -44,7 +44,9 @@ jobs:
       - name: Run Type Checker (ty)
         run: uv run ty check src
       - name: Run Documentation & Gherkin Integrity Gate
-        run: uv run python scripts/verify_docs_integrity.py
+        run: |
+          uv run python scripts/verify_docs_integrity.py
+          PYTHONIOENCODING=cp1252 uv run python scripts/verify_journey_coverage.py --allow-planned
       - name: Run Pytest Test Suite
         run: uv run pytest -v --tb=short 2>&1 | tee pytest.log
       - name: Upload Failure Diagnostics
@@ -55,10 +57,60 @@ jobs:
           path: |
             pytest.log
             test-results/
+            test-results/**/*-trace.zip
+            test-results/**/*.png
+            test-results/**/*console*.log
+            test-results/**/*stderr*.log
           if-no-files-found: ignore
       - name: Run CI Security Vulnerability Gate
         run: |
           uv run python -c "from notebookbridge.services.ci_security_gate import CISecurityGate; gate = CISecurityGate(); report = gate.run_project_security_scan(offline_cve_warn_only=False); print(report.metrics); (print(report.remediation_log) if (not report.passed or '[WARNING]' in report.remediation_log) else None); exit(report.exit_code)"
+
+  gui-snapshots:
+    name: Strict GUI Visual Snapshot Gate
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Detect GUI Changes
+        id: filter
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            echo "gui_changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          BASE_SHA="${{ github.event.pull_request.base.sha || github.event.before }}"
+          if [[ -n "$BASE_SHA" && "$BASE_SHA" != "0000000000000000000000000000000000000000" ]] && git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            CHANGED="$(git diff --name-only "$BASE_SHA" HEAD)"
+          else
+            CHANGED="$(git diff-tree --no-commit-id --name-only -r HEAD)"
+          fi
+          if echo "$CHANGED" | grep -Eq '^(src/notebookbridge/gui/|tests/e2e/gui/)'; then
+            echo "gui_changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "gui_changed=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Install uv
+        if: steps.filter.outputs.gui_changed == 'true'
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Set up Python
+        if: steps.filter.outputs.gui_changed == 'true'
+        run: uv python install
+      - name: Install dependencies
+        if: steps.filter.outputs.gui_changed == 'true'
+        run: uv sync --all-groups
+      - name: Install Playwright Browsers (Linux)
+        if: steps.filter.outputs.gui_changed == 'true'
+        run: uv run playwright install --with-deps chromium
+      - name: Run Strict GUI Snapshot Verification
+        if: steps.filter.outputs.gui_changed == 'true'
+        run: PYTHONIOENCODING=cp1252 uv run python scripts/capture_gui_snapshots.py --strict
 
   package-smoke:
     name: PyInstaller Package & Startup Smoke Probe (${{ matrix.os }})
@@ -86,17 +138,17 @@ jobs:
       - name: Execute Startup Smoke Probe (POSIX)
         if: runner.os != 'Windows'
         run: |
-          ./dist/notebookbridge/notebookbridge --help
-          ./dist/notebookbridge/notebookbridge gui --smoke-check
+          PYTHONIOENCODING=cp1252 ./dist/notebookbridge/notebookbridge --help
+          PYTHONIOENCODING=cp1252 ./dist/notebookbridge/notebookbridge gui --smoke-check
           xvfb-run -a ./dist/notebookbridge/notebookbridge gui --desktop-smoke-timeout 2.0
-          ./dist/notebookbridge/notebookbridge gui --web --smoke-check
+          PYTHONIOENCODING=cp1252 ./dist/notebookbridge/notebookbridge gui --web --smoke-check
       - name: Execute Startup Smoke Probe (Windows)
         if: runner.os == 'Windows'
         run: |
-          ./dist/notebookbridge/notebookbridge.exe --help
-          ./dist/notebookbridge/notebookbridge.exe gui --smoke-check
+          PYTHONIOENCODING=cp1252 ./dist/notebookbridge/notebookbridge.exe --help
+          PYTHONIOENCODING=cp1252 ./dist/notebookbridge/notebookbridge.exe gui --smoke-check
           ./dist/notebookbridge/notebookbridge.exe gui --desktop-smoke-timeout 2.0
-          ./dist/notebookbridge/notebookbridge.exe gui --web --smoke-check
+          PYTHONIOENCODING=cp1252 ./dist/notebookbridge/notebookbridge.exe gui --web --smoke-check
 
   macos-ci:
     name: On-Demand macOS Quality Gates & Package Smoke

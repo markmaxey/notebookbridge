@@ -5,6 +5,9 @@ Repository-wide static sample inputs used across parser, consolidation, and GUI 
 ## Fixture Data Directories
 
 - [corpus/README.md](corpus/README.md) — Dynamic Python synthetic multi-format test corpus builders
+- [external_corpus/README.md](external_corpus/README.md) — Manifest-driven real-world External Golden Corpus (fetched on demand outside git)
+- [faults/README.md](faults/README.md) — Deterministic offline fault fixture manifest for Capability 41 suites
+- [fidelity/README.md](fidelity/README.md) — Golden fidelity corpus fixtures for NotebookLM-parity extraction (`41.2`)
 - [workspaces_compat/README.md](workspaces_compat/README.md) — Test-only workspace shims for legacy test compatibility
 - `sample_sources/` *(scanned directly by source-discovery & GUI E2E tests — kept free of extra Markdown files)*:
   - [sample.html](sample_sources/sample.html) — Sample HTML document with article structure

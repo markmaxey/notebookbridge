@@ -3,13 +3,14 @@
 import email.utils
 import html
 import json
+import math
 import re
 import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -25,6 +26,82 @@ YOUTUBE_URL_REGEX = re.compile(
 )
 VIMEO_VIDEO_REGEX = re.compile(r"vimeo\.com\/(?:video\/)?(\d+)")
 VIMEO_SHOWCASE_REGEX = re.compile(r"vimeo\.com\/showcase\/(\d+)")
+_VTT_VOICE_OPEN_RE = re.compile(r"<v(?:\.[^>\s]+)*\s+([^>]+)>", re.IGNORECASE)
+_VTT_TAG_RE = re.compile(r"<[^>]+>")
+_TIMEDTEXT_BREAK_GAP_SECONDS = 2.0
+_SPEAKER_LINE_RE = re.compile(r"^(?:>>\s*)?[A-Z][A-Za-z0-9 .'-]{0,30}:\s+")
+_BLOCK_TAGS = frozenset(
+    {"p", "div", "br", "li", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "tr"}
+)
+_SECONDS_PER_HOUR = 3600
+_SECONDS_PER_MINUTE = 60
+_TIMESTAMP_PARTS_HMS = 3
+_TIMESTAMP_PARTS_MS = 2
+_MAX_CAPTION_RESPONSE_BYTES = 10 * 1024 * 1024  # 10 MiB
+
+
+def _format_seconds_timestamp(raw_seconds: float) -> str:
+    """Format numeric seconds as [MM:SS] or [HH:MM:SS]."""
+    if not math.isfinite(raw_seconds):
+        return ""
+    total = max(int(raw_seconds), 0)
+    hours, rem = divmod(total, _SECONDS_PER_HOUR)
+    minutes, secs = divmod(rem, _SECONDS_PER_MINUTE)
+    if hours:
+        return f"[{hours:02d}:{minutes:02d}:{secs:02d}]"
+    return f"[{minutes:02d}:{secs:02d}]"
+
+
+def _extract_cue_timestamp(cue_line: str) -> str:
+    """Extract formatted start timestamp from a VTT/SRT timing line."""
+    start = cue_line.split("-->", maxsplit=1)[0].strip().replace(",", ".")
+    parts = start.split(":")
+    try:
+        if len(parts) == _TIMESTAMP_PARTS_HMS:
+            total = (
+                int(parts[0]) * _SECONDS_PER_HOUR
+                + int(parts[1]) * _SECONDS_PER_MINUTE
+                + float(parts[2])
+            )
+            return _format_seconds_timestamp(total) if math.isfinite(total) else ""
+        if len(parts) == _TIMESTAMP_PARTS_MS:
+            total = int(parts[0]) * _SECONDS_PER_MINUTE + float(parts[1])
+            return _format_seconds_timestamp(total) if math.isfinite(total) else ""
+    except ValueError:
+        pass
+    return ""
+
+
+def _html_show_notes_to_text(raw_html: str) -> str:
+    """Convert HTML show notes to plain text while preserving paragraph breaks."""
+    cleaned = raw_html.strip()
+    if not cleaned:
+        return ""
+    if "<" not in cleaned:
+        paragraphs = [p.strip() for p in re.split(r"\n\s*\n", cleaned) if p.strip()]
+        return "\n\n".join(paragraphs)
+
+    soup = BeautifulSoup(cleaned, "html.parser")
+    for br in soup.find_all("br"):
+        br.replace_with("\n")
+    for tag in soup.find_all(_BLOCK_TAGS):
+        if tag.name != "br":
+            tag.insert_before("\n\n")
+            tag.insert_after("\n\n")
+    text = soup.get_text()
+    lines = [" ".join(line.split()) for line in text.splitlines()]
+    blocks: list[str] = []
+    current: list[str] = []
+    for line in lines:
+        if not line:
+            if current:
+                blocks.append(" ".join(current))
+                current = []
+            continue
+        current.append(line)
+    if current:
+        blocks.append(" ".join(current))
+    return "\n\n".join(blocks)
 
 
 @dataclass(slots=True)
@@ -45,9 +122,9 @@ class ItemSelectionFilter:
             return self.date_after
         if isinstance(self.date_after, str) and self.date_after.strip():
             date_str = self.date_after.strip()
-            if "T" in date_str:
-                return datetime.fromisoformat(date_str)
             try:
+                if "T" in date_str:
+                    return datetime.fromisoformat(date_str)
                 return datetime.strptime(date_str, "%Y-%m-%d").replace(tzinfo=UTC)
             except ValueError as err:
                 msg = (
@@ -78,12 +155,12 @@ def parse_selection_indices(user_input: str, max_count: int) -> list[int]:
     for part in parts:
         if "-" in part:
             bounds = part.split("-", 1)
-            if bounds[0].isdigit() and bounds[1].isdigit():
-                start = int(bounds[0]) - 1
-                end = int(bounds[1]) - 1
-                for idx in range(start, end + 1):
-                    if 0 <= idx < max_count:
-                        selected_indices.add(idx)
+            left, right = bounds[0].strip(), bounds[1].strip()
+            if left.isdigit() and right.isdigit():
+                start = max(0, int(left) - 1)
+                end = min(max_count - 1, int(right) - 1)
+                if start <= end:
+                    selected_indices.update(range(start, end + 1))
         elif part.isdigit():
             idx = int(part) - 1
             if 0 <= idx < max_count:
@@ -143,11 +220,11 @@ def _parse_item_date(pub_date_raw: object) -> datetime | None:
     if isinstance(pub_date_raw, datetime):
         return pub_date_raw
     date_str = str(pub_date_raw).strip()
-    if "T" in date_str:
-        return datetime.fromisoformat(date_str)
-    if len(date_str) == DATE_STR_LEN and date_str.count("-") == DATE_HYPHEN_COUNT:
-        return datetime.strptime(date_str, "%Y-%m-%d").replace(tzinfo=UTC)
     try:
+        if "T" in date_str:
+            return datetime.fromisoformat(date_str)
+        if len(date_str) == DATE_STR_LEN and date_str.count("-") == DATE_HYPHEN_COUNT:
+            return datetime.strptime(date_str, "%Y-%m-%d").replace(tzinfo=UTC)
         return email.utils.parsedate_to_datetime(date_str)
     except (ValueError, TypeError):
         return None
@@ -200,17 +277,32 @@ class MediaTranscriptExtractor:
         Returns:
             The 11-character video ID if found, otherwise None.
         """
+        try:
+            parsed = urllib.parse.urlparse(url)
+        except ValueError:
+            return None
+        host = (parsed.hostname or "").lower()
+        is_yt_host = host in {
+            "www.youtube.com",
+            "youtube.com",
+            "m.youtube.com",
+            "www.youtube-nocookie.com",
+            "youtube-nocookie.com",
+            "youtu.be",
+        }
+        if not is_yt_host:
+            return None
+
         match = YOUTUBE_URL_REGEX.search(url)
         if match:
             return match.group(1)
 
-        parsed = urllib.parse.urlparse(url)
-        if parsed.hostname in ("www.youtube.com", "youtube.com", "m.youtube.com"):
+        if host in ("www.youtube.com", "youtube.com", "m.youtube.com"):
             query_params = urllib.parse.parse_qs(parsed.query)
             v_list = query_params.get("v")
             if v_list and len(v_list[0]) == YOUTUBE_VIDEO_ID_LENGTH:
                 return v_list[0]
-        elif parsed.hostname == "youtu.be":
+        elif host == "youtu.be":
             path_id = parsed.path.lstrip("/")
             if len(path_id) == YOUTUBE_VIDEO_ID_LENGTH:
                 return path_id
@@ -218,7 +310,41 @@ class MediaTranscriptExtractor:
         return None
 
     @staticmethod
-    def _extract_caption_tracks(html_body: str) -> list[dict[str, Any]]:
+    def _next_escaped_json_token(text: str, index: int) -> tuple[str, int]:
+        """Decode one outer JSON-string token at index without losing quote/backslash meaning."""
+        if text[index] == "\\" and index + 1 < len(text):
+            nxt = text[index + 1]
+            return (nxt if nxt in ('"', "\\") else "\x00"), 2
+        return text[index], 1
+
+    @classmethod
+    def _extract_balanced_escaped_json_array(cls, text: str, start: int) -> str | None:
+        """Extract a balanced [...] slice from a JSON-string-escaped snippet."""
+        depth = 0
+        in_string = False
+        escaped = False
+        i = start
+        while i < len(text):
+            decoded, step = cls._next_escaped_json_token(text, i)
+            if escaped:
+                escaped = False
+            elif in_string:
+                escaped = decoded == "\\"
+                if decoded == '"':
+                    in_string = False
+            elif decoded == '"':
+                in_string = True
+            elif decoded == "[":
+                depth += 1
+            elif decoded == "]":
+                depth -= 1
+                if depth == 0:
+                    return text[start : i + step]
+            i += step
+        return None
+
+    @classmethod
+    def _extract_caption_tracks(cls, html_body: str) -> list[dict[str, Any]]:
         """Extract captionTracks JSON array from YouTube watch page HTML."""
         for marker in ('"captionTracks":', '\\"captionTracks\\":'):
             idx = html_body.find(marker)
@@ -227,11 +353,15 @@ class MediaTranscriptExtractor:
             bracket_idx = html_body.find("[", idx + len(marker))
             if bracket_idx == -1:
                 continue
-            candidate = html_body[bracket_idx:]
-            if marker.startswith("\\"):
-                candidate = candidate.replace('\\"', '"').replace("\\\\", "\\")
             try:
-                tracks, _ = json.JSONDecoder().raw_decode(candidate)
+                if marker.startswith("\\"):
+                    raw_slice = cls._extract_balanced_escaped_json_array(html_body, bracket_idx)
+                    if raw_slice is None:
+                        continue
+                    unescaped = json.loads(f'"{raw_slice}"')
+                    tracks = json.loads(unescaped)
+                else:
+                    tracks, _ = json.JSONDecoder().raw_decode(html_body[bracket_idx:])
             except json.JSONDecodeError:
                 continue
             if isinstance(tracks, list):
@@ -239,63 +369,219 @@ class MediaTranscriptExtractor:
         return []
 
     @staticmethod
-    def _select_caption_track_url(tracks: list[dict[str, Any]]) -> str:
-        """Select the best caption track baseUrl (preferring non-ASR English)."""
-        english_manual: list[str] = []
-        english_any: list[str] = []
-        fallback: list[str] = []
+    def _select_caption_track(tracks: list[dict[str, Any]]) -> dict[str, Any] | None:
+        """Select the best caption track dict (preferring non-ASR English)."""
+        english_manual: list[dict[str, Any]] = []
+        english_any: list[dict[str, Any]] = []
+        fallback: list[dict[str, Any]] = []
         for track in tracks:
             raw_url = str(track.get("baseUrl") or "").strip()
             if not raw_url:
                 continue
-            clean_url = html.unescape(raw_url)
             lang = str(track.get("languageCode") or "").lower()
             kind = str(track.get("kind") or "").lower()
             if lang == "en" or lang.startswith("en-"):
                 if kind != "asr":
-                    english_manual.append(clean_url)
+                    english_manual.append(track)
                 else:
-                    english_any.append(clean_url)
+                    english_any.append(track)
             else:
-                fallback.append(clean_url)
+                fallback.append(track)
         for pool in (english_manual, english_any, fallback):
             if pool:
                 return pool[0]
-        return ""
+        return None
+
+    @classmethod
+    def _select_caption_track_url(cls, tracks: list[dict[str, Any]]) -> str:
+        """Select the best caption track baseUrl (preferring non-ASR English)."""
+        selected = cls._select_caption_track(tracks)
+        if selected is None:
+            return ""
+        raw_url = str(selected.get("baseUrl") or "").strip()
+        return html.unescape(raw_url) if raw_url else ""
 
     @staticmethod
-    def _parse_timedtext_xml(xml_text: str) -> str:
+    def _parse_timedtext_bounds(
+        start_attr: str | None, dur_attr: str | None
+    ) -> tuple[float | None, float | None]:
+        """Parse finite (start, end) seconds from timedtext XML attributes."""
+        if start_attr is None:
+            return None, None
+        try:
+            start_val = float(start_attr)
+            dur_val = float(dur_attr) if dur_attr is not None else 0.0
+        except ValueError:
+            return None, None
+        if not math.isfinite(start_val) or not math.isfinite(dur_val):
+            return None, None
+        return start_val, start_val + max(dur_val, 0.0)
+
+    @staticmethod
+    def _parse_timedtext_xml(xml_text: str, *, include_timestamps: bool = False) -> str:
         """Parse YouTube timedtext XML (<transcript><text> or <timedtext><body><p>) into text."""
         try:
             root = ET.fromstring(xml_text)  # noqa: S314
         except ET.ParseError:
             return ""
-        parts: list[str] = []
+        paragraphs: list[str] = []
+        current: list[str] = []
+        prev_end: float | None = None
         for elem in root.iter():
             tag_name = elem.tag.split("}")[-1].lower()
-            if tag_name in ("text", "p"):
-                raw_text = "".join(elem.itertext())
-                cleaned = " ".join(html.unescape(raw_text).split())
-                if cleaned:
-                    parts.append(cleaned)
-        return " ".join(parts)
+            if tag_name not in ("text", "p"):
+                continue
+            raw_text = "".join(elem.itertext())
+            cleaned = " ".join(html.unescape(raw_text).split())
+            if not cleaned:
+                continue
+            start_val, end_val = MediaTranscriptExtractor._parse_timedtext_bounds(
+                elem.attrib.get("start"), elem.attrib.get("dur")
+            )
 
-    def _parse_caption_payload(self, caption_body: str) -> str:
-        """Parse YouTube caption payload (WebVTT or timedtext XML) into plain text."""
+            is_speaker = bool(_SPEAKER_LINE_RE.match(cleaned))
+            has_gap = (
+                prev_end is not None
+                and start_val is not None
+                and (start_val - prev_end) >= _TIMEDTEXT_BREAK_GAP_SECONDS
+            )
+            if current and (is_speaker or has_gap):
+                paragraphs.append(" ".join(current))
+                current = []
+
+            if (
+                include_timestamps
+                and start_val is not None
+                and math.isfinite(start_val)
+                and not current
+            ):
+                cleaned = f"{_format_seconds_timestamp(start_val)} {cleaned}"
+            current.append(cleaned)
+            prev_end = end_val
+
+        if current:
+            paragraphs.append(" ".join(current))
+        return "\n\n".join(paragraphs)
+
+    def _parse_caption_payload(self, caption_body: str, *, include_timestamps: bool = False) -> str:
+        """Parse YouTube caption payload (WebVTT, SRT, JSON, or timedtext XML) into text."""
         stripped = caption_body.lstrip()
         if not stripped:
             return ""
         if stripped.startswith("WEBVTT"):
-            return self._parse_vtt(caption_body)
+            return self._parse_vtt(caption_body, include_timestamps=include_timestamps)
+        if stripped.startswith(("{", "[")):
+            parsed_json = self._parse_podcast_json_transcript(
+                caption_body, include_timestamps=include_timestamps
+            )
+            if parsed_json:
+                return parsed_json
         if stripped.startswith("<"):
-            return self._parse_timedtext_xml(caption_body)
+            return self._parse_timedtext_xml(caption_body, include_timestamps=include_timestamps)
+        if "-->" in caption_body:
+            return self._parse_srt(caption_body, include_timestamps=include_timestamps)
         return stripped
+
+    @staticmethod
+    def _fetch_url_text(target_url: str, fetcher: Callable[[str], str] | None) -> str:
+        """Fetch text from target_url using optional custom fetcher or urllib."""
+        if fetcher is not None:
+            return fetcher(target_url)
+        parsed = urllib.parse.urlparse(target_url)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            msg = f"Unsupported or invalid URL scheme for caption fetch: {target_url!r}"
+            raise ValueError(msg)
+        with urllib.request.urlopen(target_url, timeout=5) as response:
+            return response.read(_MAX_CAPTION_RESPONSE_BYTES).decode("utf-8", errors="ignore")
+
+    @staticmethod
+    def _lookup_cached_caption(url: str, video_id: str | None, caption_data: dict[str, str]) -> str:
+        if url in caption_data:
+            return caption_data[url]
+        if video_id and video_id in caption_data:
+            return caption_data[video_id]
+        return ""
+
+    def extract_youtube_transcript_with_metadata(
+        self,
+        url: str,
+        caption_data: dict[str, str] | None = None,
+        fetcher: Callable[[str], str] | None = None,
+        *,
+        include_timestamps: bool = False,
+    ) -> dict[str, Any]:
+        """Extract YouTube transcript together with caption provenance metadata."""
+        video_id = self.extract_youtube_id(url)
+        if caption_data:
+            cached = self._lookup_cached_caption(url, video_id, caption_data)
+            if cached:
+                return {
+                    "transcript": cached,
+                    "auto_generated_captions": False,
+                    "transcription_tier": "native_captions",
+                    "direct_url_passthrough": url,
+                    "fidelity_warnings": [],
+                }
+
+        if not video_id:
+            return {
+                "transcript": "[Transcript unavailable: Invalid YouTube URL or missing video ID]",
+                "auto_generated_captions": False,
+                "transcription_tier": "unavailable",
+                "direct_url_passthrough": url,
+                "fidelity_warnings": ["Invalid YouTube URL or missing video ID."],
+            }
+
+        try:
+            html_body = self._fetch_url_text(f"https://www.youtube.com/watch?v={video_id}", fetcher)
+            selected_track = self._select_caption_track(self._extract_caption_tracks(html_body))
+            raw_url = str(selected_track.get("baseUrl") or "").strip() if selected_track else ""
+            track_url = html.unescape(raw_url) if raw_url else ""
+            is_asr = bool(selected_track and str(selected_track.get("kind") or "").lower() == "asr")
+            if track_url:
+                caption_body = self._fetch_url_text(track_url, fetcher)
+                parsed = self._parse_caption_payload(
+                    caption_body, include_timestamps=include_timestamps
+                )
+                if parsed:
+                    warnings = (
+                        [
+                            (
+                                "Auto-generated YouTube captions used; punctuation and technical "
+                                "terms may contain errors. You can pass the direct media URL to "
+                                "NotebookLM instead."
+                            )
+                        ]
+                        if is_asr
+                        else []
+                    )
+                    return {
+                        "transcript": parsed,
+                        "auto_generated_captions": is_asr,
+                        "transcription_tier": "native_captions",
+                        "direct_url_passthrough": url,
+                        "fidelity_warnings": warnings,
+                    }
+        except (urllib.error.URLError, OSError, ValueError):
+            pass
+
+        return {
+            "transcript": (
+                f"[Transcript unavailable for video '{video_id}': Captions are missing or disabled]"
+            ),
+            "auto_generated_captions": False,
+            "transcription_tier": "unavailable",
+            "direct_url_passthrough": url,
+            "fidelity_warnings": [f"Captions unavailable for YouTube video '{video_id}'."],
+        }
 
     def extract_youtube_transcript(
         self,
         url: str,
         caption_data: dict[str, str] | None = None,
         fetcher: Callable[[str], str] | None = None,
+        *,
+        include_timestamps: bool = False,
     ) -> str:
         """Extract transcript for a YouTube video URL.
 
@@ -304,87 +590,184 @@ class MediaTranscriptExtractor:
             caption_data: Optional dictionary mapping video IDs or URLs to mock transcript strings
                 for testing or cached lookup.
             fetcher: Optional URL fetcher callable returning response body text.
+            include_timestamps: When True, prepend cue timestamps where available.
 
         Returns:
             Transcript string if available, or a clear fallback message when missing/failed.
         """
-        if caption_data:
-            if url in caption_data:
-                return caption_data[url]
-            video_id_lookup = self.extract_youtube_id(url)
-            if video_id_lookup and video_id_lookup in caption_data:
-                return caption_data[video_id_lookup]
+        meta = self.extract_youtube_transcript_with_metadata(
+            url,
+            caption_data=caption_data,
+            fetcher=fetcher,
+            include_timestamps=include_timestamps,
+        )
+        return str(meta["transcript"])
 
-        video_id = self.extract_youtube_id(url)
-        if not video_id:
-            return "[Transcript unavailable: Invalid YouTube URL or missing video ID]"
+    def _parse_podcast_transcript_payload(
+        self,
+        body: str,
+        mime_type: str = "",
+        *,
+        include_timestamps: bool = False,
+    ) -> str:
+        """Parse Podcasting 2.0 transcript payload (VTT, SRT, JSON, HTML, or plain text)."""
+        stripped = body.lstrip()
+        if not stripped:
+            return ""
+        mime_lower = mime_type.lower()
+        result = ""
+        if "vtt" in mime_lower or stripped.startswith("WEBVTT"):
+            result = self._parse_vtt(body, include_timestamps=include_timestamps)
+        elif "json" in mime_lower or stripped.startswith(("{", "[")):
+            result = self._parse_podcast_json_transcript(
+                body, include_timestamps=include_timestamps
+            )
+        elif "srt" in mime_lower or "subrip" in mime_lower or "-->" in body:
+            result = self._parse_srt(body, include_timestamps=include_timestamps)
+        elif "html" in mime_lower or "<p" in stripped.lower() or "<br" in stripped.lower():
+            result = _html_show_notes_to_text(body)
+        if result:
+            return result
+        paragraphs = [p.strip() for p in re.split(r"\n\s*\n", body.strip()) if p.strip()]
+        return "\n\n".join(paragraphs)
 
-        target_url = f"https://www.youtube.com/watch?v={video_id}"
-        try:
-            if fetcher is not None:
-                html_body = fetcher(target_url)
-            else:
-                with urllib.request.urlopen(target_url, timeout=5) as response:
-                    html_body = response.read().decode("utf-8", errors="ignore")
+    def _resolve_podcast_transcript(
+        self,
+        transcript_tag: ET.Element,
+        fetcher: Callable[[str], str] | None,
+        *,
+        include_timestamps: bool = False,
+    ) -> tuple[str, str, str, str]:
+        """Resolve a <podcast:transcript> tag into (text, url, mime_type, warning)."""
+        t_url = transcript_tag.attrib.get("url", "").strip()
+        t_type = transcript_tag.attrib.get("type", "").strip()
+        inline_text = (transcript_tag.text or "").strip()
 
-            tracks = self._extract_caption_tracks(html_body)
-            track_url = self._select_caption_track_url(tracks)
-            if track_url:
-                if fetcher is not None:
-                    caption_body = fetcher(track_url)
-                else:
-                    with urllib.request.urlopen(track_url, timeout=5) as cap_response:
-                        caption_body = cap_response.read().decode("utf-8", errors="ignore")
-                parsed = self._parse_caption_payload(caption_body)
+        if inline_text and not t_url:
+            parsed = self._parse_podcast_transcript_payload(
+                inline_text, t_type, include_timestamps=include_timestamps
+            )
+            return parsed, "", t_type, ""
+
+        if t_url and fetcher is not None:
+            try:
+                body = fetcher(t_url)
+            except Exception:  # noqa: BLE001
+                body = ""
+            if body and body.strip():
+                parsed = self._parse_podcast_transcript_payload(
+                    body, t_type, include_timestamps=include_timestamps
+                )
                 if parsed:
-                    return parsed
-        except (urllib.error.URLError, OSError, ValueError):
-            pass
+                    return parsed, t_url, t_type, ""
+            return (
+                "",
+                t_url,
+                t_type,
+                (
+                    f"Linked podcast:transcript ({t_url}) could not be fetched; "
+                    "fell back to show notes."
+                ),
+            )
 
-        return f"[Transcript unavailable for video '{video_id}': Captions are missing or disabled]"
+        if t_url:
+            return (
+                "",
+                t_url,
+                t_type,
+                f"Linked podcast:transcript ({t_url}) was not fetched; fell back to show notes.",
+            )
+        return "", "", t_type, ""
 
-    def _parse_rss_item(self, item: ET.Element) -> dict[str, Any]:
-        """Parse a single RSS <item> element into episode metadata and transcript."""
-        title, enclosure_url, description_text, content_encoded_text, pub_date = "", "", "", "", ""
-        episode_num: int | None = None
-
+    @staticmethod
+    def _extract_rss_fields(item: ET.Element) -> tuple[dict[str, Any], ET.Element | None]:
+        """Collect core RSS item fields and the first <podcast:transcript> element."""
+        fields: dict[str, Any] = {
+            "title": "",
+            "enclosure_url": "",
+            "description": "",
+            "content_encoded": "",
+            "pub_date": "",
+            "episode_num": None,
+        }
+        transcript_tag: ET.Element | None = None
         for child in item:
             tag_lower = child.tag.lower()
             if tag_lower.endswith("title"):
-                title = (child.text or "").strip()
+                fields["title"] = (child.text or "").strip()
             elif tag_lower.endswith("pubdate"):
-                pub_date = (child.text or "").strip()
-            elif tag_lower.endswith("episode"):
-                if child.text and child.text.strip().isdigit():
-                    episode_num = int(child.text.strip())
+                fields["pub_date"] = (child.text or "").strip()
+            elif tag_lower.endswith("episode") and child.text and child.text.strip().isdigit():
+                fields["episode_num"] = int(child.text.strip())
             elif tag_lower.endswith("enclosure"):
-                enclosure_url = child.attrib.get("url", "").strip()
+                fields["enclosure_url"] = child.attrib.get("url", "").strip()
+            elif tag_lower.endswith("transcript") and transcript_tag is None:
+                transcript_tag = child
             elif tag_lower.endswith("description") and child.text:
-                soup = BeautifulSoup(child.text.strip(), "html.parser")
-                description_text = soup.get_text(separator=" ", strip=True)
+                fields["description"] = _html_show_notes_to_text(child.text)
             elif tag_lower.endswith("encoded") and child.text:
-                soup = BeautifulSoup(child.text.strip(), "html.parser")
-                content_encoded_text = soup.get_text(separator=" ", strip=True)
+                fields["content_encoded"] = _html_show_notes_to_text(child.text)
+        return fields, transcript_tag
+
+    def _parse_rss_item(
+        self,
+        item: ET.Element,
+        fetcher: Callable[[str], str] | None = None,
+        *,
+        include_timestamps: bool = False,
+    ) -> dict[str, Any]:
+        """Parse a single RSS <item> element into episode metadata and transcript."""
+        fields, podcast_transcript_tag = self._extract_rss_fields(item)
+        podcast_transcript_text = ""
+        transcript_url = ""
+        transcript_type = ""
+        fidelity_warnings: list[str] = []
+        if podcast_transcript_tag is not None:
+            podcast_transcript_text, transcript_url, transcript_type, warn = (
+                self._resolve_podcast_transcript(
+                    podcast_transcript_tag,
+                    fetcher,
+                    include_timestamps=include_timestamps,
+                )
+            )
+            if warn:
+                fidelity_warnings.append(warn)
+
+        show_notes = str(fields["content_encoded"] or fields["description"])
+        transcript = podcast_transcript_text or show_notes
+        transcript_source = "podcast_transcript" if podcast_transcript_text else "show_notes"
 
         res: dict[str, Any] = {
-            "title": title,
-            "enclosure_url": enclosure_url,
-            "media_url": enclosure_url,
-            "transcript": content_encoded_text or description_text,
-            "pub_date": pub_date,
+            "title": fields["title"],
+            "enclosure_url": fields["enclosure_url"],
+            "media_url": fields["enclosure_url"],
+            "transcript": transcript,
+            "transcript_source": transcript_source,
+            "show_notes": show_notes,
+            "pub_date": fields["pub_date"],
+            "fidelity_warnings": fidelity_warnings,
         }
-        if episode_num is not None:
-            res["episode_num"] = episode_num
+        if transcript_url:
+            res["transcript_url"] = transcript_url
+        if transcript_type:
+            res["transcript_type"] = transcript_type
+        if fields["episode_num"] is not None:
+            res["episode_num"] = fields["episode_num"]
         return res
 
     def extract_podcast_rss_transcript(
         self,
         rss_content: str,
-    ) -> list[dict[str, str]]:
+        fetcher: Callable[[str], str] | None = None,
+        *,
+        include_timestamps: bool = False,
+    ) -> list[dict[str, Any]]:
         """Parse podcast RSS XML feed content for episode items and transcript details.
 
         Args:
             rss_content: XML string content of the podcast RSS feed.
+            fetcher: Optional callable to fetch linked ``<podcast:transcript>`` URLs.
+            include_timestamps: When True, prepend cue timestamps where available.
 
         Returns:
             A list of dicts containing title, enclosure_url, media_url, and transcript.
@@ -400,7 +783,10 @@ class MediaTranscriptExtractor:
         channel = root.find("channel")
         item_nodes = root.findall(".//item") if channel is None else channel.findall("item")
 
-        return [self._parse_rss_item(item) for item in item_nodes]
+        return [
+            self._parse_rss_item(item, fetcher=fetcher, include_timestamps=include_timestamps)
+            for item in item_nodes
+        ]
 
     def _parse_apple_rss_metadata(self, rss_content: str) -> tuple[str, str, str, str]:
         """Parse show name, title, media_url, and transcript from Apple RSS XML.
@@ -461,8 +847,11 @@ class MediaTranscriptExtractor:
             }
 
         title = "Episode Title"
-        parsed = urllib.parse.urlparse(url)
-        path_parts = [p for p in parsed.path.split("/") if p]
+        try:
+            parsed = urllib.parse.urlparse(url)
+            path_parts = [p for p in parsed.path.split("/") if p]
+        except ValueError:
+            path_parts = []
         if len(path_parts) >= MIN_APPLE_PATH_PARTS and path_parts[0] in (
             "us",
             "podcast",
@@ -478,68 +867,144 @@ class MediaTranscriptExtractor:
             "transcript": f"[Transcript for Apple Podcast episode: {title}]",
         }
 
-    def _parse_vtt(self, vtt_text: str) -> str:
-        """Parse raw WebVTT caption string into clean plain text transcript.
-
-        Args:
-            vtt_text: Raw WebVTT string.
-
-        Returns:
-            Cleaned transcript text string.
-        """
-        if not vtt_text:
+    @staticmethod
+    def _clean_caption_line(line_str: str) -> str:
+        """Convert VTT voice tags to 'Speaker: ' labels and strip remaining markup."""
+        speaker_label = ""
+        voice_match = _VTT_VOICE_OPEN_RE.search(line_str)
+        if voice_match:
+            speaker_label = voice_match.group(1).strip()
+        text_line = _VTT_TAG_RE.sub("", line_str).strip()
+        if not text_line:
             return ""
+        if speaker_label and not text_line.startswith(f"{speaker_label}:"):
+            return f"{speaker_label}: {text_line}"
+        return text_line
 
-        lines = vtt_text.splitlines()
-        cleaned_lines: list[str] = []
+    def _parse_cues(self, text: str, *, include_timestamps: bool = False) -> str:
+        """Parse WebVTT or SRT cue blocks preserving speaker labels and paragraph breaks."""
+        if not text:
+            return ""
+        paragraphs: list[str] = []
+        current_lines: list[str] = []
+        current_ts = ""
 
-        for line in lines:
-            line_str = line.strip()
-            if not line_str:
+        for raw_line in text.splitlines():
+            line_str = raw_line.strip()
+            if not line_str or "-->" in line_str:
+                if current_lines:
+                    joined = " ".join(current_lines)
+                    paragraphs.append(
+                        f"{current_ts} {joined}" if include_timestamps and current_ts else joined
+                    )
+                    current_lines = []
+                current_ts = _extract_cue_timestamp(line_str) if "-->" in line_str else ""
                 continue
-            if line_str.startswith(("WEBVTT", "KIND:", "LANGUAGE:")):
-                continue
-            if "-->" in line_str:
+            if line_str.startswith(("WEBVTT", "KIND:", "LANGUAGE:", "NOTE", "STYLE")):
                 continue
             if line_str.isdigit():
                 continue
-            # Strip simple HTML / WebVTT tags like <v Speaker> or <b>
-            text_line = re.sub(r"<[^>]+>", "", line_str).strip()
-            if text_line:
-                cleaned_lines.append(text_line)
+            cleaned = self._clean_caption_line(line_str)
+            if cleaned:
+                current_lines.append(cleaned)
 
-        return " ".join(cleaned_lines)
+        if current_lines:
+            joined = " ".join(current_lines)
+            paragraphs.append(
+                f"{current_ts} {joined}" if include_timestamps and current_ts else joined
+            )
+        return "\n\n".join(paragraphs)
+
+    def _parse_vtt(self, vtt_text: str, *, include_timestamps: bool = False) -> str:
+        """Parse raw WebVTT caption string preserving speakers and paragraph breaks.
+
+        Args:
+            vtt_text: Raw WebVTT string.
+            include_timestamps: When True, prepend cue start timestamps.
+
+        Returns:
+            Structured transcript text string.
+        """
+        return self._parse_cues(vtt_text, include_timestamps=include_timestamps)
+
+    def _parse_srt(self, srt_text: str, *, include_timestamps: bool = False) -> str:
+        """Parse raw SRT caption string preserving speakers and paragraph breaks."""
+        return self._parse_cues(srt_text, include_timestamps=include_timestamps)
+
+    @staticmethod
+    def _parse_podcast_json_transcript(json_text: str, *, include_timestamps: bool = False) -> str:
+        """Parse Podcasting 2.0 JSON transcript into paragraph-separated text."""
+        try:
+            payload = json.loads(json_text)
+        except json.JSONDecodeError:
+            return ""
+        segments = payload.get("segments") if isinstance(payload, dict) else payload
+        if not isinstance(segments, list):
+            return ""
+        paragraphs: list[str] = []
+        for seg in segments:
+            if not isinstance(seg, dict):
+                continue
+            body = str(seg.get("body") or seg.get("text") or "").strip()
+            if not body:
+                continue
+            speaker = str(seg.get("speaker") or "").strip()
+            line = f"{speaker}: {body}" if speaker and not body.startswith(f"{speaker}:") else body
+            start_time = seg.get("startTime")
+            if (
+                include_timestamps
+                and not isinstance(start_time, bool)
+                and isinstance(start_time, int | float)
+                and math.isfinite(start_time)
+            ):
+                line = f"{_format_seconds_timestamp(float(start_time))} {line}"
+            paragraphs.append(line)
+        return "\n\n".join(paragraphs)
+
+    @staticmethod
+    def _extract_vimeo_id(url: str, pattern: re.Pattern[str]) -> str | None:
+        """Extract a numeric Vimeo ID only when the URL host is a genuine Vimeo domain."""
+        try:
+            parsed = urllib.parse.urlparse(url)
+        except ValueError:
+            return None
+        host = (parsed.hostname or "").lower()
+        if host not in {"vimeo.com", "www.vimeo.com", "player.vimeo.com"}:
+            return None
+        match = pattern.search(f"{host}{parsed.path}")
+        return match.group(1) if match else None
 
     def extract_vimeo_captions(
         self,
         url: str,
         vtt_data: str | dict[str, str] | None = None,
+        *,
+        include_timestamps: bool = False,
     ) -> str:
         """Extract WebVTT caption track from Vimeo video URL.
 
         Args:
             url: Vimeo video URL.
             vtt_data: Optional WebVTT string or dict mapping video ID/URL to WebVTT text.
+            include_timestamps: When True, prepend cue start timestamps.
 
         Returns:
             Extracted caption transcript text string without downloading audio.
         """
+        video_match_id = self._extract_vimeo_id(url, VIMEO_VIDEO_REGEX)
         raw_vtt = ""
         if isinstance(vtt_data, dict):
             if url in vtt_data:
                 raw_vtt = vtt_data[url]
-            else:
-                match = VIMEO_VIDEO_REGEX.search(url)
-                if match and match.group(1) in vtt_data:
-                    raw_vtt = vtt_data[match.group(1)]
-        elif isinstance(vtt_data, str):
+            elif video_match_id and video_match_id in vtt_data:
+                raw_vtt = vtt_data[video_match_id]
+        elif isinstance(vtt_data, str) and video_match_id:
             raw_vtt = vtt_data
 
         if raw_vtt:
-            return self._parse_vtt(raw_vtt)
+            return self._parse_vtt(raw_vtt, include_timestamps=include_timestamps)
 
-        match = VIMEO_VIDEO_REGEX.search(url)
-        video_id = match.group(1) if match else url
+        video_id = video_match_id or url
         return f"[Vimeo captions unavailable for video '{video_id}']"
 
     def extract_vimeo_showcase(
@@ -562,8 +1027,7 @@ class MediaTranscriptExtractor:
                 results[vid] = self._parse_vtt(raw_vtt)
             return results
 
-        match = VIMEO_SHOWCASE_REGEX.search(url)
-        showcase_id = match.group(1) if match else "showcase"
+        showcase_id = self._extract_vimeo_id(url, VIMEO_SHOWCASE_REGEX) or "showcase"
         results[f"video_1_{showcase_id}"] = (
             f"[Transcript for Vimeo showcase video 1 in {showcase_id}]"
         )
@@ -604,8 +1068,12 @@ class MediaTranscriptExtractor:
             filtered = _filter_by_episodes(filtered, selection_filter.include_episodes)
 
         if selection_filter.title_pattern:
-            pattern = re.compile(selection_filter.title_pattern, re.IGNORECASE)
-            filtered = [item for item in filtered if pattern.search(item.get("title", ""))]
+            try:
+                pattern = re.compile(selection_filter.title_pattern, re.IGNORECASE)
+            except re.error as err:
+                msg = f"Invalid title_pattern regex: '{selection_filter.title_pattern}': {err}"
+                raise ValueError(msg) from err
+            filtered = [item for item in filtered if pattern.search(str(item.get("title") or ""))]
 
         if selection_filter.max_items is not None and selection_filter.max_items > 0:
             filtered = filtered[: selection_filter.max_items]
@@ -642,7 +1110,7 @@ class MediaTranscriptExtractor:
             and max_episodes is not None
             and selection_filter.max_items is None
         ):
-            selection_filter.max_items = max_episodes
+            selection_filter = replace(selection_filter, max_items=max_episodes)
 
         if mock_items is not None:
             raw_urls = list(mock_items)
@@ -689,7 +1157,7 @@ class MediaTranscriptExtractor:
             and max_episodes is not None
             and selection_filter.max_items is None
         ):
-            selection_filter.max_items = max_episodes
+            selection_filter = replace(selection_filter, max_items=max_episodes)
 
         raw_rss = rss_content
         if not raw_rss and url.strip().startswith(("<", "<?xml")):
@@ -699,8 +1167,11 @@ class MediaTranscriptExtractor:
             items = self.extract_podcast_rss_transcript(raw_rss)
         else:
             show_name = "Apple Podcast Show"
-            parsed = urllib.parse.urlparse(url)
-            path_parts = [p for p in parsed.path.split("/") if p]
+            try:
+                parsed = urllib.parse.urlparse(url)
+                path_parts = [p for p in parsed.path.split("/") if p]
+            except ValueError:
+                path_parts = []
             if len(path_parts) >= MIN_APPLE_PATH_PARTS and path_parts[0] in ("us", "podcast"):
                 show_slug = path_parts[1]
                 show_name = show_slug.replace("-", " ").title()
@@ -758,7 +1229,7 @@ class MediaTranscriptExtractor:
             and max_episodes is not None
             and selection_filter.max_items is None
         ):
-            selection_filter.max_items = max_episodes
+            selection_filter = replace(selection_filter, max_items=max_episodes)
 
         if mock_items is not None:
             raw_urls = list(mock_items)

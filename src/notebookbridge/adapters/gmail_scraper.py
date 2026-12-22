@@ -4,6 +4,7 @@ import contextlib
 import email
 import imaplib
 import mimetypes
+from email.header import decode_header
 from email.message import Message
 from typing import Any
 
@@ -31,25 +32,29 @@ class GmailAttachmentScraper:
     DEFAULT_HOST = "imap.gmail.com"
     DEFAULT_PORT = 993
 
-    def __init__(
+    def __init__(  # noqa: PLR0913
         self,
         username: str,
         password: str,
         host: str = DEFAULT_HOST,
         port: int = DEFAULT_PORT,
         client: Any | None = None,  # noqa: ANN401
+        timeout: float = 30.0,
     ) -> None:
         self.username = username
         self.password = password
         self.host = host
         self.port = port
+        self.timeout = timeout
         self._client = client
 
     def connect(self) -> None:
         """Establish IMAP SSL connection and authenticate with Gmail."""
+        created_client = False
         if self._client is None:
             try:
-                self._client = imaplib.IMAP4_SSL(self.host, self.port)
+                self._client = imaplib.IMAP4_SSL(self.host, self.port, timeout=self.timeout)
+                created_client = True
             except (imaplib.IMAP4.error, OSError) as exc:
                 msg = f"Failed to connect to IMAP server {self.host}:{self.port}"
                 raise GmailConnectionError(msg) from exc
@@ -58,11 +63,19 @@ class GmailAttachmentScraper:
             if hasattr(self._client, "login"):
                 self._client.login(self.username, self.password)
         except imaplib.IMAP4.error as exc:
+            if created_client:
+                self.disconnect()
             msg = f"Authentication failed for user {self.username}"
             raise GmailAuthenticationError(msg) from exc
         except OSError as exc:
+            if created_client:
+                self.disconnect()
             msg = f"Connection error during login: {exc}"
             raise GmailConnectionError(msg) from exc
+        except Exception:
+            if created_client:
+                self.disconnect()
+            raise
 
     def disconnect(self) -> None:
         """Close mailbox and logout from IMAP server."""
@@ -82,6 +95,10 @@ class GmailAttachmentScraper:
         Returns:
             True if folder selection succeeded, False otherwise.
         """
+        if any(c in folder_name for c in ("\r", "\n", "\x00")):
+            msg = "IMAP folder name cannot contain control characters or null bytes"
+            raise ValueError(msg)
+
         if self._client is None:
             self.connect()
 
@@ -89,16 +106,28 @@ class GmailAttachmentScraper:
             msg = "IMAP client connection could not be established."
             raise GmailConnectionError(msg)
 
+        escaped_folder = folder_name.replace("\\", "\\\\").replace('"', '\\"')
         formatted_folder = (
             folder_name
             if (folder_name.startswith('"') and folder_name.endswith('"'))
-            else f'"{folder_name}"'
+            else f'"{escaped_folder}"'
         )
 
         status, _ = self._client.select(formatted_folder)
         if status != "OK":
             status, _ = self._client.select(folder_name)
         return status == "OK"
+
+    @staticmethod
+    def _extract_raw_bytes(fetch_data: list[Any]) -> bytes | None:
+        for item in fetch_data:
+            if (
+                isinstance(item, tuple)
+                and len(item) >= MIN_TUPLE_LEN
+                and isinstance(item[1], bytes)
+            ):
+                return item[1]
+        return None
 
     def fetch_attachments(
         self,
@@ -119,6 +148,13 @@ class GmailAttachmentScraper:
         Returns:
             List of SourceDocument instances representing email body and attachments.
         """
+        if any(c in query for c in ("\r", "\n", "\x00")):
+            msg = "IMAP search query cannot contain control characters or null bytes"
+            raise ValueError(msg)
+
+        if limit is not None and limit <= 0:
+            return []
+
         if not self.select_folder(folder_name):
             return []
 
@@ -136,7 +172,7 @@ class GmailAttachmentScraper:
         documents: list[SourceDocument] = []
         for msg_id_bytes in msg_ids:
             msg_id = (
-                msg_id_bytes.decode("utf-8")
+                msg_id_bytes.decode("utf-8", errors="replace")
                 if isinstance(msg_id_bytes, bytes)
                 else str(msg_id_bytes)
             )
@@ -144,16 +180,7 @@ class GmailAttachmentScraper:
             if fetch_status != "OK" or not fetch_data:
                 continue
 
-            raw_bytes: bytes | None = None
-            for item in fetch_data:
-                if (
-                    isinstance(item, tuple)
-                    and len(item) >= MIN_TUPLE_LEN
-                    and isinstance(item[1], bytes)
-                ):
-                    raw_bytes = item[1]
-                    break
-
+            raw_bytes = self._extract_raw_bytes(fetch_data)
             if raw_bytes:
                 docs = self.parse_raw_email(
                     raw_bytes,
@@ -180,10 +207,10 @@ class GmailAttachmentScraper:
             else email.message_from_bytes(raw_mime)
         )
 
-        sender = msg.get("From", "")
-        subject = msg.get("Subject", "")
-        date_str = msg.get("Date", "")
-        msg_id = message_id or msg.get("Message-ID", "msg")
+        sender = self._decode_header(msg.get("From", ""))
+        subject = self._decode_header(msg.get("Subject", ""))
+        date_str = str(msg.get("Date") or "")
+        msg_id = message_id or str(msg.get("Message-ID") or "").strip() or "msg"
 
         body_text, body_html, attachment_parts = self._extract_parts(msg)
         docs: list[SourceDocument] = []
@@ -209,10 +236,10 @@ class GmailAttachmentScraper:
                 )
             )
 
-        for idx, (att_name, c_type, payload) in enumerate(attachment_parts, start=1):
+        for idx, (att_name, c_type, payload, att_charset) in enumerate(attachment_parts, start=1):
             file_size = len(payload)
             att_content = (
-                payload.decode("utf-8", errors="replace")
+                self._decode_bytes(payload, att_charset)
                 if c_type.startswith("text/")
                 else f"Attachment binary content for {att_name} ({c_type}, {file_size} bytes)"
             )
@@ -241,17 +268,72 @@ class GmailAttachmentScraper:
         return docs
 
     @staticmethod
-    def _extract_parts(msg: Message) -> tuple[str, str, list[tuple[str, str, bytes]]]:
+    def _decode_header(value: Any) -> str:  # noqa: ANN401
+        """Decode RFC 2047 encoded-word headers with safe fallback for unknown charsets."""
+        if not value:
+            return ""
+        text = str(value)
+        try:
+            parts = decode_header(text)
+        except Exception:  # noqa: BLE001
+            return text
+        chunks: list[str] = []
+        for fragment, charset in parts:
+            if isinstance(fragment, bytes):
+                enc = charset or "utf-8"
+                try:
+                    chunks.append(fragment.decode(enc, errors="replace"))
+                except LookupError:
+                    chunks.append(fragment.decode("utf-8", errors="replace"))
+            else:
+                chunks.append(fragment)
+        return "".join(chunks)
+
+    @classmethod
+    def _iter_outer_parts(cls, msg: Message) -> list[Message]:
+        """Traverse MIME parts without descending into nested message/rfc822 bodies."""
+        collected: list[Message] = []
+        stack: list[Message] = [msg]
+        while stack:
+            current = stack.pop()
+            if current.is_multipart():
+                if current.get_content_type() == "message/rfc822":
+                    collected.append(current)
+                    continue
+                payload = current.get_payload()
+                if isinstance(payload, list):
+                    stack.extend(child for child in reversed(payload) if isinstance(child, Message))
+                continue
+            collected.append(current)
+        return collected
+
+    @staticmethod
+    def _decode_bytes(payload: bytes, charset: str | None) -> str:
+        """Decode MIME byte payload using declared charset with UTF-8 fallback."""
+        enc = charset or "utf-8"
+        try:
+            return payload.decode(enc, errors="replace")
+        except LookupError:
+            return payload.decode("utf-8", errors="replace")
+
+    @classmethod
+    def _extract_parts(
+        cls, msg: Message
+    ) -> tuple[str, str, list[tuple[str, str, bytes, str | None]]]:
         body_text = ""
         body_html = ""
-        attachments: list[tuple[str, str, bytes]] = []
+        attachments: list[tuple[str, str, bytes, str | None]] = []
 
-        for part in msg.walk():
+        for part in cls._iter_outer_parts(msg):
             content_type = part.get_content_type()
-            disposition = str(part.get("Content-Disposition", ""))
-            filename = part.get_filename()
+            disposition = str(part.get("Content-Disposition", "")).lower()
+            raw_filename = part.get_filename()
+            filename = cls._decode_header(raw_filename) if raw_filename else None
 
             if part.is_multipart():
+                if "attachment" in disposition or filename:
+                    att_name = filename or "forwarded_message.eml"
+                    attachments.append((att_name, content_type, part.as_bytes(), None))
                 continue
 
             payload = part.get_payload(decode=True)
@@ -262,12 +344,10 @@ class GmailAttachmentScraper:
                 att_name = filename or "attachment"
                 guessed_type, _ = mimetypes.guess_type(att_name)
                 c_type = content_type or guessed_type or "application/octet-stream"
-                attachments.append((att_name, c_type, payload))
+                attachments.append((att_name, c_type, payload, part.get_content_charset()))
             elif content_type == "text/plain" and not body_text:
-                charset = part.get_content_charset() or "utf-8"
-                body_text = payload.decode(charset, errors="replace")
+                body_text = cls._decode_bytes(payload, part.get_content_charset())
             elif content_type == "text/html" and not body_html:
-                charset = part.get_content_charset() or "utf-8"
-                body_html = payload.decode(charset, errors="replace")
+                body_html = cls._decode_bytes(payload, part.get_content_charset())
 
         return body_text, body_html, attachments

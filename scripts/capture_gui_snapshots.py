@@ -470,6 +470,69 @@ def _capture_error_banner(  # noqa: PLR0913
     _try_click_button(page, r"^Dismiss$")
 
 
+def _capture_source_preview_dialog(  # noqa: PLR0913
+    page: Page,
+    output_dir: Path,
+    manifest: list[dict[str, Any]],
+    *,
+    viewport: tuple[int, int],
+    theme: str,
+    capture_failures: list[str],
+    page_errors: list[str],
+    console_errors: list[str],
+) -> None:
+    """Open Source Preview modal for the multi-page PDF, capture it, and close it."""
+    w, h = viewport
+    preview_btn = page.get_by_role(
+        "button",
+        name=re.compile(r"Preview.*Enterprise Knowledge Ingestion Specification", re.IGNORECASE),
+    ).first
+    preview_opened = False
+    try:
+        if preview_btn.count() == 0:
+            preview_btn = page.get_by_role(
+                "button",
+                name=re.compile(r"Preview", re.IGNORECASE),
+            ).first
+        if preview_btn.count() == 0:
+            preview_btn = page.locator('[aria-label*="Preview"]').first
+        if preview_btn.count() == 0:
+            # Scroll down Step 1 list to bring virtualized candidate rows into semantics tree
+            for _ in range(8):
+                page.mouse.move(w // 2, h // 2)
+                page.mouse.wheel(0, 400)
+                _settle_frames(page, wait_ms=250)
+                preview_btn = page.locator('[aria-label*="Preview"]').first
+                if preview_btn.count() > 0:
+                    break
+        preview_btn.click(timeout=10_000)
+        _semantic_by_text(page, "Source Preview").first.wait_for(state="visible", timeout=10_000)
+        _settle_frames(page, wait_ms=700)
+        preview_opened = True
+    except Exception as exc:  # noqa: BLE001
+        msg = _to_ascii(
+            f"stressed_matrix [{theme} {w}x{h}]: Source Preview dialog open failed: {exc}"
+        )
+        capture_failures.append(msg)
+        print(f"[WARN] {msg}")
+    _capture(
+        page,
+        output_dir,
+        manifest,
+        name="source_preview_pdf",
+        viewport=viewport,
+        theme=theme,
+        state="stressed",
+        destination="Add & Sync Sources -> Source Preview (Multi-Page PDF)",
+        page_errors=page_errors,
+        console_errors=console_errors,
+    )
+    if preview_opened:
+        _click_flet_button(page, "Close")
+        _semantic_by_text(page, "Source Preview").first.wait_for(state="detached", timeout=10_000)
+        _settle_frames(page, wait_ms=500)
+
+
 def _capture_stressed_matrix(  # noqa: PLR0913
     page: Page,
     output_dir: Path,
@@ -533,21 +596,13 @@ def _capture_stressed_matrix(  # noqa: PLR0913
     )
     _settle_frames(page, wait_ms=500)
 
-    # Click multi-page PDF item to populate Content Preview pane.
-    pdf_btn = _semantic_by_text(page, "Enterprise Knowledge Ingestion Specification").first
-    if pdf_btn.count() > 0:
-        pdf_btn.scroll_into_view_if_needed(timeout=5000)
-        pdf_btn.click(timeout=5000)
-        _settle_frames(page, wait_ms=500)
-    _capture(
+    _capture_source_preview_dialog(
         page,
         output_dir,
         manifest,
-        name="source_preview_pdf",
         viewport=viewport,
         theme=theme,
-        state="stressed",
-        destination="Add & Sync Sources -> Source Preview (Multi-Page PDF)",
+        capture_failures=capture_failures,
         page_errors=page_errors,
         console_errors=console_errors,
     )

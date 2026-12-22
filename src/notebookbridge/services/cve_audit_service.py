@@ -1,11 +1,15 @@
 """Automated Dependency CVE Audit and Auto-Upgrade Build Step Service."""
 
 import json
+import re
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+_SAFE_PACKAGE_NAME_RE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$")
+_SUBPROCESS_TIMEOUT_S = 120
 
 
 @dataclass
@@ -51,19 +55,25 @@ class CVEAuditService:
         if isinstance(data, list):
             return [item for item in data if isinstance(item, dict)]
         if isinstance(data, dict) and "dependencies" in data:
+            deps = data.get("dependencies")
+            if not isinstance(deps, list):
+                return []
             vulns: list[dict[str, Any]] = []
-            deps: list[dict[str, Any]] = data.get("dependencies", [])
             for dep in deps:
+                if not isinstance(dep, dict):
+                    continue
+                raw_vulns = dep.get("vulns")
+                if not isinstance(raw_vulns, list):
+                    continue
                 vulns.extend(
-                    [
-                        {
-                            "name": dep.get("name"),
-                            "version": dep.get("version"),
-                            "id": vul.get("id"),
-                            "fix_versions": vul.get("fix_versions", []),
-                        }
-                        for vul in (dep.get("vulns") or [])
-                    ]
+                    {
+                        "name": dep.get("name"),
+                        "version": dep.get("version"),
+                        "id": vul.get("id"),
+                        "fix_versions": vul.get("fix_versions", []),
+                    }
+                    for vul in raw_vulns
+                    if isinstance(vul, dict)
                 )
             return vulns
         return []
@@ -83,6 +93,7 @@ class CVEAuditService:
                 capture_output=True,
                 text=True,
                 check=False,
+                timeout=_SUBPROCESS_TIMEOUT_S,
             )
             if res.returncode == 0:
                 return []
@@ -105,6 +116,8 @@ class CVEAuditService:
 
     def upgrade_dependency_lock(self, package_name: str) -> bool:
         """Upgrade the given package lock via uv lock."""
+        if not package_name or not _SAFE_PACKAGE_NAME_RE.match(package_name):
+            return False
         if self.lock_upgrader is not None:
             return self.lock_upgrader(package_name)
 
@@ -116,6 +129,7 @@ class CVEAuditService:
                 capture_output=True,
                 text=True,
                 check=False,
+                timeout=_SUBPROCESS_TIMEOUT_S,
             )
         except (subprocess.SubprocessError, OSError):
             return False
@@ -157,9 +171,13 @@ class CVEAuditService:
             return result
 
         upgraded: list[str] = []
+        seen_packages: set[str] = set()
         for vul in vulnerabilities:
             pkg_name = str(vul.get("name") or vul.get("package") or "unknown")
-            if pkg_name != "unknown" and self.upgrade_dependency_lock(pkg_name):
+            if pkg_name == "unknown" or pkg_name in seen_packages:
+                continue
+            seen_packages.add(pkg_name)
+            if self.upgrade_dependency_lock(pkg_name):
                 upgraded.append(pkg_name)
 
         result.upgraded_packages = upgraded

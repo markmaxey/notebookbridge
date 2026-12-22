@@ -207,12 +207,12 @@ def when_browser_runtime_resolver_detects_or_downloads(
     tmp_path: Path = browser_ctx["tmp_path"]
     meipass_dir: Path = browser_ctx["meipass_dir"]
 
-    # 1. Verify resolve_browsers_dir() is outside _MEIPASS and sets PLAYWRIGHT_BROWSERS_PATH
+    # 1. Verify resolve_browsers_dir() is outside _MEIPASS and does not mutate os.environ
     resolver = BrowserRuntimeResolver(platform_name="win32")
     browsers_dir = resolver.resolve_browsers_dir()
     assert not str(browsers_dir).startswith(str(meipass_dir))
     assert browsers_dir == browser_ctx["cache_dir"] / "NotebookBridge" / "ms-playwright"
-    assert os.environ.get("PLAYWRIGHT_BROWSERS_PATH") == str(browsers_dir)
+    assert os.environ.get("PLAYWRIGHT_BROWSERS_PATH") is None
 
     # 2. Verify win32 probes msedge before chrome
     fake_edge = tmp_path / "msedge.exe"

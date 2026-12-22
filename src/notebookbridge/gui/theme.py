@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Final
+from typing import Any, Final
 
 import flet as ft
 
@@ -70,6 +70,25 @@ def get_semantic_palette(is_dark: bool) -> SemanticPalette:  # noqa: FBT001
     return _DARK_PALETTE if is_dark else _LIGHT_PALETTE
 
 
+def resolve_is_dark(page: Any = None, config: Any = None) -> bool:  # noqa: ANN401
+    """Determine whether active theme renders dark surfaces."""
+    if page is not None:
+        theme_mode = getattr(page, "theme_mode", None)
+        if theme_mode == ft.ThemeMode.DARK:
+            return True
+        if theme_mode == ft.ThemeMode.LIGHT:
+            return False
+        if theme_mode == ft.ThemeMode.SYSTEM:
+            brightness = getattr(page, "platform_brightness", None)
+            if brightness == ft.Brightness.DARK:
+                return True
+            if brightness == ft.Brightness.LIGHT:
+                return False
+    return bool(
+        config is not None and str(getattr(config, "theme_mode", "")).strip().lower() == "dark"
+    )
+
+
 def resolve_flet_theme_mode(mode: str) -> ft.ThemeMode:
     """Map string theme mode to Flet ThemeMode enum."""
     mode_lower = mode.strip().lower()
@@ -78,6 +97,11 @@ def resolve_flet_theme_mode(mode: str) -> ft.ThemeMode:
     if mode_lower == "dark":
         return ft.ThemeMode.DARK
     return ft.ThemeMode.SYSTEM
+
+
+def with_semantics(label: str, control: ft.Control) -> ft.Semantics:
+    """Wrap a Flet control in ft.Semantics with an explicit accessibility label."""
+    return ft.Semantics(label=label, content=control)
 
 
 def build_light_theme() -> ft.Theme:
@@ -93,6 +117,7 @@ def build_light_theme() -> ft.Theme:
             error=ft.Colors.ERROR,
             error_container=ft.Colors.ERROR_CONTAINER,
         ),
+        scrollbar_theme=ft.ScrollbarTheme(thumb_visibility=True),
     )
 
 
@@ -104,9 +129,12 @@ def build_dark_theme() -> ft.Theme:
             surface=ft.Colors.SURFACE,
             on_surface=ft.Colors.ON_SURFACE,
             on_surface_variant=ft.Colors.ON_SURFACE_VARIANT,
+            outline="#94a3b8",
+            outline_variant="#64748b",
             primary=ft.Colors.PRIMARY,
             primary_container=ft.Colors.PRIMARY_CONTAINER,
             error=ft.Colors.ERROR,
             error_container=ft.Colors.ERROR_CONTAINER,
         ),
+        scrollbar_theme=ft.ScrollbarTheme(thumb_visibility=True),
     )

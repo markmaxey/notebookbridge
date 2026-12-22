@@ -885,7 +885,7 @@ def given_local_webhook_receiver(
         section="setup",
     )
     settings_view = SettingsToolsView(app, active_section="setup")
-    webhook_hub = WebhookRelayHub()
+    webhook_hub = WebhookRelayHub(allow_local=True)
 
     context.update(
         {

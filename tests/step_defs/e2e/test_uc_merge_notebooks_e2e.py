@@ -7,6 +7,7 @@ cloud, and vault storage alongside a deterministic fake TargetProvider.
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -606,10 +607,12 @@ def then_deduplicated_and_exported_to_all_targets(
         assert "title:" in content
         assert "# " in content
 
-    # 4. Mirrored to cloud backup
+    # 4. Mirrored to cloud backup (timestamped directory: cloud_slug_YYYYMMDD_HHMMSS)
     cloud_slug = sanitize_notebook_slug(dest_name)
-    cloud_dest = cloud_backup_dir / cloud_slug
-    assert cloud_dest.exists()
+    cloud_matches = sorted(cloud_backup_dir.glob(f"{cloud_slug}_*"))
+    assert len(cloud_matches) == 1
+    cloud_dest = cloud_matches[0]
+    assert re.fullmatch(rf"{re.escape(cloud_slug)}_\d{{8}}_\d{{6}}", cloud_dest.name)
     cloud_files = list(cloud_dest.glob("*.md"))
     assert len(cloud_files) > 0
 

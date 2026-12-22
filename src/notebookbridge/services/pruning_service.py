@@ -240,7 +240,7 @@ class ContentLossGuardrail:
     """Guardrail engine preventing document pruning when un-duplicated content would be lost."""
 
     def __init__(self, min_retention_threshold: float = 0.50) -> None:
-        if min_retention_threshold < 0.0 or min_retention_threshold > 1.0:
+        if not (0.0 <= min_retention_threshold <= 1.0):
             msg = (
                 f"min_retention_threshold must be between 0.0 and 1.0, "
                 f"got {min_retention_threshold}"
@@ -380,7 +380,7 @@ class SourcePruningEngine:
         enable_guardrail: bool = False,  # noqa: FBT001, FBT002
         guardrail: ContentLossGuardrail | None = None,
     ) -> None:
-        if min_relevance_score < 0.0 or min_relevance_score > 1.0:
+        if not (0.0 <= min_relevance_score <= 1.0):
             msg = f"min_relevance_score must be between 0.0 and 1.0, got {min_relevance_score}"
             raise ValidationError(msg)
 
@@ -388,9 +388,7 @@ class SourcePruningEngine:
             msg = f"min_word_count cannot be negative, got {min_word_count}"
             raise ValidationError(msg)
 
-        if max_boilerplate_ratio is not None and (
-            max_boilerplate_ratio < 0.0 or max_boilerplate_ratio > 1.0
-        ):
+        if max_boilerplate_ratio is not None and not (0.0 <= max_boilerplate_ratio <= 1.0):
             msg = f"max_boilerplate_ratio must be between 0.0 and 1.0, got {max_boilerplate_ratio}"
             raise ValidationError(msg)
 
@@ -440,8 +438,11 @@ class SourcePruningEngine:
         if not url or not self.domain_blacklist:
             return False
 
-        parsed = urlparse(url if "://" in url else f"http://{url}")
-        host = (parsed.netloc or parsed.path).lower()
+        try:
+            parsed = urlparse(url if "://" in url else f"http://{url}")
+            host = (parsed.hostname or parsed.netloc or parsed.path).lower()
+        except ValueError:
+            return False
 
         for blacklisted in self.domain_blacklist:
             if host == blacklisted or host.endswith(f".{blacklisted}"):
@@ -561,7 +562,7 @@ class SourcePruningEngine:
         if norm_q == 0.0 or norm_d == 0.0:
             return 0.0
 
-        return dot / (norm_q * norm_d)
+        return min(1.0, max(0.0, dot / (norm_q * norm_d)))
 
     def filter_by_relevance(
         self, documents: Sequence[SourceDocument], query: str = ""

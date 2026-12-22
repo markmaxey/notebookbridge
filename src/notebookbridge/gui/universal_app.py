@@ -6,9 +6,11 @@ import asyncio
 import contextlib
 import importlib.util
 import logging
+import math
 import os
 import sys
 import threading
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
@@ -21,13 +23,17 @@ if TYPE_CHECKING:
     from notebookbridge.adapters.ocr_engine import OCREngineAdapter
     from notebookbridge.extractors.parsers import CompositeDocumentParser
 
-from notebookbridge.domain.exceptions import ValidationError
+from notebookbridge.domain.exceptions import (
+    LegacyDocumentFormatError,
+    StateError,
+    ValidationError,
+)
 from notebookbridge.domain.models import (
     ContextMetadata,
     SourceDocument,
     SourceLibraryEntry,
 )
-from notebookbridge.gui.config import AppConfigStore
+from notebookbridge.gui.config import AppConfig, AppConfigStore
 from notebookbridge.gui.diagnostics import export_diagnostics_gui_action
 from notebookbridge.gui.help_linker import HelpLinker, HelpTopic
 from notebookbridge.gui.pipeline import PipelineCoordinator
@@ -39,7 +45,9 @@ from notebookbridge.gui.state import (
 from notebookbridge.gui.theme import (
     build_dark_theme,
     build_light_theme,
+    get_semantic_palette,
     resolve_flet_theme_mode,
+    resolve_is_dark,
 )
 from notebookbridge.utils.cloud_placeholders import is_cloud_only_placeholder
 from notebookbridge.utils.diagnostics import sanitize_pii
@@ -184,7 +192,10 @@ class NotebookBridgeUniversalApp:
         self._search_query: str = ""
 
         # Configuration overrides state (Feature 24.3)
-        self._config_defaults: dict[str, Any] = dict(DEFAULT_CONFIG_SETTINGS)
+        self._config_defaults: dict[str, Any] = {
+            **DEFAULT_CONFIG_SETTINGS,
+            "state_dir": str(self.workspace_state.state_dir),
+        }
         self._config_overrides: dict[str, Any] = {}
 
         # Dual-mode runtime & progress monitoring state (Feature 24.4)
@@ -197,9 +208,34 @@ class NotebookBridgeUniversalApp:
         self._file_picker: ft.FilePicker | None = None
         self._picker_in_flight: bool = False
         self._closing_dialogs: set[int] = set()
-        self._open_dialogs: set[int] = set()
+        self._dialog_stack: list[ft.AlertDialog] = []
         self._dialog_dismiss_handlers: dict[int, tuple[Any, Any]] = {}
         self._skipped_placeholders: list[Path] = []
+        self._document_parser: CompositeDocumentParser | None = None
+        self._clipboard_service: ft.Clipboard | None = None
+        self._url_launcher: ft.UrlLauncher | None = None
+
+    @property
+    def _open_dialogs(self) -> list[int]:
+        """Return ordered dialog IDs for compatibility with existing test assertions."""
+        return [id(d) for d in self._dialog_stack]
+
+    def _load_config_resilient(self) -> AppConfig:
+        """Load AppConfig with safe default fallback and schema_version coercion."""
+        try:
+            cfg = self.config_store.load()
+        except (StateError, ValueError, TypeError, OSError) as exc:
+            logger.warning("Failed to load AppConfig; falling back to defaults: %s", exc)
+            self._report_error(
+                StateError(
+                    f"Configuration file could not be read and defaults were restored: {exc}"
+                )
+            )
+            return AppConfig()
+        raw_version = getattr(cfg, "schema_version", 2)
+        if not isinstance(raw_version, int) or isinstance(raw_version, bool) or raw_version < 1:
+            cfg = replace(cfg, schema_version=2)
+        return cfg
 
     def set_active_notebook(
         self,
@@ -224,34 +260,35 @@ class NotebookBridgeUniversalApp:
         report = FriendlyErrorTranslator.translate(exc)
         self.workspace_state.last_error = report
         self._sync_error_banner()
-        self._sync_reauth_banner()
 
-    def _sync_reauth_banner(self) -> None:
+    def _sync_reauth_banner(self, *, update_page: bool = True) -> None:
         """Update the persistent 1-Click Re-Auth banner."""
         if getattr(self, "_reauth_banner_container", None) is not None:
             if not self.workspace_state.auth_required:
                 self._reauth_banner_container.visible = False
                 self._reauth_banner_container.content = None
             else:
+                palette = get_semantic_palette(resolve_is_dark(self._page))
                 self._reauth_banner_container.visible = True
-                self._reauth_banner_container.bgcolor = ft.Colors.AMBER_100
+                self._reauth_banner_container.bgcolor = palette.warning_bg
+                self._reauth_banner_container.border = ft.Border.all(1, palette.warning)
                 self._reauth_banner_container.padding = ft.Padding.symmetric(
                     horizontal=16, vertical=10
                 )
                 self._reauth_banner_container.content = ft.Row(
                     controls=[
-                        ft.Icon(ft.Icons.LOCK_RESET, color=ft.Colors.AMBER_900),
+                        ft.Icon(ft.Icons.LOCK_RESET, color=palette.warning),
                         ft.Column(
                             controls=[
                                 ft.Text(
                                     "NotebookLM Session Authentication Required",
                                     weight=ft.FontWeight.BOLD,
-                                    color=ft.Colors.AMBER_900,
+                                    color=palette.warning,
                                 ),
                                 ft.Text(
                                     "Your target session is unauthenticated. "
                                     "Click 1-Click Re-Auth to reconnect.",
-                                    color=ft.Colors.AMBER_900,
+                                    color=palette.warning,
                                 ),
                             ],
                             spacing=2,
@@ -265,7 +302,7 @@ class NotebookBridgeUniversalApp:
                     ],
                     alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                 )
-        if self._page is not None:
+        if update_page and self._page is not None:
             self._page.update()
 
     def _on_reauth_click(self, _e: Any = None) -> None:  # noqa: ANN401
@@ -289,7 +326,6 @@ class NotebookBridgeUniversalApp:
                 self._error_details_expanded = False
             else:
                 self.workspace_state.auth_required = True
-            self._sync_reauth_banner()
             self._sync_error_banner()
 
         def _on_auth_error(exc: BaseException) -> None:
@@ -461,7 +497,22 @@ class NotebookBridgeUniversalApp:
             resource_location=file_meta.resource_location or file_path.as_posix(),
             file_format=file_meta.file_format or ext,
             is_local=True,
+            ocr_applied=parsed_doc.metadata.ocr_applied,
+            transcription_tier=parsed_doc.metadata.transcription_tier,
+            jit_fallback_notice=parsed_doc.metadata.jit_fallback_notice,
         )
+        for attr in (
+            "char_count",
+            "page_count",
+            "chars_per_page",
+            "low_yield_warning",
+            "low_yield_pdf",
+            "extraction_quality",
+            "fidelity_warnings",
+            "raw_pdf_passthrough",
+        ):
+            if hasattr(parsed_doc.metadata, attr):
+                object.__setattr__(merged_meta, attr, getattr(parsed_doc.metadata, attr))
         return SourceDocument(
             id=parsed_doc.id or f"local_{file_path.stem}",
             title=doc_title,
@@ -492,13 +543,51 @@ class NotebookBridgeUniversalApp:
                 self.workspace_state.candidate_sources[idx] = updated
         self.workspace_state.merge_candidates(found_sources)
 
+    def _get_document_parser(self) -> CompositeDocumentParser:
+        """Return a cached CompositeDocumentParser instance reused across scans (TD-024)."""
+        if self._document_parser is None:
+            from notebookbridge.extractors.parsers import CompositeDocumentParser
+
+            self._document_parser = CompositeDocumentParser()
+        return self._document_parser
+
+    @staticmethod
+    def _collect_local_files(root: Path, max_depth: int) -> list[Path]:
+        """Collect files under root up to max_depth levels without following symlinks."""
+        if root.is_file():
+            return [root]
+        if max_depth < 1:
+            return []
+        collected: list[Path] = []
+        stack: list[tuple[Path, int]] = [(root, 1)]
+        while stack:
+            current_dir, depth = stack.pop()
+            try:
+                entries = sorted(current_dir.iterdir(), key=lambda p: p.name)
+            except OSError as exc:
+                logger.warning("Skipping unreadable directory %s: %s", current_dir, exc)
+                continue
+            for entry in entries:
+                if entry.is_symlink():
+                    continue
+                if entry.is_file():
+                    collected.append(entry)
+                elif entry.is_dir() and depth < max_depth:
+                    stack.append((entry, depth + 1))
+        collected.sort(key=lambda p: p.relative_to(root).as_posix())
+        return collected
+
     def load_candidate_sources_from_path_async(
-        self, source_path: str, *, update_ui: bool = True
+        self,
+        source_path: str,
+        *,
+        update_ui: bool = True,
+        max_depth: int = 1,
     ) -> None:
         """Scan candidate sources asynchronously without blocking the UI thread."""
 
         def _scan_task() -> None:
-            self.load_candidate_sources_from_path(source_path, update_ui=False)
+            self.load_candidate_sources_from_path(source_path, update_ui=False, max_depth=max_depth)
 
         def _on_complete(_res: Any) -> None:  # noqa: ANN401
             if update_ui:
@@ -518,19 +607,77 @@ class NotebookBridgeUniversalApp:
                 workspace_state=self.workspace_state,
             )
         else:
-            self.load_candidate_sources_from_path(source_path, update_ui=update_ui)
+            self.load_candidate_sources_from_path(
+                source_path, update_ui=update_ui, max_depth=max_depth
+            )
+
+    @staticmethod
+    def _is_legacy_doc_error(exc: BaseException, parser_error_cls: type[BaseException]) -> bool:
+        if isinstance(exc, LegacyDocumentFormatError):
+            return True
+        exc_msg = str(exc).lower()
+        return isinstance(exc, parser_error_cls) and (
+            ("legacy" in exc_msg and ".doc" in exc_msg) or "ole2" in exc_msg
+        )
+
+    @classmethod
+    def _build_local_candidate_entry(
+        cls, file_path: Path, enriched_doc: SourceDocument
+    ) -> dict[str, Any]:
+        ext = file_path.suffix.lower()
+        meta = enriched_doc.metadata
+        page_count = int(getattr(meta, "page_count", 0) or 0)
+        low_yield_pdf = bool(
+            getattr(meta, "low_yield_pdf", False) or getattr(meta, "low_yield_warning", False)
+        )
+        raw_warnings = getattr(meta, "fidelity_warnings", ()) or ()
+        if isinstance(raw_warnings, list | tuple):
+            fidelity_warnings = [str(w).strip() for w in raw_warnings if str(w).strip()]
+        elif str(raw_warnings).strip():
+            fidelity_warnings = [str(raw_warnings).strip()]
+        else:
+            fidelity_warnings = []
+        preview = " ".join(enriched_doc.content.split())[:280]
+        entry: dict[str, Any] = {
+            "id": enriched_doc.id,
+            "title": file_path.name if ext in _IMAGE_EXTENSIONS else enriched_doc.title,
+            "file_type": cls._classify_file_type(ext),
+            "word_count": enriched_doc.word_count,
+            "selected": True,
+            "is_mock": False,
+            "path_or_url": str(file_path),
+            "content": enriched_doc.content,
+            "content_preview": preview or f"Parsed content for {file_path.name}",
+            "low_yield_pdf": low_yield_pdf,
+            "fidelity_warnings": fidelity_warnings,
+        }
+        if page_count > 0:
+            entry["page_count"] = page_count
+        return entry
+
+    def _handle_local_parse_error(
+        self, file_path: Path, exc: BaseException, parser_error_cls: type[BaseException]
+    ) -> None:
+        if self._is_legacy_doc_error(exc, parser_error_cls):
+            logger.warning("Skipping legacy .doc source %s: %s", file_path, exc)
+            self._skipped_placeholders.append(file_path)
+            return
+        logger.warning("Skipping unreadable source %s: %s", file_path, exc)
+        self._report_error(exc)
 
     def load_candidate_sources_from_path(
         self,
         source_path: str,
         *,
         update_ui: bool = True,
+        max_depth: int = 1,
     ) -> None:
-        """Scan candidate sources from a local directory or file using real parsers and OCR.
+        """Scan candidate sources from a local directory or file using cached parsers.
 
         Args:
             source_path: Target directory or file path string.
             update_ui: Whether to refresh the mounted Flet UI upon completion.
+            max_depth: Maximum directory recursion depth (1 = immediate children only).
         """
         self._skipped_placeholders = []
         path = Path(source_path).expanduser()
@@ -540,11 +687,7 @@ class NotebookBridgeUniversalApp:
                 self._update_ui()
             return
 
-        files = (
-            [path]
-            if path.is_file()
-            else sorted((p for p in path.iterdir() if p.is_file()), key=lambda p: p.name)
-        )
+        files = self._collect_local_files(path, max_depth=max_depth)
         if not files:
             if update_ui:
                 self._update_ui()
@@ -554,12 +697,9 @@ class NotebookBridgeUniversalApp:
             OCREngineAdapter,
             OCRError,
         )
-        from notebookbridge.extractors.parsers import (
-            CompositeDocumentParser,
-            ParserError,
-        )
+        from notebookbridge.extractors.parsers import ParserError
 
-        parser = CompositeDocumentParser()
+        parser = self._get_document_parser()
         ocr_adapter = getattr(self, "_ocr_adapter", None) or OCREngineAdapter()
 
         found_sources: list[dict[str, Any]] = []
@@ -567,28 +707,14 @@ class NotebookBridgeUniversalApp:
             if is_cloud_only_placeholder(file_path):
                 self._skipped_placeholders.append(file_path)
                 continue
-            ext = file_path.suffix.lower()
             try:
                 enriched_doc = self._parse_local_source_file(file_path, parser, ocr_adapter)
             except (ParserError, OCRError, OSError, ValidationError) as exc:
-                logger.warning("Skipping unreadable source %s: %s", file_path, exc)
-                self._report_error(exc)
+                self._handle_local_parse_error(file_path, exc, ParserError)
                 continue
 
             self._upsert_extracted_document(enriched_doc)
-            preview = " ".join(enriched_doc.content.split())[:280]
-            found_sources.append(
-                {
-                    "id": enriched_doc.id,
-                    "title": file_path.name if ext in _IMAGE_EXTENSIONS else enriched_doc.title,
-                    "file_type": self._classify_file_type(ext),
-                    "word_count": enriched_doc.word_count,
-                    "selected": True,
-                    "is_mock": False,
-                    "path_or_url": str(file_path),
-                    "content_preview": preview or f"Parsed content for {file_path.name}",
-                }
-            )
+            found_sources.append(self._build_local_candidate_entry(file_path, enriched_doc))
 
         if found_sources:
             self._merge_local_candidates(found_sources)
@@ -746,7 +872,12 @@ class NotebookBridgeUniversalApp:
         if key == "max_words":
             self.workspace_state.max_words = int(value)
         elif key == "state_dir":
-            self.workspace_state.state_dir = Path(str(value)).expanduser()
+            if value is None:
+                return
+            raw_dir = str(value).strip()
+            if not raw_dir:
+                return
+            self.workspace_state.sync_state_dir(raw_dir)
         elif key == "log_level":
             self.workspace_state.log_level = str(value)
         elif key == "auto_compaction":
@@ -1073,6 +1204,30 @@ class NotebookBridgeUniversalApp:
             expand=True,
         )
 
+    def _is_dialog_open(self, dlg: ft.AlertDialog) -> bool:
+        return any(existing is dlg for existing in self._dialog_stack)
+
+    @staticmethod
+    def _present_dialog_on_page(
+        pg: ft.Page | None,
+        dlg: ft.AlertDialog,
+        chained_on_dismiss: Callable[[Any], None],
+    ) -> None:
+        if pg is None:
+            dlg.open = True
+            return
+        if hasattr(pg, "show_dialog") and callable(pg.show_dialog):
+            try:
+                pg.show_dialog(dlg)
+            except Exception:  # noqa: BLE001
+                dlg.on_dismiss = chained_on_dismiss
+                dlg.open = True
+                with contextlib.suppress(Exception):
+                    pg.update()
+            return
+        dlg.open = True
+        pg.update()
+
     def open_dialog(
         self,
         dlg: ft.AlertDialog,
@@ -1089,11 +1244,12 @@ class NotebookBridgeUniversalApp:
             existing_on_dismiss = raw_on_dismiss
             setattr(dlg, "_nb_orig_on_dismiss", existing_on_dismiss)  # noqa: B010
         dlg_id = id(dlg)
-        self._open_dialogs.add(dlg_id)
+        if not self._is_dialog_open(dlg):
+            self._dialog_stack.append(dlg)
         self._dialog_dismiss_handlers[dlg_id] = (existing_on_dismiss, on_dismiss)
 
         def _chained_on_dismiss(e: Any = None) -> None:  # noqa: ANN401
-            if dlg_id in self._closing_dialogs or dlg_id not in self._open_dialogs:
+            if dlg_id in self._closing_dialogs or not self._is_dialog_open(dlg):
                 return
             handlers = self._dialog_dismiss_handlers.get(dlg_id)
             self.close_dialog(dlg, _from_dismiss=True)
@@ -1106,21 +1262,7 @@ class NotebookBridgeUniversalApp:
 
         setattr(_chained_on_dismiss, "_nb_chained", True)  # noqa: B010
         dlg.on_dismiss = _chained_on_dismiss
-        pg = self._page
-        if pg is not None:
-            if hasattr(pg, "show_dialog") and callable(pg.show_dialog):
-                try:
-                    pg.show_dialog(dlg)
-                except Exception:  # noqa: BLE001
-                    dlg.on_dismiss = _chained_on_dismiss
-                    dlg.open = True
-                    with contextlib.suppress(Exception):
-                        pg.update()
-            else:
-                dlg.open = True
-                pg.update()
-        else:
-            dlg.open = True
+        self._present_dialog_on_page(self._page, dlg, _chained_on_dismiss)
 
     def _invoke_dialog_dismiss_handlers(self, dlg_id: int, *, invoke: bool) -> None:
         handlers = self._dialog_dismiss_handlers.pop(dlg_id, None)
@@ -1138,22 +1280,26 @@ class NotebookBridgeUniversalApp:
         *,
         _from_dismiss: bool = False,
     ) -> None:
-        """Close a Flet AlertDialog centrally via page.pop_dialog with re-entrancy guard."""
+        """Close a Flet AlertDialog centrally while preserving order of stacked dialogs."""
         if dlg is None:
+            if self._dialog_stack:
+                self.close_dialog(self._dialog_stack[-1], _from_dismiss=_from_dismiss)
+                return
             if self._page is not None and hasattr(self._page, "pop_dialog"):
                 with contextlib.suppress(Exception):
                     self._page.pop_dialog()
             return
         dlg_id = id(dlg)
-        if dlg_id in self._closing_dialogs or dlg_id not in self._open_dialogs:
+        if dlg_id in self._closing_dialogs or not self._is_dialog_open(dlg):
             return
         self._closing_dialogs.add(dlg_id)
-        self._open_dialogs.discard(dlg_id)
+        is_top = self._dialog_stack[-1] is dlg
+        self._dialog_stack = [existing for existing in self._dialog_stack if existing is not dlg]
         try:
             dlg.open = False
             pg = self._page
             if pg is not None:
-                if hasattr(pg, "pop_dialog") and callable(pg.pop_dialog):
+                if is_top and hasattr(pg, "pop_dialog") and callable(pg.pop_dialog):
                     with contextlib.suppress(Exception):
                         pg.pop_dialog()
                 overlay = getattr(pg, "overlay", None)
@@ -1206,21 +1352,30 @@ class NotebookBridgeUniversalApp:
     def set_status_bar(
         self,
         message: str,
-        *,
         progress: float | None = 0.0,
+        *,
         indeterminate: bool = False,
     ) -> None:
-        """Update the unified bottom status bar message and progress (defaulting to idle 0.0)."""
+        """Update the unified bottom status bar message and clamped progress (0.0 hides bar)."""
         self._stage_status_label = message
         if indeterminate or progress is None:
             val: float | None = None
+            bar_visible = True
         else:
-            val = progress
-            self._job_progress = int(progress * 100) if progress <= 1.0 else min(100, int(progress))
+            raw = float(progress)
+            if math.isnan(raw) or raw <= 0.0:
+                val = 0.0
+            elif raw > 1.0:
+                val = min(1.0, raw / 100.0)
+            else:
+                val = raw
+            self._job_progress = round(val * 100)
+            bar_visible = val > 0.0
         if hasattr(self, "_bottom_status_text") and self._bottom_status_text is not None:
             self._bottom_status_text.value = message
         if hasattr(self, "_bottom_progress_bar") and self._bottom_progress_bar is not None:
             self._bottom_progress_bar.value = val
+            self._bottom_progress_bar.visible = bar_visible
         if self._page is not None:
             self._page.update()
 
@@ -1275,7 +1430,11 @@ class NotebookBridgeUniversalApp:
             max_lines=1,
             overflow=ft.TextOverflow.ELLIPSIS,
         )
-        self._bottom_progress_bar = ft.ProgressBar(value=0, width=70 if is_mobile else 150)
+        self._bottom_progress_bar = ft.ProgressBar(
+            value=0.0,
+            visible=False,
+            width=70 if is_mobile else 150,
+        )
 
         guide_btn = ft.TextButton(
             "Help",
@@ -1304,7 +1463,7 @@ class NotebookBridgeUniversalApp:
     def refresh_profile_badge(self) -> None:
         """Update the sidebar profile badge text to reflect active AppConfig settings."""
         if hasattr(self, "_profile_title_text") and hasattr(self, "_profile_subtitle_text"):
-            cfg = self.config_store.load()
+            cfg = self._load_config_resilient()
             self._profile_title_text.value = cfg.profile_name or "Anonymous Local"
             self._profile_subtitle_text.value = f"Workspace: {Path(cfg.workspace_dir).name}"
             if self._page is not None:
@@ -1324,20 +1483,36 @@ class NotebookBridgeUniversalApp:
             self._page.theme_mode = resolved
             self._page.theme = build_light_theme()
             self._page.dark_theme = build_dark_theme()
+            self._sync_reauth_banner(update_page=False)
+            self._sync_error_banner(update_page=False)
             self._page.update()
+
+    def _on_keyboard_event(self, e: Any = None) -> None:  # noqa: ANN401
+        """Dismiss the top-most open modal dialog when Escape is pressed."""
+        if getattr(e, "key", None) == "Escape" and self._dialog_stack:
+            self.close_dialog(self._dialog_stack[-1])
 
     def open_source_library_selection_in_update(
         self, entries: Sequence[SourceLibraryEntry]
     ) -> None:
         """Stage selected Source Library entries into Add & Sync Sources wizard."""
+        from notebookbridge.services.source_library import SourceLibraryService
+
         candidates: list[dict[str, Any]] = []
+        unreadable: list[str] = []
         for entry in entries:
             content = ""
             if entry.path and entry.path.is_file():
                 try:
-                    content = entry.path.read_text(encoding="utf-8")
-                except OSError:
-                    content = ""
+                    raw = SourceLibraryService.read_text_file(entry.path, encoding="utf-8")
+                    _, parsed_body = SourceLibraryService.split_frontmatter(raw)
+                    content = parsed_body.strip() if parsed_body != raw else parsed_body
+                except OSError as exc:
+                    logger.warning(
+                        "Skipping unreadable source library file %s: %s", entry.path, exc
+                    )
+                    unreadable.append(entry.title or entry.path.name)
+                    continue
             doc = SourceDocument(
                 id=entry.source_id,
                 title=entry.title,
@@ -1359,9 +1534,14 @@ class NotebookBridgeUniversalApp:
                     "file_type": "markdown",
                     "path_or_url": doc.metadata.resource_location or str(entry.path),
                     "content": doc.content,
-                    "content_preview": doc.content[:200],
+                    "content_preview": doc.content[:280],
                     "selected": True,
                 }
+            )
+        if unreadable:
+            self.set_status_bar(
+                f"Skipped {len(unreadable)} unreadable file(s): {', '.join(unreadable[:3])}",
+                progress=0.0,
             )
         if candidates:
             self.workspace_state.clear_staged_snapshot = None
@@ -1378,7 +1558,7 @@ class NotebookBridgeUniversalApp:
         self.navigate_to_view(UseCaseDestination.ADD_SYNC_SOURCES.value)
 
     def _on_page_resized(self, _e: Any = None) -> None:  # noqa: ANN401
-        """Track page.width via page.on_resize and evaluate responsive form_factor."""
+        """Track page.width via page.on_resize and swap shell across 600px breakpoint."""
         page = self._page
         if page is None:
             return
@@ -1391,6 +1571,9 @@ class NotebookBridgeUniversalApp:
                 for ctrl in self._cached_views.values():
                     if hasattr(ctrl, "on_form_factor_changed"):
                         ctrl.on_form_factor_changed(new_ff)
+                if hasattr(page, "clean"):
+                    cfg = self._load_config_resilient()
+                    self._mount_shell(page, cfg)
                 with contextlib.suppress(Exception):
                     page.update()
 
@@ -1404,6 +1587,7 @@ class NotebookBridgeUniversalApp:
         page.title = "NotebookBridge Universal"
         page.on_disconnect = self._shutdown_session
         page.on_resize = self._on_page_resized
+        page.on_keyboard_event = self._on_keyboard_event
         self.ensure_file_picker()
         page_width = getattr(page, "width", None)
         mobile_breakpoint = 600
@@ -1412,9 +1596,14 @@ class NotebookBridgeUniversalApp:
 
         page.theme = build_light_theme()
         page.dark_theme = build_dark_theme()
-        cfg = self.config_store.load()
+        cfg = self._load_config_resilient()
         page.theme_mode = resolve_flet_theme_mode(cfg.theme_mode)
+        self._mount_shell(page, cfg)
 
+    def _mount_shell(self, page: ft.Page, cfg: AppConfig) -> None:
+        """Mount DESKTOP NavigationRail or MOBILE NavigationBar preserving active view."""
+        if hasattr(page, "clean"):
+            page.clean()
         self._status_bar_container = self._build_unified_status_bar()
 
         active_index = (
@@ -1422,6 +1611,8 @@ class NotebookBridgeUniversalApp:
         )
 
         if self.get_navigation_style() == NAVIGATION_STYLE_SIDE_DRAWER:
+            page.navigation_bar = None
+            page.appbar = None
             brand_header = ft.Container(
                 content=ft.Row(
                     [
@@ -1512,6 +1703,7 @@ class NotebookBridgeUniversalApp:
             )
 
         else:
+            self._desktop_rail = None
             bar_destinations = [
                 ft.NavigationBarDestination(
                     label=name,
@@ -1549,8 +1741,7 @@ class NotebookBridgeUniversalApp:
                 )
             )
 
-        self._sync_reauth_banner()
-        self._sync_error_banner()
+        self._sync_error_banner(update_page=False)
 
     def _on_drawer_change(self, e: Any = None) -> None:  # noqa: ANN401
         index_str = getattr(e, "data", "0")
@@ -1611,9 +1802,28 @@ class NotebookBridgeUniversalApp:
                     SettingsToolsView,
                 )
 
-                ctrl = SettingsToolsView(
-                    self, active_section=getattr(self, "_active_section", "setup")
-                )
+                active_section = getattr(self, "_active_section", "setup")
+                try:
+                    ctrl = SettingsToolsView(self, active_section=active_section)
+                except (StateError, ValueError, TypeError, OSError) as exc:
+                    self._report_error(
+                        StateError(
+                            f"Configuration file could not be read and defaults were restored: "
+                            f"{exc}"
+                        )
+                    )
+                    orig_store = self.config_store
+
+                    class _FallbackConfigStore(AppConfigStore):
+                        def load(self) -> AppConfig:
+                            return AppConfig()
+
+                    self.config_store = _FallbackConfigStore(orig_store.config_path)
+                    try:
+                        ctrl = SettingsToolsView(self, active_section=active_section)
+                    finally:
+                        self.config_store = orig_store
+                        ctrl.config_store = orig_store
             else:
                 return None
             self._cached_views[view_name] = ctrl
@@ -1639,6 +1849,68 @@ class NotebookBridgeUniversalApp:
         self._error_details_expanded = not bool(getattr(self, "_error_details_expanded", False))
         self._sync_error_banner()
 
+    def _register_page_service(self, service: ft.Service) -> None:
+        """Attach a Flet 1.1.4 service to page.services when not already present."""
+        pg = self._page
+        if pg is None:
+            return
+        svcs: Any = getattr(pg, "services", None)
+        if svcs is None:
+            svcs = getattr(pg, "_services", None)
+        if isinstance(svcs, list):
+            if service not in svcs:
+                svcs.append(service)
+        elif svcs is not None and hasattr(svcs, "register_service"):
+            existing = getattr(svcs, "_services", None)
+            if isinstance(existing, list) and any(s is service for s in existing):
+                return
+            svcs.register_service(service)
+
+    def _launch_external_url(self, url: str) -> bool:
+        """Open an external URL via Flet 1.1.4 UrlLauncher service."""
+        pg = self._page
+        if pg is None:
+            return False
+        try:
+            if self._url_launcher is None:
+                self._url_launcher = ft.UrlLauncher()
+            launcher = self._url_launcher
+            self._register_page_service(launcher)
+            loop = getattr(pg, "loop", None)
+            run_task_fn = getattr(pg, "run_task", None)
+            if (
+                loop is not None
+                and hasattr(loop, "is_running")
+                and loop.is_running()
+                and callable(run_task_fn)
+            ):
+                run_task_fn(launcher.launch_url, url)
+                return True
+        except Exception:  # noqa: BLE001
+            return False
+        return False
+
+    def show_snackbar(
+        self,
+        message: str,
+        *,
+        action: str | None = None,
+        on_action: Callable[[Any], None] | None = None,
+        duration: int = 4000,
+    ) -> ft.SnackBar:
+        """Display a Flet 1.1.4 SnackBar via page.show_dialog."""
+        snack = ft.SnackBar(
+            content=ft.Text(message),
+            action=action,
+            on_action=on_action,
+            duration=duration,
+        )
+        pg = self._page
+        if pg is not None and hasattr(pg, "show_dialog") and callable(pg.show_dialog):
+            with contextlib.suppress(Exception):
+                pg.show_dialog(snack)
+        return snack
+
     def _copy_text_to_clipboard(self, text: str) -> bool:
         """Attempt clipboard copy; return False when clipboard access is unavailable."""
         writer = getattr(self, "_clipboard_writer", None)
@@ -1654,10 +1926,10 @@ class NotebookBridgeUniversalApp:
         if pg is None:
             return False
         try:
-            cb = ft.Clipboard()
-            svcs: Any = getattr(pg, "services", None)
-            if svcs is not None and hasattr(svcs, "register"):
-                svcs.register(cb)
+            if self._clipboard_service is None:
+                self._clipboard_service = ft.Clipboard()
+            cb = self._clipboard_service
+            self._register_page_service(cb)
             loop = getattr(pg, "loop", None)
             run_task_fn = getattr(pg, "run_task", None)
             if (
@@ -1739,12 +2011,7 @@ class NotebookBridgeUniversalApp:
         self._last_diagnostic_zip_path = zip_path
         self._last_clipboard_copied = clipboard_ok
 
-        pg = self._page
-        if pg is not None:
-            launch_fn = getattr(pg, "launch_url", None)
-            if callable(launch_fn):
-                with contextlib.suppress(Exception):
-                    launch_fn(concise_url)
+        self._launch_external_url(concise_url)
 
         notice_text = (
             "The scrubbed diagnostic report has been copied to your clipboard. "
@@ -1780,11 +2047,7 @@ class NotebookBridgeUniversalApp:
         ]
 
         def _launch_issue(_e: Any = None) -> None:  # noqa: ANN401
-            if pg is not None:
-                fn = getattr(pg, "launch_url", None)
-                if callable(fn):
-                    with contextlib.suppress(Exception):
-                        fn(concise_url)
+            self._launch_external_url(concise_url)
 
         dlg = ft.AlertDialog(
             title=ft.Text("Create GitHub Issue", weight=ft.FontWeight.BOLD),
@@ -1807,18 +2070,31 @@ class NotebookBridgeUniversalApp:
         self._last_bug_report_dialog = dlg
         self.open_dialog(dlg)
 
-    def _sync_error_banner(self) -> None:
+    def _sync_error_banner(self, *, update_page: bool = True) -> None:
         """Update the persistent global error banner without rebuilding _content_container."""
-        self._sync_reauth_banner()
+        self._sync_reauth_banner(update_page=False)
         if self._error_banner_container is not None:
             err = self.workspace_state.last_error
+            active_ctrl = self._cached_views.get(self._active_view)
+            active_err_card = (
+                getattr(active_ctrl, "_error_card_container", None)
+                if active_ctrl is not None
+                else None
+            )
+            inline_error_visible = bool(
+                active_err_card is not None and getattr(active_err_card, "visible", False)
+            )
             if err is None:
                 self._last_error_exc = None
                 self._error_banner_container.visible = False
                 self._error_banner_container.content = None
                 self._error_details_expanded = False
+            elif inline_error_visible:
+                self._error_banner_container.visible = False
+                self._error_banner_container.content = None
             else:
                 self._resolve_banner_error_exc()
+                palette = get_semantic_palette(resolve_is_dark(self._page))
                 details_expanded = bool(getattr(self, "_error_details_expanded", False))
                 heading = err.title or "Unexpected Operation Error"
                 summary_text = err.user_guidance or "An unexpected operation error occurred."
@@ -1826,50 +2102,55 @@ class NotebookBridgeUniversalApp:
                     part for part in (err.technical_summary, err.traceback_text) if part
                 ).strip()
 
+                action_controls: list[ft.Control] = [
+                    ft.FilledButton(
+                        "Create GitHub Issue",
+                        icon=ft.Icons.BUG_REPORT,
+                        on_click=lambda _e: self.open_bug_report_modal_for_error(
+                            exc=self._resolve_banner_error_exc(),
+                            view_name=self._active_view,
+                        ),
+                    ),
+                ]
+                if tech_payload:
+                    action_controls.append(
+                        ft.OutlinedButton(
+                            "Technical Details",
+                            icon=(
+                                ft.Icons.EXPAND_LESS if details_expanded else ft.Icons.EXPAND_MORE
+                            ),
+                            on_click=self._toggle_error_details,
+                        )
+                    )
+                action_controls.append(
+                    ft.TextButton(
+                        "Dismiss",
+                        icon=ft.Icons.CLOSE,
+                        on_click=self._clear_error_banner,
+                    )
+                )
+
                 banner_col_controls: list[ft.Control] = [
                     ft.Row(
                         controls=[
-                            ft.Icon(ft.Icons.ERROR_OUTLINE, color=ft.Colors.ERROR),
+                            ft.Icon(ft.Icons.ERROR_OUTLINE, color=palette.error),
                             ft.Column(
                                 controls=[
                                     ft.Text(
                                         heading,
                                         weight=ft.FontWeight.BOLD,
-                                        color=ft.Colors.ON_ERROR_CONTAINER,
+                                        color=palette.error,
                                     ),
                                     ft.Text(
                                         summary_text,
-                                        color=ft.Colors.ON_ERROR_CONTAINER,
+                                        color=palette.on_surface,
                                     ),
                                 ],
                                 spacing=2,
                                 expand=True,
                             ),
                             ft.Row(
-                                controls=[
-                                    ft.FilledButton(
-                                        "Create GitHub Issue",
-                                        icon=ft.Icons.BUG_REPORT,
-                                        on_click=lambda _e: self.open_bug_report_modal_for_error(
-                                            exc=self._resolve_banner_error_exc(),
-                                            view_name=self._active_view,
-                                        ),
-                                    ),
-                                    ft.OutlinedButton(
-                                        "Technical Details",
-                                        icon=(
-                                            ft.Icons.EXPAND_LESS
-                                            if details_expanded
-                                            else ft.Icons.EXPAND_MORE
-                                        ),
-                                        on_click=self._toggle_error_details,
-                                    ),
-                                    ft.TextButton(
-                                        "Dismiss",
-                                        icon=ft.Icons.CLOSE,
-                                        on_click=self._clear_error_banner,
-                                    ),
-                                ],
+                                controls=action_controls,
                                 wrap=True,
                                 spacing=8,
                                 run_spacing=8,
@@ -1887,17 +2168,18 @@ class NotebookBridgeUniversalApp:
                                 tech_payload,
                                 size=12,
                                 selectable=True,
-                                color=ft.Colors.ON_ERROR_CONTAINER,
+                                color=palette.on_surface,
                             ),
-                            bgcolor=ft.Colors.SURFACE,
+                            bgcolor=palette.surface_container,
                             border_radius=6,
                             padding=8,
-                            border=ft.Border.all(1, ft.Colors.ERROR),
+                            border=ft.Border.all(1, palette.error),
                         )
                     )
 
                 self._error_banner_container.visible = True
-                self._error_banner_container.bgcolor = ft.Colors.ERROR_CONTAINER
+                self._error_banner_container.bgcolor = palette.error_bg
+                self._error_banner_container.border = ft.Border.all(1, palette.error)
                 self._error_banner_container.padding = ft.Padding.symmetric(
                     horizontal=16, vertical=10
                 )
@@ -1905,7 +2187,7 @@ class NotebookBridgeUniversalApp:
                     controls=banner_col_controls,
                     spacing=8,
                 )
-        if self._page is not None:
+        if update_page and self._page is not None:
             self._page.update()
 
     def _update_ui(self) -> None:
@@ -1914,8 +2196,7 @@ class NotebookBridgeUniversalApp:
                 self._workspace_area_container.content = self._build_active_view_content()
             elif self._content_container is not None:
                 self._content_container.content = self._build_active_view_content()
-            self._sync_reauth_banner()
-            self._sync_error_banner()
+            self._sync_error_banner(update_page=False)
             with contextlib.suppress(Exception):
                 self._page.update()
 

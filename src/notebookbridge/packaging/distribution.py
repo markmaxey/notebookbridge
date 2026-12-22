@@ -26,8 +26,8 @@ class PackageDistributionMatrix:
             "rpm": {
                 "target": "RPM Package",
                 "format": "RPM",
-                "spec_file": "packaging/notebookbridge.spec",
-                "build_cmd": "rpmbuild -ba packaging/notebookbridge.spec",
+                "spec_file": "packaging/notebookbridge.rpm.spec",
+                "build_cmd": "rpmbuild -ba packaging/notebookbridge.rpm.spec",
                 "status": "configured",
             },
             "deb": {
@@ -139,7 +139,7 @@ class PackageDistributionMatrix:
 
         templates: dict[str, tuple[str, str]] = {
             "docker": ("Dockerfile", dockerfile_content),
-            "rpm": ("packaging/notebookbridge.spec", rpm_spec_content),
+            "rpm": ("packaging/notebookbridge.rpm.spec", rpm_spec_content),
             "deb": ("debian/control", deb_control_content),
             "pyinstaller": ("packaging/notebookbridge.spec", pyinstaller_spec_content),
             "npm": ("package.json", npm_package_content),

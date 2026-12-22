@@ -3,17 +3,23 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 from uuid import uuid4
 
 import platformdirs
 
 from notebookbridge.adapters.atomic_json_state import atomic_replace_with_retry
 from notebookbridge.domain.exceptions import StateError
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+logger = logging.getLogger(__name__)
 
 
 def resolve_default_storage_roots() -> tuple[Path, Path, Path]:
@@ -55,7 +61,7 @@ def _default_downloads_dir() -> str:
 
 def default_config_path() -> Path:
     """Return configured or default config.json path."""
-    env_path = os.environ.get("NOTEBOOKBRIDGE_CONFIG_PATH")
+    env_path = os.environ.get("NOTEBOOKBRIDGE_CONFIG_PATH", "").strip()
     if env_path:
         return Path(env_path).expanduser().resolve()
     legacy_base = Path.home() / ".notebookbridge"
@@ -68,6 +74,18 @@ def default_config_path() -> Path:
 
 
 _replace_with_retry = atomic_replace_with_retry
+
+
+def _coerce_str(value: Any) -> str:  # noqa: ANN401
+    """Return string value or empty string for None/non-string inputs."""
+    return value if isinstance(value, str) else ""
+
+
+def _coerce_dir(value: Any, default_fn: Callable[[], str]) -> str:  # noqa: ANN401
+    """Return non-blank string directory path or fall back to default factory."""
+    if isinstance(value, str) and value.strip():
+        return value
+    return default_fn()
 
 
 @dataclass
@@ -84,6 +102,7 @@ class AppConfig:
     target_endpoint: str = ""
     primary_email: str = ""
     theme_mode: str = "system"
+    preferred_browser: str = "auto"
     gemini_api_key: str = ""
     whisper_model_size: Literal["base", "small", "medium"] = "base"
 
@@ -100,6 +119,7 @@ class AppConfig:
             "target_endpoint": self.target_endpoint,
             "primary_email": self.primary_email,
             "theme_mode": self.theme_mode,
+            "preferred_browser": self.preferred_browser,
             "gemini_api_key": self.gemini_api_key,
             "whisper_model_size": self.whisper_model_size,
         }
@@ -107,12 +127,16 @@ class AppConfig:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> AppConfig:
         """Create AppConfig aggregate from dictionary, ignoring legacy keys."""
-        theme_raw = str(data.get("theme_mode", "system")).strip().lower()
+        theme_val = data.get("theme_mode")
+        theme_raw = theme_val.strip().lower() if isinstance(theme_val, str) else "system"
         theme_mode = theme_raw if theme_raw in {"system", "light", "dark"} else "system"
+        browser_val = data.get("preferred_browser")
+        browser_raw = browser_val.strip().lower() if isinstance(browser_val, str) else "auto"
+        preferred_browser = browser_raw if browser_raw in {"auto", "chrome", "msedge"} else "auto"
         gemini_raw = data.get("gemini_api_key")
-        gemini_api_key = str(gemini_raw).strip() if gemini_raw is not None else ""
+        gemini_api_key = gemini_raw.strip() if isinstance(gemini_raw, str) else ""
         whisper_raw = data.get("whisper_model_size")
-        whisper_norm = str(whisper_raw).strip().lower() if whisper_raw is not None else "base"
+        whisper_norm = whisper_raw.strip().lower() if isinstance(whisper_raw, str) else "base"
         whisper_model_size: Literal["base", "small", "medium"]
         if whisper_norm == "small":
             whisper_model_size = "small"
@@ -120,17 +144,29 @@ class AppConfig:
             whisper_model_size = "medium"
         else:
             whisper_model_size = "base"
+        raw_schema = data.get("schema_version", 2)
+        schema_version = 2
+        if isinstance(raw_schema, int) and not isinstance(raw_schema, bool):
+            if raw_schema >= 1:
+                schema_version = raw_schema
+        elif isinstance(raw_schema, str):
+            stripped_schema = raw_schema.strip()
+            if stripped_schema.isdigit():
+                parsed_schema = int(stripped_schema)
+                if parsed_schema >= 1:
+                    schema_version = parsed_schema
         return cls(
-            schema_version=int(data.get("schema_version", 2)),
-            profile_name=str(data.get("profile_name", "")),
-            workspace_dir=str(data.get("workspace_dir") or _default_workspace_dir()),
-            state_dir=str(data.get("state_dir") or _default_state_dir()),
-            downloads_dir=str(data.get("downloads_dir") or _default_downloads_dir()),
-            obsidian_vault_dir=str(data.get("obsidian_vault_dir", "")),
-            cloud_backup_dir=str(data.get("cloud_backup_dir", "")),
-            target_endpoint=str(data.get("target_endpoint", "")),
-            primary_email=str(data.get("primary_email", "")),
+            schema_version=schema_version,
+            profile_name=_coerce_str(data.get("profile_name")),
+            workspace_dir=_coerce_dir(data.get("workspace_dir"), _default_workspace_dir),
+            state_dir=_coerce_dir(data.get("state_dir"), _default_state_dir),
+            downloads_dir=_coerce_dir(data.get("downloads_dir"), _default_downloads_dir),
+            obsidian_vault_dir=_coerce_str(data.get("obsidian_vault_dir")),
+            cloud_backup_dir=_coerce_str(data.get("cloud_backup_dir")),
+            target_endpoint=_coerce_str(data.get("target_endpoint")),
+            primary_email=_coerce_str(data.get("primary_email")),
             theme_mode=theme_mode,
+            preferred_browser=preferred_browser,
             gemini_api_key=gemini_api_key,
             whisper_model_size=whisper_model_size,
         )
@@ -149,20 +185,40 @@ class AppConfigStore:
         """Load and return current AppConfig aggregate from config.json."""
         if not self.config_path.exists():
             return AppConfig()
+        if self.config_path.is_dir():
+            msg = f"AppConfig path at {self.config_path} is a directory, not a file."
+            raise StateError(msg)
 
         try:
-            with self.config_path.open(encoding="utf-8") as f:
+            with self.config_path.open(encoding="utf-8-sig") as f:
                 data = json.load(f)
-        except json.JSONDecodeError as exc:
+        except (json.JSONDecodeError, UnicodeDecodeError, RecursionError) as exc:
             msg = f"AppConfig file at {self.config_path} is corrupted or invalid JSON: {exc}"
             raise StateError(msg) from exc
-        except OSError:
+        except IsADirectoryError as exc:
+            msg = f"AppConfig path at {self.config_path} is a directory, not a file."
+            raise StateError(msg) from exc
+        except OSError as exc:
+            logger.warning("Failed to read AppConfig at %s: %s", self.config_path, exc)
             return AppConfig()
 
         if not isinstance(data, dict):
+            logger.warning(
+                "AppConfig at %s has non-object JSON root (%s); falling back to defaults.",
+                self.config_path,
+                type(data).__name__,
+            )
             return AppConfig()
 
-        return AppConfig.from_dict(data)
+        try:
+            return AppConfig.from_dict(data)
+        except (ValueError, TypeError) as exc:
+            logger.warning(
+                "AppConfig at %s has invalid field values (%s); falling back to defaults.",
+                self.config_path,
+                exc,
+            )
+            return AppConfig()
 
     def save(self, config: AppConfig) -> Path:
         """Persist AppConfig aggregate atomically via temporary file replacement."""
@@ -184,12 +240,14 @@ class AppConfigStore:
 
     @staticmethod
     def _is_dir_writable(path_str: str) -> bool:
-        if not path_str:
+        if not path_str or not path_str.strip():
             return False
         p = Path(path_str).expanduser()
         try:
             if not p.exists():
                 p.mkdir(parents=True, exist_ok=True)
+            if not p.is_dir():
+                return False
             return os.access(p, os.W_OK)
         except OSError:
             return False
@@ -198,7 +256,7 @@ class AppConfigStore:
         """Auto-initialize configured storage directories and verify write access."""
         try:
             config = self.load()
-        except (OSError, StateError):
+        except (OSError, StateError, ValueError, TypeError):
             return False
 
         paths = [config.workspace_dir, config.state_dir, config.downloads_dir]

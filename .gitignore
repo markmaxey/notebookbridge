@@ -37,6 +37,7 @@ htmlcov/
 test-results/
 pytest.log
 state/
+.cache/external_corpus/
 
 # IDE
 .idea/

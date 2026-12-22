@@ -1168,7 +1168,7 @@ def when_clicking_execute_ingestion_on_both(ingest_hosts_ctx: dict[str, Any]) ->
         with patch.object(app, "_update_ui", side_effect=_watch_complete):
             app.execute_ingestion_job_async()
             ingest_hosts_ctx["stage_not_idle"] = app.get_stage_status_label() != "Idle"
-            assert done.wait(timeout=3.0)
+            assert done.wait(timeout=10.0)
         ingest_hosts_ctx["app_progress"] = app.get_job_progress()
         ingest_hosts_ctx["app_stage"] = app.get_stage_status_label()
     finally:

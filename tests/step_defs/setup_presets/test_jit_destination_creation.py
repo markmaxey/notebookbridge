@@ -286,7 +286,7 @@ def then_new_target_created_and_preselected(step_context: dict[str, Any]) -> Non
 
     view.coordinator.execute_target_pipeline = tracking_execute
     results = view.execute_export()
-    assert any("[OK]" in r for r in results)
+    assert "NotebookLM" in results
     assert set(dispatched_notebooks) == {"Quantum Computing", "Quantum Workspace"}
 
     # Fallback to active notebook when selected_export_notebooks is empty

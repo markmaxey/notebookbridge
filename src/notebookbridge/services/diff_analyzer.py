@@ -64,18 +64,33 @@ class ContentDiffAnalyzer:
             body = "\n".join(current_lines).strip()
             if current_heading != "(root)" or body:
                 count = heading_counts.get(current_heading, 0) + 1
-                heading_counts[current_heading] = count
                 key = current_heading if count == 1 else f"{current_heading} ({count})"
+                while key in sections:
+                    count += 1
+                    key = f"{current_heading} ({count})"
+                heading_counts[current_heading] = count
                 sections[key] = body
 
-        in_code_fence = False
+        fence_char: str | None = None
+        fence_len = 0
         for line in text.splitlines():
             stripped = line.lstrip()
-            if stripped.startswith(("```", "~~~")):
-                in_code_fence = not in_code_fence
+            fence_match = re.match(r"^(`{3,}|~{3,})(.*)$", stripped)
+            if fence_match:
+                marker, rest = fence_match.group(1), fence_match.group(2)
+                if fence_char is None:
+                    # CommonMark §4.5: backtick fence info strings cannot contain backticks.
+                    if marker[0] == "`" and "`" in rest:
+                        current_lines.append(line)
+                        continue
+                    fence_char = marker[0]
+                    fence_len = len(marker)
+                elif marker[0] == fence_char and len(marker) >= fence_len and not rest.strip():
+                    fence_char = None
+                    fence_len = 0
                 current_lines.append(line)
                 continue
-            match = None if in_code_fence else HEADING_REGEX.match(line)
+            match = None if fence_char is not None else HEADING_REGEX.match(line)
             if match:
                 commit_section()
                 current_heading = match.group(2).strip()

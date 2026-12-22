@@ -2,13 +2,17 @@ import hashlib
 import importlib
 import inspect
 import logging
+import os
 import pathlib
+import re
+import tempfile
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
+from notebookbridge.adapters.atomic_json_state import atomic_replace_with_retry
 from notebookbridge.domain.audio_studio import (
     AudioDownloadArtifact,
     AudioOverviewArtifactHandle,
@@ -182,17 +186,70 @@ class AudioSTTFallbackPipeline:
     def _get_paths(
         self, media_url: str, target_dir: pathlib.Path
     ) -> tuple[pathlib.Path, pathlib.Path]:
-        url_path = urllib.parse.urlparse(media_url).path
-        filename = pathlib.Path(url_path).name if url_path else ""
-        if not filename or filename == "/":
-            url_hash = hashlib.sha256(media_url.encode()).hexdigest()[:12]
+        url_path = urllib.parse.unquote(urllib.parse.urlparse(media_url).path)
+        raw_name = re.split(r"[/\\]", url_path)[-1].strip() if url_path else ""
+        filename = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", raw_name).strip(" .")
+        if not filename or filename in (".", ".."):
+            url_hash = hashlib.sha256(media_url.encode("utf-8", errors="replace")).hexdigest()[:12]
             filename = f"audio_{url_hash}.mp3"
         elif not pathlib.Path(filename).suffix:
             filename = f"{filename}.mp3"
 
-        audio_path = target_dir / filename
-        transcript_path = target_dir / f"{audio_path.stem}_transcript.txt"
+        resolved_target = target_dir.resolve()
+        audio_path = (resolved_target / filename).resolve()
+        if audio_path.parent != resolved_target:
+            url_hash = hashlib.sha256(media_url.encode("utf-8", errors="replace")).hexdigest()[:12]
+            audio_path = resolved_target / f"audio_{url_hash}.mp3"
+        transcript_path = resolved_target / f"{audio_path.stem}_transcript.txt"
         return audio_path, transcript_path
+
+    def _download_with_urllib(self, media_url: str, audio_path: pathlib.Path) -> None:
+        tmp_path: pathlib.Path | None = None
+        try:
+            req = urllib.request.Request(  # noqa: S310
+                media_url,
+                headers={"User-Agent": "NotebookBridge/1.0"},
+            )
+            with urllib.request.urlopen(req, timeout=10) as resp:  # noqa: S310
+                audio_content = resp.read()
+            if not audio_content:
+                err_msg = f"Audio download failed for URL '{media_url}': empty response body"
+                raise MediaExtractionError(err_msg)  # noqa: TRY301
+            with tempfile.NamedTemporaryFile(
+                dir=audio_path.parent, delete=False, suffix=".part"
+            ) as tmp_file:
+                tmp_path = pathlib.Path(tmp_file.name)
+                tmp_file.write(audio_content)
+                tmp_file.flush()
+                os.fsync(tmp_file.fileno())
+            atomic_replace_with_retry(tmp_path, audio_path)
+        except MediaExtractionError:
+            if tmp_path is not None:
+                tmp_path.unlink(missing_ok=True)
+            raise
+        except Exception as exc:
+            if tmp_path is not None:
+                tmp_path.unlink(missing_ok=True)
+            err_msg = f"Audio download failed for URL '{media_url}': {exc}"
+            logger.exception(err_msg)
+            raise MediaExtractionError(err_msg) from exc
+
+    def _download_with_callable(self, media_url: str, audio_path: pathlib.Path) -> None:
+        existed_before = audio_path.exists()
+        try:
+            assert self.downloader is not None  # noqa: S101
+            self.downloader(media_url, audio_path)
+        except Exception as exc:
+            if not existed_before and audio_path.exists():
+                audio_path.unlink(missing_ok=True)
+            err_msg = f"Audio downloader failed for URL '{media_url}': {exc}"
+            logger.exception(err_msg)
+            raise MediaExtractionError(err_msg) from exc
+        if not audio_path.exists() or audio_path.stat().st_size == 0:
+            audio_path.unlink(missing_ok=True)
+            err_msg = f"Audio downloader produced an empty file for URL '{media_url}'"
+            logger.error(err_msg)
+            raise MediaExtractionError(err_msg)
 
     def _download_audio(self, media_url: str, audio_path: pathlib.Path) -> None:
         parsed = urllib.parse.urlparse(media_url)
@@ -206,29 +263,13 @@ class AudioSTTFallbackPipeline:
             logger.error(err_msg)
             raise MediaExtractionError(err_msg)
 
-        if audio_path.exists():
+        if audio_path.exists() and audio_path.stat().st_size > 0:
             return
 
         if self.downloader is not None:
-            try:
-                self.downloader(media_url, audio_path)
-            except Exception as exc:
-                err_msg = f"Audio downloader failed for URL '{media_url}': {exc}"
-                logger.exception(err_msg)
-                raise MediaExtractionError(err_msg) from exc
+            self._download_with_callable(media_url, audio_path)
         else:
-            try:
-                req = urllib.request.Request(  # noqa: S310
-                    media_url,
-                    headers={"User-Agent": "NotebookBridge/1.0"},
-                )
-                with urllib.request.urlopen(req, timeout=10) as resp:  # noqa: S310
-                    audio_content = resp.read()
-                    audio_path.write_bytes(audio_content)
-            except Exception as exc:
-                err_msg = f"Audio download failed for URL '{media_url}': {exc}"
-                logger.exception(err_msg)
-                raise MediaExtractionError(err_msg) from exc
+            self._download_with_urllib(media_url, audio_path)
 
     def _resolve_stt_engine(self, stt_engine: object | None) -> object | None:
         if stt_engine is not None:
@@ -295,23 +336,51 @@ class AudioSTTFallbackPipeline:
 
         audio_path, transcript_path = self._get_paths(media_url, target_dir)
 
+        if transcript_path.is_dir():
+            msg = f"Transcript path is a directory: '{transcript_path}'"
+            raise MediaExtractionError(msg)
+
         if transcript_path.exists() and transcript_path.stat().st_size > 0:
-            logger.info("Reusing cached transcript for %s at %s", media_url, transcript_path)
-            cached_text = transcript_path.read_text(encoding="utf-8")
-            return AudioFallbackResult(
-                audio_path=str(audio_path),
-                transcript_path=str(transcript_path),
-                transcript=cached_text,
-                cached=True,
-                status="success",
-            )
+            try:
+                cached_text = transcript_path.read_text(encoding="utf-8")
+            except (UnicodeDecodeError, OSError) as exc:
+                logger.warning(
+                    "Corrupt or unreadable cached transcript at %s (%s); regenerating",
+                    transcript_path,
+                    exc,
+                )
+            else:
+                logger.info("Reusing cached transcript for %s at %s", media_url, transcript_path)
+                return AudioFallbackResult(
+                    audio_path=str(audio_path),
+                    transcript_path=str(transcript_path),
+                    transcript=cached_text,
+                    cached=True,
+                    status="success",
+                )
 
         engine = self._resolve_stt_engine(stt_engine) if allow_local_stt else None
         if engine is not None:
             self._download_audio(media_url, audio_path)
 
             transcript_text = self._transcribe(audio_path, engine)
-            transcript_path.write_text(transcript_text, encoding="utf-8")
+            tmp_path: pathlib.Path | None = None
+            try:
+                with tempfile.NamedTemporaryFile(
+                    mode="w",
+                    encoding="utf-8",
+                    dir=transcript_path.parent,
+                    delete=False,
+                    suffix=".tmp",
+                ) as tmp_file:
+                    tmp_path = pathlib.Path(tmp_file.name)
+                    tmp_file.write(transcript_text)
+                    tmp_file.flush()
+                    os.fsync(tmp_file.fileno())
+                atomic_replace_with_retry(tmp_path, transcript_path)
+            finally:
+                if tmp_path is not None and tmp_path.exists():
+                    tmp_path.unlink(missing_ok=True)
             logger.info("Generated STT transcript for %s at %s", media_url, transcript_path)
 
             return AudioFallbackResult(

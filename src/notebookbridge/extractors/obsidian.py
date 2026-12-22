@@ -1,16 +1,64 @@
 """Obsidian-compatible Markdown vault exporter with YAML front matter and wikilinks."""
 
+import os
 import re
+import tempfile
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
 import yaml
 
+from notebookbridge.adapters.atomic_json_state import atomic_replace_with_retry
 from notebookbridge.domain.models import (
     ConsolidatedSource,
     SourceDocument,
     sanitize_notebook_slug,
 )
+
+_WINDOWS_RESERVED_STEMS = frozenset(
+    {
+        "con",
+        "prn",
+        "aux",
+        "nul",
+        *(f"com{i}" for i in range(1, 10)),
+        *(f"lpt{i}" for i in range(1, 10)),
+    }
+)
+_MAX_FILENAME_BYTES = 240
+
+
+def _truncate_utf8_bytes(text: str, max_bytes: int) -> str:
+    """Truncate string to at most max_bytes in UTF-8 without splitting multibyte chars."""
+    encoded = text.encode("utf-8")
+    if len(encoded) <= max_bytes:
+        return text
+    return encoded[:max_bytes].decode("utf-8", errors="ignore").rstrip("_")
+
+
+def _write_text_atomic(target: Path, content: str) -> None:
+    """Atomically write UTF-8 text to target via a sibling temp file and replace."""
+    tmp_path: Path | None = None
+    replaced = False
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=target.parent,
+            delete=False,
+            suffix=".tmp",
+        ) as tmp_file:
+            tmp_path = Path(tmp_file.name)
+            tmp_file.write(content)
+            tmp_file.flush()
+            os.fsync(tmp_file.fileno())
+        atomic_replace_with_retry(tmp_path, target)
+        replaced = True
+    finally:
+        if not replaced and tmp_path is not None:
+            with suppress(OSError):
+                tmp_path.unlink()
 
 
 class ObsidianExporter:
@@ -28,9 +76,13 @@ class ObsidianExporter:
         cleaned = re.sub(r"[-\s]+", "_", cleaned).strip("_").lower()
         if not cleaned:
             cleaned = "untitled_note"
-        if hash_prefix:
-            cleaned = f"{cleaned}_{hash_prefix[:8]}"
-        return f"{cleaned}.md"
+        if cleaned in _WINDOWS_RESERVED_STEMS:
+            cleaned = f"note_{cleaned}"
+        safe_prefix = re.sub(r"[^\w-]", "", hash_prefix).strip("_")[:8] if hash_prefix else ""
+        suffix = f"_{safe_prefix}" if safe_prefix else ""
+        max_stem_bytes = max(1, _MAX_FILENAME_BYTES - len(suffix.encode("utf-8")) - 3)
+        cleaned = _truncate_utf8_bytes(cleaned, max_stem_bytes) or "untitled_note"
+        return f"{cleaned}{suffix}.md"
 
     def _sanitize_data_uris(self, content: str) -> str:
         """Strip or truncate embedded base64 data URIs to protect against token overflow."""
@@ -45,20 +97,47 @@ class ObsidianExporter:
             content,
         )
 
-    def convert_wikilinks(self, text: str) -> str:
+    def convert_wikilinks(
+        self,
+        text: str,
+        auto_link_phrases: bool = False,  # noqa: FBT001, FBT002
+    ) -> str:
         """Convert breadcrumbs and chapter markers into Obsidian [[wikilink]] syntax."""
+        placeholders: list[str] = []
+        sentinel_prefix = "NB_CODE_"
+        while sentinel_prefix in text:
+            sentinel_prefix += "X_"
+
+        def _stash_protected(match: re.Match[str]) -> str:
+            token = f"\x00{sentinel_prefix}{len(placeholders)}\x00"
+            placeholders.append(match.group(0))
+            return token
+
+        # Protect fenced code blocks, inline code spans, and existing wikilinks/embeds
+        masked = re.sub(
+            r"```[\s\S]*?```|`[^`\n]+`|!?\[\[[^\[\]\n]+\]\]",
+            _stash_protected,
+            text,
+        )
+
         # Convert breadcrumbs like "Section A > Topic B" to "[[Section A]] > [[Topic B]]"
-        text = re.sub(
-            r"\b([A-Za-z0-9_-]+(?:\s+[A-Za-z0-9_-]+)*)\s*>\s*([A-Za-z0-9_-]+(?:\s+[A-Za-z0-9_-]+)*)\b",
+        # Require capitalized segment starts to avoid rewriting comparison prose
+        # such as latency or score thresholds
+        masked = re.sub(
+            r"\b([A-Z][A-Za-z0-9_-]*(?:\s+[A-Z0-9][A-Za-z0-9_-]*)*)\s*>\s*([A-Z][A-Za-z0-9_-]*(?:\s+[A-Z0-9][A-Za-z0-9_-]*)*)\b",
             r"[[\1]] > [[\2]]",
-            text,
+            masked,
         )
-        # Convert references like "See Chapter 1" or "See Section 2" or "See 'Title'"
-        return re.sub(
-            r"\bSee\s+(Chapter\s+\d+|Section\s+\d+|[A-Z][a-zA-Z0-9_]*(?:\s+[A-Z0-9][a-zA-Z0-9_]*)*)",
-            r"See [[\1]]",
-            text,
+        pattern = (
+            r"\bSee\s+(Chapter\s+\d+|Section\s+\d+|[A-Z][a-zA-Z0-9_]*(?:\s+[A-Z0-9][a-zA-Z0-9_]*)*)"
+            if auto_link_phrases
+            else r"\bSee\s+(Chapter\s+\d+|Section\s+\d+)"
         )
+        masked = re.sub(pattern, r"See [[\1]]", masked)
+
+        for idx, original in enumerate(placeholders):
+            masked = masked.replace(f"\x00{sentinel_prefix}{idx}\x00", original)
+        return masked
 
     def format_front_matter(self, doc: SourceDocument | ConsolidatedSource) -> str:
         """Format document metadata into YAML front matter block."""
@@ -105,7 +184,7 @@ class ObsidianExporter:
         file_path = vault_path / filename
 
         formatted_content = self.format_document(doc)
-        file_path.write_text(formatted_content, encoding="utf-8")
+        _write_text_atomic(file_path, formatted_content)
         return file_path
 
     def export_vault(
@@ -142,7 +221,21 @@ class ObsidianExporter:
                         else doc.id
                     )
                 )
-                exported = self.export_document(doc, vault_path, hash_prefix=h_val)
+                candidate = self.sanitize_filename(doc.title, hash_prefix=h_val)
+                if candidate in used_filenames:
+                    base_stem = candidate[:-3]
+                    counter = 2
+                    while candidate in used_filenames:
+                        counter_suffix = f"_{counter}"
+                        max_bytes = _MAX_FILENAME_BYTES - len(counter_suffix.encode("utf-8")) - 3
+                        stem = _truncate_utf8_bytes(base_stem, max(1, max_bytes))
+                        candidate = f"{stem}{counter_suffix}.md"
+                        counter += 1
+                    file_path = vault_path / candidate
+                    _write_text_atomic(file_path, self.format_document(doc))
+                    exported = file_path
+                else:
+                    exported = self.export_document(doc, vault_path, hash_prefix=h_val)
             else:
                 exported = self.export_document(doc, vault_path)
             used_filenames.add(exported.name)
@@ -156,7 +249,7 @@ class ObsidianExporter:
             )
             links = "\n".join(f"- [[{doc.title}]]" for doc in documents)
             index_content = f"---\n{index_front_matter}---\n\n# Vault Index\n\n{links}\n"
-            index_path.write_text(index_content, encoding="utf-8")
+            _write_text_atomic(index_path, index_content)
             exported_paths.append(index_path)
 
         return exported_paths

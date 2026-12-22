@@ -110,6 +110,20 @@ _STATUS_HELPER_TOKENS: tuple[str, ...] = (
     "progress",
     "update",
 )
+_CUSTOM_FLET_BASE_NAMES: frozenset[str] = frozenset(
+    {
+        "ft.Control",
+        "Control",
+        "ft.Container",
+        "Container",
+        "ft.Column",
+        "Column",
+        "ft.Row",
+        "Row",
+        "ft.UserControl",
+        "UserControl",
+    }
+)
 _SYNC_IO_ATTR_NAMES: frozenset[str] = frozenset({"iterdir", "read_text", "write_text"})
 _HELP_LOOKUP_METHODS: frozenset[str] = frozenset(
     {"open_topic", "get_help_markdown", "get_documentation_url", "open_help_in_browser"}
@@ -280,14 +294,29 @@ def _find_container_kind(node: ast.Call) -> str | None:
     return None
 
 
+def _collect_custom_control_assign_ids(tree: ast.Module, rel: str) -> set[int]:
+    if rel.startswith("src/notebookbridge/gui/views/"):
+        return set()
+    return {
+        id(sub)
+        for cls_node in ast.walk(tree)
+        if isinstance(cls_node, ast.ClassDef) and _is_custom_flet_control_subclass(cls_node)
+        for sub in ast.walk(cls_node)
+        if isinstance(sub, ast.Assign)
+    }
+
+
 def _check_flet_layout_rules(tree: ast.Module, rel: str) -> list[str]:
     errors: list[str] = []
     check_unvirtualized = rel in {
         "src/notebookbridge/gui/views/add_sync_wizard.py",
         "src/notebookbridge/gui/views/source_library.py",
     }
+    in_custom_control_assigns = _collect_custom_control_assign_ids(tree, rel)
     for node in ast.walk(tree):
-        if check_unvirtualized and isinstance(node, ast.Assign):
+        if isinstance(node, ast.Assign) and (
+            check_unvirtualized or id(node) in in_custom_control_assigns
+        ):
             errors.extend(_check_unvirtualized_column_assign(node, rel))
         if not isinstance(node, ast.Call):
             continue
@@ -460,13 +489,34 @@ def _check_sync_io_in_scope(nodes: list[ast.AST], rel: str, scope: str) -> list[
     return errors
 
 
+def _is_custom_flet_control_subclass(node: ast.ClassDef) -> bool:
+    return any(_full_attr_name(base) in _CUSTOM_FLET_BASE_NAMES for base in node.bases)
+
+
 def _check_sync_io_in_views_and_handlers(tree: ast.Module, rel: str) -> list[str]:
     if rel.startswith("src/notebookbridge/gui/views/"):
         return _check_sync_io_in_scope(list(ast.walk(tree)), rel, "gui/views/")
     errors: list[str] = []
+    checked_handler_ids: set[int] = set()
     for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.name.startswith(
-            "_on_"
+        if isinstance(node, ast.ClassDef) and _is_custom_flet_control_subclass(node):
+            errors.extend(
+                _check_sync_io_in_scope(
+                    list(ast.walk(node)),
+                    rel,
+                    f"custom Flet control subclass '{node.name}'",
+                )
+            )
+            for sub in ast.walk(node):
+                if isinstance(sub, ast.FunctionDef | ast.AsyncFunctionDef) and sub.name.startswith(
+                    "_on_"
+                ):
+                    checked_handler_ids.add(id(sub))
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+            and node.name.startswith("_on_")
+            and id(node) not in checked_handler_ids
         ):
             errors.extend(
                 _check_sync_io_in_scope(

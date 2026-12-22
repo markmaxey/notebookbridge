@@ -13,7 +13,11 @@ DEFAULT_CRAWL_DELAY_SECONDS = 2.0
 
 
 class EthicalCrawlingPolicy:
-    """Policy for ethical web crawling, respecting rate limits and robots.txt rules."""
+    """Policy for ethical web crawling, respecting rate limits and robots.txt rules.
+
+    Note: ``robots.txt`` parser caching (``_parser_cache``) is populated downstream
+    by web scrapers rather than eagerly during policy initialization.
+    """
 
     def __init__(
         self,
@@ -28,6 +32,7 @@ class EthicalCrawlingPolicy:
         self.default_delay_seconds = default_delay_seconds
         self.user_agent = user_agent
         self.respect_robotstxt = respect_robotstxt
+        # Populated downstream by web scrapers that parse and cache robots.txt rules.
         self._parser_cache: dict[str, RobotFileParser] = {}
 
     def get_crawl_delay(self, url: str) -> float:

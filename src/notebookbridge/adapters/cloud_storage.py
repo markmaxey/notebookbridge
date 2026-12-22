@@ -8,6 +8,7 @@ import inspect
 import json
 import logging
 import mimetypes
+import os
 import shutil
 from abc import ABC, abstractmethod
 from collections import deque
@@ -17,10 +18,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar, Literal, Protocol, cast, runtime_checkable
 from urllib.parse import quote, urlparse
 from urllib.request import url2pathname
+from uuid import uuid4
 
 import httpx
 from bs4 import BeautifulSoup
 
+from notebookbridge.adapters.atomic_json_state import atomic_replace_with_retry
 from notebookbridge.domain.exceptions import ValidationError
 from notebookbridge.domain.models import ContextMetadata, SourceDocument
 
@@ -57,6 +60,28 @@ def _file_uri_to_path(uri: str) -> Path:
     if parsed.netloc and parsed.netloc != "localhost":
         raw_path = f"//{parsed.netloc}{raw_path}"
     return Path(raw_path)
+
+
+def _host_matches(url: str, domains: tuple[str, ...]) -> bool:
+    """Return True if url uses http/https and its hostname matches or is a subdomain of domains."""
+    try:
+        parsed = urlparse(url)
+    except (ValueError, AttributeError):
+        return False
+    if parsed.scheme not in ("http", "https"):
+        return False
+    host = parsed.hostname
+    if not host:
+        return False
+    norm = host.lower().rstrip(".")
+    return any(norm == domain or norm.endswith(f".{domain}") for domain in domains)
+
+
+def _safe_str(value: object, default: str = "") -> str:
+    """Coerce an optional JSON value to string, substituting default for None."""
+    if value is None:
+        return default
+    return value if isinstance(value, str) else str(value)
 
 
 @runtime_checkable
@@ -120,15 +145,7 @@ class GoogleDriveScraper(CloudStorageScraper):
 
     @classmethod
     def can_handle(cls, url: str) -> bool:
-        try:
-            parsed = urlparse(url)
-        except (ValueError, AttributeError):
-            return False
-        else:
-            if parsed.scheme not in ("http", "https"):
-                return False
-            netloc = parsed.netloc.lower()
-            return "drive.google.com" in netloc or "docs.google.com" in netloc
+        return _host_matches(url, ("drive.google.com", "docs.google.com"))
 
     def extract_sources(self, url: str) -> list[SourceDocument]:
         if not self.can_handle(url):
@@ -149,16 +166,19 @@ class GoogleDriveScraper(CloudStorageScraper):
 
             if isinstance(data, dict):
                 if data.get("is_folder") or "items" in data:
-                    folder_title = data.get("title", "Shared Folder")
-                    items = data.get("items", [])
+                    folder_title = _safe_str(data.get("title"), "Shared Folder")
+                    raw_items = data.get("items", [])
+                    items = raw_items if isinstance(raw_items, list) else []
                     for idx, item in enumerate(items, start=1):
-                        item_id = str(item.get("id", f"item_{idx}"))
-                        item_title = item.get("title", f"Document {idx}")
-                        item_content = item.get("content", "")
+                        if not isinstance(item, dict):
+                            continue
+                        item_id = _safe_str(item.get("id"), f"item_{idx}")
+                        item_title = _safe_str(item.get("title"), f"Document {idx}")
+                        item_content = _safe_str(item.get("content"), "")
                         metadata = ContextMetadata(
                             source_url=url,
                             title=item_title,
-                            author=item.get("author", ""),
+                            author=_safe_str(item.get("author"), ""),
                             breadcrumbs=("Google Drive", folder_title),
                         )
                         docs.append(
@@ -172,13 +192,13 @@ class GoogleDriveScraper(CloudStorageScraper):
                         )
                     return docs
 
-                doc_id = str(data.get("id", "gdrive_doc"))
-                doc_title = data.get("title", "Untitled Document")
-                doc_content = data.get("content", "")
+                doc_id = _safe_str(data.get("id"), "gdrive_doc")
+                doc_title = _safe_str(data.get("title"), "Untitled Document")
+                doc_content = _safe_str(data.get("content"), "")
                 metadata = ContextMetadata(
                     source_url=url,
                     title=doc_title,
-                    author=data.get("author", ""),
+                    author=_safe_str(data.get("author"), ""),
                     breadcrumbs=("Google Drive",),
                 )
                 return [
@@ -213,17 +233,7 @@ class OneDriveScraper(CloudStorageScraper):
 
     @classmethod
     def can_handle(cls, url: str) -> bool:
-        try:
-            parsed = urlparse(url)
-        except (ValueError, AttributeError):
-            return False
-        else:
-            if parsed.scheme not in ("http", "https"):
-                return False
-            netloc = parsed.netloc.lower()
-            return (
-                "1drv.ms" in netloc or "onedrive.live.com" in netloc or "sharepoint.com" in netloc
-            )
+        return _host_matches(url, ("1drv.ms", "onedrive.live.com", "sharepoint.com"))
 
     def extract_sources(self, url: str) -> list[SourceDocument]:
         if not self.can_handle(url):
@@ -244,16 +254,19 @@ class OneDriveScraper(CloudStorageScraper):
 
             if isinstance(data, dict):
                 if data.get("is_folder") or "items" in data:
-                    folder_title = data.get("title", "Shared Folder")
-                    items = data.get("items", [])
+                    folder_title = _safe_str(data.get("title"), "Shared Folder")
+                    raw_items = data.get("items", [])
+                    items = raw_items if isinstance(raw_items, list) else []
                     for idx, item in enumerate(items, start=1):
-                        item_id = str(item.get("id", f"item_{idx}"))
-                        item_title = item.get("title", f"Document {idx}")
-                        item_content = item.get("content", "")
+                        if not isinstance(item, dict):
+                            continue
+                        item_id = _safe_str(item.get("id"), f"item_{idx}")
+                        item_title = _safe_str(item.get("title"), f"Document {idx}")
+                        item_content = _safe_str(item.get("content"), "")
                         metadata = ContextMetadata(
                             source_url=url,
                             title=item_title,
-                            author=item.get("author", ""),
+                            author=_safe_str(item.get("author"), ""),
                             breadcrumbs=("OneDrive", folder_title),
                         )
                         docs.append(
@@ -267,13 +280,13 @@ class OneDriveScraper(CloudStorageScraper):
                         )
                     return docs
 
-                doc_id = str(data.get("id", "onedrive_doc"))
-                doc_title = data.get("title", "Untitled Document")
-                doc_content = data.get("content", "")
+                doc_id = _safe_str(data.get("id"), "onedrive_doc")
+                doc_title = _safe_str(data.get("title"), "Untitled Document")
+                doc_content = _safe_str(data.get("content"), "")
                 metadata = ContextMetadata(
                     source_url=url,
                     title=doc_title,
-                    author=data.get("author", ""),
+                    author=_safe_str(data.get("author"), ""),
                     breadcrumbs=("OneDrive",),
                 )
                 return [
@@ -308,15 +321,7 @@ class DropboxScraper(CloudStorageScraper):
 
     @classmethod
     def can_handle(cls, url: str) -> bool:
-        try:
-            parsed = urlparse(url)
-        except (ValueError, AttributeError):
-            return False
-        else:
-            if parsed.scheme not in ("http", "https"):
-                return False
-            netloc = parsed.netloc.lower()
-            return "dropbox.com" in netloc
+        return _host_matches(url, ("dropbox.com",))
 
     def extract_sources(self, url: str) -> list[SourceDocument]:
         if not self.can_handle(url):
@@ -337,16 +342,19 @@ class DropboxScraper(CloudStorageScraper):
 
             if isinstance(data, dict):
                 if data.get("is_folder") or "items" in data:
-                    folder_title = data.get("title", "Shared")
-                    items = data.get("items", [])
+                    folder_title = _safe_str(data.get("title"), "Shared")
+                    raw_items = data.get("items", [])
+                    items = raw_items if isinstance(raw_items, list) else []
                     for idx, item in enumerate(items, start=1):
-                        item_id = str(item.get("id", f"item_{idx}"))
-                        item_title = item.get("title", f"Document {idx}")
-                        item_content = item.get("content", "")
+                        if not isinstance(item, dict):
+                            continue
+                        item_id = _safe_str(item.get("id"), f"item_{idx}")
+                        item_title = _safe_str(item.get("title"), f"Document {idx}")
+                        item_content = _safe_str(item.get("content"), "")
                         metadata = ContextMetadata(
                             source_url=url,
                             title=item_title,
-                            author=item.get("author", ""),
+                            author=_safe_str(item.get("author"), ""),
                             breadcrumbs=("Dropbox", folder_title),
                         )
                         docs.append(
@@ -360,13 +368,13 @@ class DropboxScraper(CloudStorageScraper):
                         )
                     return docs
 
-                doc_id = str(data.get("id", "dropbox_doc"))
-                doc_title = data.get("title", "Untitled Document")
-                doc_content = data.get("content", "")
+                doc_id = _safe_str(data.get("id"), "dropbox_doc")
+                doc_title = _safe_str(data.get("title"), "Untitled Document")
+                doc_content = _safe_str(data.get("content"), "")
                 metadata = ContextMetadata(
                     source_url=url,
                     title=doc_title,
-                    author=data.get("author", ""),
+                    author=_safe_str(data.get("author"), ""),
                     breadcrumbs=("Dropbox",),
                 )
                 return [
@@ -602,6 +610,9 @@ class CloudDriveBrowserService:
             target_dir = resolved_root
             folder_path = "/"
         else:
+            if "\x00" in folder_id:
+                msg = f"Invalid folder path containing null byte: {folder_id!r}"
+                raise ValidationError(msg)
             cand = Path(folder_id)
             target_dir = cand.resolve() if cand.is_absolute() else (resolved_root / cand).resolve()
 
@@ -617,7 +628,17 @@ class CloudDriveBrowserService:
             raise ValidationError(msg)
 
         items: list[CloudDriveItem] = []
-        for entry in sorted(target_dir.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower())):
+
+        def _safe_is_dir(entry_path: Path) -> bool:
+            try:
+                return entry_path.is_dir()
+            except OSError:
+                return False
+
+        for entry in sorted(
+            target_dir.iterdir(),
+            key=lambda p: (not _safe_is_dir(p), p.name.lower()),
+        ):
             if entry.name.startswith("."):
                 continue
             item = self._build_local_drive_item(entry, resolved_root)
@@ -641,10 +662,12 @@ class CloudDriveBrowserService:
             rel_str = entry.relative_to(resolved_root).as_posix()
             stat = entry.stat()
             mtime_iso = datetime.fromtimestamp(stat.st_mtime, tz=UTC).isoformat()
+            is_dir = entry.is_dir()
+            is_file = entry.is_file()
         except OSError:
             return None
 
-        if entry.is_dir():
+        if is_dir:
             return CloudDriveItem(
                 item_id=rel_str,
                 name=entry.name,
@@ -655,7 +678,7 @@ class CloudDriveBrowserService:
                 mime_type="inode/directory",
                 download_url=resolved_entry.as_uri(),
             )
-        if entry.is_file():
+        if is_file:
             return CloudDriveItem(
                 item_id=rel_str,
                 name=entry.name,
@@ -968,11 +991,13 @@ class CloudDriveBrowserService:
         raw_size = raw_it.get("size_bytes", raw_it.get("size", 0))
         try:
             size = (
-                int(raw_size)
-                if isinstance(raw_size, int | float | str) and str(raw_size).strip()
+                max(0, int(raw_size))
+                if not isinstance(raw_size, bool)
+                and isinstance(raw_size, int | float | str)
+                and str(raw_size).strip()
                 else 0
             )
-        except ValueError:
+        except (ValueError, OverflowError):
             size = 0
         mtime = str(raw_it.get("modified_at", raw_it.get("modified", "")))
         mime = str(raw_it.get("mime_type", ""))
@@ -1197,6 +1222,9 @@ class CloudDriveBrowserService:
         target_file: Path,
         local_root: Path,
     ) -> str:
+        if "\x00" in item.path:
+            msg = f"Invalid local item path containing null byte: {item.path!r}"
+            raise ValidationError(msg)
         resolved_root = local_root.resolve()
         src_path = (resolved_root / item.path.lstrip("/")).resolve()
         if not src_path.is_relative_to(resolved_root):
@@ -1211,16 +1239,48 @@ class CloudDriveBrowserService:
             return ""
 
         if src_path != target_file.resolve():
-            shutil.copy2(src_path, target_file)
+            CloudDriveBrowserService._atomic_copy_file(src_path, target_file)
         try:
             return target_file.read_text(encoding="utf-8")
         except UnicodeDecodeError:
             return target_file.read_text(encoding="latin-1")
 
     @staticmethod
+    def _atomic_write_bytes(target_file: Path, raw_bytes: bytes) -> None:
+        """Atomically write bytes to target_file via temp file, fsync, and os.replace."""
+        temp_path = target_file.parent / f"{target_file.name}.tmp.{uuid4().hex}"
+        try:
+            with temp_path.open("wb") as handle:
+                handle.write(raw_bytes)
+                handle.flush()
+                os.fsync(handle.fileno())
+            atomic_replace_with_retry(temp_path, target_file)
+        finally:
+            if temp_path.exists():
+                with contextlib.suppress(OSError):
+                    temp_path.unlink()
+
+    @staticmethod
+    def _atomic_copy_file(src_path: Path, target_file: Path) -> None:
+        """Atomically copy src_path to target_file via temp file, fsync, and os.replace."""
+        temp_path = target_file.parent / f"{target_file.name}.tmp.{uuid4().hex}"
+        try:
+            with src_path.open("rb") as src_handle, temp_path.open("wb") as dst_handle:
+                shutil.copyfileobj(src_handle, dst_handle)
+                dst_handle.flush()
+                os.fsync(dst_handle.fileno())
+            with contextlib.suppress(OSError):
+                shutil.copystat(src_path, temp_path)
+            atomic_replace_with_retry(temp_path, target_file)
+        finally:
+            if temp_path.exists():
+                with contextlib.suppress(OSError):
+                    temp_path.unlink()
+
+    @staticmethod
     def _write_and_decode_bytes(target_file: Path, raw_bytes: bytes) -> str:
-        """Persist raw bytes to target_file and decode as UTF-8 with Latin-1 fallback."""
-        target_file.write_bytes(raw_bytes)
+        """Persist raw bytes atomically to target_file and decode as UTF-8 with Latin-1 fallback."""
+        CloudDriveBrowserService._atomic_write_bytes(target_file, raw_bytes)
         try:
             return raw_bytes.decode("utf-8")
         except UnicodeDecodeError:
@@ -1273,7 +1333,7 @@ class CloudDriveBrowserService:
         if isinstance(res, bytes):
             return self._write_and_decode_bytes(target_file, res)
         content = str(res)
-        target_file.write_text(content, encoding="utf-8")
+        self._atomic_write_bytes(target_file, content.encode("utf-8"))
         return content
 
     def _fetch_remote_via_http(self, item: CloudDriveItem, target_file: Path) -> str:
@@ -1288,7 +1348,7 @@ class CloudDriveBrowserService:
         if isinstance(raw_content, bytes | bytearray):
             return self._write_and_decode_bytes(target_file, bytes(raw_content))
         content = str(getattr(response, "text", ""))
-        target_file.write_text(content, encoding="utf-8")
+        self._atomic_write_bytes(target_file, content.encode("utf-8"))
         return content
 
     def _fetch_remote_item_content(

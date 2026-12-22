@@ -44,15 +44,10 @@ from notebookbridge.gui.state import (
     FriendlyErrorReport,
     FriendlyErrorTranslator,
     UseCaseDestination,
-    WorkspaceName,
 )
 from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
 from notebookbridge.gui.views.compact_notebook import CompactNotebookView
 from notebookbridge.gui.views.settings_tools import SettingsToolsView
-from notebookbridge.gui.workspaces.state_diagnostics import (
-    StateDiagnosticsWorkspace,
-    _SettingsControls,
-)
 from notebookbridge.services.audio_downloader import AudioDownloaderService
 from notebookbridge.services.audio_studio_service import AudioStudioService
 from notebookbridge.services.citation_service import CitationVerificationService
@@ -60,6 +55,10 @@ from notebookbridge.services.notebook_compaction import LocalNotebookExporter
 from notebookbridge.services.session_recovery import SessionRecoveryEngine
 from notebookbridge.services.validation import PreflightValidator
 from notebookbridge.utils.diagnostics import DiagnosticExporter
+from tests.fixtures.workspaces_compat.state_diagnostics import (
+    StateDiagnosticsWorkspace,
+    _SettingsControls,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -274,7 +273,7 @@ def given_audio_studio_workspace(context: dict[str, Any], tmp_path: Path) -> Non
     sess, page, _conn = _create_real_flet_session()
     app.main(page)
     with pytest.raises(ValueError, match=r"Audio Studio is no longer available in the GUI\."):
-        app.navigate_to_view(WorkspaceName.AUDIO_STUDIO.value)
+        app.navigate_to_view("Audio Studio")
 
     studio_service = AudioStudioService(audio_gw)
     downloader_service = AudioDownloaderService(dl_gw)
@@ -452,14 +451,13 @@ def when_inspect_checkpoint_run_job_and_toggle_tray(context: dict[str, Any]) -> 
     while (
         adapter.current_status_icon == TrayStatusIcon.SYNCING and time.monotonic() < pause_deadline
     ):
-        continue
+        time.sleep(0.01)
     context["status_after_pause"] = scheduler.status
     context["icon_after_pause"] = adapter.current_status_icon
 
-    scheduler.trigger_now()
     deadline = time.monotonic() + 2.0
-    while scheduler.sync_count == 0 and time.monotonic() < deadline:
-        continue
+    while not scheduler.trigger_now() and scheduler.sync_count == 0 and time.monotonic() < deadline:
+        time.sleep(0.01)
     context["sync_count_after_trigger"] = scheduler.sync_count
     context["tooltip_after_trigger"] = adapter.get_tooltip_text()
 

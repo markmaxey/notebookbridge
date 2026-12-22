@@ -1,8 +1,14 @@
 """OS Desktop installer and shortcut configuration generator for Linux, Windows, and macOS."""
 
+import html
 import json
 from dataclasses import dataclass
 from pathlib import Path
+
+
+def _sanitize_desktop_value(value: str) -> str:
+    """Strip CR/LF characters to prevent .desktop entry key injection."""
+    return value.replace("\r", " ").replace("\n", " ")
 
 
 @dataclass
@@ -69,12 +75,12 @@ class DesktopInstallerGenerator:
         lines = [
             "[Desktop Entry]",
             "Type=Application",
-            f"Name={app_name}",
-            f"Exec={exec_cmd}",
-            f"Icon={icon_path}",
-            f"Comment={comment}",
+            f"Name={_sanitize_desktop_value(app_name)}",
+            f"Exec={_sanitize_desktop_value(exec_cmd)}",
+            f"Icon={_sanitize_desktop_value(icon_path)}",
+            f"Comment={_sanitize_desktop_value(comment)}",
             f"Terminal={'true' if terminal else 'false'}",
-            f"Categories={categories}",
+            f"Categories={_sanitize_desktop_value(categories)}",
         ]
         return "\n".join(lines) + "\n"
 
@@ -100,19 +106,25 @@ class DesktopInstallerGenerator:
         Returns:
             WiX XML string.
         """
+        esc_app_name = html.escape(app_name, quote=True)
+        esc_version = html.escape(version, quote=True)
+        esc_manufacturer = html.escape(manufacturer, quote=True)
+        esc_product_code = html.escape(product_code, quote=True)
+        esc_upgrade_code = html.escape(upgrade_code, quote=True)
+        esc_exec_name = html.escape(exec_name, quote=True)
         return f"""<?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-    <Product Id="{product_code}" Name="{app_name}" Language="1033" Version="{version}"
-             Manufacturer="{manufacturer}" UpgradeCode="{upgrade_code}">
+    <Product Id="{esc_product_code}" Name="{esc_app_name}" Language="1033" Version="{esc_version}"
+             Manufacturer="{esc_manufacturer}" UpgradeCode="{esc_upgrade_code}">
         <Package InstallerVersion="200" Compressed="yes" InstallScope="perMachine" />
         <MediaTemplate EmbedCab="yes" />
         <Directory Id="TARGETDIR" Name="SourceDir">
             <Directory Id="ProgramFilesFolder">
-                <Directory Id="INSTALLFOLDER" Name="{app_name}">
+                <Directory Id="INSTALLFOLDER" Name="{esc_app_name}">
                     <Component Id="MainExecutable" Guid="*">
-                        <File Id="ExecFile" Source="{exec_name}" KeyPath="yes" />
+                        <File Id="ExecFile" Source="{esc_exec_name}" KeyPath="yes" />
                         <Shortcut Id="ApplicationDesktopShortcut" Directory="DesktopFolder"
-                                  Name="{app_name}" Target="[INSTALLFOLDER]{exec_name}"
+                                  Name="{esc_app_name}" Target="[INSTALLFOLDER]{esc_exec_name}"
                                   WorkingDirectory="INSTALLFOLDER" />
                     </Component>
                     <Directory Id="InternalDir" Name="_internal" />
@@ -125,7 +137,7 @@ class DesktopInstallerGenerator:
                 <CreateFolder />
             </Component>
         </ComponentGroup>
-        <Feature Id="ProductFeature" Title="{app_name}" Level="1">
+        <Feature Id="ProductFeature" Title="{esc_app_name}" Level="1">
             <ComponentRef Id="MainExecutable" />
             <ComponentGroupRef Id="OnedirBundleComponents" />
         </Feature>

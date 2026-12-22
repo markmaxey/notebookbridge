@@ -276,7 +276,7 @@ class HelpLinker:
         """Return file URL with anchor tag (or GitHub HTTPS fallback) for specified topic."""
         doc_filename, anchor = self._resolve_target(topic)
         doc_path = self.docs_dir / doc_filename
-        if self.docs_dir.exists():
+        if doc_path.is_file():
             return f"{doc_path.resolve().as_uri()}#{anchor}"
         return (
             f"https://github.com/markmaxey/notebookbridge/blob/master/docs/{doc_filename}#{anchor}"
@@ -420,6 +420,8 @@ class HelpLinker:
             try:
                 markdown_content = self.get_help_markdown(topic)
                 slug_anchor = _slugify_heading(anchor)
+                escaped_anchor = html.escape(anchor, quote=True)
+                escaped_slug_anchor = html.escape(slug_anchor, quote=True)
                 escaped_content = html.escape(markdown_content)
                 font_stack = (
                     "-apple-system, BlinkMacSystemFont, 'Segoe UI', "
@@ -429,7 +431,7 @@ class HelpLinker:
 <html>
 <head>
   <meta charset="utf-8">
-  <title>NotebookBridge Help - {html.escape(anchor)}</title>
+  <title>NotebookBridge Help - {escaped_anchor}</title>
   <style>
     body {{ font-family: {font_stack}; margin: 2rem; line-height: 1.6; color: #24292f; }}
     pre {{ background: #f6f8fa; padding: 1rem; border-radius: 6px; white-space: pre-wrap; }}
@@ -437,8 +439,8 @@ class HelpLinker:
   </style>
 </head>
 <body>
-  <div id="{anchor}">
-    <div id="{slug_anchor}">
+  <div id="{escaped_anchor}">
+    <div id="{escaped_slug_anchor}">
       <pre>{escaped_content}</pre>
     </div>
   </div>

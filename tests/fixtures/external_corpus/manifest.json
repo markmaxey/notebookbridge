@@ -1,0 +1,1688 @@
+{
+  "schema_version": 1,
+  "description": "Manifest of permissively licensed real-world External Golden Corpus files fetched on demand outside git.",
+  "zero_large_binaries": true,
+  "cache_dir_env": "NOTEBOOKBRIDGE_EXTERNAL_CORPUS_DIR",
+  "default_cache_dir": ".cache/external_corpus",
+  "max_file_bytes": 10485760,
+  "max_total_bytes": 157286400,
+  "sources": {
+    "py_pdf_sample_files": {
+      "repo": "py-pdf/sample-files",
+      "ref": "ef81aaf7595f8662f063375a9cd5cb6671ffb295",
+      "license": "CC-BY-SA-4.0"
+    },
+    "apache_tika": {
+      "repo": "apache/tika",
+      "ref": "cdf6caa8dafe7e951cb46012785b2cb8d30833f1",
+      "license": "Apache-2.0"
+    },
+    "podcast_namespace": {
+      "repo": "Podcastindex-org/podcast-namespace",
+      "ref": "d4036dcb1047ad654682e1142734e3acf2c13f37",
+      "license": "CC0-1.0"
+    }
+  },
+  "entries": [
+    {
+      "id": "pypdf_minimal_document",
+      "source": "py_pdf_sample_files",
+      "category": "nominal",
+      "format": ".pdf",
+      "filename": "pdf/pypdf/minimal-document.pdf",
+      "url": "https://raw.githubusercontent.com/py-pdf/sample-files/ef81aaf7595f8662f063375a9cd5cb6671ffb295/001-trivial/minimal-document.pdf",
+      "license": "CC-BY-SA-4.0",
+      "sha256": "f723638db6e763cf4ccadad38a3d38a02d9ecab95dab1f0bbf00e801991b5f92",
+      "size_bytes": 16978,
+      "bug_class": "Minimal single-page PDF baseline",
+      "expectations": {
+        "allow_parse_error": false,
+        "min_chars": 10,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "pypdf_libreoffice_trivial",
+      "source": "py_pdf_sample_files",
+      "category": "nominal",
+      "format": ".pdf",
+      "filename": "pdf/pypdf/002-trivial-libre-office-writer.pdf",
+      "url": "https://raw.githubusercontent.com/py-pdf/sample-files/ef81aaf7595f8662f063375a9cd5cb6671ffb295/002-trivial-libre-office-writer/002-trivial-libre-office-writer.pdf",
+      "license": "CC-BY-SA-4.0",
+      "sha256": "fc67ce4f76ffb44e818ebe4f673dbeb6002ad93a59f3856ff14fb1d3625f10a5",
+      "size_bytes": 12609,
+      "bug_class": "Simple LibreOffice Writer PDF export",
+      "expectations": {
+        "allow_parse_error": false,
+        "min_chars": 10,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "pypdf_pdflatex_4_pages",
+      "source": "py_pdf_sample_files",
+      "category": "nominal",
+      "format": ".pdf",
+      "filename": "pdf/pypdf/pdflatex-4-pages.pdf",
+      "url": "https://raw.githubusercontent.com/py-pdf/sample-files/ef81aaf7595f8662f063375a9cd5cb6671ffb295/004-pdflatex-4-pages/pdflatex-4-pages.pdf",
+      "license": "CC-BY-SA-4.0",
+      "sha256": "f17a09190ad8a04964d78115d8ba7fc7a298557274fa14932ba58612342b7dec",
+      "size_bytes": 24607,
+      "bug_class": "Multi-page pdfLaTeX prose document",
+      "expectations": {
+        "allow_parse_error": false,
+        "min_chars": 200,
+        "min_chars_per_page": 50,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": true,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "pypdf_google_doc",
+      "source": "py_pdf_sample_files",
+      "category": "nominal",
+      "format": ".pdf",
+      "filename": "pdf/pypdf/google-doc-document.pdf",
+      "url": "https://raw.githubusercontent.com/py-pdf/sample-files/ef81aaf7595f8662f063375a9cd5cb6671ffb295/011-google-doc-document/google-doc-document.pdf",
+      "license": "CC-BY-SA-4.0",
+      "sha256": "69f6b7f493b1bc55d518942976cbeadc4ec0a36f6d8a6dc24feffc516d35b2c9",
+      "size_bytes": 80100,
+      "bug_class": "Google Docs PDF export baseline",
+      "expectations": {
+        "allow_parse_error": false,
+        "min_chars": 50,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "pypdf_pdflatex_outline",
+      "source": "py_pdf_sample_files",
+      "category": "edge",
+      "format": ".pdf",
+      "filename": "pdf/pypdf/pdflatex-outline.pdf",
+      "url": "https://raw.githubusercontent.com/py-pdf/sample-files/ef81aaf7595f8662f063375a9cd5cb6671ffb295/006-pdflatex-outline/pdflatex-outline.pdf",
+      "license": "CC-BY-SA-4.0",
+      "sha256": "17b5a4dac75613b82749c7538fc93991a385a5d419cc9832fdba24c1726a031a",
+      "size_bytes": 48722,
+      "bug_class": "PDF outline/bookmark hierarchy",
+      "expectations": {
+        "allow_parse_error": false,
+        "min_chars": 100,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": true,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "pypdf_latex_multicolumn",
+      "source": "py_pdf_sample_files",
+      "category": "edge",
+      "format": ".pdf",
+      "filename": "pdf/pypdf/multicolumn.pdf",
+      "url": "https://raw.githubusercontent.com/py-pdf/sample-files/ef81aaf7595f8662f063375a9cd5cb6671ffb295/026-latex-multicolumn/multicolumn.pdf",
+      "license": "CC-BY-SA-4.0",
+      "sha256": "bdb495e95b3e1afae95013099dc59b0cea047f1fa70f677ee9cb33f10faa1c6c",
+      "size_bytes": 78657,
+      "bug_class": "Multi-column reading order preservation",
+      "expectations": {
+        "allow_parse_error": false,
+        "min_chars": 100,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": true,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "pypdf_arabic_habibi",
+      "source": "py_pdf_sample_files",
+      "category": "edge",
+      "format": ".pdf",
+      "filename": "pdf/pypdf/habibi.pdf",
+      "url": "https://raw.githubusercontent.com/py-pdf/sample-files/ef81aaf7595f8662f063375a9cd5cb6671ffb295/015-arabic/habibi.pdf",
+      "license": "CC-BY-SA-4.0",
+      "sha256": "1017c4559eb7d0ccf7d151a3f051c8c1da27a7c1dc8050b2b687e3d3228e1b6f",
+      "size_bytes": 14957,
+      "bug_class": "Right-to-left Arabic script glyph extraction",
+      "expectations": {
+        "allow_parse_error": false,
+        "min_chars": 5,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "pypdf_arabic_habibi_rotated",
+      "source": "py_pdf_sample_files",
+      "category": "edge",
+      "format": ".pdf",
+      "filename": "pdf/pypdf/habibi-rotated.pdf",
+      "url": "https://raw.githubusercontent.com/py-pdf/sample-files/ef81aaf7595f8662f063375a9cd5cb6671ffb295/015-arabic/habibi-rotated.pdf",
+      "license": "CC-BY-SA-4.0",
+      "sha256": "56329f1e3cff5358f1f2aadcfac03467cce51b36b2e2daab9c14cef26f7ea536",
+      "size_bytes": 15860,
+      "bug_class": "Rotated Arabic RTL page text extraction",
+      "expectations": {
+        "allow_parse_error": true,
+        "min_chars": 0,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "pypdf_arabic_habibi_cmap",
+      "source": "py_pdf_sample_files",
+      "category": "edge",
+      "format": ".pdf",
+      "filename": "pdf/pypdf/habibi-oneline-cmap.pdf",
+      "url": "https://raw.githubusercontent.com/py-pdf/sample-files/ef81aaf7595f8662f063375a9cd5cb6671ffb295/015-arabic/habibi-oneline-cmap.pdf",
+      "license": "CC-BY-SA-4.0",
+      "sha256": "31b50622a8623723188bbb69385881c70ca8bedaa5099a19392c0d0afcccd8ee",
+      "size_bytes": 14957,
+      "bug_class": "Single-line Arabic ToUnicode CMap decoding",
+      "expectations": {
+        "allow_parse_error": true,
+        "min_chars": 0,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "pypdf_annotated",
+      "source": "py_pdf_sample_files",
+      "category": "edge",
+      "format": ".pdf",
+      "filename": "pdf/pypdf/annotated_pdf.pdf",
+      "url": "https://raw.githubusercontent.com/py-pdf/sample-files/ef81aaf7595f8662f063375a9cd5cb6671ffb295/024-annotations/annotated_pdf.pdf",
+      "license": "CC-BY-SA-4.0",
+      "sha256": "c327f921abfba23a5c42d5c429ba99ded1cf5511521003aba6d2aff9c940d9cc",
+      "size_bytes": 1833,
+      "bug_class": "PDF annotations alongside body text",
+      "expectations": {
+        "allow_parse_error": false,
+        "min_chars": 20,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "pypdf_pdflatex_forms",
+      "source": "py_pdf_sample_files",
+      "category": "edge",
+      "format": ".pdf",
+      "filename": "pdf/pypdf/pdflatex-forms.pdf",
+      "url": "https://raw.githubusercontent.com/py-pdf/sample-files/ef81aaf7595f8662f063375a9cd5cb6671ffb295/010-pdflatex-forms/pdflatex-forms.pdf",
+      "license": "CC-BY-SA-4.0",
+      "sha256": "fc6265298caafffeee9dd2d7f3ae2e53ab9f61ec0561369429d442f731d339da",
+      "size_bytes": 27712,
+      "bug_class": "AcroForm interactive form fields",
+      "expectations": {
+        "allow_parse_error": false,
+        "min_chars": 20,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "pypdf_libreoffice_form",
+      "source": "py_pdf_sample_files",
+      "category": "edge",
+      "format": ".pdf",
+      "filename": "pdf/pypdf/libreoffice-form.pdf",
+      "url": "https://raw.githubusercontent.com/py-pdf/sample-files/ef81aaf7595f8662f063375a9cd5cb6671ffb295/012-libreoffice-form/libreoffice-form.pdf",
+      "license": "CC-BY-SA-4.0",
+      "sha256": "9105eeef8c8cafdb141b7edd768a5e08adffe320d1d4f89e1a7112a2b37d1c57",
+      "size_bytes": 34186,
+      "bug_class": "LibreOffice exported interactive PDF form",
+      "expectations": {
+        "allow_parse_error": false,
+        "min_chars": 20,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "pypdf_with_attachment",
+      "source": "py_pdf_sample_files",
+      "category": "edge",
+      "format": ".pdf",
+      "filename": "pdf/pypdf/with-attachment.pdf",
+      "url": "https://raw.githubusercontent.com/py-pdf/sample-files/ef81aaf7595f8662f063375a9cd5cb6671ffb295/025-attachment/with-attachment.pdf",
+      "license": "CC-BY-SA-4.0",
+      "sha256": "1c7e5f3bb3bbf9a2424cac84f46b17e5b62af0719d63b445c280c76634b316ba",
+      "size_bytes": 24296,
+      "bug_class": "PDF with embedded file attachment stream",
+      "expectations": {
+        "allow_parse_error": false,
+        "min_chars": 10,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "pypdf_geotopo_compressed",
+      "source": "py_pdf_sample_files",
+      "category": "edge",
+      "format": ".pdf",
+      "filename": "pdf/pypdf/GeoTopo-komprimiert.pdf",
+      "url": "https://raw.githubusercontent.com/py-pdf/sample-files/ef81aaf7595f8662f063375a9cd5cb6671ffb295/009-pdflatex-geotopo/GeoTopo-komprimiert.pdf",
+      "license": "CC-BY-SA-4.0",
+      "sha256": "20430e92d42bc06c606f5889d9832c8e5c4dde17f8333f99fbcba96b3a0cba14",
+      "size_bytes": 1793479,
+      "bug_class": "Large compressed multi-page LaTeX PDF",
+      "expectations": {
+        "allow_parse_error": false,
+        "min_chars": 500,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": true,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "pypdf_pdfa_crazyones",
+      "source": "py_pdf_sample_files",
+      "category": "nominal",
+      "format": ".pdf",
+      "filename": "pdf/pypdf/crazyones-pdfa.pdf",
+      "url": "https://raw.githubusercontent.com/py-pdf/sample-files/ef81aaf7595f8662f063375a9cd5cb6671ffb295/021-pdfa/crazyones-pdfa.pdf",
+      "license": "CC-BY-SA-4.0",
+      "sha256": "f05f2738a1fa8c1d2e1147881fe1a62516a7f8caaf784067790731f56df626c4",
+      "size_bytes": 16368,
+      "bug_class": "PDF/A archival conformance text extraction",
+      "expectations": {
+        "allow_parse_error": false,
+        "min_chars": 100,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": true,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "pypdf_password_protected",
+      "source": "py_pdf_sample_files",
+      "category": "exceptional",
+      "format": ".pdf",
+      "filename": "pdf/pypdf/libreoffice-writer-password.pdf",
+      "url": "https://raw.githubusercontent.com/py-pdf/sample-files/ef81aaf7595f8662f063375a9cd5cb6671ffb295/005-libreoffice-writer-password/libreoffice-writer-password.pdf",
+      "license": "CC-BY-SA-4.0",
+      "sha256": "3e333bff0196d0c5320f40cdd1b7a3abd21b316de79de3c0f9083accdaef9358",
+      "size_bytes": 12783,
+      "bug_class": "Password-encrypted PDF rejection/error handling",
+      "expectations": {
+        "allow_parse_error": true,
+        "min_chars": 0,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": true
+      }
+    },
+    {
+      "id": "pypdf_unreadable_metadata",
+      "source": "py_pdf_sample_files",
+      "category": "exceptional",
+      "format": ".pdf",
+      "filename": "pdf/pypdf/unreadablemetadata.pdf",
+      "url": "https://raw.githubusercontent.com/py-pdf/sample-files/ef81aaf7595f8662f063375a9cd5cb6671ffb295/017-unreadable-meta-data/unreadablemetadata.pdf",
+      "license": "CC-BY-SA-4.0",
+      "sha256": "9900c4c7edaa0b950314f33d8946b1247e3eafeea893958be76e62a32e1cd38a",
+      "size_bytes": 2818798,
+      "bug_class": "Malformed/unreadable PDF XMP metadata",
+      "expectations": {
+        "allow_parse_error": true,
+        "min_chars": 0,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_pdf_ocr",
+      "source": "apache_tika",
+      "category": "edge",
+      "format": ".pdf",
+      "filename": "pdf/tika/testOCR.pdf",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-pdf-module/src/test/resources/test-documents/testOCR.pdf",
+      "license": "Apache-2.0",
+      "sha256": "ca4e1851095ea410a7c5dbbfa064fef7c4b36da3ef0d49bddf29619e88b301de",
+      "size_bytes": 41936,
+      "bug_class": "Image-only scanned PDF low-yield detection",
+      "expectations": {
+        "allow_parse_error": true,
+        "min_chars": 0,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": true,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_pdf_journal_parser",
+      "source": "apache_tika",
+      "category": "nominal",
+      "format": ".pdf",
+      "filename": "pdf/tika/testJournalParser.pdf",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-pdf-module/src/test/resources/test-documents/testJournalParser.pdf",
+      "license": "Apache-2.0",
+      "sha256": "105f9d5fa72021d79c8382de941f3ac42cced7758735b276cc401eb451b7d515",
+      "size_bytes": 985125,
+      "bug_class": "Academic journal multi-section PDF layout",
+      "expectations": {
+        "allow_parse_error": false,
+        "min_chars": 200,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": true,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_pdf_optional_hyphen",
+      "source": "apache_tika",
+      "category": "edge",
+      "format": ".pdf",
+      "filename": "pdf/tika/testOptionalHyphen.pdf",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-pdf-module/src/test/resources/test-documents/testOptionalHyphen.pdf",
+      "license": "Apache-2.0",
+      "sha256": "336be0fb3c30d93a6f625c120f7e00b9419bccc2cc09a74a222f2c3f5869af7c",
+      "size_bytes": 44954,
+      "bug_class": "Soft/optional hyphen line-break handling",
+      "expectations": {
+        "allow_parse_error": false,
+        "min_chars": 20,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_pdf_extra_spaces",
+      "source": "apache_tika",
+      "category": "edge",
+      "format": ".pdf",
+      "filename": "pdf/tika/testExtraSpaces.pdf",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-pdf-module/src/test/resources/test-documents/testExtraSpaces.pdf",
+      "license": "Apache-2.0",
+      "sha256": "b471f64746c4d916351223b3990812cf73f1cc56a5ce3e3349a2c05b0e92c3b4",
+      "size_bytes": 20743,
+      "bug_class": "Excessive inter-glyph whitespace normalization",
+      "expectations": {
+        "allow_parse_error": false,
+        "min_chars": 20,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_pdf_overlapping_text",
+      "source": "apache_tika",
+      "category": "edge",
+      "format": ".pdf",
+      "filename": "pdf/tika/testOverlappingText.pdf",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-pdf-module/src/test/resources/test-documents/testOverlappingText.pdf",
+      "license": "Apache-2.0",
+      "sha256": "906bfbc390a95b09417abf33c6ef2bf7c9190cbf9787996bcfa5c0bc17b8bde1",
+      "size_bytes": 899,
+      "bug_class": "Overlapping/duplicated PDF text runs",
+      "expectations": {
+        "allow_parse_error": false,
+        "min_chars": 10,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_pdf_rotated",
+      "source": "apache_tika",
+      "category": "edge",
+      "format": ".pdf",
+      "filename": "pdf/tika/testPDF_rotated.pdf",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-pdf-module/src/test/resources/test-documents/testPDF_rotated.pdf",
+      "license": "Apache-2.0",
+      "sha256": "24c68daac94b1f935cf1b1c08bb64f66098e596046ac62fea49e904a7551894e",
+      "size_bytes": 38309,
+      "bug_class": "Rotated page orientation text extraction",
+      "expectations": {
+        "allow_parse_error": true,
+        "min_chars": 0,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_pdf_sup_sub",
+      "source": "apache_tika",
+      "category": "edge",
+      "format": ".pdf",
+      "filename": "pdf/tika/testPDF_supSub.pdf",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-pdf-module/src/test/resources/test-documents/testPDF_supSub.pdf",
+      "license": "Apache-2.0",
+      "sha256": "53e161c1279d21ba7d9fc1d27ac56f2f81a566268b8fd57d6ec7a5a70c02fef8",
+      "size_bytes": 41071,
+      "bug_class": "Superscript and subscript baseline shifts",
+      "expectations": {
+        "allow_parse_error": false,
+        "min_chars": 10,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_pdf_incremental_updates",
+      "source": "apache_tika",
+      "category": "edge",
+      "format": ".pdf",
+      "filename": "pdf/tika/testPDF_incrementalUpdates.pdf",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-pdf-module/src/test/resources/test-documents/testPDF_incrementalUpdates.pdf",
+      "license": "Apache-2.0",
+      "sha256": "3e795587a3430b8fe4ed30c98065a00a8b09129247dfc70766e1b59ce07ec67c",
+      "size_bytes": 64872,
+      "bug_class": "Incremental xref update revisions",
+      "expectations": {
+        "allow_parse_error": false,
+        "min_chars": 10,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_pdf_malformed_xfa",
+      "source": "apache_tika",
+      "category": "exceptional",
+      "format": ".pdf",
+      "filename": "pdf/tika/testPDF_malformedXFA.pdf",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-pdf-module/src/test/resources/test-documents/testPDF_malformedXFA.pdf",
+      "license": "Apache-2.0",
+      "sha256": "8bdadcb02cc954f1dd63a0f56de8ede8ec5ca7682cd835c0d7ab06c33baf55fd",
+      "size_bytes": 461,
+      "bug_class": "Malformed XFA XML stream resilience",
+      "expectations": {
+        "allow_parse_error": true,
+        "min_chars": 0,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_pdf_protected",
+      "source": "apache_tika",
+      "category": "exceptional",
+      "format": ".pdf",
+      "filename": "pdf/tika/testPDF_protected.pdf",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-pdf-module/src/test/resources/test-documents/testPDF_protected.pdf",
+      "license": "Apache-2.0",
+      "sha256": "ff4f3a11b2ae08e8a38cd026317a4aac84cd489ebc5a4015f51503c99711f729",
+      "size_bytes": 506064,
+      "bug_class": "Encrypted/protected PDF graceful failure",
+      "expectations": {
+        "allow_parse_error": true,
+        "min_chars": 0,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_pdf_no_extract_owner_user",
+      "source": "apache_tika",
+      "category": "exceptional",
+      "format": ".pdf",
+      "filename": "pdf/tika/testPDF_no_extract_no_accessibility_owner_user.pdf",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-pdf-module/src/test/resources/test-documents/testPDF_no_extract_no_accessibility_owner_user.pdf",
+      "license": "Apache-2.0",
+      "sha256": "acb6e5aca960bddb99bb7f1814a636da97d7ceb1d6fe31a576ad65bd8e829ac8",
+      "size_bytes": 1099,
+      "bug_class": "Permission-restricted PDF (no extract/accessibility)",
+      "expectations": {
+        "allow_parse_error": true,
+        "min_chars": 0,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": true
+      }
+    },
+    {
+      "id": "tika_pdf_js_action_on_page",
+      "source": "apache_tika",
+      "category": "exceptional",
+      "format": ".pdf",
+      "filename": "pdf/tika/testPDF_jsActionOnPage.pdf",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-pdf-module/src/test/resources/test-documents/testPDF_jsActionOnPage.pdf",
+      "license": "Apache-2.0",
+      "sha256": "2cce43b1bc86e84b31cbfb9b0ab780aa11a91450d1d1ca1e7e4e6086e7c96140",
+      "size_bytes": 456,
+      "bug_class": "Active JavaScript action in PDF page dictionary",
+      "expectations": {
+        "allow_parse_error": true,
+        "min_chars": 0,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_docx_footnotes",
+      "source": "apache_tika",
+      "category": "edge",
+      "format": ".docx",
+      "filename": "office/tika/footnotes.docx",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-microsoft-module/src/test/resources/test-documents/footnotes.docx",
+      "license": "Apache-2.0",
+      "sha256": "9070094b27ff5201477f4de4b2c027730c66cb889106a1609c5adeed207a59c1",
+      "size_bytes": 12823,
+      "bug_class": "DOCX footnotes extraction",
+      "expectations": {
+        "allow_parse_error": false,
+        "min_chars": 20,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_docx_header_pic",
+      "source": "apache_tika",
+      "category": "edge",
+      "format": ".docx",
+      "filename": "office/tika/headerPic.docx",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-microsoft-module/src/test/resources/test-documents/headerPic.docx",
+      "license": "Apache-2.0",
+      "sha256": "50d9b17f7575c8a91129fd8a3e6a70feec886480ab9f089e29a7f8ac7e5ed51a",
+      "size_bytes": 16206,
+      "bug_class": "DOCX header image alongside body text",
+      "expectations": {
+        "allow_parse_error": false,
+        "min_chars": 10,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_docx_embedded_document",
+      "source": "apache_tika",
+      "category": "edge",
+      "format": ".docx",
+      "filename": "office/tika/EmbeddedDocument.docx",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-microsoft-module/src/test/resources/test-documents/EmbeddedDocument.docx",
+      "license": "Apache-2.0",
+      "sha256": "4aaabe19c2c4e30db9f13aa32bc3c35e913867c64627c574d5e6152b4c635115",
+      "size_bytes": 13219,
+      "bug_class": "DOCX with embedded sub-document",
+      "expectations": {
+        "allow_parse_error": false,
+        "min_chars": 10,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_docx_embedded_pdf",
+      "source": "apache_tika",
+      "category": "edge",
+      "format": ".docx",
+      "filename": "office/tika/EmbeddedPDF.docx",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-microsoft-module/src/test/resources/test-documents/EmbeddedPDF.docx",
+      "license": "Apache-2.0",
+      "sha256": "f39a3ab2ce59d9b363d05831d75efae2a6d18309d752696854bdcc28674244c7",
+      "size_bytes": 99389,
+      "bug_class": "DOCX with embedded PDF object",
+      "expectations": {
+        "allow_parse_error": false,
+        "min_chars": 10,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_docx_recursive_embedded",
+      "source": "apache_tika",
+      "category": "edge",
+      "format": ".docx",
+      "filename": "office/tika/test_recursive_embedded.docx",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-microsoft-module/src/test/resources/test-documents/test_recursive_embedded.docx",
+      "license": "Apache-2.0",
+      "sha256": "c4b7fab030a8b6a9d6691f6699ac8e6f82bc53764a0f1430d134ae3b70c32654",
+      "size_bytes": 27082,
+      "bug_class": "Deeply nested recursive embedded OOXML objects",
+      "expectations": {
+        "allow_parse_error": true,
+        "min_chars": 0,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_docx_alt_chunk_html",
+      "source": "apache_tika",
+      "category": "edge",
+      "format": ".docx",
+      "filename": "office/tika/testAltChunkHTML.docx",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-microsoft-module/src/test/resources/test-documents/testAltChunkHTML.docx",
+      "license": "Apache-2.0",
+      "sha256": "4e69425bf505c9b439be04f6cbb10271e5ea8ec2fbec820fe459a0f74db2fb7b",
+      "size_bytes": 2631,
+      "bug_class": "DOCX AltChunk embedded HTML part",
+      "expectations": {
+        "allow_parse_error": true,
+        "min_chars": 0,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_docx_null_header",
+      "source": "apache_tika",
+      "category": "exceptional",
+      "format": ".docx",
+      "filename": "office/tika/NullHeader.docx",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-microsoft-module/src/test/resources/test-documents/NullHeader.docx",
+      "license": "Apache-2.0",
+      "sha256": "4878c775336eb563fd88ca13adc134aed9203d8b3d73cdd0eef904a0354b6d56",
+      "size_bytes": 4355,
+      "bug_class": "DOCX with null/empty header reference",
+      "expectations": {
+        "allow_parse_error": true,
+        "min_chars": 0,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_docx_recursive_embedded_npe",
+      "source": "apache_tika",
+      "category": "exceptional",
+      "format": ".docx",
+      "filename": "office/tika/test_recursive_embedded_npe.docx",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-microsoft-module/src/test/resources/test-documents/test_recursive_embedded_npe.docx",
+      "license": "Apache-2.0",
+      "sha256": "f3ff590386f645943719622badc7a16a578c3cd1fea2fdb433d25bab0f12f721",
+      "size_bytes": 27817,
+      "bug_class": "Malformed nested embedded DOCX regression",
+      "expectations": {
+        "allow_parse_error": true,
+        "min_chars": 0,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_pptx_basic",
+      "source": "apache_tika",
+      "category": "nominal",
+      "format": ".pptx",
+      "filename": "office/tika/testPPT.pptx",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-microsoft-module/src/test/resources/test-documents/testPPT.pptx",
+      "license": "Apache-2.0",
+      "sha256": "730a6ade20208eaad375160949db37b2ffb52af4d3704b51976ff45564bff83b",
+      "size_bytes": 36518,
+      "bug_class": "Standard PPTX slide deck baseline",
+      "expectations": {
+        "allow_parse_error": false,
+        "min_chars": 20,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_pptx_2imgs",
+      "source": "apache_tika",
+      "category": "edge",
+      "format": ".pptx",
+      "filename": "office/tika/testPPT_2imgs.pptx",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-microsoft-module/src/test/resources/test-documents/testPPT_2imgs.pptx",
+      "license": "Apache-2.0",
+      "sha256": "a5ec2ad60eebe2d7b82ec6747618302df7b4fc99cde73b5fd03bbec9e2b37ebc",
+      "size_bytes": 59246,
+      "bug_class": "PPTX with multiple embedded images",
+      "expectations": {
+        "allow_parse_error": true,
+        "min_chars": 0,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_pptx_comment",
+      "source": "apache_tika",
+      "category": "edge",
+      "format": ".pptx",
+      "filename": "office/tika/testComment.pptx",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-microsoft-module/src/test/resources/test-documents/testComment.pptx",
+      "license": "Apache-2.0",
+      "sha256": "2bffe1e73e6b9e57cf07307f3e959f730c057ae3b9e498f1a6b362df83ca4676",
+      "size_bytes": 34979,
+      "bug_class": "PPTX slide comments extraction",
+      "expectations": {
+        "allow_parse_error": false,
+        "min_chars": 20,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_pptx_mschart",
+      "source": "apache_tika",
+      "category": "edge",
+      "format": ".pptx",
+      "filename": "office/tika/testMSChart-govdocs-428996.pptx",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-microsoft-module/src/test/resources/test-documents/testMSChart-govdocs-428996.pptx",
+      "license": "Apache-2.0",
+      "sha256": "4eef2f71094586d84e8b37a07d9d6b6b981d0532a2d1d5a217d3734abff77b91",
+      "size_bytes": 56224,
+      "bug_class": "PPTX with embedded MS Chart object",
+      "expectations": {
+        "allow_parse_error": true,
+        "min_chars": 0,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_xlsx_columnar",
+      "source": "apache_tika",
+      "category": "nominal",
+      "format": ".xlsx",
+      "filename": "office/tika/test-columnar.xlsx",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-microsoft-module/src/test/resources/test-documents/test-columnar.xlsx",
+      "license": "Apache-2.0",
+      "sha256": "6a8b40b4fd15e3b7baf9821d805805a2bda2ef82f76b6a9809886831ada69fd0",
+      "size_bytes": 10556,
+      "bug_class": "Columnar XLSX spreadsheet structure",
+      "expectations": {
+        "allow_parse_error": false,
+        "min_chars": 20,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_xlsx_formats",
+      "source": "apache_tika",
+      "category": "edge",
+      "format": ".xlsx",
+      "filename": "office/tika/testEXCEL-formats.xlsx",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-microsoft-module/src/test/resources/test-documents/testEXCEL-formats.xlsx",
+      "license": "Apache-2.0",
+      "sha256": "c56368f9a09166eabe373042afefb651341b4d2f9e1fe779148218f93190a2d2",
+      "size_bytes": 8303,
+      "bug_class": "XLSX cell number/date formatting fidelity",
+      "expectations": {
+        "allow_parse_error": false,
+        "min_chars": 20,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_xlsx_comment",
+      "source": "apache_tika",
+      "category": "edge",
+      "format": ".xlsx",
+      "filename": "office/tika/testComment.xlsx",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-microsoft-module/src/test/resources/test-documents/testComment.xlsx",
+      "license": "Apache-2.0",
+      "sha256": "9f37032b3666fc72af84edb20cbdc311c31aeb1ca04d5fa0fe7e125c340c6f63",
+      "size_bytes": 9692,
+      "bug_class": "XLSX cell comments extraction",
+      "expectations": {
+        "allow_parse_error": false,
+        "min_chars": 20,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_xlsx_protected_sheets",
+      "source": "apache_tika",
+      "category": "exceptional",
+      "format": ".xlsx",
+      "filename": "office/tika/protectedSheets.xlsx",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-microsoft-module/src/test/resources/test-documents/protectedSheets.xlsx",
+      "license": "Apache-2.0",
+      "sha256": "f206f1a7b00d9e539c9d063590039870dafd45c280a2cb2949eeb6785786d7f7",
+      "size_bytes": 11236,
+      "bug_class": "XLSX with worksheet-level protection",
+      "expectations": {
+        "allow_parse_error": true,
+        "min_chars": 0,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_xlsx_protected_file",
+      "source": "apache_tika",
+      "category": "exceptional",
+      "format": ".xlsx",
+      "filename": "office/tika/protectedFile.xlsx",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-microsoft-module/src/test/resources/test-documents/protectedFile.xlsx",
+      "license": "Apache-2.0",
+      "sha256": "b0b9fc98374334f39f3ebde005894ae9be69bbaed11788b54ae1dafb954e980d",
+      "size_bytes": 12968,
+      "bug_class": "Encrypted/password-protected XLSX rejection",
+      "expectations": {
+        "allow_parse_error": true,
+        "min_chars": 0,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": true
+      }
+    },
+    {
+      "id": "tika_legacy_doc",
+      "source": "apache_tika",
+      "category": "exceptional",
+      "format": ".doc",
+      "filename": "legacy/tika/test.doc",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-microsoft-module/src/test/resources/test-documents/test.doc",
+      "license": "Apache-2.0",
+      "sha256": "c1a64465a40dc19cfe5854e59a2da043e06019c810d9b91167ea7c5a7221de1a",
+      "size_bytes": 9216,
+      "bug_class": "Legacy binary Word 97-2003 OLE routing",
+      "expectations": {
+        "allow_parse_error": true,
+        "min_chars": 0,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": true
+      }
+    },
+    {
+      "id": "tika_legacy_doc_ole",
+      "source": "apache_tika",
+      "category": "exceptional",
+      "format": ".doc",
+      "filename": "legacy/tika/Doc1_ole.doc",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-microsoft-module/src/test/resources/test-documents/Doc1_ole.doc",
+      "license": "Apache-2.0",
+      "sha256": "880b15cbec25f290ac44548a11349577e334bd1d9292e4ecb260bc1603dde1aa",
+      "size_bytes": 89600,
+      "bug_class": "Legacy binary DOC with embedded OLE object",
+      "expectations": {
+        "allow_parse_error": true,
+        "min_chars": 0,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": true
+      }
+    },
+    {
+      "id": "tika_legacy_ppt",
+      "source": "apache_tika",
+      "category": "exceptional",
+      "format": ".ppt",
+      "filename": "legacy/tika/pictures.ppt",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-microsoft-module/src/test/resources/test-documents/pictures.ppt",
+      "license": "Apache-2.0",
+      "sha256": "5318e8486f47c7d9e838eaa4edfe385ba27d7d0ce145364792df53488430e98c",
+      "size_bytes": 75776,
+      "bug_class": "Legacy binary PowerPoint 97-2003 routing",
+      "expectations": {
+        "allow_parse_error": true,
+        "min_chars": 0,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": true
+      }
+    },
+    {
+      "id": "tika_legacy_xls",
+      "source": "apache_tika",
+      "category": "exceptional",
+      "format": ".xls",
+      "filename": "legacy/tika/testEXCEL.xls",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-microsoft-module/src/test/resources/test-documents/testEXCEL.xls",
+      "license": "Apache-2.0",
+      "sha256": "8f279fb44b131070347d82320c5e7900b0e4d77ead38371b1f26ce95092b211b",
+      "size_bytes": 13824,
+      "bug_class": "Legacy binary Excel 97-2003 routing",
+      "expectations": {
+        "allow_parse_error": true,
+        "min_chars": 0,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": true
+      }
+    },
+    {
+      "id": "tika_legacy_rtf",
+      "source": "apache_tika",
+      "category": "exceptional",
+      "format": ".rtf",
+      "filename": "legacy/tika/testRTF.rtf",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-microsoft-module/src/test/resources/test-documents/testRTF.rtf",
+      "license": "Apache-2.0",
+      "sha256": "c0f8456daa73640c7c9aeda5c7c2c70284ece2bc1df3ff902f8dc07f0f6ab465",
+      "size_bytes": 3410,
+      "bug_class": "Rich Text Format unsupported/quarantine routing",
+      "expectations": {
+        "allow_parse_error": true,
+        "min_chars": 0,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": true
+      }
+    },
+    {
+      "id": "tika_legacy_rtf_ms932",
+      "source": "apache_tika",
+      "category": "exceptional",
+      "format": ".rtf",
+      "filename": "legacy/tika/testRTF-ms932.rtf",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-microsoft-module/src/test/resources/test-documents/testRTF-ms932.rtf",
+      "license": "Apache-2.0",
+      "sha256": "9706f43dd9dbf017813e61fe302baee5875568e59613d506538b5fdacfcb6e96",
+      "size_bytes": 5204,
+      "bug_class": "Shift-JIS MS932 encoded RTF routing",
+      "expectations": {
+        "allow_parse_error": true,
+        "min_chars": 0,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": true
+      }
+    },
+    {
+      "id": "tika_legacy_rtf_list_override",
+      "source": "apache_tika",
+      "category": "exceptional",
+      "format": ".rtf",
+      "filename": "legacy/tika/test_list_override.rtf",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-microsoft-module/src/test/resources/test-documents/test_list_override.rtf",
+      "license": "Apache-2.0",
+      "sha256": "95b9fce362bebb837100280562981a6fa130a9b5676f9a3f63be1a6fa657ba84",
+      "size_bytes": 1250,
+      "bug_class": "RTF list-override control word routing",
+      "expectations": {
+        "allow_parse_error": true,
+        "min_chars": 0,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": true
+      }
+    },
+    {
+      "id": "tika_odt_openoffice2",
+      "source": "apache_tika",
+      "category": "exceptional",
+      "format": ".odt",
+      "filename": "legacy/tika/testOpenOffice2.odt",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-miscoffice-module/src/test/resources/test-documents/testOpenOffice2.odt",
+      "license": "Apache-2.0",
+      "sha256": "daee7b62602780f2599c19b3593a1e455a21e041959416304c112bdb136640bb",
+      "size_bytes": 26460,
+      "bug_class": "OpenDocument Text (.odt) routing",
+      "expectations": {
+        "allow_parse_error": true,
+        "min_chars": 0,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": true
+      }
+    },
+    {
+      "id": "tika_odt_styles",
+      "source": "apache_tika",
+      "category": "exceptional",
+      "format": ".odt",
+      "filename": "legacy/tika/testStyles.odt",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-miscoffice-module/src/test/resources/test-documents/testStyles.odt",
+      "license": "Apache-2.0",
+      "sha256": "b70625835f2c1fe8fd4c3b625bb51b0b10e323b1a92d3c338c3be4e2cf16a766",
+      "size_bytes": 11663,
+      "bug_class": "OpenDocument Text styled content routing",
+      "expectations": {
+        "allow_parse_error": true,
+        "min_chars": 0,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": true
+      }
+    },
+    {
+      "id": "tika_html_basic",
+      "source": "apache_tika",
+      "category": "nominal",
+      "format": ".html",
+      "filename": "html/tika/testHTML.html",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-html-module/src/test/resources/test-documents/testHTML.html",
+      "license": "Apache-2.0",
+      "sha256": "c84561ac87f7339275f9d6619babcff230e2e6fe32e2e4cd3802caf16ffed1fd",
+      "size_bytes": 1163,
+      "bug_class": "Standard HTML extraction baseline",
+      "expectations": {
+        "allow_parse_error": false,
+        "min_chars": 20,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_html_xhtml",
+      "source": "apache_tika",
+      "category": "nominal",
+      "format": ".html",
+      "filename": "html/tika/testXHTML.html",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-html-module/src/test/resources/test-documents/testXHTML.html",
+      "license": "Apache-2.0",
+      "sha256": "59d19def32bd97509e721715ef44e1299cdf45ad96293909b0e68131882fd882",
+      "size_bytes": 1163,
+      "bug_class": "Well-formed XHTML parsing baseline",
+      "expectations": {
+        "allow_parse_error": false,
+        "min_chars": 20,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_html_utf8",
+      "source": "apache_tika",
+      "category": "nominal",
+      "format": ".html",
+      "filename": "html/tika/testHTML_utf8.html",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-html-module/src/test/resources/test-documents/testHTML_utf8.html",
+      "license": "Apache-2.0",
+      "sha256": "a7a009727d73c5617d38addf843b08337b90bdd907d7ba23c98fc4996c107eb4",
+      "size_bytes": 933,
+      "bug_class": "UTF-8 multibyte HTML text fidelity",
+      "expectations": {
+        "allow_parse_error": false,
+        "min_chars": 20,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_html_big_preamble",
+      "source": "apache_tika",
+      "category": "edge",
+      "format": ".html",
+      "filename": "html/tika/big-preamble.html",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-html-module/src/test/resources/test-documents/big-preamble.html",
+      "license": "Apache-2.0",
+      "sha256": "130cc20ffeff180a65485ad23b70d81658b17b910dbb3d9c5f2fea3cdfd059ce",
+      "size_bytes": 47050,
+      "bug_class": "HTML with oversized head/preamble before body",
+      "expectations": {
+        "allow_parse_error": false,
+        "min_chars": 10,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_html_boilerplate",
+      "source": "apache_tika",
+      "category": "edge",
+      "format": ".html",
+      "filename": "html/tika/boilerplate.html",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-html-module/src/test/resources/test-documents/boilerplate.html",
+      "license": "Apache-2.0",
+      "sha256": "c0c2c465707091c3936f19a75188ff8952831e29179dff6731f73a23d771bdd1",
+      "size_bytes": 865,
+      "bug_class": "HTML boilerplate/navigation stripping",
+      "expectations": {
+        "allow_parse_error": false,
+        "min_chars": 10,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_html_boilerplate_missing_space",
+      "source": "apache_tika",
+      "category": "edge",
+      "format": ".html",
+      "filename": "html/tika/testBoilerplateMissingSpace.html",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-html-module/src/test/resources/test-documents/testBoilerplateMissingSpace.html",
+      "license": "Apache-2.0",
+      "sha256": "2d14c3ac0e148b20c9dfe30e2ca1ce619b84524a35b935205ccd26c55f2195b0",
+      "size_bytes": 2606,
+      "bug_class": "Adjacent tag word-boundary spacing preservation",
+      "expectations": {
+        "allow_parse_error": false,
+        "min_chars": 10,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_html_charset_utf16le",
+      "source": "apache_tika",
+      "category": "edge",
+      "format": ".html",
+      "filename": "html/tika/testHTML_charset_utf16le.html",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-html-module/src/test/resources/test-documents/testHTML_charset_utf16le.html",
+      "license": "Apache-2.0",
+      "sha256": "8fd342ded1aa4b88b7babd8c675c4dedab1bc1f160708c5115b7338605a946e9",
+      "size_bytes": 380,
+      "bug_class": "UTF-16LE HTML charset detection/decoding",
+      "expectations": {
+        "allow_parse_error": true,
+        "min_chars": 0,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_html_noisy_meta_encoding",
+      "source": "apache_tika",
+      "category": "edge",
+      "format": ".html",
+      "filename": "html/tika/testHTMLNoisyMetaEncoding_1.html",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-html-module/src/test/resources/test-documents/testHTMLNoisyMetaEncoding_1.html",
+      "license": "Apache-2.0",
+      "sha256": "b3048e341959fcdabdaa63cf06ebad1147248265eb722897d20ece59af025243",
+      "size_bytes": 2385,
+      "bug_class": "Conflicting/noisy HTML meta charset declarations",
+      "expectations": {
+        "allow_parse_error": true,
+        "min_chars": 0,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_html_embedded_img",
+      "source": "apache_tika",
+      "category": "edge",
+      "format": ".html",
+      "filename": "html/tika/testHTML_embedded_img.html",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-html-module/src/test/resources/test-documents/testHTML_embedded_img.html",
+      "license": "Apache-2.0",
+      "sha256": "c97a3dd5de2f42255d8d36e156060c732941bb0aa36b7cff2dd3ac2a5492c703",
+      "size_bytes": 22358,
+      "bug_class": "HTML with inline data-URI embedded image",
+      "expectations": {
+        "allow_parse_error": true,
+        "min_chars": 0,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_html_bad_script",
+      "source": "apache_tika",
+      "category": "exceptional",
+      "format": ".html",
+      "filename": "html/tika/testHTMLBadScript.html",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-html-module/src/test/resources/test-documents/testHTMLBadScript.html",
+      "license": "Apache-2.0",
+      "sha256": "af42976f6bf4df35fbcadf48f2401db72673efc9cf25efe027b942f1821a1a3d",
+      "size_bytes": 230,
+      "bug_class": "Malformed script tag resilience & sanitization",
+      "expectations": {
+        "allow_parse_error": true,
+        "min_chars": 0,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_html_embedded_data_uri_js",
+      "source": "apache_tika",
+      "category": "exceptional",
+      "format": ".html",
+      "filename": "html/tika/testHTML_embedded_data_uri_js.html",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-html-module/src/test/resources/test-documents/testHTML_embedded_data_uri_js.html",
+      "license": "Apache-2.0",
+      "sha256": "3f7265bda6ff9eb86ce34e0c894ca8377c7df9607a20e0a524d0a2cb761b2a3c",
+      "size_bytes": 251,
+      "bug_class": "Embedded data-URI JavaScript stripping/safety",
+      "expectations": {
+        "allow_parse_error": true,
+        "min_chars": 0,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_txt_multi_language",
+      "source": "apache_tika",
+      "category": "nominal",
+      "format": ".txt",
+      "filename": "text/tika/multi-language.txt",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-text-module/src/test/resources/test-documents/multi-language.txt",
+      "license": "Apache-2.0",
+      "sha256": "3f2326fbaae834a9237b7763781e22fa6437f57b56dd11d0b2fa0e41f9ac50c6",
+      "size_bytes": 1573,
+      "bug_class": "Multilingual UTF-8 plain text fidelity",
+      "expectations": {
+        "allow_parse_error": false,
+        "min_chars": 50,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_txt_win1252",
+      "source": "apache_tika",
+      "category": "edge",
+      "format": ".txt",
+      "filename": "text/tika/testTXT_win-1252.txt",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-text-module/src/test/resources/test-documents/testTXT_win-1252.txt",
+      "license": "Apache-2.0",
+      "sha256": "75190a38e583959a54bccf7f4d80bfa8300a32e3480ebb4e0cab029b88e93217",
+      "size_bytes": 94,
+      "bug_class": "Windows-1252 smart-quote decoding fallback",
+      "expectations": {
+        "allow_parse_error": true,
+        "min_chars": 0,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_txt_russian_cp866",
+      "source": "apache_tika",
+      "category": "edge",
+      "format": ".txt",
+      "filename": "text/tika/russian.cp866.txt",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-text-module/src/test/resources/test-documents/russian.cp866.txt",
+      "license": "Apache-2.0",
+      "sha256": "a8c95330e32292a02dcad7b0181289a0f63e6cc16ad1ba9e90b4e5aee8bdac18",
+      "size_bytes": 207,
+      "bug_class": "Cyrillic CP866 legacy codepage decoding",
+      "expectations": {
+        "allow_parse_error": true,
+        "min_chars": 0,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_txt_english_cp500",
+      "source": "apache_tika",
+      "category": "exceptional",
+      "format": ".txt",
+      "filename": "text/tika/english.cp500.txt",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-text-module/src/test/resources/test-documents/english.cp500.txt",
+      "license": "Apache-2.0",
+      "sha256": "6bb07e5a56d89f768578c68394b2591ea08f6d058ef459c1edf5fc97b4fae005",
+      "size_bytes": 7543,
+      "bug_class": "EBCDIC CP500 legacy mainframe encoding",
+      "expectations": {
+        "allow_parse_error": true,
+        "min_chars": 0,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_md_basic",
+      "source": "apache_tika",
+      "category": "nominal",
+      "format": ".md",
+      "filename": "text/tika/testMARKDOWN.md",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-text-module/src/test/resources/test-documents/testMARKDOWN.md",
+      "license": "Apache-2.0",
+      "sha256": "33f4415793ca862ac2c24f5957488e79df5b798330c2ad664b3a44fa0923d10d",
+      "size_bytes": 320,
+      "bug_class": "Standard Markdown document baseline",
+      "expectations": {
+        "allow_parse_error": false,
+        "min_chars": 20,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_md_data_uri",
+      "source": "apache_tika",
+      "category": "edge",
+      "format": ".md",
+      "filename": "text/tika/testMARKDOWN_dataURI.md",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-text-module/src/test/resources/test-documents/testMARKDOWN_dataURI.md",
+      "license": "Apache-2.0",
+      "sha256": "1baa95bdb84fe2fea1368775fcd763980addfead20a34ff8f3afca253227f853",
+      "size_bytes": 222,
+      "bug_class": "Markdown containing inline data URI",
+      "expectations": {
+        "allow_parse_error": false,
+        "min_chars": 10,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_html_ibm420",
+      "source": "apache_tika",
+      "category": "exceptional",
+      "format": ".html",
+      "filename": "html/tika/test_ignore_IBM420.html",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-text-module/src/test/resources/test-documents/test_ignore_IBM420.html",
+      "license": "Apache-2.0",
+      "sha256": "f38195f5fde7bc710ba2be60f16516d89eca99dba0849173fb3c33cf80c3f4e3",
+      "size_bytes": 1869,
+      "bug_class": "Arabic IBM420 legacy encoding HTML edge case",
+      "expectations": {
+        "allow_parse_error": true,
+        "min_chars": 0,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "podcast_chapters_json",
+      "source": "podcast_namespace",
+      "category": "nominal",
+      "format": ".json",
+      "filename": "json/podcast/podcast_chapters_json_example.json",
+      "url": "https://raw.githubusercontent.com/Podcastindex-org/podcast-namespace/d4036dcb1047ad654682e1142734e3acf2c13f37/docs/examples/chapters/example.json",
+      "license": "CC0-1.0",
+      "sha256": "0e18ef5bdec1b6ada0d3819b7c46202b1dc1009af523f389fe56e2f399f6a6ad",
+      "size_bytes": 947,
+      "bug_class": "Podcasting 2.0 chapters JSON payload",
+      "expectations": {
+        "allow_parse_error": false,
+        "min_chars": 20,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "podcast_categories_json",
+      "source": "podcast_namespace",
+      "category": "nominal",
+      "format": ".json",
+      "filename": "json/podcast/podcast_categories_json_categories.json",
+      "url": "https://raw.githubusercontent.com/Podcastindex-org/podcast-namespace/d4036dcb1047ad654682e1142734e3acf2c13f37/categories.json",
+      "license": "CC0-1.0",
+      "sha256": "1d29648260870165e92888c9d63c2446a94192f1de0e9b2421df7b51c65e3b6d",
+      "size_bytes": 6042,
+      "bug_class": "Podcasting 2.0 categories taxonomy JSON",
+      "expectations": {
+        "allow_parse_error": false,
+        "min_chars": 50,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "podcast_rss_example_xml",
+      "source": "podcast_namespace",
+      "category": "nominal",
+      "format": ".xml",
+      "filename": "rss/podcast/podcast_rss_example_xml_example.xml",
+      "url": "https://raw.githubusercontent.com/Podcastindex-org/podcast-namespace/d4036dcb1047ad654682e1142734e3acf2c13f37/example.xml",
+      "license": "CC0-1.0",
+      "sha256": "2e7b592890691d5c999abc4fd20dd8ca4fec616c64a91a60c8353b36574889bd",
+      "size_bytes": 17169,
+      "bug_class": "Podcasting 2.0 RSS feed with namespace extensions",
+      "expectations": {
+        "allow_parse_error": false,
+        "min_chars": 100,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": true,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_mp3_cover_art",
+      "source": "apache_tika",
+      "category": "edge",
+      "format": ".mp3",
+      "filename": "media/tika/testMP3_coverArt.mp3",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-audiovideo-module/src/test/resources/test-documents/testMP3_coverArt.mp3",
+      "license": "Apache-2.0",
+      "sha256": "bdf74b3cfe19f7f04683c52a4e03729b6836e43a19f8a7ee3245c47bf7cab7fc",
+      "size_bytes": 39611,
+      "bug_class": "MP3 audio with embedded ID3 cover art",
+      "expectations": {
+        "allow_parse_error": true,
+        "min_chars": 0,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_mp3_cbr_info_tag",
+      "source": "apache_tika",
+      "category": "edge",
+      "format": ".mp3",
+      "filename": "media/tika/testMP3cbrInfoTag.mp3",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-audiovideo-module/src/test/resources/test-documents/testMP3cbrInfoTag.mp3",
+      "license": "Apache-2.0",
+      "sha256": "05348c6e487518db8f075e77ef5a083303afa74615c2478f1165c3398a577af1",
+      "size_bytes": 6681,
+      "bug_class": "MP3 CBR Info tag container metadata",
+      "expectations": {
+        "allow_parse_error": true,
+        "min_chars": 0,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_wav_basic",
+      "source": "apache_tika",
+      "category": "nominal",
+      "format": ".wav",
+      "filename": "media/tika/testWAV.wav",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-audiovideo-module/src/test/resources/test-documents/testWAV.wav",
+      "license": "Apache-2.0",
+      "sha256": "be314759f29249b0ad5fb0437fa099d9820da65efc055397ffc8a552325ae9b5",
+      "size_bytes": 3884,
+      "bug_class": "Uncompressed PCM WAV audio container baseline",
+      "expectations": {
+        "allow_parse_error": true,
+        "min_chars": 0,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_m4a_cover_art",
+      "source": "apache_tika",
+      "category": "edge",
+      "format": ".m4a",
+      "filename": "media/tika/testMP4_coverArt.m4a",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-audiovideo-module/src/test/resources/test-documents/testMP4_coverArt.m4a",
+      "license": "Apache-2.0",
+      "sha256": "f4119c6a60fa887e1afeabe1ff57f625266c78b99bd8742fd21e14535d3408bf",
+      "size_bytes": 4861,
+      "bug_class": "M4A/MP4 audio with embedded cover art atom",
+      "expectations": {
+        "allow_parse_error": true,
+        "min_chars": 0,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_m4a_truncated",
+      "source": "apache_tika",
+      "category": "exceptional",
+      "format": ".m4a",
+      "filename": "media/tika/testMP4_truncated.m4a",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-audiovideo-module/src/test/resources/test-documents/testMP4_truncated.m4a",
+      "license": "Apache-2.0",
+      "sha256": "d0fcb20d3f052a747e160dee90d51d59062c376e37061b97fb0d7667c34e7e85",
+      "size_bytes": 74,
+      "bug_class": "Truncated/corrupted MP4 container handling",
+      "expectations": {
+        "allow_parse_error": true,
+        "min_chars": 0,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_m4a_drm",
+      "source": "apache_tika",
+      "category": "exceptional",
+      "format": ".m4a",
+      "filename": "media/tika/testMP4_drm.m4a",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-audiovideo-module/src/test/resources/test-documents/testMP4_drm.m4a",
+      "license": "Apache-2.0",
+      "sha256": "72a0055774ca9550225c3305aee3a49fe9ed01fc0d170c7d2fd54ffd69f25671",
+      "size_bytes": 464,
+      "bug_class": "DRM-protected M4A audio rejection",
+      "expectations": {
+        "allow_parse_error": true,
+        "min_chars": 0,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    },
+    {
+      "id": "tika_mkv_noext",
+      "source": "apache_tika",
+      "category": "exceptional",
+      "format": ".noext",
+      "filename": "media/tika/sample-mkv.noext",
+      "url": "https://raw.githubusercontent.com/apache/tika/cdf6caa8dafe7e951cb46012785b2cb8d30833f1/tika-parsers/tika-parsers-standard/tika-parsers-standard-modules/tika-parser-audiovideo-module/src/test/resources/test-documents/sample-mkv.noext",
+      "license": "Apache-2.0",
+      "sha256": "677dd0d399266d816c80208b7f0a3baf233a55ab01158c3d5ddbe237af170fda",
+      "size_bytes": 5759,
+      "bug_class": "Extensionless Matroska container MIME sniffing",
+      "expectations": {
+        "allow_parse_error": true,
+        "min_chars": 0,
+        "min_chars_per_page": null,
+        "expect_low_yield_warning": false,
+        "expect_no_280_truncation": false,
+        "expect_unsupported_or_quarantine": false
+      }
+    }
+  ]
+}

@@ -23,9 +23,12 @@ class ResilientExecutionEngine:
         max_delay: float = 1.0,
         retry_exceptions: tuple[type[BaseException], ...] = (OSError, TimeoutError),
     ) -> None:
+        if max_attempts < 1:
+            msg = f"max_attempts must be >= 1, got {max_attempts}"
+            raise ValueError(msg)
         self.max_attempts = max_attempts
-        self.min_delay = min_delay
-        self.max_delay = max_delay
+        self.min_delay = max(0.0, min_delay)
+        self.max_delay = max(self.min_delay, max_delay)
         self.retry_exceptions = retry_exceptions
 
     def execute(self, func: Callable[[], T]) -> T:

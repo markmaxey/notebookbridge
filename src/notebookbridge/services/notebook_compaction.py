@@ -2,8 +2,12 @@
 
 import logging
 import math
+import os
 import re
+import shutil
+import tempfile
 from collections.abc import Sequence
+from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -12,6 +16,7 @@ from typing import Any
 
 import yaml
 
+from notebookbridge.adapters.atomic_json_state import atomic_replace_with_retry
 from notebookbridge.domain.exceptions import (
     CompactionIntegrityError,
     NotebookCapacityExceededError,
@@ -41,6 +46,58 @@ logger = logging.getLogger(__name__)
 
 MAX_NOTEBOOK_SLOT_CAPACITY = 45
 MAX_BUNDLE_WORD_LIMIT = 450_000
+_MAX_FILENAME_BYTES = 240
+
+
+def _truncate_utf8_bytes(text: str, max_bytes: int) -> str:
+    """Truncate text to at most max_bytes in UTF-8 without splitting multibyte chars."""
+    encoded = text.encode("utf-8")
+    if len(encoded) <= max_bytes:
+        return text
+    return encoded[:max_bytes].decode("utf-8", errors="ignore").rstrip("._")
+
+
+def _allocate_safe_markdown_stem(
+    safe_base: str,
+    fallback: str,
+    used_names: set[str],
+    initial_idx: int,
+) -> str:
+    """Truncate and deduplicate a sanitized Markdown filename stem."""
+    base = _truncate_utf8_bytes(safe_base, _MAX_FILENAME_BYTES - 3) or fallback
+    candidate = base
+    suffix_num = initial_idx
+    while candidate in used_names:
+        suffix = f"_{suffix_num}"
+        max_base_bytes = max(1, _MAX_FILENAME_BYTES - len(suffix.encode("utf-8")) - 3)
+        candidate = f"{_truncate_utf8_bytes(base, max_base_bytes) or fallback}{suffix}"
+        suffix_num += 1
+    used_names.add(candidate)
+    return candidate
+
+
+def _write_text_atomic(target: Path, content: str) -> None:
+    """Atomically write UTF-8 text to target via a sibling temp file and replace."""
+    tmp_path: Path | None = None
+    replaced = False
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=target.parent,
+            delete=False,
+            suffix=".tmp",
+        ) as tmp_file:
+            tmp_path = Path(tmp_file.name)
+            tmp_file.write(content)
+            tmp_file.flush()
+            os.fsync(tmp_file.fileno())
+        atomic_replace_with_retry(tmp_path, target)
+        replaced = True
+    finally:
+        if not replaced and tmp_path is not None:
+            with suppress(OSError):
+                tmp_path.unlink()
 
 
 class CompactionTargetMode(StrEnum):
@@ -188,6 +245,15 @@ class SingleNotebookCompactionEngine:
         configured_max_words: int = MAX_BUNDLE_WORD_LIMIT,
     ) -> int:
         """Compute effective max words per bundle respecting slot limits and word capacity."""
+        if existing_bundle_count < 0:
+            msg = f"existing_bundle_count must be non-negative, got {existing_bundle_count}"
+            raise ValidationError(msg)
+        if total_words < 0:
+            msg = f"total_words must be non-negative, got {total_words}"
+            raise ValidationError(msg)
+        if configured_max_words <= 0:
+            msg = f"configured_max_words must be greater than 0, got {configured_max_words}"
+            raise ValidationError(msg)
         if existing_bundle_count >= MAX_NOTEBOOK_SLOT_CAPACITY:
             msg = (
                 f"Notebook bundle capacity reached: {existing_bundle_count} "
@@ -210,6 +276,9 @@ class SingleNotebookCompactionEngine:
         max_words: int = MAX_BUNDLE_WORD_LIMIT,
     ) -> list[SourceDocument]:
         """Split document exceeding max_words into sequential parts with part_index = 1..K."""
+        if max_words <= 0:
+            msg = f"max_words must be greater than 0, got {max_words}"
+            raise ValidationError(msg)
         words = doc.content.split()
         if len(words) <= max_words:
             return [doc]
@@ -286,12 +355,22 @@ class SingleNotebookCompactionEngine:
         backup_dir = archive_path / f"{slug_name}_{timestamp}"
         backup_dir.mkdir(parents=True, exist_ok=True)
 
-        for idx, doc in enumerate(sources, 1):
-            doc_id = doc.id or f"source_{idx}"
-            file_name = f"{doc_id}.md" if not doc_id.endswith(".md") else doc_id
-            file_path = backup_dir / file_name
-            header = f"# {doc.title}\n\n" if doc.title and not doc.content.startswith("#") else ""
-            file_path.write_text(f"{header}{doc.content}", encoding="utf-8")
+        used_names: set[str] = set()
+        try:
+            for idx, doc in enumerate(sources, 1):
+                raw_id = doc.id or f"source_{idx}"
+                base_id = raw_id.removesuffix(".md")
+                safe_id = re.sub(r"[^\w.-]", "_", base_id).strip("._") or f"source_{idx}"
+                safe_id = safe_id.replace("..", "_")
+                candidate = _allocate_safe_markdown_stem(safe_id, f"source_{idx}", used_names, idx)
+                file_path = backup_dir / f"{candidate}.md"
+                header = (
+                    f"# {doc.title}\n\n" if doc.title and not doc.content.startswith("#") else ""
+                )
+                _write_text_atomic(file_path, f"{header}{doc.content}")
+        except OSError:
+            shutil.rmtree(backup_dir, ignore_errors=True)
+            raise
 
         if self.call_log is not None:
             self.call_log.append("local_backup_created")
@@ -474,8 +553,10 @@ class SingleNotebookCompactionEngine:
             orig_lines = len(orig.content.splitlines())
             cleaned_lines = len(self.strip_boilerplate(orig.content).splitlines())
             removed_bp_lines = max(0, orig_lines - cleaned_lines)
-            cleaned_paras = len([p for p in orig.content.split("\n\n") if p.strip()])
-            dedup_paras = len([p for p in dedup.content.split("\n\n") if p.strip()])
+            norm_orig = orig.content.replace("\r\n", "\n").replace("\r", "\n")
+            norm_dedup = dedup.content.replace("\r\n", "\n").replace("\r", "\n")
+            cleaned_paras = len([p for p in norm_orig.split("\n\n") if p.strip()])
+            dedup_paras = len([p for p in norm_dedup.split("\n\n") if p.strip()])
             removed_dup_paras = max(0, cleaned_paras - dedup_paras)
             diff_summaries.append(
                 CompactionDiffSummary(
@@ -808,7 +889,7 @@ class SingleNotebookCompactionEngine:
 
         for bundle in consolidated_bundles:
             hash_val = bundle.composite_hash.hash_value if bundle.composite_hash else bundle.content
-            logical_h = bundle.composite_hash or ContentHash.from_logical_payload(bundle.content)
+            logical_h = ContentHash.from_logical_payload(bundle.content)
             remote_id = uploaded_remote_ids.get(bundle.id, notebook_name)
             state.register_source(
                 source_id=bundle.id,
@@ -1233,6 +1314,9 @@ class LocalNotebookExporter:
             "is_local": meta.is_local,
             "duration_seconds": meta.duration_seconds,
             "breadcrumbs": list(meta.breadcrumbs),
+            "origin_provider": meta.origin_provider or "",
+            "origin_uri": meta.origin_uri or "",
+            "tags": list(meta.tags),
         }
 
         yaml_str = yaml.dump(frontmatter, Dumper=_QuotedDumper, sort_keys=False, allow_unicode=True)
@@ -1285,9 +1369,15 @@ class LocalNotebookExporter:
                 max_words=max_words,
             )
             bundles = compaction_res.consolidated_sources
+            used_names: set[str] = set()
             for idx, bundle in enumerate(bundles, 1):
-                bundle_id = bundle.id or f"bundle_{idx}"
-                clean_name = re.sub(r"[^\w\s-]", "", bundle_id.lower()).replace(" ", "_")
+                bundle_id = (bundle.id or f"bundle_{idx}").removesuffix(".md")
+                clean_base = (
+                    re.sub(r"[^\w\s-]", "", bundle_id.lower()).replace(" ", "_") or f"bundle_{idx}"
+                )
+                clean_name = _allocate_safe_markdown_stem(
+                    clean_base, f"bundle_{idx}", used_names, idx
+                )
                 file_path = output_path / f"{clean_name}.md"
 
                 doc = SourceDocument(
@@ -1301,24 +1391,25 @@ class LocalNotebookExporter:
                     if bundle.title and not bundle.content.startswith("#")
                     else ""
                 )
-                file_path.write_text(
-                    f"{yaml_header}\n\n{content_header}{bundle.content}", encoding="utf-8"
-                )
+                _write_text_atomic(file_path, f"{yaml_header}\n\n{content_header}{bundle.content}")
                 written_files.append(file_path)
         else:
+            used_names = set()
             for idx, doc in enumerate(input_sources, 1):
-                doc_id = doc.id or f"source_{idx}"
-                clean_name = re.sub(r"[^\w\s-]", "", doc_id.lower()).replace(" ", "_")
-                clean_name = clean_name.removesuffix(".md")
+                doc_id = (doc.id or f"source_{idx}").removesuffix(".md")
+                clean_base = (
+                    re.sub(r"[^\w\s-]", "", doc_id.lower()).replace(" ", "_") or f"source_{idx}"
+                )
+                clean_name = _allocate_safe_markdown_stem(
+                    clean_base, f"source_{idx}", used_names, idx
+                )
                 file_path = output_path / f"{clean_name}.md"
 
                 yaml_header = self.format_yaml_frontmatter(doc)
                 content_header = (
                     f"# {doc.title}\n\n" if doc.title and not doc.content.startswith("#") else ""
                 )
-                file_path.write_text(
-                    f"{yaml_header}\n\n{content_header}{doc.content}", encoding="utf-8"
-                )
+                _write_text_atomic(file_path, f"{yaml_header}\n\n{content_header}{doc.content}")
                 written_files.append(file_path)
 
         return written_files

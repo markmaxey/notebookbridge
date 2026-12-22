@@ -83,7 +83,7 @@ def _traverse_json_bookmarks(
     if isinstance(node, dict):
         node_type = str(node.get("type", ""))
         name = str(node.get("name") or node.get("title") or "")
-        url = str(node.get("url") or "")
+        url = str(node.get("url") or "").strip()
 
         valid_type = node_type in ("url", "")
         if url and valid_type and url.startswith(("http://", "https://", "ftp://")):
@@ -94,7 +94,7 @@ def _traverse_json_bookmarks(
         if isinstance(roots, dict):
             for root_key, root_val in roots.items():
                 root_folder = (
-                    root_val.get("name", root_key) if isinstance(root_val, dict) else root_key
+                    (root_val.get("name") or root_key) if isinstance(root_val, dict) else root_key
                 )
                 _traverse_json_bookmarks(root_val, str(root_folder), bookmarks)
 
@@ -153,7 +153,7 @@ class BookmarkImporter:
 
         try:
             data = json.loads(content)
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, RecursionError):
             return []
 
         bookmarks: list[dict[str, str]] = []
@@ -251,7 +251,7 @@ class VisualSetupWizard(SetupWizardController):
             List of parsed bookmark dicts.
         """
         path = Path(file_path)
-        content = path.read_text(encoding="utf-8")
+        content = path.read_text(encoding="utf-8-sig")
         if path.suffix.lower() == ".json":
             return self.import_json_bookmarks(content)
         return self.import_html_bookmarks(content)
@@ -297,6 +297,7 @@ class VisualSetupWizard(SetupWizardController):
         Returns:
             True if step advanced successfully, False otherwise.
         """
+        self.sync_base_step()
         if self.current_visual_step != VisualStep.BOOKMARK_IMPORT and self.current_step in (
             WizardStep.ACCOUNT_CREDENTIALS,
             WizardStep.STATE_STORAGE,
@@ -384,7 +385,7 @@ def load_bookmark_checklist(
 
     if _is_existing_file(source):
         path_candidate = Path(source)
-        text = path_candidate.read_text(encoding="utf-8")
+        text = path_candidate.read_text(encoding="utf-8-sig")
         if path_candidate.suffix.lower() == ".json":
             raw_items = imp.parse_json_bookmarks(text)
         else:

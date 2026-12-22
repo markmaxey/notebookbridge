@@ -139,20 +139,25 @@ def _derive_expected_filename(doc: SourceDocument) -> str:
     """Derive deterministic .md filename matching SourceLibraryService.write_source."""
     meta = doc.metadata
     if meta and meta.filename:
-        return meta.filename if meta.filename.endswith(".md") else f"{meta.filename}.md"
+        safe_name = Path(meta.filename).name
+        if safe_name and safe_name not in {".", ".."}:
+            return safe_name if safe_name.endswith(".md") else f"{safe_name}.md"
     base = doc.title or doc.id or doc.source_id or "source"
     return f"{sanitize_notebook_slug(base)}.md"
 
 
-def _propose_keep_both_path(local_path: Path, date_str: str) -> Path:
+def _propose_keep_both_path(
+    local_path: Path, date_str: str, reserved_paths: set[Path] | None = None
+) -> Path:
     """Generate a non-colliding <stem>_pulled_<date>.md path alongside local_path."""
+    taken = reserved_paths if reserved_paths is not None else set()
     candidate = local_path.parent / f"{local_path.stem}_pulled_{date_str}.md"
-    if not candidate.exists():
+    if not candidate.exists() and candidate not in taken:
         return candidate
     idx = 2
     while True:
         numbered = local_path.parent / f"{local_path.stem}_pulled_{date_str}_{idx}.md"
-        if not numbered.exists():
+        if not numbered.exists() and numbered not in taken:
             return numbered
         idx += 1
 
@@ -229,6 +234,8 @@ def _prepare_keep_both_doc(  # noqa: PLR0913
             candidate_id = f"{base_pulled_id}_{counter}"
             counter += 1
         new_id = candidate_id
+        known_ids.add(new_id)
+    elif new_id:
         known_ids.add(new_id)
 
     base_meta = doc.metadata or ContextMetadata(title=doc.title)
@@ -334,9 +341,15 @@ class TargetPullService:
                 local_hash = local_entry.content_hash
             elif candidate_path.is_file():
                 local_path = candidate_path
-                raw_local = candidate_path.read_text(encoding="utf-8")
-                local_hash_obj, _ = self.library_service.compute_body_content_hash(raw_local)
-                local_hash = local_hash_obj.hash_value
+                try:
+                    raw_local = candidate_path.read_text(encoding="utf-8")
+                    local_hash_obj, _ = self.library_service.compute_body_content_hash(raw_local)
+                    local_hash = local_hash_obj.hash_value
+                except UnicodeDecodeError:
+                    warnings.append(
+                        f"Could not decode local file '{candidate_path.name}' as UTF-8; "
+                        "treating as concurrent conflict."
+                    )
 
             ledger_entry = _find_matching_ledger_entry(
                 ledger=ledger,
@@ -618,6 +631,7 @@ class TargetPullService:
                 existing_source_ids.add(item.local_entry.source_id)
 
         pending_writes: list[tuple[SourceDocument, str, str]] = []  # (doc, subdir, classification)
+        reserved_keep_paths: set[Path] = set()
         linked_ids: list[str] = []
         ff_ids: list[str] = []
         local_ahead_ids: list[str] = []
@@ -632,7 +646,8 @@ class TargetPullService:
             if item.status == "new_remote":
                 pending_writes.append((doc, bundle.clean_subdir, "new_remote"))
             elif item.status == "identical":
-                linked_ids.append(sid)
+                if sid not in linked_ids:
+                    linked_ids.append(sid)
                 ledger_entries.append(
                     self._build_pull_ledger_entry(
                         doc=doc,
@@ -669,7 +684,8 @@ class TargetPullService:
                     base_local = item.local_path or (
                         bundle.target_dir / _derive_expected_filename(doc)
                     )
-                    keep_path = _propose_keep_both_path(base_local, date_str)
+                    keep_path = _propose_keep_both_path(base_local, date_str, reserved_keep_paths)
+                    reserved_keep_paths.add(keep_path)
                     kb_doc, kb_subdir = _prepare_keep_both_doc(
                         doc=doc,
                         keep_path=keep_path,
@@ -691,36 +707,56 @@ class TargetPullService:
         )
 
         written_paths: list[Path] = []
-        for idx, audited_doc in enumerate(audited_docs):
-            _, target_subdir, _ = pending_writes[idx]
-            tags = tuple(audited_doc.metadata.tags) if audited_doc.metadata else ()
-            written_path = self.library_service.write_source(
-                audited_doc,
-                bundle.ws_path,
-                tags=tags,
-                relative_subdir=target_subdir,
-            )
-            written_paths.append(written_path)
-            raw_h, logical_h = _compute_remote_hashes(audited_doc)
-            w_sid = audited_doc.id or audited_doc.source_id
-            if w_sid not in linked_ids:
-                linked_ids.append(w_sid)
-            ledger_entries.append(
-                self._build_pull_ledger_entry(
-                    doc=audited_doc,
-                    raw_hash=raw_h,
-                    logical_hash=logical_h,
-                    bundle=bundle,
-                    now_iso=now_iso,
+        rollback_snapshots: dict[Path, bytes | None] = {}
+        try:
+            for idx, audited_doc in enumerate(audited_docs):
+                _, target_subdir, _ = pending_writes[idx]
+                target_dir = (
+                    (bundle.ws_path / target_subdir).resolve() if target_subdir else bundle.ws_path
                 )
-            )
+                expected_path = (target_dir / _derive_expected_filename(audited_doc)).resolve()
+                if expected_path not in rollback_snapshots:
+                    rollback_snapshots[expected_path] = (
+                        expected_path.read_bytes() if expected_path.is_file() else None
+                    )
+                tags = tuple(audited_doc.metadata.tags) if audited_doc.metadata else ()
+                written_path = self.library_service.write_source(
+                    audited_doc,
+                    bundle.ws_path,
+                    tags=tags,
+                    relative_subdir=target_subdir,
+                )
+                written_paths.append(written_path)
+                raw_h, logical_h = _compute_remote_hashes(audited_doc)
+                w_sid = audited_doc.id or audited_doc.source_id
+                if w_sid not in linked_ids:
+                    linked_ids.append(w_sid)
+                ledger_entries.append(
+                    self._build_pull_ledger_entry(
+                        doc=audited_doc,
+                        raw_hash=raw_h,
+                        logical_hash=logical_h,
+                        bundle=bundle,
+                        now_iso=now_iso,
+                    )
+                )
 
-        if ledger_entries:
-            self.ledger_service.commit_export_mapping(
-                notebook_slug=bundle.dest_slug,
-                target_type=bundle.target_type,
-                entries=ledger_entries,
-            )
+            if ledger_entries:
+                self.ledger_service.commit_export_mapping(
+                    notebook_slug=bundle.dest_slug,
+                    target_type=bundle.target_type,
+                    entries=ledger_entries,
+                )
+        except Exception:
+            for path, original_bytes in reversed(list(rollback_snapshots.items())):
+                try:
+                    if original_bytes is not None:
+                        path.write_bytes(original_bytes)
+                    elif path.exists():
+                        path.unlink(missing_ok=True)
+                except OSError:
+                    logger.warning("Failed to roll back pull file '%s'", path)
+            raise
 
         return PullExecutionResult(
             target_type=bundle.target_type,

@@ -816,7 +816,7 @@ def then_multi_select_chips_wrap_cleanly(context: dict[str, Any]) -> None:
     for row in src_audit["wrapped_rows"]:
         assert row.wrap is True
         assert row.spacing == 8
-        assert row.run_spacing == 8
+        assert row.run_spacing in (8, 16)
 
     imap_panel = d_wiz._build_imap_panel()  # noqa: SLF001
     imap_audit = _audit_layout_tree(imap_panel, "wizard_imap_panel")

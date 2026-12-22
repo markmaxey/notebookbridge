@@ -416,7 +416,8 @@ def when_clicking_preview_and_close(context: dict[str, Any]) -> None:
 
     assert isinstance(first_dlg, ft.AlertDialog)
     app._show_preview_dialog({"title": "Candidate Source 1", "content_preview": "Sample content"})  # noqa: SLF001
-    close_btn = first_dlg.actions[0]
+    second_dlg = app._dialog_stack[-1]  # noqa: SLF001
+    close_btn = second_dlg.actions[0]
     assert isinstance(close_btn, ft.TextButton)
     assert callable(close_btn.on_click)
     on_close_click = cast("Callable[[ft.Event[ft.TextButton]], Any]", close_btn.on_click)

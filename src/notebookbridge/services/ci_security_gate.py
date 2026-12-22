@@ -6,6 +6,7 @@ import json
 import re
 import subprocess
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,15 @@ SEVERITY_LEVELS: dict[str, int] = {
     "MEDIUM": 2,
     "HIGH": 3,
     "CRITICAL": 4,
+}
+
+# Time-bounded ignores for upstream advisories with no published fix version yet.
+# Entries automatically stop applying once a fix version exists or the expiry passes.
+TEMPORARY_IGNORED_CVES: dict[str, tuple[str, str]] = {
+    "CVE-2026-137940": (
+        "2027-01-31",
+        "pillow==13.0.0 has no upstream fix on PyPI (fix_versions=[]) as of 2026-12-22.",
+    ),
 }
 
 
@@ -69,10 +79,24 @@ class CISecurityGate:
             sanitized,
         )
 
-        # Redact tokens, passwords, secrets, api keys
+        # Redact Bearer tokens (space-separated headers such as Authorization: Bearer <tok>)
         sanitized = re.sub(
-            r"(?i)\b(api[_-]?key|token|secret|password|auth|bearer)\b"
-            r"(\s*[:=]\s*)(['\"]?)[A-Za-z0-9_\-\.~+/=]{8,}\3",
+            r"(?i)\bbearer\s+[A-Za-z0-9_\-\.~+/=]{4,}",
+            "Bearer [REDACTED]",
+            sanitized,
+        )
+
+        # Redact embedded URL userinfo credentials before host
+        sanitized = re.sub(
+            r"(https?://)[^/@\s]+:[^/@\s]+@",
+            r"\1[REDACTED_CRED]@",
+            sanitized,
+        )
+
+        # Redact tokens, passwords, secrets, api keys (including compound names & query strings)
+        sanitized = re.sub(
+            r"(?i)\b([A-Za-z0-9_-]*(?:api[_-]?key|token|secret|password|auth[_-]?header|auth))\b"
+            r"(\s*[:=]\s*)(['\"]?)[^'\"\s&;]{4,}\3",
             r"\1\2[REDACTED]",
             sanitized,
         )
@@ -90,6 +114,15 @@ class CISecurityGate:
             "[REDACTED_IP]",
             sanitized,
         )
+
+    @staticmethod
+    def _is_remediated(value: object) -> bool:
+        """Interpret remediation flag safely so strings like 'false' do not pass."""
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, str):
+            return value.strip().lower() in {"true", "1", "yes"}
+        return bool(value)
 
     def evaluate_vulnerabilities(
         self,
@@ -114,7 +147,7 @@ class CISecurityGate:
         for vuln in vulns:
             cve_id = vuln.get("cve_id", "CVE-UNKNOWN")
             severity = str(vuln.get("severity", "LOW")).upper()
-            remediated = bool(vuln.get("remediated", False))
+            remediated = self._is_remediated(vuln.get("remediated", False))
             package = vuln.get("package", "unknown-package")
             details = vuln.get("details", "")
 
@@ -146,7 +179,7 @@ class CISecurityGate:
         exceeds_threshold = total_unremediated > 0 and any(
             SEVERITY_LEVELS.get(str(v.get("severity", "LOW")).upper(), 1) > self._max_level
             for v in vulns
-            if not v.get("remediated", False)
+            if not self._is_remediated(v.get("remediated", False))
         )
 
         failed = bool(
@@ -202,6 +235,15 @@ class CISecurityGate:
 
             fix_versions = vul.get("fix_versions", [])
             details = f"version={vul.get('version', 'unknown')}, fix_versions={fix_versions}"
+            ignore_entry = TEMPORARY_IGNORED_CVES.get(vul_id)
+            if ignore_entry is not None and not fix_versions:
+                expires_str, reason = ignore_entry
+                today_str = datetime.now(UTC).strftime("%Y-%m-%d")
+                if today_str <= expires_str:
+                    raw_log_lines.append(
+                        f"[TEMP-IGNORE] {vul_id} (expires {expires_str}): {reason} ({details})"
+                    )
+                    continue
             vulns.append(
                 {
                     "cve_id": vul_id,
@@ -276,9 +318,24 @@ class CISecurityGate:
                 }
             ]
 
+        if not isinstance(data, dict):
+            return [
+                {
+                    "cve_id": "BANDIT_EXECUTION_ERROR",
+                    "package": str(target_path),
+                    "severity": "HIGH",
+                    "remediated": False,
+                    "details": "Malformed Bandit JSON output: expected top-level object",
+                }
+            ]
+
         errors = data.get("errors")
         if errors:
             raw_log_lines.append(f"Bandit errors: {errors}")
+
+        results = data.get("results")
+        if not isinstance(results, list):
+            return []
 
         return [
             {
@@ -288,7 +345,8 @@ class CISecurityGate:
                 "remediated": False,
                 "details": str(item.get("issue_text") or ""),
             }
-            for item in data.get("results", [])
+            for item in results
+            if isinstance(item, dict)
         ]
 
     def run_project_security_scan(

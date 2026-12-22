@@ -460,7 +460,9 @@ def then_verify_multiformat_candidates(context: dict[str, Any]) -> None:
         assert doc.metadata.file_format.startswith(".")
 
     checkbox_labels = [
-        str(c.label) for c in _walk_controls(page) if isinstance(c, ft.Checkbox) and c.label
+        str(c.semantics_label or (c.label.value if isinstance(c.label, ft.Text) else c.label) or "")
+        for c in _walk_controls(page)
+        if isinstance(c, ft.Checkbox)
     ]
     assert any("gamma" in lbl.lower() and "[pdf]" in lbl.lower() for lbl in checkbox_labels)
     assert any("eta_scan.png" in lbl for lbl in checkbox_labels)
@@ -548,6 +550,7 @@ def when_run_dynamic_and_recursive_crawl(context: dict[str, Any]) -> None:
     orig_init = RecursiveUrlCrawler.__init__
 
     def _guarded_crawler_init(self: Any, *args: Any, **kwargs: Any) -> None:
+        kwargs.setdefault("allow_local", True)
         orig_init(self, *args, **kwargs)
         orig_fetch = self.fetcher
 

@@ -69,9 +69,9 @@ class InterfaceDriftError(DomainError):
             "[SCRUBBED_EMAIL]",
             html,
         )
-        # Mask bearer tokens and secret strings
+        # Mask bearer tokens, query/attr token values, and long secret strings
         return re.sub(
-            r"(bearer\s+|token=|[a-zA-Z0-9_-]{32,})",
+            r"(bearer\s+[^\s\"'<>]+|token=[^\s&\"'<>]+|[a-zA-Z0-9_-]{32,})",
             "[SCRUBBED_TOKEN]",
             scrubbed,
             flags=re.IGNORECASE,
@@ -89,3 +89,26 @@ class BrowserRuntimeMissingError(DomainError):
 
 class NetworkError(DomainError):
     """Raised when a network operation or external download fails."""
+
+
+class ParserError(DomainError):
+    """Base exception for all document parser errors."""
+
+
+class UnsupportedFormatError(ParserError):
+    """Raised when an unsupported file format or extension is encountered."""
+
+
+class LegacyDocumentFormatError(UnsupportedFormatError):
+    """Raised when a legacy binary OLE2 Word (.doc) file is encountered."""
+
+    def __init__(self, message: str | None = None) -> None:
+        msg = message or (
+            "This file uses the legacy Microsoft Word .doc format, which cannot be read "
+            "directly. Open it in Word or LibreOffice and save a copy as .docx, then try again."
+        )
+        super().__init__(msg)
+
+
+class DocumentCorruptedError(ParserError):
+    """Raised when a document cannot be parsed due to corruption or syntax errors."""

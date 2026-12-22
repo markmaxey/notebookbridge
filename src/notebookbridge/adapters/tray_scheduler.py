@@ -1,6 +1,7 @@
 """System Tray adapter and background scheduler implementation."""
 
 import logging
+import math
 import threading
 from collections.abc import Callable
 from enum import StrEnum
@@ -33,6 +34,14 @@ class TrayScheduler:
         interval_seconds: float = 60.0,
         sync_callback: Callable[[], None] | None = None,
     ) -> None:
+        if (
+            isinstance(interval_seconds, bool)
+            or not isinstance(interval_seconds, int | float)
+            or not math.isfinite(interval_seconds)
+            or interval_seconds <= 0
+        ):
+            msg = "interval_seconds must be a positive number"
+            raise ValueError(msg)
         self.interval_seconds = interval_seconds
         self.sync_callback = sync_callback
         self._status = TraySchedulerStatus.STOPPED
@@ -76,11 +85,16 @@ class TrayScheduler:
             if self._status != TraySchedulerStatus.STOPPED:
                 return
             self._status = TraySchedulerStatus.RUNNING
-            self._stop_event.clear()
+            stop_event = threading.Event()
+            wake_event = threading.Event()
+            self._stop_event = stop_event
+            self._wake_event = wake_event
             self._pause_event.clear()
-            self._wake_event.clear()
             self._thread = threading.Thread(
-                target=self._run_loop, name="TraySchedulerThread", daemon=True
+                target=self._run_loop,
+                args=(stop_event, wake_event),
+                name="TraySchedulerThread",
+                daemon=True,
             )
             self._thread.start()
 
@@ -109,13 +123,16 @@ class TrayScheduler:
             self._stop_event.set()
             self._pause_event.clear()
             self._wake_event.set()
+            thread = self._thread
+            self._thread = None
 
-        if self._thread and self._thread.is_alive() and threading.current_thread() != self._thread:
-            self._thread.join(timeout=2.0)
+        if thread and thread.is_alive() and threading.current_thread() != thread:
+            thread.join(timeout=2.0)
 
     def trigger_now(self) -> bool:
         """Trigger immediate sync execution outside interval timer using execution lock."""
-        if not self.sync_callback:
+        callback = self.sync_callback
+        if not callback:
             return False
         if not self._exec_lock.acquire(blocking=False):
             logger.info("Sync execution already in progress, skipping trigger_now.")
@@ -124,7 +141,7 @@ class TrayScheduler:
             with self._lock:
                 self._is_syncing = True
                 self._last_error = None
-            self.sync_callback()
+            callback()
         except Exception as err:  # noqa: BLE001
             with self._lock:
                 self._last_error = err
@@ -139,37 +156,50 @@ class TrayScheduler:
                 self._is_syncing = False
             self._exec_lock.release()
 
-    def _run_loop(self) -> None:
+    def _run_loop(
+        self,
+        stop_event: threading.Event | None = None,
+        wake_event: threading.Event | None = None,
+    ) -> None:
         """Background thread execution loop."""
-        while not self._stop_event.is_set():
-            if (
-                not self._pause_event.is_set()
-                and self.status == TraySchedulerStatus.RUNNING
-                and self.sync_callback
-                and self._exec_lock.acquire(blocking=False)
-            ):
+        active_stop = stop_event if stop_event is not None else self._stop_event
+        active_wake = wake_event if wake_event is not None else self._wake_event
+        while not active_stop.is_set():
+            callback: Callable[[], None] | None = None
+            acquired = False
+            with self._lock:
+                if active_stop.is_set():
+                    break
+                active_wake.clear()
+                if (
+                    not self._pause_event.is_set()
+                    and self._status == TraySchedulerStatus.RUNNING
+                    and self.sync_callback is not None
+                    and self._exec_lock.acquire(blocking=False)
+                ):
+                    acquired = True
+                    callback = self.sync_callback
+                    self._is_syncing = True
+                    self._last_error = None
+
+            if acquired and callback is not None:
                 try:
-                    with self._lock:
-                        if self._pause_event.is_set() or self._stop_event.is_set():
-                            continue
-                        self._is_syncing = True
-                        self._last_error = None
-                    self.sync_callback()
-                    with self._lock:
-                        self._sync_count += 1
+                    callback()
                 except Exception as err:  # noqa: BLE001
                     with self._lock:
                         self._last_error = err
                     logger.warning("Error in background scheduler execution loop: %s", err)
+                else:
+                    with self._lock:
+                        self._sync_count += 1
                 finally:
                     with self._lock:
                         self._is_syncing = False
                     self._exec_lock.release()
 
-            self._wake_event.clear()
-            if self._stop_event.is_set():
+            if active_stop.is_set():
                 break
-            self._wake_event.wait(timeout=self.interval_seconds)
+            active_wake.wait(timeout=self.interval_seconds)
 
 
 class SystemTrayAdapter:

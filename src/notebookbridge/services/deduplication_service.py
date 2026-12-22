@@ -55,7 +55,7 @@ def _find_scoped_identity_result(
     raw_hash = hashlib.sha256(source_content.encode("utf-8")).hexdigest()
     for entry in entries:
         entry_norm_id = normalize_source_id_key(entry.source_id)
-        entry_url = getattr(entry, "url", "").strip()
+        entry_url = (getattr(entry, "url", None) or "").strip()
 
         id_match = bool(norm_id and entry_norm_id and norm_id == entry_norm_id)
         url_match = bool(doc_url and entry_url and doc_url == entry_url)
@@ -123,7 +123,9 @@ class DeduplicationService:
         logical_hash = ContentHash.from_logical_payload(source.content)
         norm_id = normalize_source_id_key(source.id or source.source_id)
         doc_url = (
-            getattr(source, "url", "") or (source.metadata.source_url if source.metadata else "")
+            getattr(source, "url", None)
+            or (source.metadata.source_url if source.metadata else None)
+            or ""
         ).strip()
 
         entries = state.entries.values() if hasattr(state, "entries") else state.sources.values()
@@ -181,16 +183,11 @@ class DeduplicationService:
             return True
 
         # Legacy fallback when allow_url_update=False:
-        # check if any recorded source matches payload hash
+        # check if any recorded source matches logical, content, or raw payload hash
         target_hash = self.compute_hash(source.content)
+        logical_hash = result.logical_hash or ContentHash.from_logical_payload(source.content)
         entries = state.entries.values() if hasattr(state, "entries") else state.sources.values()
-        for recorded_source in entries:
-            rec_hash = getattr(recorded_source, "payload_hash", None) or (
-                str(recorded_source.content_hash)
-                if getattr(recorded_source, "content_hash", None)
-                else None
-            )
-            if rec_hash == target_hash:
-                return True
-
-        return False
+        return any(
+            _is_entry_hash_match(recorded_source, logical_hash, target_hash)
+            for recorded_source in entries
+        )

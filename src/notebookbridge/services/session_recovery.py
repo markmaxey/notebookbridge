@@ -1,10 +1,13 @@
 import hashlib
 import json
+import math
 import os
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
+
+from notebookbridge.adapters.atomic_json_state import atomic_replace_with_retry
 
 
 @dataclass
@@ -27,6 +30,54 @@ def _compute_config_hash(config_data: dict[str, Any]) -> str:
     return hashlib.sha256(canonical_json.encode("utf-8")).hexdigest()
 
 
+def _parse_finite_float(raw: object) -> float | None:
+    if isinstance(raw, bool) or not isinstance(raw, int | float):
+        return None
+    value = float(raw)
+    return value if math.isfinite(value) else None
+
+
+def _parse_checkpoint(data: object) -> SessionCheckpoint | None:
+    """Validate and construct a SessionCheckpoint from parsed JSON, or return None."""
+    if not isinstance(data, dict):
+        return None
+    session_id = data.get("session_id")
+    current_step = data.get("current_step")
+    started_at = _parse_finite_float(data.get("started_at", time.time()))
+    if not isinstance(session_id, str) or not isinstance(current_step, str) or started_at is None:
+        return None
+
+    ttl_raw = data.get("ttl_timestamp")
+    if ttl_raw is None:
+        ttl_timestamp = started_at + 86400.0
+    else:
+        parsed_ttl = _parse_finite_float(ttl_raw)
+        if parsed_ttl is None:
+            return None
+        ttl_timestamp = parsed_ttl if parsed_ttl > 0.0 else started_at + 86400.0
+
+    config_hash = data.get("config_hash", "")
+    completed_raw = data.get("completed_source_ids", [])
+    in_flight_raw = data.get("in_flight_source_id")
+    if (
+        not isinstance(config_hash, str)
+        or not isinstance(completed_raw, list)
+        or not all(isinstance(s, str) for s in completed_raw)
+        or (in_flight_raw is not None and not isinstance(in_flight_raw, str))
+    ):
+        return None
+
+    return SessionCheckpoint(
+        session_id=session_id,
+        config_hash=config_hash,
+        started_at=started_at,
+        current_step=current_step,
+        completed_source_ids=list(completed_raw),
+        in_flight_source_id=in_flight_raw,
+        ttl_timestamp=ttl_timestamp,
+    )
+
+
 class SessionRecoveryEngine:
     def __init__(self, file_path: Path | str) -> None:
         self.file_path = Path(file_path)
@@ -35,13 +86,14 @@ class SessionRecoveryEngine:
         self.file_path.parent.mkdir(parents=True, exist_ok=True)
         tmp_path = self.file_path.with_suffix(f".tmp.{os.urandom(4).hex()}")
         data = asdict(checkpoint)
-        with tmp_path.open("w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2)
         try:
-            tmp_path.replace(self.file_path)
-        except OSError:
-            time.sleep(0.05)
-            tmp_path.replace(self.file_path)
+            with tmp_path.open("w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2)
+                f.flush()
+                os.fsync(f.fileno())
+            atomic_replace_with_retry(tmp_path, self.file_path)
+        finally:
+            tmp_path.unlink(missing_ok=True)
 
     def create_checkpoint(self, session_id: str, config_data: dict[str, Any]) -> SessionCheckpoint:
         cfg_hash = _compute_config_hash(config_data)
@@ -86,10 +138,10 @@ class SessionRecoveryEngine:
             if not self.file_path.exists():
                 return None
             try:
-                with self.file_path.open(encoding="utf-8") as f:
+                with self.file_path.open(encoding="utf-8-sig") as f:
                     data = json.load(f)
                 break
-            except (json.JSONDecodeError, KeyError):
+            except (json.JSONDecodeError, KeyError, UnicodeDecodeError):
                 self.purge_checkpoint()
                 return None
             except OSError:
@@ -97,23 +149,10 @@ class SessionRecoveryEngine:
                     return None
                 time.sleep(0.1)
 
-        if data is None:
-            return None
-
-        started_at = data.get("started_at", time.time())
-        ttl_timestamp = data.get("ttl_timestamp")
-        if ttl_timestamp is None or ttl_timestamp <= 0.0:
-            ttl_timestamp = started_at + 86400.0
-
-        return SessionCheckpoint(
-            session_id=data["session_id"],
-            config_hash=data.get("config_hash", ""),
-            started_at=started_at,
-            current_step=data["current_step"],
-            completed_source_ids=data.get("completed_source_ids", []),
-            in_flight_source_id=data.get("in_flight_source_id"),
-            ttl_timestamp=ttl_timestamp,
-        )
+        checkpoint = _parse_checkpoint(data)
+        if checkpoint is None:
+            self.purge_checkpoint()
+        return checkpoint
 
     def is_resumable(self, config_data: dict[str, Any]) -> bool:
         checkpoint = self.load_checkpoint()

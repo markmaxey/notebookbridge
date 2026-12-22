@@ -3,7 +3,7 @@
 import hashlib
 import re
 import unicodedata
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path, PurePosixPath
@@ -11,8 +11,8 @@ from typing import Any, Self
 
 from notebookbridge.domain.exceptions import ValidationError
 
-EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-HASH_HEX_REGEX = re.compile(r"^[0-9a-f]{64}$")
+EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+\Z")
+HASH_HEX_REGEX = re.compile(r"^[0-9a-f]{64}\Z")
 
 
 class OriginProviderKind(StrEnum):
@@ -80,11 +80,19 @@ class ContentHash:
     def from_logical_payload(cls, text: str) -> "ContentHash":
         """Compute a SHA-256 ContentHash from a logically normalized text payload.
 
-        Normalizes Unicode to NFC, normalizes line endings to LF, strips trailing line
-        whitespace, collapses runs of spaces/tabs and excessive blank lines outside
-        Markdown code fences, while preserving case and code fence leading indentation.
+        Normalizes Unicode to NFC, strips leading UTF-8 BOM, normalizes line endings
+        (CRLF, CR, U+2028, U+2029) to LF, strips trailing line whitespace, collapses runs
+        of spaces/tabs and excessive blank lines outside Markdown code fences, while
+        preserving case and code fence leading indentation.
         """
-        norm_text = unicodedata.normalize("NFC", text).replace("\r\n", "\n").replace("\r", "\n")
+        norm_text = (
+            unicodedata.normalize("NFC", text)
+            .lstrip("\ufeff")
+            .replace("\r\n", "\n")
+            .replace("\r", "\n")
+            .replace("\u2028", "\n")
+            .replace("\u2029", "\n")
+        )
 
         result: list[str] = []
         in_fence = False
@@ -320,33 +328,19 @@ class SourceDocument:
         object.__setattr__(self, "url", target_url)
 
         if target_url and (not self.metadata or not self.metadata.source_url):
-            new_meta = ContextMetadata(
-                source_url=target_url,
-                title=(
-                    self.metadata.title if self.metadata and self.metadata.title else self.title
-                ),
-                author=self.metadata.author if self.metadata else "",
-                created_at=self.metadata.created_at if self.metadata else "",
-                breadcrumbs=self.metadata.breadcrumbs if self.metadata else (),
-                filename=self.metadata.filename if self.metadata else "",
-                content_type=self.metadata.content_type if self.metadata else "",
-                file_size=self.metadata.file_size if self.metadata else 0,
-                scraped_at=self.metadata.scraped_at if self.metadata else "",
-                creation_date=self.metadata.creation_date if self.metadata else "",
-                modification_date=self.metadata.modification_date if self.metadata else "",
-                resource_location=(
-                    self.metadata.resource_location if self.metadata else target_url
-                ),
-                duration_seconds=self.metadata.duration_seconds if self.metadata else 0,
-                file_format=self.metadata.file_format if self.metadata else "",
-                origin_provider=self.metadata.origin_provider if self.metadata else "",
-                origin_uri=self.metadata.origin_uri if self.metadata else "",
-                tags=self.metadata.tags if self.metadata else (),
-                origin_group=self.metadata.origin_group if self.metadata else "",
-                ocr_applied=self.metadata.ocr_applied if self.metadata else False,
-                transcription_tier=self.metadata.transcription_tier if self.metadata else "",
-                jit_fallback_notice=self.metadata.jit_fallback_notice if self.metadata else "",
-            )
+            if self.metadata:
+                new_meta = replace(
+                    self.metadata,
+                    source_url=target_url,
+                    title=self.metadata.title or self.title,
+                    resource_location=self.metadata.resource_location or target_url,
+                )
+            else:
+                new_meta = ContextMetadata(
+                    source_url=target_url,
+                    title=self.title,
+                    resource_location=target_url,
+                )
             object.__setattr__(self, "metadata", new_meta)
 
         if self.content_hash is None:
@@ -528,7 +522,7 @@ WINDOWS_RESERVED_NAMES: frozenset[str] = frozenset(
         *(f"lpt{i}" for i in range(1, 10)),
     }
 )
-FORBIDDEN_SLUG_CHARS_REGEX = re.compile(r'[\\/:*?"<>|\s]+')
+FORBIDDEN_SLUG_CHARS_REGEX = re.compile(r'[\\/:*?"<>|\s\x00-\x1f\x7f]+')
 COLLAPSE_UNDERSCORES_REGEX = re.compile(r"_+")
 
 
@@ -565,6 +559,9 @@ def resolve_notebook_dir(root_dir: Path | str, notebook_name: str) -> Path:
     Raises ValidationError if notebook_name contains path traversal attempts
     or if the resolved directory escapes <root_dir>/notebooks/.
     """
+    if "\x00" in notebook_name:
+        msg = f"Null byte detected in notebook name: {notebook_name!r}"
+        raise ValidationError(msg)
     normalized_segments = notebook_name.replace("\\", "/").split("/")
     if any(segment == ".." for segment in normalized_segments):
         msg = f"Path traversal detected in notebook name: {notebook_name!r}"

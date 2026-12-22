@@ -220,6 +220,24 @@ def _isolate_default_config_path(
 
 
 @pytest.fixture(autouse=True)
+def _isolate_playwright_browsers_path() -> Iterator[None]:
+    """Snapshot and restore PLAYWRIGHT_BROWSERS_PATH around every test.
+
+    Prevents BrowserRuntimeResolver.resolve_browsers_dir() (PR #24 CI bug class)
+    from leaking .../NotebookBridge/ms-playwright across unrelated tests.
+    """
+    had_var = "PLAYWRIGHT_BROWSERS_PATH" in os.environ
+    original_value = os.environ.get("PLAYWRIGHT_BROWSERS_PATH")
+    try:
+        yield
+    finally:
+        if had_var and original_value is not None:
+            os.environ["PLAYWRIGHT_BROWSERS_PATH"] = original_value
+        else:
+            os.environ.pop("PLAYWRIGHT_BROWSERS_PATH", None)
+
+
+@pytest.fixture(autouse=True)
 def _reset_flet_context_page() -> Iterator[None]:
     """Reset Flet's thread-local _context_page before and after every test."""
     _context_page.set(None)

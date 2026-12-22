@@ -5,13 +5,15 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import html
+import math
 from typing import TYPE_CHECKING, Any
 
 import uvicorn
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse
-from pydantic import BaseModel, Field
+from fastapi.responses import HTMLResponse, JSONResponse
+from pydantic import BaseModel, Field, field_validator
 
 from notebookbridge import __version__
 from notebookbridge.adapters.web.routers.metrics import router as metrics_router
@@ -155,10 +157,10 @@ _DASHBOARD_HTML_TEMPLATE = """<!DOCTYPE html>
             }
 
             function renderMetrics(m) {
-                if (typeof m.cpu_percent === "number") {
+                if (typeof m.cpu_percent === "number" && Number.isFinite(m.cpu_percent)) {
                     cpuEl.textContent = m.cpu_percent.toFixed(1);
                 }
-                if (typeof m.ram_usage_mb === "number") {
+                if (typeof m.ram_usage_mb === "number" && Number.isFinite(m.ram_usage_mb)) {
                     ramEl.textContent = m.ram_usage_mb.toFixed(1);
                 }
             }
@@ -200,16 +202,20 @@ _DASHBOARD_HTML_TEMPLATE = """<!DOCTYPE html>
                 wsIndicatorEl.textContent = "Disconnected";
             };
             statusWs.onmessage = function (msg) {
-                const evt = JSON.parse(msg.data);
-                renderEventItem(evt);
-                const currentCount = parseInt(eventCountEl.textContent || "0", 10);
-                const nextCount = (Number.isNaN(currentCount) ? 0 : currentCount) + 1;
-                eventCountEl.textContent = String(nextCount);
+                try {
+                    const evt = JSON.parse(msg.data);
+                    renderEventItem(evt);
+                    const currentCount = parseInt(eventCountEl.textContent || "0", 10);
+                    const nextCount = (Number.isNaN(currentCount) ? 0 : currentCount) + 1;
+                    eventCountEl.textContent = String(nextCount);
+                } catch (_err) { /* ignore malformed status frame */ }
             };
 
             const metricsWs = new WebSocket(wsBase + "/ws/metrics");
             metricsWs.onmessage = function (msg) {
-                renderMetrics(JSON.parse(msg.data));
+                try {
+                    renderMetrics(JSON.parse(msg.data));
+                } catch (_err) { /* ignore malformed metrics frame */ }
             };
 
             emitForm.addEventListener("submit", async function (e) {
@@ -221,22 +227,28 @@ _DASHBOARD_HTML_TEMPLATE = """<!DOCTYPE html>
                 if (rawPayload) {
                     try {
                         const parsed = JSON.parse(rawPayload);
-                        payloadObj = (parsed && typeof parsed === "object")
+                        payloadObj = (
+                            parsed && typeof parsed === "object" && !Array.isArray(parsed)
+                        )
                             ? parsed
                             : { value: parsed };
                     } catch (_err) {
                         payloadObj = { message: rawPayload };
                     }
                 }
-                const res = await fetch("/api/v1/events/emit", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ event_type: eventType, payload: payloadObj }),
-                });
-                if (res.ok) {
-                    emitFeedbackEl.textContent = "Published: " + eventType;
-                } else {
-                    emitFeedbackEl.textContent = "Publish failed (" + res.status + ")";
+                try {
+                    const res = await fetch("/api/v1/events/emit", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ event_type: eventType, payload: payloadObj }),
+                    });
+                    if (res.ok) {
+                        emitFeedbackEl.textContent = "Published: " + eventType;
+                    } else {
+                        emitFeedbackEl.textContent = "Publish failed (" + res.status + ")";
+                    }
+                } catch (_err) {
+                    emitFeedbackEl.textContent = "Publish failed (network error)";
                 }
             });
 
@@ -247,11 +259,60 @@ _DASHBOARD_HTML_TEMPLATE = """<!DOCTYPE html>
 </html>"""
 
 
+_MAX_PAYLOAD_DEPTH = 64
+
+
+def _reject_non_finite_floats(value: Any, *, depth: int = 0) -> None:  # noqa: ANN401
+    """Reject NaN/Infinity floats in JSON payloads before EventHub broadcast."""
+    if depth > _MAX_PAYLOAD_DEPTH:
+        msg = f"payload nesting depth exceeds maximum allowed limit ({_MAX_PAYLOAD_DEPTH})"
+        raise ValueError(msg)
+    if isinstance(value, float) and not math.isfinite(value):
+        msg = "payload must not contain non-finite floats (NaN, Infinity, -Infinity)"
+        raise ValueError(msg)
+    if isinstance(value, dict):
+        for item in value.values():
+            _reject_non_finite_floats(item, depth=depth + 1)
+    elif isinstance(value, list | tuple):
+        for item in value:
+            _reject_non_finite_floats(item, depth=depth + 1)
+
+
+def _sanitize_validation_errors(value: Any) -> Any:  # noqa: ANN401
+    """Replace non-finite floats in FastAPI validation error payloads so JSON encoding succeeds."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="replace")
+    if isinstance(value, dict):
+        return {k: _sanitize_validation_errors(v) for k, v in value.items()}
+    if isinstance(value, list | tuple | set | frozenset):
+        return [_sanitize_validation_errors(v) for v in value]
+    if isinstance(value, BaseException):
+        return str(value)
+    return value
+
+
 class EventEmitRequest(BaseModel):
     """Payload schema for POST /api/v1/events/emit."""
 
     event_type: str
     payload: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("event_type")
+    @classmethod
+    def _validate_event_type(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            msg = "event_type must not be empty or whitespace"
+            raise ValueError(msg)
+        return stripped
+
+    @field_validator("payload")
+    @classmethod
+    def _validate_payload(cls, value: dict[str, Any]) -> dict[str, Any]:
+        _reject_non_finite_floats(value)
+        return value
 
 
 class RemoteIngestRequest(BaseModel):
@@ -261,7 +322,7 @@ class RemoteIngestRequest(BaseModel):
     target_endpoint: str = ""
     target_api_key: str = ""
     vault_dir: str | None = None
-    max_words: int = 500_000
+    max_words: int = Field(default=500_000, gt=0)
     consolidation_mode: str = "full_sync"
     documents: list[dict[str, str]] = Field(default_factory=list)
 
@@ -292,7 +353,7 @@ class WebDashboard:
         job_executor: Callable[[RemoteIngestRequest], dict[str, Any]] | None = None,
     ) -> None:
         """Initialize WebDashboard with dependencies and FastAPI app instance."""
-        self.event_hub: EventHub = event_hub or EventHub()
+        self.event_hub: EventHub = event_hub if event_hub is not None else EventHub()
         self.metrics_collector: SystemMetricsCollector | None = metrics_collector
         self.job_executor: Callable[[RemoteIngestRequest], dict[str, Any]] | None = job_executor
         self.app: FastAPI = create_app(
@@ -301,6 +362,42 @@ class WebDashboard:
             allow_origins=allow_origins,
             job_executor=job_executor,
         )
+
+
+async def _run_ingest_job(
+    request: RemoteIngestRequest,
+    hub: EventHub,
+    executor: Callable[[RemoteIngestRequest], dict[str, Any]],
+) -> dict[str, Any]:
+    """Execute a remote ingestion job and publish lifecycle events to EventHub."""
+    await hub.publish_event(
+        "pipeline_progress",
+        {
+            "progress": 10,
+            "stage": f"Starting remote ingestion ({request.target_backend})",
+        },
+    )
+    try:
+        result = await asyncio.to_thread(executor, request)
+    except Exception as exc:
+        await hub.publish_event(
+            "pipeline_error",
+            {"stage": "Remote ingestion failed", "error": str(exc)},
+        )
+        if isinstance(exc, DomainError):
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise
+
+    await hub.publish_event(
+        "pipeline_completed",
+        {
+            "progress": 100,
+            "stage": "Ingestion complete",
+            "bundles_count": result.get("bundles_count", 0),
+            "status": result.get("status", "completed"),
+        },
+    )
+    return result
 
 
 def create_app(
@@ -315,6 +412,15 @@ def create_app(
     metrics_coll = metrics_collector if metrics_collector is not None else SystemMetricsCollector()
 
     app = FastAPI(title="NotebookBridge Web Dashboard", version=__version__)
+
+    @app.exception_handler(RequestValidationError)
+    async def _validation_exception_handler(
+        _request: Request, exc: RequestValidationError
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=422,
+            content={"detail": _sanitize_validation_errors(exc.errors())},
+        )
 
     if allow_origins is None:
         app.add_middleware(
@@ -378,33 +484,8 @@ def create_app(
     @app.post("/api/v1/jobs/ingest")
     async def ingest_job(request: RemoteIngestRequest) -> dict[str, Any]:
         """Execute a remote ingestion job via injected executor or standalone fallback."""
-        await hub.publish_event(
-            "pipeline_progress",
-            {
-                "progress": 10,
-                "stage": f"Starting remote ingestion ({request.target_backend})",
-            },
-        )
         executor = job_executor if job_executor is not None else _execute_standalone_ingest
-        try:
-            result = await asyncio.to_thread(executor, request)
-        except DomainError as exc:
-            await hub.publish_event(
-                "pipeline_error",
-                {"stage": "Remote ingestion failed", "error": str(exc)},
-            )
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-        await hub.publish_event(
-            "pipeline_completed",
-            {
-                "progress": 100,
-                "stage": "Ingestion complete",
-                "bundles_count": result.get("bundles_count", 0),
-                "status": result.get("status", "completed"),
-            },
-        )
-        return result
+        return await _run_ingest_job(request, hub, executor)
 
     @app.get("/", response_class=HTMLResponse)
     async def get_dashboard_html() -> str:

@@ -16,6 +16,7 @@ from uuid import uuid4
 
 import httpx
 
+from notebookbridge.adapters.atomic_json_state import atomic_replace_with_retry
 from notebookbridge.adapters.tray_scheduler import SystemTrayAdapter, TrayScheduler
 from notebookbridge.domain.exceptions import ValidationError
 from notebookbridge.domain.models import SourceDocument
@@ -38,6 +39,48 @@ logger = logging.getLogger(__name__)
 
 HTTP_NOT_MODIFIED = 304
 HTTP_BAD_REQUEST = 400
+_ASCII_SPACE = 0x20
+_ASCII_DEL = 0x7F
+_IGNORED_LOCAL_EXTS = frozenset(
+    {
+        ".pyc",
+        ".pyo",
+        ".so",
+        ".dll",
+        ".exe",
+        ".whl",
+        ".zip",
+        ".tar",
+        ".gz",
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".gif",
+        ".webp",
+        ".ico",
+        ".pdf",
+        ".db",
+        ".sqlite",
+    }
+)
+
+
+def _collect_local_files(path: Path) -> list[Path]:
+    """Collect regular non-hidden files under path while blocking symlink escapes."""
+    root_resolved = path.resolve()
+    files: list[Path] = []
+    for candidate in sorted(path.rglob("*")):
+        if any(part.startswith(".") for part in candidate.relative_to(path).parts):
+            continue
+        if candidate.suffix.lower() in _IGNORED_LOCAL_EXTS:
+            continue
+        try:
+            resolved = candidate.resolve()
+        except OSError:
+            continue
+        if resolved.is_relative_to(root_resolved) and resolved.is_file():
+            files.append(candidate)
+    return files
 
 
 def _atomic_write_text(dest: Path, text: str) -> None:
@@ -49,7 +92,7 @@ def _atomic_write_text(dest: Path, text: str) -> None:
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
-        temp_path.replace(dest)
+        atomic_replace_with_retry(temp_path, dest)
     finally:
         if temp_path.exists():
             with contextlib.suppress(OSError):
@@ -86,7 +129,8 @@ def _should_poll(entry: WatchlistEntry, now: datetime, *, force: bool) -> bool:
         last_dt = datetime.fromisoformat(entry.last_checked_at)
         if last_dt.tzinfo is None:
             last_dt = last_dt.replace(tzinfo=UTC)
-        return (now - last_dt).total_seconds() >= entry.interval_seconds
+        now_utc = now.replace(tzinfo=UTC) if now.tzinfo is None else now
+        return (now_utc - last_dt).total_seconds() >= entry.interval_seconds
     except Exception:  # noqa: BLE001
         return True
 
@@ -145,6 +189,12 @@ class WatchlistMonitorService:
             WatchlistSourceKind.RSS_FEED,
             WatchlistSourceKind.MEDIA_CHANNEL,
         }:
+            if any(ord(c) < _ASCII_SPACE or ord(c) == _ASCII_DEL for c in target_uri):
+                msg = (
+                    f"Invalid target URI '{target_uri!r}' for {source_kind.value}. "
+                    "Must not contain control characters."
+                )
+                raise ValidationError(msg)
             parsed = urllib.parse.urlparse(target_uri)
             if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc.strip():
                 msg = (
@@ -265,7 +315,9 @@ class WatchlistMonitorService:
             return WatchlistPollOutcome(entry=updated, status=SourceChangeStatus.UNCHANGED)
 
         status = SourceChangeStatus.MODIFIED if entry.last_content_hash else SourceChangeStatus.NEW
-        baseline = self.repository.load_baseline(entry.entry_id)
+        baseline = (
+            self.repository.load_baseline(entry.entry_id) if entry.last_content_hash else None
+        )
         snapshot_path = self.repository.save_baseline(entry.entry_id, text)
 
         entry.etag = new_etag
@@ -283,43 +335,16 @@ class WatchlistMonitorService:
 
     def _read_local_content(self, path: Path) -> tuple[str | None, str]:
         """Read content from local file or directory, returning (content, error)."""
-        if not path.exists():
-            return None, f"Path not found: {path}"
-
         try:
+            if not path.exists():
+                return None, f"Path not found: {path}"
             if path.is_file():
                 if self._local_reader:
                     text = self._local_reader(path)
                 else:
                     text = path.read_text(encoding="utf-8")
             elif path.is_dir():
-                ignored_exts = {
-                    ".pyc",
-                    ".pyo",
-                    ".so",
-                    ".dll",
-                    ".exe",
-                    ".whl",
-                    ".zip",
-                    ".tar",
-                    ".gz",
-                    ".png",
-                    ".jpg",
-                    ".jpeg",
-                    ".gif",
-                    ".webp",
-                    ".ico",
-                    ".pdf",
-                    ".db",
-                    ".sqlite",
-                }
-                files = sorted(
-                    p
-                    for p in path.rglob("*")
-                    if p.is_file()
-                    and not any(part.startswith(".") for part in p.relative_to(path).parts)
-                    and p.suffix.lower() not in ignored_exts
-                )
+                files = _collect_local_files(path)
                 if not files:
                     return None, f"Directory is empty: {path}"
                 if self._local_reader:
@@ -358,7 +383,9 @@ class WatchlistMonitorService:
             return WatchlistPollOutcome(entry=updated, status=SourceChangeStatus.UNCHANGED)
 
         status = SourceChangeStatus.MODIFIED if entry.last_content_hash else SourceChangeStatus.NEW
-        baseline = self.repository.load_baseline(entry.entry_id)
+        baseline = (
+            self.repository.load_baseline(entry.entry_id) if entry.last_content_hash else None
+        )
         snapshot_path = self.repository.save_baseline(entry.entry_id, text)
 
         entry.last_content_hash = new_hash
@@ -432,9 +459,14 @@ class WatchlistMonitorService:
     ) -> list[ChangeSummaryArtifact]:
         """Generate What's New change summaries, write to disk, and dispatch alerts."""
         with self._lock:
-            outcomes = list(changed_outcomes) if changed_outcomes is not None else []
-            if not outcomes and self._last_cycle_result:
-                outcomes = list(self._last_cycle_result.changed_outcomes)
+            if changed_outcomes is None:
+                outcomes = (
+                    list(self._last_cycle_result.changed_outcomes)
+                    if self._last_cycle_result
+                    else []
+                )
+            else:
+                outcomes = list(changed_outcomes)
 
             effective_outcomes = [
                 o
@@ -499,7 +531,9 @@ class WatchlistMonitorService:
                     and callable(gw.select_notebook)
                 ):
                     with contextlib.suppress(Exception):
-                        effective_notebook_id = gw.select_notebook(notebook_name)
+                        selected_id = gw.select_notebook(notebook_name)
+                        if selected_id is not None and str(selected_id).strip():
+                            effective_notebook_id = str(selected_id).strip()
 
                 if gw is not None and hasattr(gw, "upload_source") and callable(gw.upload_source):
                     for doc in delta_docs:
@@ -510,9 +544,10 @@ class WatchlistMonitorService:
                     and hasattr(gw, "summarize_changes")
                     and callable(gw.summarize_changes)
                 ):
-                    summary_markdown = gw.summarize_changes(
+                    raw_summary = gw.summarize_changes(
                         effective_notebook_id, delta_docs, prompt=prompt
                     )
+                    summary_markdown = str(raw_summary) if raw_summary is not None else ""
 
                 if not summary_markdown.strip():
                     lines = [
@@ -548,9 +583,11 @@ class WatchlistMonitorService:
             _atomic_write_text(dest_path, summary_markdown)
 
             for outcome in effective_outcomes:
-                entry = outcome.entry
-                entry.last_summary_path = str(dest_path.resolve())
-                self.repository.upsert_entry(entry)
+                current = self.repository.get_entry(outcome.entry.entry_id)
+                if current is None:
+                    continue
+                current.last_summary_path = str(dest_path.resolve())
+                self.repository.upsert_entry(current)
 
             artifact = ChangeSummaryArtifact(
                 summary_id=f"sum_{uuid8}",

@@ -404,7 +404,7 @@ def when_browse_preview_confirm_and_trigger_error(preview_ctx: dict[str, Any]) -
 def then_verify_pickers_empty_states_and_preview_gate(preview_ctx: dict[str, Any]) -> None:
     compact_empty_blob = "\n".join(preview_ctx["compact_empty_texts"])
     expected_compact_empty = (
-        "No notebooks found in Google NotebookLM. Click '+ Create New Notebook' to create one."
+        "No notebooks found in Google NotebookLM. Click 'Create New Notebook' to create one."
     )
     assert expected_compact_empty in compact_empty_blob
     assert "UC-2" not in compact_empty_blob

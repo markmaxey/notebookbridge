@@ -1,0 +1,11 @@
+1
+00:00:00,000 --> 00:00:04,000
+Alice: Opening segment covering golden fixture design.
+
+2
+00:00:04,500 --> 00:00:09,000
+Bob: Follow-up segment confirming multi-paragraph SRT extraction.
+
+3
+00:00:10,000 --> 00:00:14,500
+Alice: Closing segment validating speaker attribution retention.

@@ -1,0 +1,56 @@
+{
+  "schema_version": 1,
+  "description": "Manifest of golden NotebookLM-parity fidelity fixtures under tests/fixtures/fidelity/",
+  "zero_large_binaries": true,
+  "static_fixtures": [
+    "podcast_rss.xml",
+    "captions_structured.vtt",
+    "captions_structured.srt"
+  ],
+  "builders": [
+    {
+      "id": "golden_pdf",
+      "module": "tests.fixtures.fidelity.builders",
+      "builder": "build_golden_pdf",
+      "features": ["body_text", "embedded_table_grid"]
+    },
+    {
+      "id": "golden_docx",
+      "module": "tests.fixtures.fidelity.builders",
+      "builder": "build_golden_docx",
+      "features": [
+        "headers",
+        "footers",
+        "footnotes",
+        "endnotes",
+        "hyperlinks",
+        "list_markers",
+        "inline_emphasis",
+        "image_captions",
+        "markdown_table_with_escaped_pipe"
+      ]
+    },
+    {
+      "id": "golden_pptx",
+      "module": "tests.fixtures.fidelity.builders",
+      "builder": "build_golden_pptx",
+      "features": [
+        "speaker_notes",
+        "grouped_shapes",
+        "embedded_table",
+        "chart_title_and_labels"
+      ]
+    },
+    {
+      "id": "golden_xlsx",
+      "module": "tests.fixtures.fidelity.builders",
+      "builder": "build_golden_xlsx",
+      "features": [
+        "visible_table",
+        "cell_comments",
+        "uncalculated_formula",
+        "hidden_sheet"
+      ]
+    }
+  ]
+}

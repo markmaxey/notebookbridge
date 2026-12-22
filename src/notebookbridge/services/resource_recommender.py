@@ -1,6 +1,7 @@
 """Description & Context-Based Resource Recommender Service."""
 
 import logging
+import math
 import re
 from collections import Counter
 from collections.abc import Callable, Sequence
@@ -50,7 +51,9 @@ class ResourceRecommendationEngine:
         search_adapter: Callable[[str], list[dict[str, Any]]] | None = None,
     ) -> None:
         """Initialize recommendation engine with optional policy, blacklist and search adapter."""
-        self.domain_blacklist = [d.lower().strip() for d in (domain_blacklist or [])]
+        self.domain_blacklist = [
+            cleaned for d in (domain_blacklist or []) if (cleaned := d.lower().strip().rstrip("."))
+        ]
         self.ethical_policy = ethical_policy or EthicalCrawlingPolicy()
         self.search_adapter = search_adapter
 
@@ -126,15 +129,15 @@ class ResourceRecommendationEngine:
         return min(1.0, max(0.0, score))
 
     def _is_blacklisted(self, url: str, blacklist: set[str]) -> bool:
-        """Check if URL netloc matches any blacklisted domain."""
+        """Check if URL hostname matches any blacklisted domain."""
         if not blacklist or not url:
             return False
         parsed = urlparse(url)
-        domain = parsed.netloc.lower()
+        domain = (parsed.hostname or "").lower().rstrip(".")
         if not domain:
             return False
 
-        return any(domain == bl or domain.endswith(f".{bl}") for bl in blacklist)
+        return any(bl and (domain == bl or domain.endswith(f".{bl}")) for bl in blacklist)
 
     def _is_disallowed_by_policy(self, url: str) -> bool:
         """Check if URL is disallowed by ethical policy or robots.txt rules."""
@@ -320,6 +323,12 @@ class ResourceRecommendationEngine:
 
         return candidates
 
+    @staticmethod
+    def _validate_similarity_threshold(similarity_threshold: float) -> None:
+        if isinstance(similarity_threshold, bool) or math.isnan(similarity_threshold):
+            msg = "similarity_threshold must not be a boolean or NaN"
+            raise ValueError(msg)
+
     def recommend_resources(
         self,
         target_notebook: Any,  # noqa: ANN401
@@ -329,9 +338,13 @@ class ResourceRecommendationEngine:
         domain_blacklist: list[str] | None = None,
     ) -> list[ResourceRecommendation]:
         """Discover, filter, rank, and recommend web resources based on context and prompt."""
+        self._validate_similarity_threshold(similarity_threshold)
+
         active_blacklist = set(self.domain_blacklist)
         if domain_blacklist:
-            active_blacklist.update(d.lower().strip() for d in domain_blacklist)
+            active_blacklist.update(
+                cleaned for d in domain_blacklist if (cleaned := d.lower().strip().rstrip("."))
+            )
 
         notebook_text = self._extract_notebook_text(target_notebook)
 
@@ -347,7 +360,10 @@ class ResourceRecommendationEngine:
         seen_urls: set[str] = set()
 
         for item in raw_candidates:
-            url = item.get("url", "")
+            if not isinstance(item, dict):
+                continue
+            raw_url = item.get("url", "")
+            url = raw_url.strip() if isinstance(raw_url, str) else ""
             if not url or url in seen_urls:
                 continue
 
@@ -357,18 +373,25 @@ class ResourceRecommendationEngine:
             if item.get("is_disallowed_by_robots", False) or self._is_disallowed_by_policy(url):
                 continue
 
-            seen_urls.add(url)
-            title = item.get("title", url)
-            snippet = item.get("snippet", "")
+            raw_title = item.get("title", url)
+            title = raw_title if isinstance(raw_title, str) else url
+            raw_snippet = item.get("snippet", "")
+            snippet = raw_snippet if isinstance(raw_snippet, str) else ""
 
-            if "relevance_score" in item and isinstance(item["relevance_score"], int | float):
-                rel_score = float(item["relevance_score"])
+            raw_score = item.get("relevance_score")
+            if (
+                isinstance(raw_score, int | float)
+                and not isinstance(raw_score, bool)
+                and math.isfinite(raw_score)
+            ):
+                rel_score = min(1.0, max(0.0, float(raw_score)))
             else:
                 rel_score = self._compute_relevance(query_keywords, f"{title} {snippet}")
 
             if rel_score < similarity_threshold:
                 continue
 
+            seen_urls.add(url)
             auto_approved = rel_score >= AUTO_APPROVE_THRESHOLD
             recommendations.append(
                 ResourceRecommendation(
@@ -383,4 +406,4 @@ class ResourceRecommendationEngine:
 
         recommendations.sort(key=lambda r: r.relevance_score, reverse=True)
 
-        return recommendations[:max_results]
+        return [] if max_results <= 0 else recommendations[:max_results]

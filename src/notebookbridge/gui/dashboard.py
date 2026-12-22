@@ -81,7 +81,7 @@ class SourceInspectorDashboard:
     @staticmethod
     def _is_entry_synced(entry: StateEntry) -> bool:
         nb_id = entry.notebooklm_id
-        return bool(nb_id and nb_id.strip() and nb_id.lower() != "pending")
+        return bool(nb_id and nb_id.strip() and nb_id.strip().lower() != "pending")
 
     def get_stats(self) -> DashboardStats:
         """Compute sync statistics from active state."""
@@ -244,7 +244,8 @@ class SourceInspectorDashboard:
 
         if self._retry_handler is not None:
             try:
-                nb_id = str(self._retry_handler(source_id)).strip()
+                raw_nb_id = self._retry_handler(source_id)
+                nb_id = "" if raw_nb_id is None else str(raw_nb_id).strip()
             except Exception as exc:  # noqa: BLE001
                 self._error_messages[source_id] = str(exc)
                 self.record_sync_event(
@@ -270,7 +271,7 @@ class SourceInspectorDashboard:
                 if entry
                 and entry.notebooklm_id
                 and entry.notebooklm_id.strip()
-                and entry.notebooklm_id.lower() != "pending"
+                and entry.notebooklm_id.strip().lower() != "pending"
                 else f"remote_{source_id}"
             )
 

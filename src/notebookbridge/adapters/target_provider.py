@@ -10,6 +10,7 @@ from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import quote
 
 import httpx
 import yaml
@@ -130,6 +131,15 @@ def _synthesize_notebooklm_source_document(
     )
 
 
+def _prune_pull_metadata(
+    metadata: dict[str, dict[str, str]],
+    docs: list[SourceDocument],
+) -> dict[str, dict[str, str]]:
+    """Retain pull metadata only for documents successfully restored or extracted."""
+    valid_ids = {doc.id for doc in docs if doc.id}
+    return {k: v for k, v in metadata.items() if k in valid_ids}
+
+
 def _uncompact_framed_payloads(
     framed_entries: list[tuple[str, dict[str, str], str]],
     warnings: list[str],
@@ -229,6 +239,9 @@ def validate_destination_name(title: str) -> str:
     if not stripped:
         msg = "Destination title cannot be empty or whitespace only."
         raise ValidationError(msg)
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in stripped):  # noqa: PLR2004
+        msg = "Destination title cannot contain control characters."
+        raise ValidationError(msg)
     if ".." in stripped or ".." in Path(stripped).parts:
         msg = f"Path traversal '..' is not allowed in destination title '{title}'."
         raise ValidationError(msg)
@@ -323,7 +336,10 @@ class NotebookLMTargetProvider(TargetProvider):
                 continue
 
             fetched = self.fetch_source_content(destination_id, remote_id) if remote_id else {}
-            merged: dict[str, str] = {**item, **{k: str(v) for k, v in fetched.items() if v}}
+            merged: dict[str, str] = {
+                **item,
+                **{k: str(v) for k, v in fetched.items() if v is not None and v != ""},
+            }
             extractable = str(merged.get("extractable", "true")).strip().lower()
             content = str(merged.get("content") or "")
             if extractable == "false" or not content.strip():
@@ -354,7 +370,9 @@ class NotebookLMTargetProvider(TargetProvider):
                 }
 
         uncompacted_docs = _uncompact_framed_payloads(framed_entries, self.last_pull_warnings)
-        return [*uncompacted_docs, *unframed_docs]
+        docs = [*uncompacted_docs, *unframed_docs]
+        self.last_pull_metadata = _prune_pull_metadata(self.last_pull_metadata, docs)
+        return docs
 
 
 class AnythingLLMProvider(TargetProvider):
@@ -385,11 +403,11 @@ class AnythingLLMProvider(TargetProvider):
         res = self.client.post("/api/v1/workspace/new", json={"name": valid_title}, headers=headers)
         res.raise_for_status()
         data = res.json()
-        workspace = data.get("workspace", {})
-        slug: str = (
+        raw_workspace = data.get("workspace") if isinstance(data, dict) else None
+        workspace = raw_workspace if isinstance(raw_workspace, dict) else {}
+        return str(
             workspace.get("slug") or workspace.get("id") or valid_title.lower().replace(" ", "-")
         )
-        return slug
 
     def upload_document(self, notebook_id: str, document: SourceDocument) -> str:
         """Upload a source document to an AnythingLLM workspace."""
@@ -407,13 +425,15 @@ class AnythingLLMProvider(TargetProvider):
             "metadata": meta,
         }
         res = self.client.post(
-            f"/api/v1/workspace/{notebook_id}/upload", json=payload, headers=headers
+            f"/api/v1/workspace/{quote(str(notebook_id), safe='')}/upload",
+            json=payload,
+            headers=headers,
         )
         res.raise_for_status()
         data = res.json()
-        doc_info = data.get("document", {})
-        doc_id: str = doc_info.get("id") or f"doc-{document.id}"
-        return doc_id
+        raw_doc_info = data.get("document") if isinstance(data, dict) else None
+        doc_info = raw_doc_info if isinstance(raw_doc_info, dict) else {}
+        return str(doc_info.get("id") or f"doc-{document.id}")
 
     def list_notebooks(self) -> list[dict[str, str]]:
         """List available workspaces on AnythingLLM."""
@@ -423,32 +443,47 @@ class AnythingLLMProvider(TargetProvider):
         res = self.client.get("/api/v1/workspaces", headers=headers)
         res.raise_for_status()
         data = res.json()
-        workspaces = data.get("workspaces", [])
-        return [
-            {
-                "id": str(ws.get("slug", ws.get("id", ""))),
-                "title": str(ws.get("name", "")),
-                "source_count": str(ws.get("source_count", len(ws.get("documents", [])))),
-            }
-            for ws in workspaces
-        ]
+        raw_workspaces = data.get("workspaces") if isinstance(data, dict) else None
+        workspaces = raw_workspaces if isinstance(raw_workspaces, list) else []
+        results: list[dict[str, str]] = []
+        for ws in workspaces:
+            if not isinstance(ws, dict):
+                continue
+            raw_docs = ws.get("documents")
+            fallback_count = len(raw_docs) if isinstance(raw_docs, list) else 0
+            source_count = ws.get("source_count")
+            if isinstance(source_count, bool):
+                source_count = None
+            count_str = str(source_count if source_count is not None else fallback_count)
+            results.append(
+                {
+                    "id": str(ws.get("slug") or ws.get("id") or ""),
+                    "title": str(ws.get("name") or ""),
+                    "source_count": count_str,
+                }
+            )
+        return results
 
     def list_sources(self, notebook_id: str) -> list[dict[str, str]]:
         """List documents in an AnythingLLM workspace."""
         headers = {}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
-        res = self.client.get(f"/api/v1/workspace/{notebook_id}", headers=headers)
+        res = self.client.get(
+            f"/api/v1/workspace/{quote(str(notebook_id), safe='')}",
+            headers=headers,
+        )
         res.raise_for_status()
         data = res.json()
-        raw_ws = data.get("workspace", {})
-        if isinstance(raw_ws, list) and raw_ws:
+        raw_ws = data.get("workspace") if isinstance(data, dict) else None
+        if isinstance(raw_ws, list) and raw_ws and isinstance(raw_ws[0], dict):
             ws_dict = raw_ws[0]
         elif isinstance(raw_ws, dict):
             ws_dict = raw_ws
         else:
             ws_dict = {}
-        documents = ws_dict.get("documents", [])
+        raw_docs = ws_dict.get("documents")
+        documents = raw_docs if isinstance(raw_docs, list) else []
         return [
             {
                 "id": str(doc.get("id") or doc.get("docId") or doc.get("name", "")),
@@ -466,6 +501,7 @@ class AnythingLLMProvider(TargetProvider):
                 ),
             }
             for doc in documents
+            if isinstance(doc, dict)
         ]
 
     def delete_source(self, notebook_id: str, remote_source_id: str) -> bool:
@@ -474,7 +510,9 @@ class AnythingLLMProvider(TargetProvider):
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
         res = self.client.delete(
-            f"/api/v1/workspace/{notebook_id}/{remote_source_id}", headers=headers
+            f"/api/v1/workspace/{quote(str(notebook_id), safe='')}"
+            f"/{quote(str(remote_source_id), safe='')}",
+            headers=headers,
         )
         return res.is_success
 
@@ -524,7 +562,9 @@ class AnythingLLMProvider(TargetProvider):
                 }
 
         uncompacted_docs = _uncompact_framed_payloads(framed_entries, self.last_pull_warnings)
-        return [*uncompacted_docs, *plain_docs]
+        docs = [*uncompacted_docs, *plain_docs]
+        self.last_pull_metadata = _prune_pull_metadata(self.last_pull_metadata, docs)
+        return docs
 
 
 class LocalRAGProvider(TargetProvider):
@@ -550,8 +590,10 @@ class LocalRAGProvider(TargetProvider):
         res = self.client.post("/api/v1/rag/collections", json={"name": valid_title})
         res.raise_for_status()
         data = res.json()
-        collection_id: str = data.get("collection_id") or valid_title.lower().replace(" ", "_")
-        return collection_id
+        return str(
+            (data.get("collection_id") if isinstance(data, dict) else None)
+            or valid_title.lower().replace(" ", "_")
+        )
 
     def upload_document(self, notebook_id: str, document: SourceDocument) -> str:
         """Ingest source document chunks into designated vector collection."""
@@ -565,35 +607,52 @@ class LocalRAGProvider(TargetProvider):
             "content": document.content,
             "metadata": meta,
         }
-        res = self.client.post(f"/api/v1/rag/collections/{notebook_id}/ingest", json=payload)
+        res = self.client.post(
+            f"/api/v1/rag/collections/{quote(str(notebook_id), safe='')}/ingest",
+            json=payload,
+        )
         res.raise_for_status()
         data = res.json()
-        doc_id: str = data.get("document_id") or f"doc-{document.id}"
-        return doc_id
+        return str(
+            (data.get("document_id") if isinstance(data, dict) else None) or f"doc-{document.id}"
+        )
 
     def list_notebooks(self) -> list[dict[str, str]]:
         """List available vector collections in Local RAG."""
         res = self.client.get("/api/v1/rag/collections")
         res.raise_for_status()
         data = res.json()
-        collections = data.get("collections", [])
-        return [
-            {
-                "id": str(c.get("id", "")),
-                "title": str(c.get("title", c.get("name", ""))),
-                "source_count": str(c.get("document_count", c.get("source_count", "0"))),
-            }
-            for c in collections
-        ]
+        raw_collections = data.get("collections") if isinstance(data, dict) else None
+        collections = raw_collections if isinstance(raw_collections, list) else []
+        results: list[dict[str, str]] = []
+        for c in collections:
+            if not isinstance(c, dict):
+                continue
+            doc_count = c.get("document_count")
+            if isinstance(doc_count, bool) or doc_count is None:
+                doc_count = c.get("source_count")
+            if isinstance(doc_count, bool):
+                doc_count = None
+            results.append(
+                {
+                    "id": str(c.get("id") or ""),
+                    "title": str(c.get("title") or c.get("name") or ""),
+                    "source_count": str(doc_count if doc_count is not None else "0"),
+                }
+            )
+        return results
 
     def list_sources(self, notebook_id: str) -> list[dict[str, str]]:
         """List documents in a Local RAG vector collection."""
-        res = self.client.get(f"/api/v1/rag/collections/{notebook_id}/documents")
+        res = self.client.get(
+            f"/api/v1/rag/collections/{quote(str(notebook_id), safe='')}/documents"
+        )
         if res.status_code == _HTTP_NOT_FOUND:
             return []
         res.raise_for_status()
         data = res.json()
-        docs = data.get("documents", [])
+        raw_docs = data.get("documents") if isinstance(data, dict) else None
+        docs = raw_docs if isinstance(raw_docs, list) else []
         return [
             {
                 "id": str(d.get("id") or d.get("document_id") or ""),
@@ -608,12 +667,14 @@ class LocalRAGProvider(TargetProvider):
                 ),
             }
             for d in docs
+            if isinstance(d, dict)
         ]
 
     def delete_source(self, notebook_id: str, remote_source_id: str) -> bool:
         """Delete a document from a Local RAG collection."""
         res = self.client.delete(
-            f"/api/v1/rag/collections/{notebook_id}/documents/{remote_source_id}"
+            f"/api/v1/rag/collections/{quote(str(notebook_id), safe='')}"
+            f"/documents/{quote(str(remote_source_id), safe='')}"
         )
         return res.is_success
 
@@ -666,4 +727,6 @@ class LocalRAGProvider(TargetProvider):
                 }
 
         uncompacted_docs = _uncompact_framed_payloads(framed_entries, self.last_pull_warnings)
-        return [*uncompacted_docs, *plain_docs]
+        docs = [*uncompacted_docs, *plain_docs]
+        self.last_pull_metadata = _prune_pull_metadata(self.last_pull_metadata, docs)
+        return docs
