@@ -32,7 +32,14 @@ def ctx(tmp_path: Path) -> dict[str, Any]:
 
 def _format_cmd(cmd: str, ctx: dict[str, Any]) -> list[str]:
     formatted = cmd.format(**{k: str(v) for k, v in ctx.items() if isinstance(v, str | object)})
-    return shlex.split(formatted, posix=(os.name != "nt"))
+    is_posix = os.name != "nt"
+    tokens = shlex.split(formatted, posix=is_posix)
+    if not is_posix:
+        tokens = [
+            tok[1:-1] if len(tok) >= 2 and tok[0] == tok[-1] and tok[0] in {"'", '"'} else tok
+            for tok in tokens
+        ]
+    return tokens
 
 
 def _run_cli(args: list[str], ctx: dict[str, Any], monkeypatch: MonkeyPatch) -> None:

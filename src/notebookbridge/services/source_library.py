@@ -17,7 +17,11 @@ from typing import TYPE_CHECKING, Literal
 
 import yaml
 
-from notebookbridge.adapters.atomic_json_state import atomic_replace_with_retry
+from notebookbridge.adapters.atomic_json_state import (
+    _open_read_with_retry,
+    atomic_replace_with_retry,
+    get_path_lock,
+)
 from notebookbridge.domain.exceptions import ValidationError
 from notebookbridge.domain.models import (
     HASH_HEX_REGEX,
@@ -253,7 +257,7 @@ def _collect_vacuum_target_hashes(
         for f in blobs_dir.glob("*.meta.json"):
             sha256 = f.name[:-10]
             with suppress(json.JSONDecodeError, UnicodeDecodeError, OSError, ValueError):
-                meta_raw = json.loads(f.read_text(encoding="utf-8"))
+                meta_raw = json.loads(_open_read_with_retry(f, encoding="utf-8"))
                 if not isinstance(meta_raw, dict):
                     continue
                 raw_meta = meta_raw.get("metadata")
@@ -742,8 +746,8 @@ class SourceLibraryService:
             return None
 
         try:
-            content = blob_path.read_text(encoding="utf-8")
-            meta_json = json.loads(meta_path.read_text(encoding="utf-8"))
+            content = _open_read_with_retry(blob_path, encoding="utf-8")
+            meta_json = json.loads(_open_read_with_retry(meta_path, encoding="utf-8"))
             if not isinstance(meta_json, dict):
                 return None
             title = str(meta_json.get("title", ""))
@@ -799,7 +803,7 @@ class SourceLibraryService:
     def _parse_library_entry(self, file_path: Path, ws_path: Path) -> SourceLibraryEntry | None:
         """Read and parse a single Markdown file into a base SourceLibraryEntry."""
         try:
-            raw_text = file_path.read_text(encoding="utf-8")
+            raw_text = _open_read_with_retry(file_path, encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             return None
 
@@ -1008,12 +1012,14 @@ class SourceLibraryService:
             meta_path = blobs_dir / f"{sha256}.meta.json"
             if refcounts.get(sha256, 0) == 0:
                 try:
-                    blob_path.unlink()
+                    with get_path_lock(blob_path):
+                        blob_path.unlink()
                     deleted_paths.append(blob_path)
                 except FileNotFoundError:
                     pass
                 try:
-                    meta_path.unlink()
+                    with get_path_lock(meta_path):
+                        meta_path.unlink()
                     deleted_paths.append(meta_path)
                 except FileNotFoundError:
                     pass

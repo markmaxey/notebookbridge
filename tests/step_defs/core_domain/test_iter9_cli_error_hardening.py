@@ -158,7 +158,14 @@ def given_health_fallback_error(monkeypatch: MonkeyPatch) -> None:
 @when(parsers.parse('I invoke CLI main with "{cmd}"'))
 def when_invoke_cli(cmd: str, ctx: dict[str, Any], monkeypatch: MonkeyPatch) -> None:
     formatted = cmd.format(**{k: str(v) for k, v in ctx.items()})
-    _run_cli(shlex.split(formatted, posix=(os.name != "nt")), ctx, monkeypatch)
+    is_posix = os.name != "nt"
+    tokens = shlex.split(formatted, posix=is_posix)
+    if not is_posix:
+        tokens = [
+            tok[1:-1] if len(tok) >= 2 and tok[0] == tok[-1] and tok[0] in {"'", '"'} else tok
+            for tok in tokens
+        ]
+    _run_cli(tokens, ctx, monkeypatch)
 
 
 @when("I invoke library list handler directly")

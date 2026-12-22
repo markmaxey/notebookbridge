@@ -17,6 +17,20 @@ from notebookbridge.domain.state import (
     normalize_source_id_key,
 )
 
+_PATH_LOCKS_GUARD = threading.Lock()
+_PATH_LOCKS: dict[str, threading.RLock] = {}
+
+
+def get_path_lock(path: Path) -> threading.RLock:
+    """Return a shared in-process RLock keyed by resolved file path."""
+    key = os.path.normcase(str(path.resolve(strict=False)))
+    with _PATH_LOCKS_GUARD:
+        lock = _PATH_LOCKS.get(key)
+        if lock is None:
+            lock = threading.RLock()
+            _PATH_LOCKS[key] = lock
+        return lock
+
 
 def reject_json_constant(token: str) -> Never:
     """Reject non-standard JSON constants such as NaN, Infinity, and -Infinity."""
@@ -27,31 +41,37 @@ def reject_json_constant(token: str) -> Never:
 def atomic_replace_with_retry(
     temp_path: Path,
     target_path: Path,
-    backoff_delays: tuple[float, ...] = (0.01, 0.02, 0.04, 0.08, 0.16, 0.25, 0.35, 0.50),
+    backoff_delays: tuple[float, ...] = (0.02, 0.04, 0.08, 0.16, 0.25, 0.35, 0.50),
 ) -> None:
     """Atomically replace target_path with temp_path, retrying on Windows PermissionError."""
+    lock = get_path_lock(target_path)
     for delay in backoff_delays:
         try:
-            temp_path.replace(target_path)
+            with lock:
+                temp_path.replace(target_path)
         except PermissionError:
             threading.Event().wait(delay)
         else:
             return
-    temp_path.replace(target_path)
+    with lock:
+        temp_path.replace(target_path)
 
 
 def _open_read_with_retry(
     path: Path,
     encoding: str = "utf-8-sig",
-    backoff_delays: tuple[float, ...] = (0.01, 0.02, 0.04, 0.08, 0.16, 0.25, 0.35, 0.50),
+    backoff_delays: tuple[float, ...] = (0.02, 0.04, 0.08, 0.16, 0.25, 0.35, 0.50),
 ) -> str:
     """Read text from path, retrying transient Windows PermissionError during atomic replace."""
+    lock = get_path_lock(path)
     for delay in backoff_delays:
         try:
-            return path.read_text(encoding=encoding)
+            with lock:
+                return path.read_text(encoding=encoding)
         except PermissionError:
             threading.Event().wait(delay)
-    return path.read_text(encoding=encoding)
+    with lock:
+        return path.read_text(encoding=encoding)
 
 
 _replace_with_retry = atomic_replace_with_retry

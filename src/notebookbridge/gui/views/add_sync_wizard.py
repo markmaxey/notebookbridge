@@ -943,38 +943,38 @@ class AddSyncWizardView:
             ft.Text(report.user_guidance, size=12),
         ]
         detail_text = str(exc).strip()
-        details_box = (
-            ft.Container(
-                content=ft.Text(
-                    detail_text,
-                    size=11,
-                    font_family="monospace",
-                    color=palette.on_surface,
-                ),
-                padding=SPACING_S,
-                bgcolor=palette.surface_container,
-                border_radius=4,
+        if detail_text:
+            card_controls.append(
+                ft.ExpansionTile(
+                    title=ft.Semantics(
+                        label="Technical Details",
+                        button=True,
+                        container=True,
+                        content=ft.Container(
+                            content=ft.Text("Technical Details", size=12),
+                            height=28,
+                            alignment=ft.Alignment.CENTER_LEFT,
+                        ),
+                    ),
+                    dense=True,
+                    min_tile_height=32,
+                    tile_padding=ft.Padding.symmetric(horizontal=SPACING_S, vertical=0),
+                    controls_padding=ft.Padding.only(top=SPACING_XS),
+                    controls=[
+                        ft.Container(
+                            content=ft.Text(
+                                detail_text,
+                                size=11,
+                                font_family="monospace",
+                                color=palette.on_surface,
+                            ),
+                            padding=SPACING_S,
+                            bgcolor=palette.surface_container,
+                            border_radius=4,
+                        )
+                    ],
+                )
             )
-            if detail_text
-            else None
-        )
-        details_btn: ft.OutlinedButton | None = None
-        card_col = ft.Column(controls=card_controls, spacing=SPACING_XS)
-
-        def _on_toggle_details(_e: Any = None) -> None:  # noqa: ANN401
-            if details_box is None:
-                return
-            if details_box in card_col.controls:
-                card_col.controls.remove(details_box)
-                if details_btn is not None:
-                    details_btn.icon = ft.Icons.EXPAND_MORE
-            else:
-                card_col.controls.append(details_box)
-                if details_btn is not None:
-                    details_btn.icon = ft.Icons.EXPAND_LESS
-            self._apply_mounted_update(card_col)
-            self._apply_mounted_update(self._error_card_container)
-            self.update_page()
 
         def _on_report_error(_e: Any = None) -> None:  # noqa: ANN401
             if hasattr(self.app, "open_bug_report_modal_for_error"):
@@ -990,22 +990,14 @@ class AddSyncWizardView:
                 icon=ft.Icons.BUG_REPORT,
                 on_click=_on_report_error,
             ),
-        ]
-        if details_box is not None:
-            details_btn = ft.OutlinedButton(
-                "Technical Details",
-                icon=ft.Icons.EXPAND_MORE,
-                on_click=_on_toggle_details,
-            )
-            action_btns.append(details_btn)
-        action_btns.append(
             ft.TextButton(
                 "Dismiss",
                 icon=ft.Icons.CLOSE,
                 on_click=self._dismiss_error_card,
-            )
-        )
+            ),
+        ]
         card_controls.append(ft.Row(controls=action_btns, spacing=SPACING_S, wrap=True))
+        card_col = ft.Column(controls=card_controls, spacing=SPACING_XS)
         return ft.Card(
             margin=0,
             content=ft.Container(
