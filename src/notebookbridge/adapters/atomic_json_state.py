@@ -38,10 +38,17 @@ def reject_json_constant(token: str) -> Never:
     raise ValueError(msg)
 
 
+_DEFAULT_RETRY_BACKOFF: tuple[float, ...] = (
+    (0.02, 0.04, 0.08, 0.16, 0.25, 0.35, 0.50, 0.75, 1.0, 1.25)
+    if os.name == "nt"
+    else (0.02, 0.04, 0.08, 0.16, 0.25, 0.35, 0.50)
+)
+
+
 def atomic_replace_with_retry(
     temp_path: Path,
     target_path: Path,
-    backoff_delays: tuple[float, ...] = (0.02, 0.04, 0.08, 0.16, 0.25, 0.35, 0.50),
+    backoff_delays: tuple[float, ...] = _DEFAULT_RETRY_BACKOFF,
 ) -> None:
     """Atomically replace target_path with temp_path, retrying on Windows PermissionError."""
     lock = get_path_lock(target_path)
@@ -60,7 +67,7 @@ def atomic_replace_with_retry(
 def _open_read_with_retry(
     path: Path,
     encoding: str = "utf-8-sig",
-    backoff_delays: tuple[float, ...] = (0.02, 0.04, 0.08, 0.16, 0.25, 0.35, 0.50),
+    backoff_delays: tuple[float, ...] = _DEFAULT_RETRY_BACKOFF,
 ) -> str:
     """Read text from path, retrying transient Windows PermissionError during atomic replace."""
     lock = get_path_lock(path)

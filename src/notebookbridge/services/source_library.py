@@ -327,7 +327,7 @@ def _matches_query(entry: SourceLibraryEntry, query_str: str) -> bool:
     ):
         return True
     try:
-        return query_str in entry.path.read_text(encoding="utf-8").lower()
+        return query_str in _open_read_with_retry(entry.path, encoding="utf-8").lower()
     except (OSError, UnicodeDecodeError):
         return False
 
@@ -680,12 +680,12 @@ class SourceLibraryService:
                 dest_file = imported_dir / rel_under_slug
                 dest_file.parent.mkdir(parents=True, exist_ok=True)
 
-                raw_source_text = file.read_text(encoding="utf-8")
+                raw_source_text = _open_read_with_retry(file, encoding="utf-8")
                 src_hash, _ = self.compute_body_content_hash(raw_source_text)
 
                 if dest_file.exists():
                     dest_hash, _ = self.compute_body_content_hash(
-                        dest_file.read_text(encoding="utf-8")
+                        _open_read_with_retry(dest_file, encoding="utf-8")
                     )
                     if dest_hash.hash_value == src_hash.hash_value:
                         file.unlink()

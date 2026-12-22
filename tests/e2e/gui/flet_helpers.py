@@ -10,6 +10,7 @@ import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import expect
 
 if TYPE_CHECKING:
@@ -304,7 +305,11 @@ def _focus_and_clear_flet_textfield(
 
 def _resolve_textfield_locator(page: Page, label: str) -> Locator:
     """Resolve a Flet TextField locator by label without colliding with checkbox chips."""
-    matches = page.get_by_label(re.compile(re.escape(label)))
+    textbox_matches = page.get_by_role("textbox", name=label)
+    with contextlib.suppress(PlaywrightTimeoutError):
+        textbox_matches.first.wait_for(state="attached", timeout=5_000)
+        return textbox_matches.first
+    matches = page.get_by_label(label)
     matches.first.wait_for(state="attached", timeout=_UI_ACTION_TIMEOUT_MS)
     count = matches.count()
     for idx in range(count):
