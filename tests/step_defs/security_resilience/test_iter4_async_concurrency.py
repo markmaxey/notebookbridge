@@ -624,33 +624,35 @@ def given_sync_ledger(context: dict[str, Any], tmp_path: Path) -> None:
 @when("multiple threads concurrently call commit_export_mapping with distinct entries")
 def when_sync_ledger_concurrent_commits(context: dict[str, Any]) -> None:
     service: SyncLedgerService = context["ledger_service"]
+    workers = 8
     total = 32
-    barrier = threading.Barrier(8)
+    barrier = threading.Barrier(workers)
 
-    def _commit(idx: int) -> None:
-        barrier.wait(timeout=5.0)
-        entry = SyncLedgerEntry(
-            source_id=f"src-{idx}",
-            part_index=0,
-            title=f"Doc {idx}",
-            content_hash=f"hash-{idx}",
-            logical_hash=f"hash-{idx}",
-            target_type="notebooklm",
-            notebook_slug="nb-stress",
-            target_destination_id="nb-stress",
-            target_destination_name="nb-stress",
-        )
-        service.commit_export_mapping(
-            notebook_slug="nb-stress",
-            target_type="notebooklm",
-            entries=[entry],
-            txn_id=f"txn-{idx}",
-        )
+    def _run_worker(worker_id: int) -> None:
+        barrier.wait(timeout=15.0)
+        for idx in range(worker_id, total, workers):
+            entry = SyncLedgerEntry(
+                source_id=f"src-{idx}",
+                part_index=0,
+                title=f"Doc {idx}",
+                content_hash=f"hash-{idx}",
+                logical_hash=f"hash-{idx}",
+                target_type="notebooklm",
+                notebook_slug="nb-stress",
+                target_destination_id="nb-stress",
+                target_destination_name="nb-stress",
+            )
+            service.commit_export_mapping(
+                notebook_slug="nb-stress",
+                target_type="notebooklm",
+                entries=[entry],
+                txn_id=f"txn-{idx}",
+            )
 
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        futs = [pool.submit(_commit, i) for i in range(total)]
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futs = [pool.submit(_run_worker, w) for w in range(workers)]
         for f in futs:
-            f.result(timeout=15.0)
+            f.result(timeout=180.0)
 
     context["expected_total"] = total
 

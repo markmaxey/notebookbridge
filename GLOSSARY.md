@@ -240,6 +240,18 @@ The MIT License governing the repository ([LICENSE](LICENSE), `https://github.co
 
 A GitHub Actions matrix workflow ([.github/workflows/ci.yml](.github/workflows/ci.yml) and [.github/workflows/release.yml](.github/workflows/release.yml)) executing multi-OS builds (Windows, macOS, Linux), running unit and behavioral GUI tests (`pytest`), packaging standalone desktop installers (`--onedir`) and OS packages, and publishing GitHub Release assets automatically on tag push.
 
+#### macOS Support Tier (Release / Platform Policy)
+
+The official support status for macOS builds—currently **best-effort (unsigned)**—signaling that Windows and Linux are blocking release gates while macOS releases remain non-blocking and may require clearing OS Gatekeeper quarantine before first launch.
+
+#### Simulated Parity (Verification / Quality)
+
+Automated verification of non-host OS code paths, path semantics, generated OS manifests, and case-insensitive filename constraints executed on Linux without requiring a native runner for the target OS.
+
+#### Native Parity (Verification / Quality)
+
+Verification performed on real hardware or a native runner for the target OS (such as Cocoa windowing, native packaging linkage, and OS quarantine/signing behavior).
+
 #### Pre-Flight Validator (Domain Service / Diagnostics)
 
 A system health checker that validates environment readiness (disk space, network connectivity, Playwright browser status, Tesseract OCR initialization, IMAP server connection, and user PII configuration format) prior to launching an ingestion job.

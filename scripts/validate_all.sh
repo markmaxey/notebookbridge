@@ -17,6 +17,8 @@ uv run python scripts/audit_ux_patterns.py
 PYTHONIOENCODING=cp1252 uv run python scripts/audit_ux_patterns.py >/dev/null
 uv run python scripts/verify_journey_coverage.py --allow-planned
 PYTHONIOENCODING=cp1252 uv run python scripts/verify_journey_coverage.py --allow-planned >/dev/null
+uv run python scripts/check_case_collisions.py
+PYTHONIOENCODING=cp1252 uv run python scripts/check_case_collisions.py >/dev/null
 
 echo "=== 2. Running Ruff Linter ==="
 uv run ruff check .
