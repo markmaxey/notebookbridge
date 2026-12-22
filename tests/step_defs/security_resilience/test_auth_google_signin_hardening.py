@@ -23,8 +23,15 @@ _FEATURE = "../../features/security_resilience/auth_google_signin_hardening.feat
 
 
 @pytest.fixture
-def auth_ctx(tmp_path: Path) -> dict[str, Any]:
-    return {"tmp_path": tmp_path}
+def auth_ctx(tmp_path: Path) -> Any:
+    orig_pw_path = os.environ.get("PLAYWRIGHT_BROWSERS_PATH")
+    try:
+        yield {"tmp_path": tmp_path}
+    finally:
+        if orig_pw_path is None:
+            os.environ.pop("PLAYWRIGHT_BROWSERS_PATH", None)
+        else:
+            os.environ["PLAYWRIGHT_BROWSERS_PATH"] = orig_pw_path
 
 
 @scenario(
