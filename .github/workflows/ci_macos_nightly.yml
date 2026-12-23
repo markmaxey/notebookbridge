@@ -1,4 +1,4 @@
-name: Nightly macOS CI (Apple Silicon & Weekly Intel)
+name: Nightly macOS CI (Intel Primary & Weekly Apple Silicon)
 
 on:
   schedule:
@@ -6,8 +6,8 @@ on:
     - cron: '17 5 * * 0'
   workflow_dispatch:
     inputs:
-      include_intel:
-        description: 'Include macos-15-intel runner'
+      include_arm64:
+        description: 'Include best-effort macos-latest (arm64) runner'
         required: false
         type: boolean
         default: false
@@ -16,6 +16,10 @@ on:
         required: false
         type: boolean
         default: true
+
+concurrency:
+  group: macos-nightly-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -26,19 +30,21 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.set-matrix.outputs.matrix }}
+      include_arm64: ${{ steps.set-matrix.outputs.include_arm64 }}
       fast_mode: ${{ steps.set-matrix.outputs.fast_mode }}
     steps:
       - id: set-matrix
         env:
           EVENT_NAME: ${{ github.event_name }}
           EVENT_SCHEDULE: ${{ github.event.schedule }}
-          INPUT_INCLUDE_INTEL: ${{ inputs.include_intel }}
+          INPUT_INCLUDE_ARM64: ${{ inputs.include_arm64 }}
           INPUT_FAST_MODE: ${{ inputs.fast_mode }}
         run: |
-          if [[ "$EVENT_SCHEDULE" == "17 5 * * 0" ]] || [[ "$INPUT_INCLUDE_INTEL" == "true" ]]; then
-            echo 'matrix={"os":["macos-latest","macos-15-intel"]}' >> "$GITHUB_OUTPUT"
+          echo 'matrix={"os":["macos-15-intel"]}' >> "$GITHUB_OUTPUT"
+          if [[ "$EVENT_SCHEDULE" == "17 5 * * 0" ]] || [[ "$INPUT_INCLUDE_ARM64" == "true" ]]; then
+            echo 'include_arm64=true' >> "$GITHUB_OUTPUT"
           else
-            echo 'matrix={"os":["macos-latest"]}' >> "$GITHUB_OUTPUT"
+            echo 'include_arm64=false' >> "$GITHUB_OUTPUT"
           fi
           if [[ "$EVENT_NAME" == "workflow_dispatch" ]] && [[ "$INPUT_FAST_MODE" == "true" ]]; then
             echo 'fast_mode=true' >> "$GITHUB_OUTPUT"
@@ -90,6 +96,64 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ci-failure-diagnostics-${{ matrix.os }}
+          path: |
+            pytest.log
+            test-results/
+          if-no-files-found: ignore
+      - name: Build PyInstaller Standalone Binary (Fast Mode)
+        if: needs.plan-matrix.outputs.fast_mode == 'true'
+        run: uv run pyinstaller packaging/notebookbridge.spec --noconfirm
+      - name: Build PyInstaller Standalone Binary (Full Mode)
+        if: needs.plan-matrix.outputs.fast_mode != 'true'
+        run: uv run pyinstaller packaging/notebookbridge.spec --noconfirm --clean
+      - name: Execute Startup Smoke Probe (macOS)
+        run: |
+          ./dist/notebookbridge/notebookbridge --help
+          ./dist/notebookbridge/notebookbridge gui --smoke-check
+
+  macos-arm64-best-effort:
+    name: macOS arm64 Parity & Package Smoke (Best-Effort)
+    needs: plan-matrix
+    if: github.event.schedule == '17 5 * * 0' || (github.event_name == 'workflow_dispatch' && inputs.include_arm64 == true)
+    continue-on-error: true
+    runs-on: macos-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Set up Python
+        run: uv python install
+      - name: Install dependencies
+        run: uv sync --all-groups
+      - name: Install Playwright Browsers (macOS Full Mode)
+        if: needs.plan-matrix.outputs.fast_mode != 'true'
+        run: uv run playwright install chromium
+      - name: Run Targeted macOS-Parity Pytest Subset (Fast Mode)
+        if: needs.plan-matrix.outputs.fast_mode == 'true'
+        run: |
+          set -o pipefail
+          uv run pytest --no-cov -v --tb=short \
+            tests/step_defs/e2e/test_cross_platform_linux_parity.py \
+            tests/step_defs/security_resilience/test_iter7_scheduler_concurrency.py \
+            tests/step_defs/security_resilience/test_iter10_frontmatter_and_adapters_atomic.py \
+            tests/step_defs/packaging_ci/test_macos_nightly_ci_workflow.py \
+            tests/step_defs/packaging_ci/test_macos_nightly_smoke_path.py \
+            2>&1 | tee pytest.log
+      - name: Run Full Pytest Suite (macOS Full Mode, no coverage overhead)
+        if: needs.plan-matrix.outputs.fast_mode != 'true'
+        run: |
+          set -o pipefail
+          uv run pytest --no-cov -v --tb=short 2>&1 | tee pytest.log
+      - name: Upload Failure Diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-failure-diagnostics-macos-latest
           path: |
             pytest.log
             test-results/

@@ -1195,9 +1195,6 @@ def when_stack_modals_and_press_escape(ctx: dict[str, Any]) -> None:
         timeout=_UI_ACTION_TIMEOUT_MS
     )
     page.keyboard.press("Escape")
-    cancel_btn = page.get_by_role("button", name=re.compile(r"^Cancel$"))
-    if cancel_btn.count() > 0 and cancel_btn.first.is_visible():
-        cancel_btn.first.click()
     expect(_semantic_by_text(page, "Reset preferences to defaults?")).to_have_count(
         0, timeout=_UI_ACTION_TIMEOUT_MS
     )
