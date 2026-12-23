@@ -22,8 +22,8 @@ NotebookBridge provides single-file standalone executables compiled via **[PyIns
 | :--- | :--- | :--- | :--- |
 | **Windows 10 / 11 (x64)** | `.exe` Executable | `notebookbridge-windows-x64.exe` | Double-click to launch the GUI (no Python required). |
 | **macOS (Apple Silicon & Intel)** | `.dmg` Disk Image | `notebookbridge-macos.dmg` | Open the `.dmg`, drag `NotebookBridge.app` to Applications, and launch. |
-| **Debian / Ubuntu / Linux Mint** | `.deb` Package | `notebookbridge_3.12.0-1_all.deb` | `sudo apt install ./notebookbridge_3.12.0-1_all.deb` |
-| **RHEL / Fedora / Rocky Linux** | `.rpm` Package | `notebookbridge-3.12.0-1.x86_64.rpm` | `sudo dnf localinstall notebookbridge-3.12.0-1.x86_64.rpm` |
+| **Debian / Ubuntu / Linux Mint** | `.deb` Package | `notebookbridge_3.12.1-1_all.deb` | `sudo apt install ./notebookbridge_3.12.1-1_all.deb` |
+| **RHEL / Fedora / Rocky Linux** | `.rpm` Package | `notebookbridge-3.12.1-1.x86_64.rpm` | `sudo dnf localinstall notebookbridge-3.12.1-1.x86_64.rpm` |
 | **Generic Linux (x86_64)** | Standalone Binary | `notebookbridge-linux-x64` | `chmod +x ./notebookbridge-linux-x64 && ./notebookbridge-linux-x64` |
 
 ---
