@@ -17,6 +17,7 @@ The Process View captures the dynamic runtime behavior of the [src/notebookbridg
 - [11. Standalone Desktop Launch, Zero-Blocker Defaults and 5-Destination Shell (Cap 32–35)](#11-standalone-desktop-launch-zero-blocker-defaults-and-5-destination-shell-cap-3235)
 - [12. 3-Screen Wizard State Invalidation, Metadata Audit & 3-Way Pull State Machine (Cap 36–38)](#12-3-screen-wizard-state-invalidation-metadata-audit--3-way-pull-state-machine-cap-3638)
 - [13. Centralized Modal Lifecycle, Background URL Crawl & OneDrive Hydration Flow (Cap 39) [Planned]](#13-centralized-modal-lifecycle-background-url-crawl--onedrive-hydration-flow-cap-39-planned)
+- [14. Two-Tier Scan Cache, Desktop File Explorer & Daily Update Checker (Cap 43–44) [Planned]](#14-two-tier-scan-cache-desktop-file-explorer--daily-update-checker-cap-4344-planned)
 
 ## 1. Document Ingestion & Synchronization State Transitions
 
@@ -406,7 +407,7 @@ stateDiagram-v2
     Screen3Destinations --> MetadataAuditGate : Sync clicked
     MetadataAuditGate --> SyncBlocked : blocking_count > 0
     SyncBlocked --> MetadataAuditGate : Fix and Continue approved
-    MetadataAuditGate --> ExecutingTargets : Passed or warning-only Sync Anyway
+    MetadataAuditGate --> ExecutingTargets : Passed or warning only Sync Anyway
     ExecutingTargets --> [*] : Sync complete and ProgressBar reset
 ```
 
@@ -421,7 +422,7 @@ stateDiagram-v2
     [*] --> DialogClosed
     DialogClosed --> DialogOpen : app.open_dialog(dlg, modal, on_dismiss)
     DialogOpen --> DialogClosing : Done or Cancel clicked or ESC pressed
-    DialogClosing --> DialogClosed : Re-entrancy guard pops dialog & prunes overlay
+    DialogClosing --> DialogClosed : Reentrancy guard pops dialog & prunes overlay
 
     [*] --> BackgroundCrawlIdle
     BackgroundCrawlIdle --> CrawlingInFlight : Start URL crawl (action button locked)
@@ -431,4 +432,52 @@ stateDiagram-v2
     CrawlingCancelled --> BackgroundCrawlIdle : Partial cleanup + ProgressBar(0.0)
     CrawlSucceeded --> BackgroundCrawlIdle : ProgressBar(0.0, visible=False)
     CrawlFailed --> BackgroundCrawlIdle : FriendlyErrorTranslator banner + ProgressBar(0.0)
+```
+
+---
+
+## 14. Two-Tier Scan Cache, Desktop File Explorer & Daily Update Checker (Cap 43–44) [Planned]
+
+In Capability `43` (`[Planned]`), `SourceLibrary` layers an atomic persisted two-tier scan cache (`mtime_ns + size` fast-path + SHA-256 verification) behind a Master-Detail Split Pane Explorer where row selection updates the tabbed **Content** / **Metadata** inspector without toggling batch-selection checkboxes. In Capability `44` (`[Planned]`), a daily background update checker queries GitHub Releases via an injected HTTP client and clock, verifies the SHA-256 checksum of any downloaded `.msi`, and invokes `msiexec /i <path> /passive` only after verification succeeds:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User as Desktop User
+    participant Explorer as Desktop File Explorer [Planned]
+    participant Cache as Two-Tier Scan Cache [Planned]
+    participant FS as Local Corpus FS
+    participant Updater as UpdateChecker [Planned]
+    participant GH as GitHub Releases API
+
+    User->>Explorer: Open Library or Click Force Rescan
+    Explorer->>Cache: scan(path, force_rescan)
+    alt Corrupt JSON or schema mismatch
+        Cache->>Cache: Log warning & fall back to fresh scan
+    end
+    Cache->>FS: stat(mtime_ns, size)
+    alt Fast-path hit and not force_rescan
+        Cache-->>Explorer: Return cached entry (hit)
+    else Cache miss or force_rescan
+        Cache->>FS: Read bytes & compute SHA-256
+        Cache->>Cache: Atomic write scan_cache.json
+        Cache-->>Explorer: Return updated entry (miss)
+    end
+    User->>Explorer: Click row filename
+    Explorer-->>User: Update Content & Metadata tabs (checkbox unchanged)
+
+    Note over Updater,GH: Daily background check (Cap 44.2 [Planned])
+    activate Updater
+    Updater->>GH: GET /releases/latest (injected clock + HTTP client)
+    GH-->>Updater: Release JSON + SHA-256 digest
+    alt Newer semver detected
+        Updater->>GH: Download .msi asset
+        Updater->>Updater: Verify SHA-256 checksum
+        alt Checksum matches
+            Updater-->>User: Prompt upgrade (msiexec /i <path> /passive)
+        else Checksum mismatch or truncated
+            Updater-->>User: Reject download & log error
+        end
+    end
+    deactivate Updater
 ```

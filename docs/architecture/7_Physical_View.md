@@ -7,6 +7,7 @@ The Physical View maps the software components of the [src/notebookbridge/](../.
 - [1. System Deployment & Runtime Topology](#1-system-deployment--runtime-topology)
 - [2. Infrastructure Node Specifications](#2-infrastructure-node-specifications)
 - [3. Network & Security Ports Matrix](#3-network--security-ports-matrix)
+- [4. Signed Windows MSI, macOS Notarization & CI Runner Topology (Cap 44) [Planned]](#4-signed-windows-msi-macos-notarization--ci-runner-topology-cap-44-planned)
 
 ## 1. System Deployment & Runtime Topology
 
@@ -116,3 +117,27 @@ flowchart TD
 - **Local Listeners:** `WebDashboard` and `WebClipperEndpoint` bind to `127.0.0.1` by default (never exposing unauthenticated wildcard interfaces unless explicitly configured).
 - **Outbound Connections:** Client-initiated outbound HTTP/HTTPS (crawling, Playwright NotebookLM, REST targets, webhooks) and IMAPS (Port 993).
 - **Supply Chain Integrity:** Full transitive Python dependency inventory exported to `sbom.spdx.json` from [uv.lock](../../uv.lock), strictly excluding external SaaS endpoints.
+
+---
+
+## 4. Signed Windows MSI, macOS Notarization & CI Runner Topology (Cap 44) [Planned]
+
+In Capability `44` (`[Planned]`), [GitHub Actions](https://github.com/features/actions) release and nightly workflows decouple capacity-starved `macos-latest` (`arm64`) runners from the reliable `macos-15-intel` primary runner, compile per-user Windows `.msi` packages with WiX `MajorUpgrade`, and gate Authenticode (`SignPath.io` + `signtool verify /pa`) and Apple `notarytool` + `stapler` behind configured release secrets:
+
+```mermaid
+flowchart LR
+    subgraph ReleaseCI ["GitHub Actions Release Pipeline [Planned Cap 44]"]
+        WIN_BUILD["windows-latest<br/>PyInstaller + WiX per-user .msi<br/>(MajorUpgrade + shortcuts)"]
+        WIN_SIGN["SignPath.io Foundation +<br/>signtool verify /pa<br/>(when secrets active)"]
+        MAC_INTEL["macos-15-intel (Primary)<br/>PyInstaller + codesign"]
+        MAC_NOTARY["xcrun notarytool submit --wait<br/>+ stapler staple (optional secrets)"]
+        MAC_ARM["macos-latest arm64<br/>(Isolated best-effort job)"]
+        GH_REL["GitHub Releases<br/>(.msi, archives, SHA-256 checksums)"]
+    end
+
+    WIN_BUILD --> WIN_SIGN
+    WIN_SIGN --> GH_REL
+    MAC_INTEL --> MAC_NOTARY
+    MAC_NOTARY --> GH_REL
+    MAC_ARM -.->|Best-effort optional artifact| GH_REL
+```
