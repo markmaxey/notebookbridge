@@ -50,32 +50,54 @@ def verify_cron_and_dispatch(
     dispatch = triggers.get("workflow_dispatch")
     assert dispatch is not None, "Workflow does not define workflow_dispatch"
     inputs = dispatch.get("inputs", {})
-    assert "include_intel" in inputs, "workflow_dispatch missing include_intel input"
+    assert "include_arm64" in inputs, "workflow_dispatch missing include_arm64 input"
     assert "fast_mode" in inputs, "workflow_dispatch missing fast_mode input"
+
+
+@then("it should configure a concurrency group with cancel-in-progress true")
+def verify_concurrency_group(context: dict[str, Any]) -> None:
+    concurrency = context["data"].get("concurrency")
+    assert isinstance(concurrency, dict), "Workflow must define a concurrency block"
+    assert concurrency.get("group"), "concurrency.group must be set"
+    assert concurrency.get("cancel-in-progress") is True, (
+        "concurrency.cancel-in-progress must be true"
+    )
 
 
 @then(
     parsers.parse(
-        'it should plan "{arm64_runner}" daily and add "{intel_runner}" weekly '
-        "with fail-fast false and no continue-on-error"
+        'it should plan "{intel_runner}" daily and isolate "{arm64_runner}" to weekly '
+        "best-effort with fail-fast false and no continue-on-error on Intel"
     )
 )
 def verify_runner_matrix(
     context: dict[str, Any],
-    arm64_runner: str,
     intel_runner: str,
+    arm64_runner: str,
 ) -> None:
     plan_job = context["data"]["jobs"]["plan-matrix"]
     plan_script = "\n".join(s.get("run", "") for s in plan_job.get("steps", []))
-    assert arm64_runner in plan_script, f"{arm64_runner} missing from plan-matrix"
     assert intel_runner in plan_script, f"{intel_runner} missing from plan-matrix"
-    assert "17 5 * * 0" in plan_script, "Weekly Intel schedule guard missing from plan-matrix"
+    assert "17 5 * * 0" in plan_script, "Weekly arm64 schedule guard missing from plan-matrix"
 
     job = context["data"]["jobs"]["macos-nightly"]
     strategy = job.get("strategy", {})
     assert strategy.get("fail-fast") is False, "fail-fast must be explicitly false"
     assert "continue-on-error" not in job or job["continue-on-error"] is False, (
-        "continue-on-error must not be true"
+        "continue-on-error must not be true on primary Intel job"
+    )
+
+    arm64_job = context["data"]["jobs"].get("macos-arm64-best-effort")
+    assert arm64_job is not None, "Missing isolated macos-arm64-best-effort job"
+    assert arm64_job.get("runs-on") == arm64_runner, (
+        f"Expected {arm64_runner} for macos-arm64-best-effort"
+    )
+    assert arm64_job.get("continue-on-error") is True, (
+        "macos-arm64-best-effort must set continue-on-error: true"
+    )
+    arm64_if = str(arm64_job.get("if", ""))
+    assert "17 5 * * 0" in arm64_if or "include_arm64" in arm64_if, (
+        "macos-arm64-best-effort must be gated behind weekly schedule or include_arm64"
     )
 
 
@@ -119,15 +141,15 @@ def inspect_release_macos_matrix(context: dict[str, Any]) -> None:
 
 @then(
     parsers.parse(
-        'it should emit "{arm64_asset}" on "{arm64_os}" and "{intel_asset}" on "{intel_os}"'
+        'it should emit "{intel_asset}" on "{intel_os}" and isolate "{arm64_asset}" on "{arm64_os}"'
     )
 )
 def verify_release_macos_matrix_assets(
     context: dict[str, Any],
-    arm64_asset: str,
-    arm64_os: str,
     intel_asset: str,
     intel_os: str,
+    arm64_asset: str,
+    arm64_os: str,
 ) -> None:
     job = context["data"]["jobs"]["build-macos-executable"]
     strategy = job.get("strategy", {})
@@ -136,11 +158,26 @@ def verify_release_macos_matrix_assets(
     includes = matrix.get("include", [])
 
     mapping = {entry.get("os"): entry.get("asset_name") for entry in includes}
-    assert mapping.get(arm64_os) == arm64_asset, (
-        f"Expected {arm64_asset} for {arm64_os}, got {mapping.get(arm64_os)}"
-    )
     assert mapping.get(intel_os) == intel_asset, (
         f"Expected {intel_asset} for {intel_os}, got {mapping.get(intel_os)}"
+    )
+    assert arm64_os not in mapping, (
+        f"{arm64_os} must be isolated from build-macos-executable into an optional job"
+    )
+
+    arm64_job = context["data"]["jobs"].get("build-macos-arm64")
+    assert arm64_job is not None, "Missing isolated build-macos-arm64 job"
+    assert arm64_job.get("runs-on") == arm64_os, f"Expected {arm64_os} for build-macos-arm64"
+    assert arm64_job.get("continue-on-error") is True, (
+        "build-macos-arm64 must set continue-on-error: true"
+    )
+    arm64_if = str(arm64_job.get("if", ""))
+    assert "include_macos_arm64" in arm64_if, (
+        "build-macos-arm64 must be gated behind workflow_dispatch include_macos_arm64"
+    )
+    arm64_steps = "\n".join(s.get("run", "") for s in arm64_job.get("steps", []))
+    assert arm64_asset in arm64_steps, (
+        f"Expected {arm64_asset} artifact name in build-macos-arm64 steps"
     )
 
 

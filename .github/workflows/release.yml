@@ -4,6 +4,12 @@ on:
   push:
     tags: [ 'v*' ]
   workflow_dispatch:
+    inputs:
+      include_macos_arm64:
+        description: 'Attempt optional best-effort macos-latest (arm64) build'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -80,8 +86,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
-            asset_name: notebookbridge-macos-arm64
           - os: macos-15-intel
             asset_name: notebookbridge-macos-x86_64
     runs-on: ${{ matrix.os }}
@@ -118,6 +122,44 @@ jobs:
           name: binary-${{ matrix.os }}
           path: release_assets/*
 
+  build-macos-arm64:
+    name: Build Standalone Binary (macos-latest arm64, Optional)
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.include_macos_arm64 == true }}
+    continue-on-error: true
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Set up Python
+        run: uv python install
+      - name: Install dependencies
+        run: uv sync --all-groups
+      - name: Build PyInstaller Binary
+        run: uv run pyinstaller packaging/notebookbridge.spec --noconfirm --clean
+      - name: Sign macOS Bundle (Optional)
+        env:
+          APPLE_DEVELOPER_ID: ${{ secrets.APPLE_DEVELOPER_ID }}
+        run: |
+          if [ -z "$APPLE_DEVELOPER_ID" ]; then
+            echo "APPLE_DEVELOPER_ID not set; skipping macOS signing."
+            exit 0
+          fi
+          codesign --force --deep --options runtime --sign "$APPLE_DEVELOPER_ID" dist/notebookbridge/notebookbridge || true
+      - name: Package --onedir Archive & DMG
+        shell: bash
+        run: |
+          mkdir -p release_assets
+          tar -czf release_assets/notebookbridge-macos-arm64.tar.gz -C dist notebookbridge
+          hdiutil create -volname "NotebookBridge Desktop" -srcfolder dist/notebookbridge -ov -format UDZO release_assets/notebookbridge-macos-arm64.dmg || true
+      - name: Upload Executable Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: binary-macos-latest
+          path: release_assets/*
+
   build-package:
     name: Build Python Wheel, Packages & SBOM
     runs-on: ubuntu-latest
@@ -143,7 +185,7 @@ jobs:
 
   publish-release:
     name: Create & Publish GitHub Release
-    needs: [build-executables, build-macos-executable, build-package]
+    needs: [build-executables, build-macos-executable, build-macos-arm64, build-package]
     if: ${{ always() && needs.build-executables.result == 'success' && needs.build-package.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
