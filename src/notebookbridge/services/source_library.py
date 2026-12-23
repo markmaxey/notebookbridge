@@ -1051,15 +1051,23 @@ class SourceLibraryService:
             "entries": records,
         }
         data = json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=True).encode("utf-8")
-        self._write_bytes_file_atomic(cache_path, data)
-        with suppress(OSError):
-            cache_stat = cache_path.stat()
-            with self._cache_lock:
-                self._persisted_cache_state[str(ws_path)] = (
-                    cache_stat.st_mtime_ns,
-                    cache_stat.st_size,
-                    dict(records),
-                )
+        try:
+            with get_path_lock(cache_path):
+                self._write_bytes_file_atomic(cache_path, data)
+                with suppress(OSError):
+                    cache_stat = cache_path.stat()
+                    with self._cache_lock:
+                        self._persisted_cache_state[str(ws_path)] = (
+                            cache_stat.st_mtime_ns,
+                            cache_stat.st_size,
+                            dict(records),
+                        )
+        except PermissionError as exc:
+            logger.warning(
+                "Scan cache at %s is temporarily locked (%s); continuing without updated cache.",
+                cache_path,
+                type(exc).__name__,
+            )
 
     def index_workspace(  # noqa: C901
         self,

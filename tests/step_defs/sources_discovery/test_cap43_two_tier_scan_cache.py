@@ -133,7 +133,9 @@ def given_single_file_cached(tmp_path: Path, ctx: dict[str, Any]) -> None:
     ws = tmp_path / "workspace"
     ws.mkdir()
     target = ws / "note.md"
-    target.write_text("---\ntitle: Original\n---\nHello world alpha!\n", encoding="utf-8")
+    target.write_text(
+        "---\ntitle: Original\n---\nHello world alpha!\n", encoding="utf-8", newline="\n"
+    )
     service = SourceLibraryService()
     initial = service.index_workspace(ws)
     assert len(initial) == 1

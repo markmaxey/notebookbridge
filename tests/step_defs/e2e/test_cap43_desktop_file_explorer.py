@@ -249,7 +249,7 @@ def given_cached_file_same_mtime_overwrite(tmp_path: Path, ctx: dict[str, Any]) 
     st.mkdir()
     target = ws / "same.md"
     orig_text = "---\ntitle: Original\n---\nHello world alpha!\n"
-    target.write_text(orig_text, encoding="utf-8")
+    target.write_text(orig_text, encoding="utf-8", newline="\n")
     orig_stat = target.stat()
 
     app = _build_explorer_app(ws, st)
