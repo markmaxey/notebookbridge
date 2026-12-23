@@ -1,4 +1,3 @@
-@planned
 Feature: Desktop File Explorer Master-Detail Split Pane
   As a NotebookBridge desktop user managing imported sources
   I want a Master-Detail File Explorer with decoupled selection checkboxes and a tabbed inspector

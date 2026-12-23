@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import logging
 import os
 import re
 import shutil
@@ -43,6 +45,7 @@ if TYPE_CHECKING:
     from notebookbridge.services.sync_ledger import SyncLedgerService, SyncMappingLedger
 
 __all__ = [
+    "SCAN_CACHE_SCHEMA_VERSION",
     "BlobMetadataRecord",
     "BlobRefcountRecord",
     "SourceFilterCriteria",
@@ -51,6 +54,10 @@ __all__ = [
     "validate_library_folder_name",
 ]
 
+logger = logging.getLogger(__name__)
+
+SCAN_CACHE_SCHEMA_VERSION = 1
+SCAN_CACHE_FILENAME = "scan_cache.json"
 FORBIDDEN_FOLDER_CHARS = frozenset('<>:"|?*')
 SHA256_HEX_LENGTH = 64
 ISO_DATE_ONLY_LENGTH = 10
@@ -60,10 +67,14 @@ FRONTMATTER_CLOSE_RE = re.compile(r"^(?:---|\.\.\.)[ \t]*\r?$", re.MULTILINE)
 
 @dataclass(frozen=True)
 class SourceLibraryEntry(_BaseSourceLibraryEntry):
-    """SourceLibraryEntry extended with optional extraction fidelity metadata."""
+    """SourceLibraryEntry extended with extraction fidelity and scan-cache metadata."""
 
     extraction_quality: str = ""
     fidelity_warnings: tuple[str, ...] = ()
+    cache_status: str = ""
+    file_sha256: str = ""
+    file_size: int = 0
+    file_mtime_ns: int = 0
 
     def __post_init__(self) -> None:
         super().__post_init__()
@@ -381,6 +392,7 @@ class SourceLibraryService:
     def __init__(self) -> None:
         self._index_cache: dict[str, tuple[int, int, SourceLibraryEntry]] = {}
         self._cache_lock = threading.RLock()
+        self._persisted_cache_state: dict[str, tuple[int, int, dict[str, dict[str, object]]]] = {}
 
     @staticmethod
     def split_frontmatter(raw_text: str) -> tuple[dict[str, object], str]:
@@ -879,16 +891,189 @@ class SourceLibraryService:
             for key in stale_keys:
                 self._index_cache.pop(key, None)
 
-    def index_workspace(
+    @staticmethod
+    def _scan_cache_path(ws_path: Path) -> Path:
+        return ws_path / ".library" / SCAN_CACHE_FILENAME
+
+    @staticmethod
+    def _compute_file_sha256(file_path: Path) -> str:
+        digest = hashlib.sha256()
+        with file_path.open("rb") as fh:
+            for chunk in iter(lambda: fh.read(65536), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
+
+    @staticmethod
+    def _serialize_entry_metadata(entry: SourceLibraryEntry) -> dict[str, object]:
+        return {
+            "source_id": entry.source_id,
+            "title": entry.title,
+            "content_hash": entry.content_hash,
+            "logical_hash": entry.logical_hash,
+            "original_timestamp": entry.original_timestamp,
+            "processed_timestamp": entry.processed_timestamp,
+            "original_source_location": entry.original_source_location,
+            "original_content_type": entry.original_content_type,
+            "author": entry.author,
+            "tags": list(entry.tags),
+            "word_count": entry.word_count,
+            "origin_provider": entry.origin_provider,
+            "origin_uri": entry.origin_uri,
+            "extraction_quality": entry.extraction_quality,
+            "fidelity_warnings": list(entry.fidelity_warnings),
+        }
+
+    @staticmethod
+    def _deserialize_cached_entry(
+        file_path: Path,
+        record: dict[str, object],
+        *,
+        cache_status: str = "hit",
+    ) -> SourceLibraryEntry | None:
+        meta = record.get("metadata")
+        if not isinstance(meta, dict):
+            return None
+        sha256_val = record.get("sha256")
+        mtime_ns = record.get("mtime_ns")
+        size = record.get("size")
+        if (
+            not isinstance(sha256_val, str)
+            or len(sha256_val) != SHA256_HEX_LENGTH
+            or not isinstance(mtime_ns, int)
+            or not isinstance(size, int)
+        ):
+            return None
+        required = (
+            "source_id",
+            "title",
+            "content_hash",
+            "logical_hash",
+            "original_timestamp",
+            "processed_timestamp",
+            "original_source_location",
+            "original_content_type",
+        )
+        if not all(isinstance(meta.get(k), str) for k in required):
+            return None
+        raw_tags = meta.get("tags")
+        tags = tuple(str(t) for t in raw_tags) if isinstance(raw_tags, list) else ()
+        return SourceLibraryEntry(
+            source_id=str(meta["source_id"]),
+            title=str(meta["title"]),
+            path=file_path,
+            content_hash=str(meta["content_hash"]),
+            logical_hash=str(meta["logical_hash"]),
+            original_timestamp=str(meta["original_timestamp"]),
+            processed_timestamp=str(meta["processed_timestamp"]),
+            original_source_location=str(meta["original_source_location"]),
+            original_content_type=str(meta["original_content_type"]),
+            author=str(meta.get("author") or ""),
+            tags=tags,
+            linked_notebooks=(),
+            word_count=_extract_int(meta.get("word_count")),
+            origin_provider=str(meta.get("origin_provider") or ""),
+            origin_uri=str(meta.get("origin_uri") or ""),
+            extraction_quality=str(meta.get("extraction_quality") or "").strip(),
+            fidelity_warnings=_extract_fidelity_warnings(meta.get("fidelity_warnings")),
+            cache_status=cache_status,
+            file_sha256=sha256_val,
+            file_size=size,
+            file_mtime_ns=mtime_ns,
+        )
+
+    def _load_persisted_scan_cache(  # noqa: PLR0911
+        self, ws_path: Path
+    ) -> tuple[dict[str, dict[str, object]], bool]:
+        cache_path = self._scan_cache_path(ws_path)
+        ws_key = str(ws_path)
+        try:
+            cache_stat = cache_path.stat()
+        except OSError:
+            with self._cache_lock:
+                self._persisted_cache_state.pop(ws_key, None)
+            return {}, False
+        with self._cache_lock:
+            memo = self._persisted_cache_state.get(ws_key)
+        if memo is not None and memo[0] == cache_stat.st_mtime_ns and memo[1] == cache_stat.st_size:
+            return memo[2], False
+        try:
+            raw = _open_read_with_retry(cache_path, encoding="utf-8")
+            payload = json.loads(raw)
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+            logger.warning(
+                "Scan cache at %s is unreadable (%s); performing fresh scan.",
+                cache_path,
+                type(exc).__name__,
+            )
+            return {}, True
+        if not isinstance(payload, dict):
+            logger.warning(
+                "Scan cache at %s has invalid payload type; performing fresh scan.",
+                cache_path,
+            )
+            return {}, True
+        if payload.get("schema_version") != SCAN_CACHE_SCHEMA_VERSION:
+            logger.warning(
+                "Scan cache schema_version mismatch at %s (found %r, expected %d); "
+                "performing fresh scan.",
+                cache_path,
+                payload.get("schema_version"),
+                SCAN_CACHE_SCHEMA_VERSION,
+            )
+            return {}, True
+        raw_entries = payload.get("entries")
+        if not isinstance(raw_entries, dict):
+            logger.warning(
+                "Scan cache entries map at %s is invalid; performing fresh scan.",
+                cache_path,
+            )
+            return {}, True
+        valid: dict[str, dict[str, object]] = {
+            key: rec
+            for key, rec in raw_entries.items()
+            if isinstance(key, str) and isinstance(rec, dict)
+        }
+        with self._cache_lock:
+            self._persisted_cache_state[ws_key] = (
+                cache_stat.st_mtime_ns,
+                cache_stat.st_size,
+                valid,
+            )
+        return valid, False
+
+    def _save_persisted_scan_cache(
+        self, ws_path: Path, records: dict[str, dict[str, object]]
+    ) -> None:
+        cache_path = self._scan_cache_path(ws_path)
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "schema_version": SCAN_CACHE_SCHEMA_VERSION,
+            "entries": records,
+        }
+        data = json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=True).encode("utf-8")
+        self._write_bytes_file_atomic(cache_path, data)
+        with suppress(OSError):
+            cache_stat = cache_path.stat()
+            with self._cache_lock:
+                self._persisted_cache_state[str(ws_path)] = (
+                    cache_stat.st_mtime_ns,
+                    cache_stat.st_size,
+                    dict(records),
+                )
+
+    def index_workspace(  # noqa: C901
         self,
         workspace_dir: Path | str,
         ledger: SyncMappingLedger | None = None,
+        *,
+        force_rescan: bool = False,
     ) -> list[SourceLibraryEntry]:
         """Recursively scan workspace directory for uncompacted Markdown documents.
 
-        Caches unchanged file metadata keyed by absolute path and (st_mtime_ns, st_size).
-        Explicitly skips dot-directories such as .library/ and .git/.
-        Evicts deleted files from the cache and always enriches linked_notebooks freshly.
+        Uses a persisted two-tier scan cache keyed by normalized resolved path
+        and (st_mtime_ns, st_size), with SHA-256 verification and atomic persistence.
+        Explicitly skips dot-directories such as .library/ and .git/, skips symlinks,
+        prunes deleted files, and always enriches linked_notebooks freshly.
         """
         entries: list[SourceLibraryEntry] = []
         ws_path = Path(workspace_dir).resolve()
@@ -899,7 +1084,10 @@ class SourceLibraryService:
             self._evict_stale_cache_entries(ws_path, set())
             return entries
 
+        persisted_records, cache_dirty = self._load_persisted_scan_cache(ws_path)
+        updated_records: dict[str, dict[str, object]] = {}
         seen_keys: set[str] = set()
+
         for root, dirs, files in os.walk(ws_path):
             dirs[:] = [d for d in dirs if not d.startswith(".")]
             for file in sorted(files):
@@ -908,16 +1096,32 @@ class SourceLibraryService:
                 file_path = Path(root) / file
                 if file_path.is_symlink():
                     continue
-                abs_key = str(file_path)
+                abs_key = str(file_path.resolve())
                 try:
                     stat = file_path.stat()
                 except OSError:
                     continue
 
-                base_entry = self._get_or_parse_entry(file_path, ws_path, abs_key, stat)
+                base_entry, entry_changed = self._get_or_parse_entry(
+                    file_path,
+                    ws_path,
+                    abs_key,
+                    stat,
+                    persisted_records=persisted_records,
+                    force_rescan=force_rescan,
+                )
                 if base_entry is None:
                     continue
+                if entry_changed:
+                    cache_dirty = True
                 seen_keys.add(abs_key)
+                updated_records[abs_key] = {
+                    "mtime_ns": stat.st_mtime_ns,
+                    "size": stat.st_size,
+                    "sha256": base_entry.file_sha256,
+                    "metadata": self._serialize_entry_metadata(base_entry),
+                    "schema_version": SCAN_CACHE_SCHEMA_VERSION,
+                }
 
                 linked_notebooks = self._resolve_linked_notebooks(base_entry.source_id, ledger)
                 entries.append(
@@ -926,27 +1130,68 @@ class SourceLibraryService:
                     else base_entry
                 )
 
+        if set(persisted_records.keys()) != seen_keys:
+            cache_dirty = True
+        cache_path = self._scan_cache_path(ws_path)
+        if cache_dirty or not cache_path.exists():
+            self._save_persisted_scan_cache(ws_path, updated_records)
+
         self._evict_stale_cache_entries(ws_path, seen_keys)
         return entries
 
-    def _get_or_parse_entry(
+    def _get_or_parse_entry(  # noqa: PLR0913
         self,
         file_path: Path,
         ws_path: Path,
         abs_key: str,
         stat: os.stat_result,
-    ) -> SourceLibraryEntry | None:
+        *,
+        persisted_records: dict[str, dict[str, object]] | None = None,
+        force_rescan: bool = False,
+    ) -> tuple[SourceLibraryEntry | None, bool]:
         """Return cached entry when mtime_ns and size match; otherwise parse from disk."""
-        with self._cache_lock:
-            cached = self._index_cache.get(abs_key)
-        if cached is not None and cached[0] == stat.st_mtime_ns and cached[1] == stat.st_size:
-            return cached[2]
+        if not force_rescan:
+            with self._cache_lock:
+                cached = self._index_cache.get(abs_key)
+            if (
+                cached is not None
+                and cached[0] == stat.st_mtime_ns
+                and cached[1] == stat.st_size
+                and cached[2].file_sha256
+            ):
+                return replace(cached[2], cache_status="hit"), False
+
+            persisted = (persisted_records or {}).get(abs_key)
+            if (
+                persisted is not None
+                and persisted.get("schema_version") == SCAN_CACHE_SCHEMA_VERSION
+                and persisted.get("mtime_ns") == stat.st_mtime_ns
+                and persisted.get("size") == stat.st_size
+            ):
+                hydrated = self._deserialize_cached_entry(file_path, persisted, cache_status="hit")
+                if hydrated is not None:
+                    with self._cache_lock:
+                        self._index_cache[abs_key] = (stat.st_mtime_ns, stat.st_size, hydrated)
+                    return hydrated, False
+
         parsed = self._parse_library_entry(file_path, ws_path)
         if parsed is None:
-            return None
+            return None, False
+        try:
+            file_sha256 = self._compute_file_sha256(file_path)
+        except OSError:
+            return None, False
+        status = "forced" if force_rescan else "miss"
+        enriched = replace(
+            parsed,
+            cache_status=status,
+            file_sha256=file_sha256,
+            file_size=stat.st_size,
+            file_mtime_ns=stat.st_mtime_ns,
+        )
         with self._cache_lock:
-            self._index_cache[abs_key] = (stat.st_mtime_ns, stat.st_size, parsed)
-        return parsed
+            self._index_cache[abs_key] = (stat.st_mtime_ns, stat.st_size, enriched)
+        return enriched, True
 
     def inspect_blob_refcounts(
         self,

@@ -348,6 +348,70 @@ class SourceLibraryView:
         self._table_column = ft.ListView(
             height=360, spacing=SPACING_XS, scroll=ft.ScrollMode.ALWAYS
         )
+        self._explorer_list_column = self._table_column
+        self._active_preview_entry: SourceLibraryEntry | None = None
+        self._inspector_content_body = ft.Column(
+            controls=[
+                ft.Text(
+                    "Select a file row to inspect its extracted content.",
+                    size=13,
+                    color=ft.Colors.ON_SURFACE_VARIANT,
+                )
+            ],
+            spacing=SPACING_S,
+            scroll=ft.ScrollMode.AUTO,
+        )
+        self._inspector_metadata_body = ft.Column(
+            controls=[
+                ft.Text(
+                    "Select a file row to inspect size, mtime, SHA-256, and cache status.",
+                    size=13,
+                    color=ft.Colors.ON_SURFACE_VARIANT,
+                )
+            ],
+            spacing=SPACING_S,
+            scroll=ft.ScrollMode.AUTO,
+        )
+        self._inspector_content_tab = ft.Container(
+            content=self._inspector_content_body,
+            padding=SPACING_S,
+            expand=True,
+        )
+        self._inspector_metadata_tab = ft.Container(
+            content=self._inspector_metadata_body,
+            padding=SPACING_S,
+            expand=True,
+        )
+        self._inspector_tabs = ft.Tabs(
+            length=2,
+            selected_index=0,
+            expand=True,
+            content=ft.Column(
+                controls=[
+                    ft.TabBar(
+                        tabs=[
+                            ft.Tab(label="Content", icon=ft.Icons.DESCRIPTION_OUTLINED),
+                            ft.Tab(label="Metadata", icon=ft.Icons.INFO_OUTLINE),
+                        ]
+                    ),
+                    ft.TabBarView(
+                        controls=[
+                            self._inspector_content_tab,
+                            self._inspector_metadata_tab,
+                        ],
+                        expand=True,
+                    ),
+                ],
+                expand=True,
+            ),
+        )
+        self._force_rescan_btn = ft.OutlinedButton(
+            "Force Rescan",
+            icon=ft.Icons.SYNC,
+            tooltip="Bypass scan cache and recompute SHA-256 and metadata",
+            on_click=self._on_force_rescan_clicked,
+        )
+        setattr(self._force_rescan_btn, "semantics_label", "Force Rescan")  # noqa: B010
 
     def _apply_mounted_update(self, control: ft.Control) -> None:
         """Safely update a Flet control only if attached to an active page."""
@@ -411,6 +475,10 @@ class SourceLibraryView:
                         tooltip="Refresh Source Library",
                         on_click=self._on_refresh_clicked,
                     ),
+                ),
+                with_semantics(
+                    "Force Rescan",
+                    self._force_rescan_btn,
                 ),
                 with_semantics(
                     "Reconcile pending deletions",
@@ -515,7 +583,7 @@ class SourceLibraryView:
             )
         )
 
-        table_container = ft.Container(
+        left_pane = ft.Container(
             content=ft.Column(
                 controls=[
                     self._progress_bar,
@@ -525,6 +593,28 @@ class SourceLibraryView:
                     self._pagination_row,
                 ],
                 spacing=SPACING_S,
+            ),
+            expand=True,
+        )
+        inspector_card = ft.Card(
+            content=ft.Container(
+                content=ft.Column(
+                    controls=[
+                        ft.Text("Inspector", size=14, weight=ft.FontWeight.W_600),
+                        ft.Container(content=self._inspector_tabs, height=360, expand=True),
+                    ],
+                    spacing=SPACING_S,
+                ),
+                padding=SPACING_S,
+                bgcolor=palette.surface_container,
+            ),
+            expand=True,
+        )
+        table_container = ft.Container(
+            content=ft.Row(
+                controls=[left_pane, inspector_card],
+                spacing=SPACING_M,
+                vertical_alignment=ft.CrossAxisAlignment.START,
             ),
         )
 
@@ -877,10 +967,10 @@ class SourceLibraryView:
                     spacing=SPACING_XS,
                 ),
                 ink=True,
-                tooltip=f"Read full content of {entry.title}",
-                on_click=lambda _e, item=entry: self.open_reader_dialog(item),
+                tooltip=f"Preview {entry.title}",
+                on_click=lambda _e, item=entry: self.select_preview_entry(item),
             )
-            setattr(clickable_summary, "semantics_label", f"Read {entry.title}")  # noqa: B010
+            setattr(clickable_summary, "semantics_label", f"Preview {entry.title}")  # noqa: B010
 
             read_btn = ft.OutlinedButton(
                 "Read Full Content",
@@ -1088,13 +1178,75 @@ class SourceLibraryView:
         self._render_table_rows()
         self._apply_mounted_update(self._table_column)
 
-    def _on_refresh_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
+    def select_preview_entry(self, entry: SourceLibraryEntry) -> None:
+        """Update right-hand Content and Metadata inspector tabs without toggling selection."""
+        self._active_preview_entry = entry
+        palette = get_semantic_palette(resolve_is_dark(self.page))
+        _meta, body = self._read_entry_markdown(entry)
+        content_controls: list[ft.Control] = [
+            ft.Text(entry.title, size=15, weight=ft.FontWeight.W_600),
+        ]
+        if entry.extraction_quality.lower() == "low" or entry.fidelity_warnings:
+            warning_lines = [
+                f"Low-yield extraction warning ({entry.extraction_quality or 'warning'})",
+                *entry.fidelity_warnings,
+            ]
+            content_controls.append(
+                ft.Container(
+                    content=ft.Column(
+                        controls=[
+                            ft.Text(line, size=12, color=palette.error) for line in warning_lines
+                        ],
+                        spacing=SPACING_XS,
+                    ),
+                    padding=SPACING_S,
+                    border_radius=6,
+                    bgcolor=ft.Colors.ERROR_CONTAINER,
+                )
+            )
+        content_controls.append(
+            ft.Text(body or "(No extracted text available.)", size=12, selectable=True)
+        )
+        self._inspector_content_body.controls = content_controls
+
+        mtime_display = (
+            f"{entry.file_mtime_ns} ns"
+            if entry.file_mtime_ns
+            else (entry.processed_timestamp or "unknown")
+        )
+        meta_rows = [
+            f"Size: {entry.file_size} bytes",
+            f"Modified: {mtime_display}",
+            f"SHA-256: {entry.file_sha256 or 'not computed'}",
+            f"Cache status: {entry.cache_status or 'unknown'}",
+            f"Type: {entry.original_content_type}",
+            f"Location: {entry.original_source_location}",
+        ]
+        self._inspector_metadata_body.controls = [
+            ft.Text(line, size=12, selectable=True) for line in meta_rows
+        ]
+        for ctrl in (self._inspector_content_body, self._inspector_metadata_body):
+            self._apply_mounted_update(ctrl)
+
+    def _on_force_rescan_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
+        self._on_refresh_clicked(force_rescan=True)
+
+    def _on_refresh_clicked(  # noqa: C901
+        self,
+        _e: Any = None,  # noqa: ANN401
+        *,
+        force_rescan: bool = False,
+    ) -> None:
         if self._is_refreshing:
             return
         self._is_refreshing = True
         self._progress_bar.value = None
         self._progress_bar.visible = True
-        self._status_text.value = "Scanning workspace sources..."
+        self._status_text.value = (
+            "Force rescanning workspace sources..."
+            if force_rescan
+            else "Scanning workspace sources..."
+        )
         self._apply_mounted_update(self._progress_bar)
         self._apply_mounted_update(self._status_text)
 
@@ -1114,6 +1266,10 @@ class SourceLibraryView:
         def _worker() -> list[SourceLibraryEntry]:
             ledger_svc = SyncLedgerService(st_dir)
             ledger = ledger_svc.load_ledger()
+            if force_rescan:
+                return self.source_library_service.index_workspace(
+                    ws_dir, ledger=ledger, force_rescan=True
+                )
             return self.source_library_service.index_workspace(ws_dir, ledger=ledger)
 
         def _on_done(entries: list[SourceLibraryEntry]) -> None:
@@ -1122,6 +1278,14 @@ class SourceLibraryView:
             self._progress_bar.visible = False
             self._status_text.value = f"Indexed {len(entries)} local sources."
             self.set_entries(entries)
+            if self._active_preview_entry is not None:
+                prev_path = str(self._active_preview_entry.path.resolve())
+                match = next(
+                    (e for e in entries if str(e.path.resolve()) == prev_path),
+                    None,
+                )
+                if match is not None:
+                    self.select_preview_entry(match)
             for ctrl in (self._progress_bar, self._status_text):
                 self._apply_mounted_update(ctrl)
 

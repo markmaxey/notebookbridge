@@ -1,4 +1,3 @@
-@planned
 Feature: 44.2 Daily GitHub Releases Update Checker
 
   Scenario: Detect newer semver release once per day using injected clock and HTTP client
