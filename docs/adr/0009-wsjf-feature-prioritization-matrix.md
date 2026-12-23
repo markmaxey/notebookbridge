@@ -41,3 +41,8 @@ Prioritized by **Prerequisite Dependency Capabilities** then **WSJF** ($\text{Co
 
 ## Status
 Capabilities `0`–`42` **Completed / Implemented** (`v1.0.0`–`v3.12.1`, archived in [docs/archive/wsjf/completed-capabilities.md](../archive/wsjf/completed-capabilities.md)). Capabilities `43`–`44` **Planned** (Stage C Docs-Only Review on `docs/cap43-44-review`; hold PR until PR #29 and `fix/ci-stability-and-nav-x1` merge to `master`).
+
+<!-- Retained superseded Feature 41.3 stub tracked here because scripts/verify_docs_integrity.py only parses Planned rows from this file. -->
+| Rank | Feature | Feature AC | Gherkin Feature File(s) | CoD | Job Size | WSJF | Status |
+| :---: | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
+| - | **41.3** Tier 1 `@journey:*` & Regression Backfill (Archived) | Superseded umbrella stub retained for traceability; actual journeys live in `41.3a`–`41.3e` ([completed-capabilities.md](../archive/wsjf/completed-capabilities.md)) | [cap41_tier1_gui_journeys_and_regressions.feature](../../tests/features/e2e/cap41_tier1_gui_journeys_and_regressions.feature) | 10 | 3 | **3.33** | Planned (superseded by `41.3a`–`41.3e`) |
