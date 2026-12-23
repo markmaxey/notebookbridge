@@ -1123,8 +1123,8 @@ def then_app_prompts_jit_auth_and_completes_export_without_data_loss(
     written_paths: list[Path] = context["written_paths"]
     results_before: list[str] = context["results_before"]
 
-    # Export before auth returns deferred warning
-    assert any(r == "NotebookLM (Deferred)" for r in results_before)
+    # Export before auth returns deferred warning with specific reason
+    assert any(r.startswith("NotebookLM (Deferred") for r in results_before)
 
     # Flag auth requirement on workspace state
     view.state.auth_required = True
@@ -1320,7 +1320,7 @@ def when_user_checks_both_notebooklm_and_anythingllm(context: dict[str, Any]) ->
     view.state.target_endpoint = "http://localhost:3001"
     view.state.target_api_key = "test-key"  # pragma: allowlist secret
 
-    audit_report = view.run_metadata_audit()
+    audit_report = view.run_metadata_audit(auto_fix=False)
     context["multi_audit_report"] = audit_report
     view.apply_metadata_auto_fixes()
     export_results = view.execute_export()

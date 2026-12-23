@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import mimetypes
 import urllib.parse
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -340,6 +341,54 @@ def _audit_ledger_consistency(
     return issues
 
 
+_EXTENSION_MIME_FALLBACKS: dict[str, str] = {
+    ".pdf": "application/pdf",
+    ".md": "text/markdown",
+    ".markdown": "text/markdown",
+    ".txt": "text/plain",
+    ".html": "text/html",
+    ".htm": "text/html",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+}
+
+
+def _detect_content_type(doc: SourceDocument, fm: dict[str, Any]) -> str:
+    """Detect a valid MIME type from existing metadata, filename, URL, or source ID."""
+    raw_ct = (
+        (doc.metadata.content_type if doc.metadata else "")
+        or str(fm.get("original_content_type") or "")
+        or str(fm.get("content_type") or "")
+        or doc.content_type
+    ).strip()
+    if raw_ct and "/" in raw_ct:
+        return raw_ct
+
+    candidates = [
+        doc.metadata.filename if doc.metadata else "",
+        doc.metadata.resource_location if doc.metadata else "",
+        doc.metadata.source_url if doc.metadata else "",
+        str(fm.get("original_source_location") or ""),
+        str(fm.get("resource_location") or ""),
+        doc.url,
+        doc.id,
+        doc.source_id,
+    ]
+    for candidate in candidates:
+        cleaned = str(candidate or "").strip()
+        if not cleaned:
+            continue
+        path_part = urllib.parse.urlparse(cleaned).path or cleaned
+        ext = Path(path_part).suffix.lower()
+        if ext in _EXTENSION_MIME_FALLBACKS:
+            return _EXTENSION_MIME_FALLBACKS[ext]
+        guessed, _ = mimetypes.guess_type(path_part)
+        if guessed and "/" in guessed:
+            return guessed
+    return "text/markdown"
+
+
 def _repair_single_document(
     doc: SourceDocument,
     now_iso: str,
@@ -363,13 +412,7 @@ def _repair_single_document(
 
     new_hash = ContentHash.from_payload(body)
 
-    raw_ct = (
-        (doc.metadata.content_type if doc.metadata else "")
-        or str(new_fm.get("original_content_type") or "")
-        or str(new_fm.get("content_type") or "")
-        or doc.content_type
-    )
-    repaired_ct = raw_ct if (raw_ct and "/" in raw_ct) else "text/markdown"
+    repaired_ct = _detect_content_type(doc, new_fm)
     if has_fm:
         new_fm["original_content_type"] = repaired_ct
         new_fm["content_type"] = repaired_ct

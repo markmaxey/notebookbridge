@@ -303,6 +303,7 @@ class AddSyncWizardView:
         self._is_extracting_media: bool = False
         self._is_discovering: bool = False
         self._is_building_bundles: bool = False
+        self._auto_fixed_count: int = 0
         self._preview_raw_pdf_checkbox: ft.Checkbox | None = None
         self._last_pull_and_stage_fn: Any = None
         self._web_url_field = ft.TextField(
@@ -3558,10 +3559,11 @@ class AddSyncWizardView:
             targets.append("source_library")
         return targets
 
-    def run_metadata_audit(self) -> MetadataAuditReport:
-        """Run automatic Pre-Update Metadata Audit on Screen 3."""
-        docs = self.collect_documents()
-        ledger_svc = SyncLedgerService(self.state.state_dir)
+    def _compute_audit_report(
+        self,
+        docs: list[SourceDocument],
+        ledger_svc: SyncLedgerService,
+    ) -> MetadataAuditReport:
         ledger = ledger_svc.load_ledger()
         dest_raw = (
             next(iter(sorted(self.selected_export_notebooks)), "")
@@ -3591,31 +3593,67 @@ class AddSyncWizardView:
                     seen_keys.add(key)
                     merged_issues.append(issue)
 
-        report = MetadataAuditReport(
+        return MetadataAuditReport(
             passed=not merged_issues,
             issues=merged_issues,
             auto_fixable_count=sum(1 for i in merged_issues if i.can_auto_fix),
             blocking_count=sum(1 for i in merged_issues if i.severity == "error"),
         )
+
+    def _rebuild_bundles_in_place_if_needed(self, *, had_bundles: bool) -> None:
+        if not had_bundles:
+            return
+        with contextlib.suppress(Exception):
+            self.build_and_verify_bundles()
+
+    def run_metadata_audit(self, *, auto_fix: bool = True) -> MetadataAuditReport:
+        """Run Pre-Update Metadata Audit, silently auto-fixing safe issues first."""
+        docs = self.collect_documents()
+        ledger_svc = SyncLedgerService(self.state.state_dir)
+        report = self._compute_audit_report(docs, ledger_svc)
+        self._auto_fixed_count = 0
+
+        if auto_fix and report.auto_fixable_count > 0 and docs:
+            had_bundles = bool(self.wizard_state.compacted_bundles)
+            fixed_count = report.auto_fixable_count
+            audit_svc = MetadataAuditService()
+            repaired = audit_svc.apply_audit_fixes(
+                docs=docs,
+                report=report,
+                ledger_service=ledger_svc,
+                fix_approved=True,
+            )
+            self.state.extracted_documents = list(repaired)
+            self._auto_fixed_count = fixed_count
+            self._rebuild_bundles_in_place_if_needed(had_bundles=had_bundles)
+            report = self._compute_audit_report(self.collect_documents(), ledger_svc)
+
         self.wizard_state.audit_report = report
         self._render_audit_report(report)
         return report
 
     def _render_audit_report(self, report: MetadataAuditReport) -> None:
         palette = self._palette()
+        auto_note = (
+            f" (auto-fixed {self._auto_fixed_count} item(s))" if self._auto_fixed_count > 0 else ""
+        )
         if report.blocking_count > 0:
             self._audit_summary_text.value = (
                 f"Metadata Audit found {report.blocking_count} blocking error(s) "
-                f"and {len(report.issues)} total issue(s)."
+                f"and {len(report.issues)} total issue(s){auto_note}."
             )
             self._audit_summary_text.color = palette.error
             self._sync_to_targets_btn.disabled = True
         elif report.issues:
             self._audit_summary_text.value = (
                 f"Metadata Audit found {len(report.issues)} warning(s) "
-                f"({report.auto_fixable_count} auto-fixable)."
+                f"({report.auto_fixable_count} auto-fixable){auto_note}."
             )
             self._audit_summary_text.color = palette.warning
+            self._sync_to_targets_btn.disabled = False
+        elif self._auto_fixed_count > 0:
+            self._audit_summary_text.value = f"Metadata OK{auto_note}."
+            self._audit_summary_text.color = palette.success
             self._sync_to_targets_btn.disabled = False
         else:
             self._audit_summary_text.value = "Metadata Audit passed with zero issues."
@@ -3623,6 +3661,7 @@ class AddSyncWizardView:
             self._sync_to_targets_btn.disabled = False
 
         self._auto_fix_audit_btn.visible = report.auto_fixable_count > 0
+        self._audit_issues_column.visible = bool(report.issues)
         self._audit_issues_column.controls = [
             ft.Text(
                 f"[{issue.severity.upper()}] {issue.source_id}: {issue.field_name} "
@@ -3638,10 +3677,12 @@ class AddSyncWizardView:
         self._apply_mounted_update(self._sync_to_targets_btn)
 
     def apply_metadata_auto_fixes(self) -> None:
-        """Apply explicit user-approved metadata auto-fixes and re-run audit."""
+        """Apply metadata auto-fixes while preserving selections and rebuilding bundles in place."""
         report = self.wizard_state.audit_report
         if report is None:
             return
+        had_bundles = bool(self.wizard_state.compacted_bundles)
+        fixed_count = report.auto_fixable_count
         docs = self.collect_documents()
         audit_svc = MetadataAuditService()
         ledger_svc = SyncLedgerService(self.state.state_dir)
@@ -3652,9 +3693,16 @@ class AddSyncWizardView:
             fix_approved=True,
         )
         self.state.extracted_documents = list(repaired)
-        self.invalidate_compaction()
-        self.run_metadata_audit()
-        self._set_status("Applied metadata auto-fixes.")
+        self._rebuild_bundles_in_place_if_needed(had_bundles=had_bundles)
+        self.run_metadata_audit(auto_fix=False)
+        self._auto_fixed_count = fixed_count
+        if self.wizard_state.audit_report is not None:
+            self._render_audit_report(self.wizard_state.audit_report)
+        self._set_status(
+            f"Metadata OK (auto-fixed {fixed_count} item(s))."
+            if fixed_count > 0
+            else "Applied metadata auto-fixes."
+        )
 
     def _open_metadata_audit_modal(self) -> ft.AlertDialog:
         """Open a modal AlertDialog summarizing Pre-Update Metadata Audit findings."""
@@ -4007,6 +4055,38 @@ class AddSyncWizardView:
             provider.upload_document(dest_id, doc)
         return f"Local RAG ({len(docs)} files)"
 
+    @staticmethod
+    def _is_auth_error(exc: Exception) -> bool:
+        err_name = type(exc).__name__.lower()
+        msg = str(exc).lower()
+        if any(tok in err_name for tok in ("auth", "unauthorized", "permission")):
+            return True
+        auth_keywords = (
+            "authentication",
+            "unauthenticated",
+            "session expired",
+            "sign in",
+            "login required",
+            "invalid cookie",
+            "missing credential",
+            "token expired",
+            "401",
+            "403",
+        )
+        return any(kw in msg for kw in auth_keywords)
+
+    @classmethod
+    def _format_defer_reason(cls, target: str, exc: Exception) -> str:
+        if cls._is_auth_error(exc):
+            return f"{target} (Deferred: authentication required)"
+        short = " ".join(str(exc).split()).strip()
+        if not short:
+            short = type(exc).__name__
+        max_reason_len = 80
+        if len(short) > max_reason_len:
+            short = short[: max_reason_len - 3].rstrip() + "..."
+        return f"{target} (Deferred: {short})"
+
     def _export_to_target_pipeline(
         self,
         docs: list[SourceDocument],
@@ -4039,7 +4119,11 @@ class AddSyncWizardView:
                     )
         except Exception as exc:  # noqa: BLE001
             logger.warning("Target export warning: %s", exc)
-            return f"{resolved_target} (Deferred)"
+            if self._is_auth_error(exc):
+                self.state.auth_required = True
+                with contextlib.suppress(Exception):
+                    self._refresh_jit_panels()
+            return self._format_defer_reason(resolved_target, exc)
         else:
             if provider:
                 return resolved_target
@@ -4047,7 +4131,7 @@ class AddSyncWizardView:
 
     @staticmethod
     def _is_export_warning(res: str) -> bool:
-        return res.endswith(("is required.", "unavailable.", "(Deferred)"))
+        return res.endswith(("is required.", "unavailable.", "(Deferred)")) or "(Deferred:" in res
 
     def _blocks_over_notebooklm_limit(self) -> bool:
         return (
@@ -4218,19 +4302,90 @@ class AddSyncWizardView:
 
     # --- Sub-panel Builders (Screen 1) ---
 
+    def _pick_files_for_scan(self, target_field: ft.TextField, title: str) -> None:
+        """Open a multi-select file picker and stage chosen files into target_field."""
+
+        def _on_files_picked(paths: list[str]) -> None:
+            cleaned = [p.strip() for p in paths if p and p.strip()]
+            if not cleaned:
+                return
+            target_field.value = "; ".join(cleaned) if len(cleaned) > 1 else cleaned[0]
+            target_field.error = None
+            self.update_page()
+            if target_field is self._file_path_field:
+                self._on_scan_files_clicked()
+
+        app_pick_files = getattr(self.app, "pick_files", None)
+        if callable(app_pick_files):
+            app_pick_files(
+                title,
+                _on_files_picked,
+                allow_multiple=True,
+                on_error=self.record_error,
+            )
+            return
+
+        page = getattr(self.app, "_page", None)
+        picker = self._ensure_file_picker()
+        if page is None or picker is None:
+            return
+
+        async def _pick() -> None:
+            try:
+                files = await picker.pick_files(
+                    dialog_title=title,
+                    file_type=ft.FilePickerFileType.ANY,
+                    allow_multiple=True,
+                )
+            except Exception as exc:  # noqa: BLE001
+                self.record_error(exc)
+            else:
+                picked = [str(f.path) for f in (files or []) if getattr(f, "path", None)]
+                _on_files_picked(picked)
+
+        page.run_task(_pick)
+
     def _build_files_panel(self) -> ft.Control:
+        browse_menu = ft.PopupMenuButton(
+            content=ft.Container(
+                content=ft.Row(
+                    controls=[
+                        ft.Icon(ft.Icons.FOLDER_OPEN, size=18),
+                        ft.Text("Browse..."),
+                        ft.Icon(ft.Icons.ARROW_DROP_DOWN, size=18),
+                    ],
+                    spacing=SPACING_XS,
+                    tight=True,
+                ),
+                padding=ft.Padding.symmetric(horizontal=SPACING_M, vertical=SPACING_S),
+                border=ft.Border.all(1, ft.Colors.OUTLINE),
+                border_radius=8,
+            ),
+            tooltip="Browse individual files or a folder",
+            items=[
+                ft.PopupMenuItem(
+                    content="Select Files...",
+                    icon=ft.Icons.INSERT_DRIVE_FILE_OUTLINED,
+                    on_click=lambda _e: self._pick_files_for_scan(
+                        self._file_path_field, "Select Files to Scan"
+                    ),
+                ),
+                ft.PopupMenuItem(
+                    content="Select Folder...",
+                    icon=ft.Icons.FOLDER_OPEN,
+                    on_click=lambda _e: self._pick_directory(
+                        self._file_path_field, "Select Directory to Scan"
+                    ),
+                ),
+            ],
+        )
+        setattr(browse_menu, "semantics_label", "Browse files or folder")  # noqa: B010
         return ft.Column(
             controls=[
                 ft.Row(
                     controls=[
                         self._file_path_field,
-                        ft.OutlinedButton(
-                            "Browse...",
-                            icon=ft.Icons.FOLDER_OPEN,
-                            on_click=lambda _e: self._pick_directory(
-                                self._file_path_field, "Select Directory to Scan"
-                            ),
-                        ),
+                        browse_menu,
                     ],
                     spacing=SPACING_S,
                     run_spacing=SPACING_S,
