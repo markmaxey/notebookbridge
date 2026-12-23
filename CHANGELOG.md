@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Table of Contents
 
+- [[3.12.1] - 2026-12-23](#3121---2026-12-23)
 - [[3.12.0] - 2026-12-22](#3120---2026-12-22)
 - [[3.11.0] - 2026-12-19](#3110---2026-12-19)
 - [[3.10.0] - 2026-12-18](#3100---2026-12-18)
@@ -39,6 +40,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [[1.2.0] - 2026-12-10](#120---2026-12-10)
 - [[1.1.0] - 2026-12-10](#110---2026-12-10)
 - [[1.0.0] - 2026-12-09](#100---2026-12-09)
+
+---
+
+## [3.12.1] - 2026-12-23
+
+### Changed
+- **Streamlined macOS CI & Parity (PR #27):** Staggered `.github/workflows/ci_macos_nightly.yml` to daily Apple Silicon (`23 4 * * *`) and weekly Sunday Intel (`17 5 * * 0`), added `workflow_dispatch` `fast_mode` / `include_intel` inputs (passed via `env:`), dropped redundant Ubuntu-covered gates on macOS runners, passed `--no-cov` on macOS pytest runs, and documented the **macOS Support Tier (Best-Effort / Unsigned)** + Gatekeeper `xattr` workaround in `README.md` and `GLOSSARY.md`.
+
+### Added
+- **Case-Insensitive Collision Gate (PR #27):** Added `scripts/check_case_collisions.py` wired into `scripts/validate_all.sh` and `.github/workflows/ci.yml` (`ubuntu-latest`), plus Linux-simulated `darwin` BDD coverage in `tests/features/e2e/cross_platform_linux_parity.feature`.
+
+### Fixed
+- **Windows SyncLedger AB-BA Deadlock & Barrier Contention (PR #26, PR #27):** Created `state_dir` and normalized lock keys with `os.path.normcase` before `resolve()` in `src/notebookbridge/services/sync_ledger.py` to prevent Windows AB-BA lock deadlocks, and eliminated reusable-barrier starvation in `tests/step_defs/security_resilience/test_iter4_async_concurrency.py`.
+- **Playwright E2E Wizard Speedups (PR #26):** Optimized semantic locator lookups in `tests/step_defs/e2e/test_cap41_journeys_add.py` via batch `page.evaluate`.
 
 ---
 
