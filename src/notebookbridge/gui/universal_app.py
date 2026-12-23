@@ -17,6 +17,8 @@ from typing import TYPE_CHECKING, Any, Final
 import flet as ft
 import flet.app as ft_app
 
+from notebookbridge import __version__
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
@@ -1436,6 +1438,14 @@ class NotebookBridgeUniversalApp:
             width=70 if is_mobile else 150,
         )
 
+        version_badge = ft.Text(
+            f"v{__version__}",
+            size=12,
+            color=ft.Colors.ON_SURFACE_VARIANT,
+            tooltip=f"NotebookBridge v{__version__}",
+        )
+        setattr(version_badge, "semantics_label", f"Version v{__version__}")  # noqa: B010
+
         guide_btn = ft.TextButton(
             "Help",
             icon=ft.Icons.HELP_OUTLINE,
@@ -1448,6 +1458,7 @@ class NotebookBridgeUniversalApp:
             controls=[
                 self._bottom_status_text,
                 self._bottom_progress_bar,
+                version_badge,
                 guide_btn,
             ],
             alignment=ft.MainAxisAlignment.SPACE_BETWEEN,

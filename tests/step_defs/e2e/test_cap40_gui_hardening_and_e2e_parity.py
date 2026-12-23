@@ -950,7 +950,7 @@ def then_auto_fix_bookmarks_and_compact_merge_errors(ctx: dict[str, Any]) -> Non
     compact: CompactNotebookView = ctx["compact_s3"]
     merge: MergeNotebooksView = ctx["merge_s3"]
 
-    # apply_metadata_auto_fixes invalidates compaction.
+    # apply_metadata_auto_fixes preserves and rebuilds compaction bundles in place.
     wiz.wizard_state.compacted_bundles = [MagicMock()]
     wiz.wizard_state.audit_report = MagicMock(issues=[], blocking_count=0, auto_fixable_count=0)
     with __import__("unittest.mock").mock.patch(
@@ -958,7 +958,7 @@ def then_auto_fix_bookmarks_and_compact_merge_errors(ctx: dict[str, Any]) -> Non
     ) as mock_audit:
         mock_audit.return_value.apply_audit_fixes.return_value = []
         wiz.apply_metadata_auto_fixes()
-    assert wiz.wizard_state.compacted_bundles == []
+    assert len(wiz.wizard_state.compacted_bundles) >= 1
 
     # Empty bookmark build is a no-op.
     wiz._bookmark_items = []
