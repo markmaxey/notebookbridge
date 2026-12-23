@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-import faulthandler
 import gc
 import json
-import sys
 import threading
 import warnings
 from concurrent.futures import ThreadPoolExecutor
@@ -651,14 +649,10 @@ def when_sync_ledger_concurrent_commits(context: dict[str, Any]) -> None:
                 txn_id=f"txn-{idx}",
             )
 
-    faulthandler.dump_traceback_later(20.0, repeat=False, file=sys.stderr)
-    try:
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            futs = [pool.submit(_run_worker, w) for w in range(workers)]
-            for f in futs:
-                f.result(timeout=180.0)
-    finally:
-        faulthandler.cancel_dump_traceback_later()
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futs = [pool.submit(_run_worker, w) for w in range(workers)]
+        for f in futs:
+            f.result(timeout=180.0)
 
     context["expected_total"] = total
 
