@@ -19,6 +19,7 @@ import flet as ft
 import pytest
 import uvicorn
 from PIL import Image, ImageDraw
+from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
 from pytest_bdd import given, parsers, scenario, then, when
 
@@ -447,51 +448,82 @@ def _click_checkbox_by_label(page: Page, label: str, *, expected_checked: bool =
 
 
 def _matching_semantic_button(page: Page, needle: str) -> Locator | None:
-    buttons = page.locator('flt-semantics[role="button"]')
-    for idx in range(buttons.count() - 1, -1, -1):
-        btn = buttons.nth(idx)
-        aria = btn.get_attribute("aria-label") or ""
-        txt = btn.inner_text() or ""
-        if needle in aria or needle in txt:
-            return btn
-        for tip_id in (btn.get_attribute("aria-describedby") or "").split():
-            tip = page.locator(f'[id="{tip_id}"]')
-            if tip.count() > 0 and needle in (tip.first.inner_text() or ""):
-                return btn
-    return None
+    idx: int | None = page.evaluate(
+        """(needle) => {
+            const buttons = document.querySelectorAll('flt-semantics[role="button"]');
+            for (let i = buttons.length - 1; i >= 0; i--) {
+                const btn = buttons[i];
+                const aria = btn.getAttribute('aria-label') || '';
+                const txt = btn.innerText || '';
+                if (aria.includes(needle) || txt.includes(needle)) {
+                    return i;
+                }
+                const desc = btn.getAttribute('aria-describedby') || '';
+                for (const tipId of desc.split(/\\s+/).filter(Boolean)) {
+                    const tip = document.getElementById(tipId);
+                    if (tip && (tip.innerText || '').includes(needle)) {
+                        return i;
+                    }
+                }
+            }
+            return null;
+        }""",
+        needle,
+    )
+    if idx is None:
+        return None
+    return page.locator('flt-semantics[role="button"]').nth(idx)
 
 
 def _matching_row_preview_icon(page: Page, title_only: str) -> Locator | None:
     """Locate the 40x40 Preview IconButton aligned with the candidate checkbox row."""
-    chks = page.locator('flt-semantics[role="checkbox"]')
-    row_chk: Locator | None = None
-    for idx in range(chks.count() - 1, -1, -1):
-        chk = chks.nth(idx)
-        if title_only in (chk.get_attribute("aria-label") or "") or title_only in (
-            chk.inner_text() or ""
-        ):
-            row_chk = chk
-            break
-    if row_chk is None:
+    chk_idx: int | None = page.evaluate(
+        """(titleOnly) => {
+            const chks = document.querySelectorAll('flt-semantics[role="checkbox"]');
+            for (let i = chks.length - 1; i >= 0; i--) {
+                const chk = chks[i];
+                const aria = chk.getAttribute('aria-label') || '';
+                const txt = chk.innerText || '';
+                if (aria.includes(titleOnly) || txt.includes(titleOnly)) {
+                    return i;
+                }
+            }
+            return null;
+        }""",
+        title_only,
+    )
+    if chk_idx is None:
         return None
-    _scroll_into_flutter_view(page, row_chk)
-    chk_box = row_chk.bounding_box()
+    row_chk = page.locator('flt-semantics[role="checkbox"]').nth(chk_idx)
+    try:
+        _scroll_into_flutter_view(page, row_chk)
+        chk_box = row_chk.bounding_box(timeout=500)
+    except PlaywrightError:
+        return None
     if chk_box is None:
         return None
-    chk_cy = chk_box["y"] + chk_box["height"] / 2
-    buttons = page.locator('flt-semantics[role="button"]')
-    for idx in range(buttons.count()):
-        btn = buttons.nth(idx)
-        btn_box = btn.bounding_box()
-        if (
-            btn_box is not None
-            and abs((btn_box["y"] + btn_box["height"] / 2) - chk_cy) < 28
-            and btn_box["x"] > chk_box["x"] + chk_box["width"] - 10
-            and 20 <= btn_box["width"] <= 56
-            and 20 <= btn_box["height"] <= 56
-        ):
-            return btn
-    return None
+    btn_idx: int | None = page.evaluate(
+        """(chkBox) => {
+            const chkCy = chkBox.y + chkBox.height / 2;
+            const buttons = document.querySelectorAll('flt-semantics[role="button"]');
+            for (let i = 0; i < buttons.length; i++) {
+                const rect = buttons[i].getBoundingClientRect();
+                if (
+                    rect.width >= 20 && rect.width <= 56 &&
+                    rect.height >= 20 && rect.height <= 56 &&
+                    Math.abs((rect.y + rect.height / 2) - chkCy) < 28 &&
+                    rect.x > chkBox.x + chkBox.width - 10
+                ) {
+                    return i;
+                }
+            }
+            return null;
+        }""",
+        chk_box,
+    )
+    if btn_idx is None:
+        return None
+    return page.locator('flt-semantics[role="button"]').nth(btn_idx)
 
 
 def _find_button_by_tooltip_or_name(page: Page, needle: str) -> Locator:
@@ -937,6 +969,7 @@ def when_stage_build_step3(add_ctx: dict[str, Any]) -> None:
 @when("the user selects Source Library, Obsidian Vault, and Local RAG and executes Sync to Targets")
 def when_multi_target_sync(add_ctx: dict[str, Any]) -> None:
     page: Page = add_ctx["page"]
+    wiz: AddSyncWizardView = add_ctx["wiz"]
     url = add_ctx["stack"].enter_context(_local_ok_html_server(_LONG_TEXT))
     _install_mock_adapters(add_ctx["stack"], url, add_ctx["gateway"])
     obsidian_dir = add_ctx["tmp_path"] / "obsidian_vault"
@@ -947,10 +980,11 @@ def when_multi_target_sync(add_ctx: dict[str, Any]) -> None:
     _type_flet_textfield(page, "Obsidian Vault Directory", str(obsidian_dir))
     _click_checkbox_by_label(page, "Local RAG", expected_checked=True)
     _click_flet_button(page, "Sync to Targets")
-    ledger_file = add_ctx["tmp_path"] / "state" / "sync_ledger.json"
     _wait_until(
-        ledger_file.is_file,
-        message="sync_ledger.json not created after multi-target sync",
+        lambda: "Export completed:" in str(wiz._export_feedback_text.value),  # noqa: SLF001
+        message=(
+            f"Multi-target export did not complete: {wiz._export_feedback_text.value}"  # noqa: SLF001
+        ),
     )
 
 

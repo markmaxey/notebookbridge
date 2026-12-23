@@ -33,18 +33,23 @@ else:
     import fcntl
 
 _PROCESS_LOCKS_GUARD = threading.Lock()
-_PROCESS_LOCKS: dict[Path, threading.RLock] = {}
+_PROCESS_LOCKS: dict[str, threading.RLock] = {}
 _THREAD_LOCK_STATE = threading.local()
 
 
+def _lock_key(lock_path: Path) -> str:
+    """Return a canonical case-normalized key for lock_path."""
+    return os.path.normcase(str(lock_path.resolve(strict=False)))
+
+
 def _get_process_lock(lock_path: Path) -> threading.RLock:
-    """Return a process-wide re-entrant lock keyed by the resolved lock file path."""
-    resolved = lock_path.resolve()
+    """Return a process-wide re-entrant lock keyed by the canonical lock file path."""
+    key = _lock_key(lock_path)
     with _PROCESS_LOCKS_GUARD:
-        lock = _PROCESS_LOCKS.get(resolved)
+        lock = _PROCESS_LOCKS.get(key)
         if lock is None:
             lock = threading.RLock()
-            _PROCESS_LOCKS[resolved] = lock
+            _PROCESS_LOCKS[key] = lock
         return lock
 
 
@@ -326,31 +331,33 @@ class SyncLedgerService:
     @contextmanager
     def _ledger_lock(self, timeout: float = 30.0) -> Generator[None]:
         """Acquire both an in-process per-path RLock and a cross-process advisory file lock."""
-        resolved = self._lock_file.resolve()
-        proc_lock = _get_process_lock(resolved)
+        # Create state_dir before resolving so Windows 8.3 short paths and casing
+        # resolve identically for every thread entering the lock concurrently.
+        self.state_dir.mkdir(parents=True, exist_ok=True)
+        resolved_key = _lock_key(self._lock_file)
+        proc_lock = _get_process_lock(self._lock_file)
 
         with proc_lock:
-            depths: dict[Path, int] = getattr(_THREAD_LOCK_STATE, "depths", None) or {}
-            current_depth = depths.get(resolved, 0)
+            depths: dict[str, int] = getattr(_THREAD_LOCK_STATE, "depths", None) or {}
+            current_depth = depths.get(resolved_key, 0)
             if current_depth > 0:
-                depths[resolved] = current_depth + 1
+                depths[resolved_key] = current_depth + 1
                 _THREAD_LOCK_STATE.depths = depths
                 try:
                     yield
                 finally:
-                    depths[resolved] = current_depth
+                    depths[resolved_key] = current_depth
                 return
 
-            self.state_dir.mkdir(parents=True, exist_ok=True)
             fd = os.open(self._lock_file, os.O_CREAT | os.O_RDWR, 0o600)
             try:
                 _lock_fd_exclusive(fd, timeout=timeout)
-                depths[resolved] = 1
+                depths[resolved_key] = 1
                 _THREAD_LOCK_STATE.depths = depths
                 try:
                     yield
                 finally:
-                    depths.pop(resolved, None)
+                    depths.pop(resolved_key, None)
                     _unlock_fd(fd)
             finally:
                 with suppress(OSError):
