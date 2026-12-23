@@ -1,12 +1,12 @@
 # Gherkin Features & Capability Traceability Atlas (`tests/features/`)
 
-Master traceability hub linking every Capability (`0`–`42`) and Feature in [ADR 0009](../../docs/adr/0009-wsjf-feature-prioritization-matrix.md) and [Completed Capabilities](../../docs/archive/wsjf/completed-capabilities.md) to its domain-organized `.feature` files and [pytest-bdd](https://pytest-bdd.readthedocs.io) step definitions ([ADR 0015](../../docs/adr/0015-docs-navigation-gherkin-taxonomy-and-pr-review-gate.md)).
+Master traceability hub linking every Capability (`0`–`44`) and Feature in [ADR 0009](../../docs/adr/0009-wsjf-feature-prioritization-matrix.md) and [Completed Capabilities](../../docs/archive/wsjf/completed-capabilities.md) to its domain-organized `.feature` files and [pytest-bdd](https://pytest-bdd.readthedocs.io) step definitions ([ADR 0015](../../docs/adr/0015-docs-navigation-gherkin-taxonomy-and-pr-review-gate.md)).
 
 ## Table of Contents
 
 - [Domain Architecture & Traceability Flow](#domain-architecture--traceability-flow)
 - [9 Canonical Test Domains](#9-canonical-test-domains)
-- [Capability-to-Feature-to-Gherkin Matrix (Cap 0–42)](#capability-to-feature-to-gherkin-matrix-cap-042)
+- [Capability-to-Feature-to-Gherkin Matrix (Cap 0–44)](#capability-to-feature-to-gherkin-matrix-cap-044)
 
 ## Domain Architecture & Traceability Flow
 
@@ -37,7 +37,7 @@ flowchart LR
 | [e2e/README.md](e2e/README.md) | 26 | [step_defs/e2e/](../step_defs/e2e/README.md) | End-to-end system integration, batch scale, benchmarks, Playwright browser E2E, 3-screen wizard, origin-tree polish, control-tree matrix, hybrid smoke, live acceptance, and per-use-case E2E specs. |
 | [packaging_ci/README.md](packaging_ci/README.md) | 22 | [step_defs/packaging_ci/](../step_defs/packaging_ci/README.md) | [PyInstaller](https://pyinstaller.org) packaging, `--onedir` installers, SBOM generation, SemVer sync, 100% BDD compliance, doc governance, and PR review gates. |
 
-## Capability-to-Feature-to-Gherkin Matrix (Cap 0–42)
+## Capability-to-Feature-to-Gherkin Matrix (Cap 0–44)
 
 | Capability | Feature | Status | Gherkin `.feature` File(s) | Bound Step / E2E Module(s) |
 | :--- | :--- | :--- | :--- | :--- |
@@ -312,3 +312,8 @@ flowchart LR
 | Capability 40–42 | **Iter 13 WS-4** Utils, CLI & Presets Fault Audit (`cloud_placeholders`, `diagnostics`, `presets/library`, `utils/metadata`, `utils/packaging`) | Implemented (`feat/cap40-41-42-joint`) | [iter13_utils_cli_fault_audit.feature](packaging_ci/iter13_utils_cli_fault_audit.feature) | [test_iter13_utils_cli_fault_audit.py](../step_defs/packaging_ci/test_iter13_utils_cli_fault_audit.py) |
 | Capability 40–42 | **Iter 13 WS-5** Adversarial Fuzz Audit (`payload_cache`, `validation`, `watchlist_monitor`, `source_library`, `notebook_sync_coordinator`) | Implemented (`feat/cap40-41-42-joint`) | [iter13_adversarial_fuzz_audit.feature](security_resilience/iter13_adversarial_fuzz_audit.feature) | [test_iter13_adversarial_fuzz_audit.py](../step_defs/security_resilience/test_iter13_adversarial_fuzz_audit.py) |
 | Bugfix | **GUI UX** Version Badge, Unified Browse Menu, Silent Metadata Auto-Fix, Bundle Retention & NotebookLM Auth Prompt | Implemented (`fix/gui-audit-and-export-ux`) | [gui_audit_and_export_ux.feature](setup_presets/gui_audit_and_export_ux.feature) | [test_gui_audit_and_export_ux.py](../step_defs/setup_presets/test_gui_audit_and_export_ux.py) |
+| Capability 43 | **43.1** Persisted Two-Tier Scan Cache (`source_library.py`) | Planned (`@planned`) | [cap43_two_tier_scan_cache.feature](sources_discovery/cap43_two_tier_scan_cache.feature) | `Planned` |
+| Capability 43 | **43.2** Desktop File Explorer (Master-Detail Split Pane) | Planned (`@planned`) | [cap43_desktop_file_explorer.feature](e2e/cap43_desktop_file_explorer.feature) | `Planned` |
+| Capability 44 | **44.1** Compiled Windows `.msi` (WiX `MajorUpgrade`) + SignPath.io & `signtool verify /pa` | Planned (`@planned`) | [cap44_windows_msi_and_signing.feature](packaging_ci/cap44_windows_msi_and_signing.feature) | `Planned` |
+| Capability 44 | **44.2** Daily GitHub Releases Update Checker | Planned (`@planned`) | [cap44_daily_update_checker.feature](packaging_ci/cap44_daily_update_checker.feature) | `Planned` |
+| Capability 44 | **44.3** macOS `notarytool`, Runner Parity & Windows E2E Teardown | Planned (`@planned`) | [cap44_macos_notary_and_runner_parity.feature](packaging_ci/cap44_macos_notary_and_runner_parity.feature) | `Planned` |

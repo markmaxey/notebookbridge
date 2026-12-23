@@ -2,6 +2,10 @@
 
 Goldfish-reviewed EGM design specifications ready for Stage C human PR review and Stage D execution:
 
+- **Capability 44 (`Planned`):**
+  - [2026-12-23-cap44-windows-msi-signing-updater-and-ci-design.md](2026-12-23-cap44-windows-msi-signing-updater-and-ci-design.md) — EGM Design Specification (`Features 44.1`–`44.3`, per-user WiX `.msi`, SignPath.io + `signtool verify /pa`, daily SHA-256-verified update checker, macOS `notarytool` & runner parity)
+- **Capability 43 (`Planned`):**
+  - [2026-12-23-cap43-desktop-file-explorer-and-scan-cache-design.md](2026-12-23-cap43-desktop-file-explorer-and-scan-cache-design.md) — EGM Design Specification (`Features 43.1`–`43.2`, persisted two-tier scan cache, Master-Detail Split Pane Explorer)
 - **Capability 42 (`Planned`):**
   - [2026-12-20-cap42-core-reliability-performance-hygiene-design.md](2026-12-20-cap42-core-reliability-performance-hygiene-design.md) — EGM Design Specification (`Features 42.1`–`42.5`, Stage B pre-mortem, P3 triage matrix, `TD-004`/`TD-006`/`TD-009`/`TD-010`/`TD-011`/`TD-025`/`TD-026`/`TD-033`/`TD-037`)
 - **Capability 41 (`Planned`):**
