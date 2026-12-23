@@ -601,7 +601,7 @@ class SourceLibraryView:
                 content=ft.Column(
                     controls=[
                         ft.Text("Inspector", size=14, weight=ft.FontWeight.W_600),
-                        ft.Container(content=self._inspector_tabs, height=360, expand=True),
+                        ft.Container(content=self._inspector_tabs, height=360),
                     ],
                     spacing=SPACING_S,
                 ),
@@ -616,6 +616,7 @@ class SourceLibraryView:
                 spacing=SPACING_M,
                 vertical_alignment=ft.CrossAxisAlignment.START,
             ),
+            height=480,
         )
 
         self._built_control = ft.Container(

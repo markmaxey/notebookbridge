@@ -61,7 +61,7 @@ Every workflow is available in both the Desktop GUI and the CLI:
 2. **Source Library & File Explorer** — Browse large local folders fast with a persisted two-tier scan cache, click any row to inspect full extracted **Content** and **Metadata** without losing your checkbox selection, pull from targets (`notebookbridge pull`), and run **Force Rescan** whenever files change in place.
 3. **Compact a Notebook** — Shrink oversized notebooks in-place or into a new notebook with **Preview & Confirm**.
 4. **Merge Notebooks** — Combine and deduplicate multiple notebooks safely with collision guards and optional export.
-5. **Settings & Diagnostics** — Manage presets, connections, activity logs, and one-click bug reports (including `Create GitHub Issue`).
+5. **Settings & Tools** — Manage presets, connections, activity logs, and one-click bug reports (including `Create GitHub Issue`).
 
 ---
 

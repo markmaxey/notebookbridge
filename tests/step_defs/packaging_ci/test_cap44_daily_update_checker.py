@@ -10,6 +10,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from pytest_bdd import given, scenario, then, when
 
+from notebookbridge import __version__
+from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
 from notebookbridge.services.update_checker import (
     DailyUpdateChecker,
     HttpResponse,
@@ -80,6 +82,14 @@ def test_reject_mismatched_or_truncated_installer() -> None:
     "Construct Windows msiexec /passive upgrade command only after SHA-256 verification",
 )
 def test_construct_windows_msiexec_command() -> None:
+    pass
+
+
+@scenario(
+    FEATURE_FILE,
+    "Surface non-blocking update-available banner in the status-bar footer",
+)
+def test_status_bar_update_banner() -> None:
     pass
 
 
@@ -289,3 +299,81 @@ def then_msiexec_command_returned(ctx: dict[str, Any]) -> None:
 def then_unverified_raises(ctx: dict[str, Any]) -> None:
     with pytest.raises(UpdateVerificationError):
         ctx["checker"].build_windows_upgrade_command(ctx["unverified_path"])
+
+
+@given(
+    "a desktop NotebookBridgeUniversalApp wired with an update checker "
+    'reporting newer version "v9.9.9"'
+)
+def given_app_with_update_checker(tmp_path: Path, ctx: dict[str, Any]) -> None:
+    payload = json.dumps(
+        {
+            "tag_name": "v9.9.9",
+            "assets": [
+                {
+                    "name": "notebookbridge-windows-x86_64.msi",
+                    "browser_download_url": "https://example.invalid/nb-9.9.9.msi",
+                }
+            ],
+        }
+    ).encode("utf-8")
+    checker = DailyUpdateChecker(
+        current_version=__version__,
+        state_path=tmp_path / "update_state.json",
+        http_client=FakeHttpClient([HttpResponse(status_code=200, body=payload)]),
+        clock=FakeClock(now=1_700_000_000.0),
+    )
+    app = NotebookBridgeUniversalApp(
+        form_factor="DESKTOP",
+        headless=True,
+        update_checker=checker,
+    )
+    bar = app._build_unified_status_bar()  # noqa: SLF001
+    ctx["app"] = app
+    ctx["status_bar"] = bar
+    ctx["tmp_path"] = tmp_path
+
+
+@when("the app checks for updates in the status-bar footer")
+def when_app_checks_for_updates(ctx: dict[str, Any]) -> None:
+    app: NotebookBridgeUniversalApp = ctx["app"]
+    ctx["update_result"] = app.check_for_updates_once()
+
+
+@then(
+    'the footer retains the current version badge and displays the visible "Update v9.9.9" button'
+)
+def then_footer_shows_version_and_update_banner(ctx: dict[str, Any]) -> None:
+    row = ctx["status_bar"].content
+    controls = list(getattr(row, "controls", []))
+    texts = [str(getattr(c, "value", "")) for c in controls if hasattr(c, "value")]
+    assert f"v{__version__}" in texts
+    app: NotebookBridgeUniversalApp = ctx["app"]
+    btn = app._update_banner_button  # noqa: SLF001
+    assert btn is not None
+    assert btn.visible is True
+    assert btn.content == "Update v9.9.9"
+    assert getattr(btn, "semantics_label", None) == "Update available: v9.9.9"
+    assert ctx["update_result"] is not None
+    assert ctx["update_result"].status == "update_available"
+
+
+@then("a subsequent failing update check does not crash or raise an exception")
+def then_failing_check_is_non_fatal() -> None:
+    class BoomChecker:
+        repo = "markmaxey/notebookbridge"
+
+        def check_for_updates(self) -> Any:
+            msg = "simulated failure"
+            raise RuntimeError(msg)
+
+    app = NotebookBridgeUniversalApp(
+        form_factor="DESKTOP",
+        headless=True,
+        update_checker=BoomChecker(),  # type: ignore[arg-type]
+    )
+    app._build_unified_status_bar()  # noqa: SLF001
+    result = app.check_for_updates_once()
+    assert result is None
+    assert app._update_banner_button is not None  # noqa: SLF001
+    assert app._update_banner_button.visible is False  # noqa: SLF001
