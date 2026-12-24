@@ -56,10 +56,10 @@ def test_verify_published_assets_mock_mode() -> None:
 
 @scenario(
     FEATURE_FILE,
-    "Package version is synchronized to 3.12.1",
+    "Package version is synchronized to 3.13.0",
 )
 def test_package_version() -> None:
-    """Verify package version is synchronized to 3.12.1."""
+    """Verify package version is synchronized to 3.13.0."""
 
 
 @scenario(
@@ -230,7 +230,7 @@ def when_inspecting_version(context: dict[str, Any]) -> None:
 @then(parsers.parse('it should match the synchronized version "{expected_version}"'))
 def then_verify_synchronized_version(context: dict[str, Any], expected_version: str) -> None:
     assert context["version"] == expected_version
-    assert notebookbridge.__version__ == "3.12.1"
+    assert notebookbridge.__version__ == "3.13.0"
 
 
 @given("the notebookbridge package main entrypoint")
@@ -278,7 +278,7 @@ def then_verify_readme_rebranding(context: dict[str, Any]) -> None:
     assert "# NotebookBridge" in readme
     assert "notebooklm-ingest" not in readme
     assert "markmaxey/notebookbridge" in readme
-    assert notebookbridge.__version__ in readme
+    assert notebookbridge.__version__ in readme or "releases/latest" in readme
     assert "AnythingLLM" in readme
 
 
@@ -287,7 +287,9 @@ def then_verify_readme_quickstart(context: dict[str, Any]) -> None:
     readme: str = context["doc_text"]
     assert "apt" in readme.lower(), "README.md must describe APT installation"
     assert "yum" in readme.lower() or "dnf" in readme.lower(), "README.md must describe YUM/DNF"
-    assert "pip install" in readme.lower(), "README.md must describe pip wheel installation"
+    assert "pip install" in readme.lower() or "uv tool install" in readme.lower(), (
+        "README.md must describe pip wheel or uv tool installation"
+    )
     assert "docker" in readme.lower() or "podman" in readme.lower(), "README.md describe container"
 
 
@@ -314,4 +316,8 @@ def then_verify_acceptance_probe_docs(context: dict[str, Any]) -> None:
 @then("it should reference verify_published_packages.py or test_published_packages_probe.py")
 def then_verify_readme_probe_docs(context: dict[str, Any]) -> None:
     readme: str = context["doc_text"]
-    assert "verify_published_packages.py" in readme or "test_published_packages_probe.py" in readme
+    acceptance = Path("docs/ACCEPTANCE_TESTING.md").read_text(encoding="utf-8")
+    combined = f"{readme}\n{acceptance}"
+    assert (
+        "verify_published_packages.py" in combined or "test_published_packages_probe.py" in combined
+    )

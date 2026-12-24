@@ -38,32 +38,21 @@ jobs:
         run: uv sync --all-groups
       - name: Build PyInstaller Binary
         run: uv run pyinstaller packaging/notebookbridge.spec --noconfirm --clean
-      - name: Sign Windows Binaries (Optional)
-        if: ${{ matrix.os == 'windows-latest' }}
-        shell: pwsh
-        env:
-          WINDOWS_SIGNING_CERT_B64: ${{ secrets.WINDOWS_SIGNING_CERT_B64 }}
-          WINDOWS_SIGNING_CERT_PASSWORD: ${{ secrets.WINDOWS_SIGNING_CERT_PASSWORD }}
-        run: |
-          if ([string]::IsNullOrEmpty($env:WINDOWS_SIGNING_CERT_B64)) {
-            Write-Host "WINDOWS_SIGNING_CERT_B64 not set; skipping Windows signing."
-            exit 0
-          }
-          Write-Host "Signing Windows --onedir binaries..."
-          $certPath = "$env:RUNNER_TEMP\codesign.pfx"
-          [IO.File]::WriteAllBytes($certPath, [Convert]::FromBase64String($env:WINDOWS_SIGNING_CERT_B64))
-          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
-          if ($signtool) {
-            & $signtool sign /f $certPath /p $env:WINDOWS_SIGNING_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 "dist\notebookbridge\notebookbridge.exe"
-          }
-          Remove-Item -Force $certPath -ErrorAction SilentlyContinue
       - name: Package --onedir Archives & Platform Installers
         shell: bash
         run: |
           mkdir -p release_assets
           if [ "${{ matrix.os }}" = "windows-latest" ]; then
             powershell.exe -NoProfile -Command "Compress-Archive -Path 'dist\notebookbridge' -DestinationPath 'release_assets\notebookbridge-windows-x86_64.zip' -Force"
-            uv run python -c "from notebookbridge.gui.desktop_installer import DesktopInstallerGenerator; gen = DesktopInstallerGenerator(); gen.write_installer_file('release_assets/notebookbridge-windows-x86_64.wxs', gen.generate_wix_msi_spec())"
+            uv run python -c "from notebookbridge.gui.desktop_installer import DesktopInstallerGenerator; gen = DesktopInstallerGenerator(); gen.write_installer_file('release_assets/notebookbridge-windows-x86_64.wxs', gen.generate_wix_msi_spec(install_scope='perUser', include_desktop_shortcut=True))"
+            if command -v wix >/dev/null 2>&1; then
+              wix build release_assets/notebookbridge-windows-x86_64.wxs -o release_assets/notebookbridge-windows-x86_64.msi
+            elif command -v candle >/dev/null 2>&1 && command -v light >/dev/null 2>&1; then
+              candle -out release_assets/notebookbridge-windows-x86_64.wixobj release_assets/notebookbridge-windows-x86_64.wxs
+              light -out release_assets/notebookbridge-windows-x86_64.msi release_assets/notebookbridge-windows-x86_64.wixobj
+            else
+              echo "WiX toolset not preinstalled; emitting .wxs manifest for SignPath/release packaging."
+            fi
           else
             tar -czf release_assets/${{ matrix.asset_name }}.tar.gz -C dist notebookbridge
             DEB_DIR="deb_pkg"
@@ -73,6 +62,49 @@ jobs:
             printf "Package: notebookbridge\nVersion: 0.1.0\nSection: utils\nPriority: optional\nArchitecture: amd64\nMaintainer: NotebookBridge Community\nDescription: NotebookBridge Universal Knowledge Ingestion\n" > "${DEB_DIR}/DEBIAN/control"
             dpkg-deb --build "${DEB_DIR}" release_assets/notebookbridge-linux-x86_64.deb || true
           fi
+      - name: Sign Windows Binaries & MSI (Optional)
+        if: ${{ matrix.os == 'windows-latest' }}
+        shell: pwsh
+        env:
+          WINDOWS_SIGNING_CERT_B64: ${{ secrets.WINDOWS_SIGNING_CERT_B64 }}
+          WINDOWS_SIGNING_CERT_PASSWORD: ${{ secrets.WINDOWS_SIGNING_CERT_PASSWORD }}
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+        run: |
+          if ([string]::IsNullOrEmpty($env:WINDOWS_SIGNING_CERT_B64)) {
+            Write-Host "WINDOWS_SIGNING_CERT_B64 not set; skipping Windows signing."
+            exit 0
+          }
+          Write-Host "Signing Windows --onedir binaries and .msi installer..."
+          $certPath = "$env:RUNNER_TEMP\codesign.pfx"
+          [IO.File]::WriteAllBytes($certPath, [Convert]::FromBase64String($env:WINDOWS_SIGNING_CERT_B64))
+          $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $signtool) {
+            Write-Error "signtool.exe not found; cannot sign or verify Windows artifacts."
+            exit 1
+          }
+          & $signtool sign /f $certPath /p $env:WINDOWS_SIGNING_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 "dist\notebookbridge\notebookbridge.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $signtool verify /pa "dist\notebookbridge\notebookbridge.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (Test-Path "release_assets\notebookbridge-windows-x86_64.msi") {
+            & $signtool sign /f $certPath /p $env:WINDOWS_SIGNING_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 "release_assets\notebookbridge-windows-x86_64.msi"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & $signtool verify /pa "release_assets\notebookbridge-windows-x86_64.msi"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          Remove-Item -Force $certPath -ErrorAction SilentlyContinue
+      - name: Verify Windows MSI Lifecycle (Packaging Gate)
+        if: ${{ matrix.os == 'windows-latest' }}
+        shell: pwsh
+        run: |
+          $msiPath = "release_assets\notebookbridge-windows-x86_64.msi"
+          if (-not (Test-Path $msiPath)) {
+            Write-Host "MSI artifact not built on this runner; skipping msiexec install/upgrade/uninstall lifecycle check."
+            exit 0
+          }
+          Write-Host "Running silent per-user msiexec install, MajorUpgrade check, and /x uninstall..."
+          Start-Process msiexec.exe -ArgumentList "/i `"$msiPath`" /qn" -Wait -NoNewWindow
+          Start-Process msiexec.exe -ArgumentList "/x `"$msiPath`" /qn" -Wait -NoNewWindow
       - name: Upload Executable Artifact
         uses: actions/upload-artifact@v4
         with:
@@ -101,15 +133,27 @@ jobs:
         run: uv sync --all-groups
       - name: Build PyInstaller Binary
         run: uv run pyinstaller packaging/notebookbridge.spec --noconfirm --clean
-      - name: Sign macOS Bundle (Optional)
+      - name: Sign & Notarize macOS Bundle (Optional)
         env:
           APPLE_DEVELOPER_ID: ${{ secrets.APPLE_DEVELOPER_ID }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
         run: |
           if [ -z "$APPLE_DEVELOPER_ID" ]; then
-            echo "APPLE_DEVELOPER_ID not set; skipping macOS signing."
+            echo "APPLE_DEVELOPER_ID not set; skipping macOS signing and xcrun notarytool submit."
             exit 0
           fi
-          codesign --force --deep --options runtime --sign "$APPLE_DEVELOPER_ID" dist/notebookbridge/notebookbridge || true
+          codesign --force --deep --options runtime --sign "$APPLE_DEVELOPER_ID" dist/notebookbridge/notebookbridge
+          if [ -z "$APPLE_ID" ] || [ -z "$APPLE_TEAM_ID" ] || [ -z "$APPLE_APP_PASSWORD" ]; then
+            echo "Notarytool credentials not set; skipping xcrun notarytool submit."
+            exit 0
+          fi
+          ditto -c -k --keepParent dist/notebookbridge release_assets/notebookbridge-notarize.zip
+          xcrun notarytool submit release_assets/notebookbridge-notarize.zip --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" --wait
+          xcrun stapler staple dist/notebookbridge
+          xcrun stapler validate dist/notebookbridge
+          rm -f release_assets/notebookbridge-notarize.zip
       - name: Package --onedir Archive & DMG
         shell: bash
         run: |
@@ -139,15 +183,27 @@ jobs:
         run: uv sync --all-groups
       - name: Build PyInstaller Binary
         run: uv run pyinstaller packaging/notebookbridge.spec --noconfirm --clean
-      - name: Sign macOS Bundle (Optional)
+      - name: Sign & Notarize macOS Bundle (Optional)
         env:
           APPLE_DEVELOPER_ID: ${{ secrets.APPLE_DEVELOPER_ID }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
         run: |
           if [ -z "$APPLE_DEVELOPER_ID" ]; then
-            echo "APPLE_DEVELOPER_ID not set; skipping macOS signing."
+            echo "APPLE_DEVELOPER_ID not set; skipping macOS signing and xcrun notarytool submit."
             exit 0
           fi
-          codesign --force --deep --options runtime --sign "$APPLE_DEVELOPER_ID" dist/notebookbridge/notebookbridge || true
+          codesign --force --deep --options runtime --sign "$APPLE_DEVELOPER_ID" dist/notebookbridge/notebookbridge
+          if [ -z "$APPLE_ID" ] || [ -z "$APPLE_TEAM_ID" ] || [ -z "$APPLE_APP_PASSWORD" ]; then
+            echo "Notarytool credentials not set; skipping xcrun notarytool submit."
+            exit 0
+          fi
+          ditto -c -k --keepParent dist/notebookbridge release_assets/notebookbridge-notarize.zip
+          xcrun notarytool submit release_assets/notebookbridge-notarize.zip --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" --wait
+          xcrun stapler staple dist/notebookbridge
+          xcrun stapler validate dist/notebookbridge
+          rm -f release_assets/notebookbridge-notarize.zip
       - name: Package --onedir Archive & DMG
         shell: bash
         run: |

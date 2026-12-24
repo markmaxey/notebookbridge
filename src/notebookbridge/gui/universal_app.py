@@ -10,6 +10,8 @@ import math
 import os
 import sys
 import threading
+import urllib.error
+import urllib.request
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
@@ -50,6 +52,11 @@ from notebookbridge.gui.theme import (
     get_semantic_palette,
     resolve_flet_theme_mode,
     resolve_is_dark,
+)
+from notebookbridge.services.update_checker import (
+    DailyUpdateChecker,
+    HttpResponse,
+    UpdateCheckResult,
 )
 from notebookbridge.utils.cloud_placeholders import is_cloud_only_placeholder
 from notebookbridge.utils.diagnostics import sanitize_pii
@@ -108,6 +115,24 @@ DEFAULT_CONFIG_SETTINGS: Final[dict[str, Any]] = {
 _UNSET: Final[Any] = object()
 
 
+class _UrllibUpdateHttpClient:
+    """Minimal HTTPS-only HTTP client for DailyUpdateChecker."""
+
+    def get(self, url: str) -> HttpResponse:
+        if not url.startswith("https://"):
+            msg = f"Unsupported update URL scheme: {url}"
+            raise ValueError(msg)
+        req = urllib.request.Request(  # noqa: S310
+            url,
+            headers={"Accept": "application/vnd.github+json", "User-Agent": "NotebookBridge"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:  # noqa: S310
+                return HttpResponse(status_code=int(resp.status), body=resp.read())
+        except urllib.error.HTTPError as exc:
+            return HttpResponse(status_code=int(exc.code), body=exc.read())
+
+
 class NotebookBridgeUniversalApp:
     """Adaptive cross-platform Flet UI application for NotebookBridge."""
 
@@ -121,6 +146,7 @@ class NotebookBridgeUniversalApp:
         target_gateway: Any = _UNSET,  # noqa: ANN401
         imap_factory: Any = None,  # noqa: ANN401
         config_store: AppConfigStore | None = None,
+        update_checker: DailyUpdateChecker | None = None,
     ) -> None:
         """Initialize the universal app with a specified form factor and optional gateways.
 
@@ -167,6 +193,10 @@ class NotebookBridgeUniversalApp:
         self._imap_factory: Any = imap_factory
         self.config_store: AppConfigStore = config_store or AppConfigStore()
         self.auth_manager: Any = None
+        self._update_checker: DailyUpdateChecker | None = update_checker
+        self._available_update: UpdateCheckResult | None = None
+        self._update_check_started: bool = False
+        self._update_banner_button: ft.TextButton | None = None
 
         self._views: list[str] = list(VIEW_NAMES)
         if not self.config_store.are_configured_paths_writable():
@@ -1446,6 +1476,15 @@ class NotebookBridgeUniversalApp:
         )
         setattr(version_badge, "semantics_label", f"Version v{__version__}")  # noqa: B010
 
+        self._update_banner_button = ft.TextButton(
+            "",
+            icon=ft.Icons.SYSTEM_UPDATE_ALT,
+            tooltip="A newer NotebookBridge release is available",
+            visible=False,
+            on_click=self._on_update_banner_click,
+        )
+        setattr(self._update_banner_button, "semantics_label", "Update available")  # noqa: B010
+
         guide_btn = ft.TextButton(
             "Help",
             icon=ft.Icons.HELP_OUTLINE,
@@ -1459,17 +1498,91 @@ class NotebookBridgeUniversalApp:
                 self._bottom_status_text,
                 self._bottom_progress_bar,
                 version_badge,
+                self._update_banner_button,
                 guide_btn,
             ],
             alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
         )
+        self._sync_update_banner(update_page=False)
         return ft.Container(
             content=content,
             padding=ft.Padding.symmetric(horizontal=10 if is_mobile else 16, vertical=8),
             bgcolor=ft.Colors.SURFACE_CONTAINER,
             border=ft.Border(top=ft.BorderSide(1, ft.Colors.OUTLINE_VARIANT)),
         )
+
+    def _get_update_checker(self) -> DailyUpdateChecker:
+        if self._update_checker is None:
+            state_path = Path(self.workspace_state.state_dir) / "update_state.json"
+            self._update_checker = DailyUpdateChecker(
+                current_version=__version__,
+                state_path=state_path,
+                http_client=_UrllibUpdateHttpClient(),
+            )
+        return self._update_checker
+
+    def _sync_update_banner(self, *, update_page: bool = True) -> None:
+        btn = self._update_banner_button
+        if btn is None:
+            return
+        result = self._available_update
+        if result is not None and result.status == "update_available" and result.available_version:
+            version = result.available_version
+            btn.content = f"Update v{version}"
+            btn.tooltip = f"NotebookBridge v{version} is available (click to download)"
+            setattr(btn, "semantics_label", f"Update available: v{version}")  # noqa: B010
+            btn.visible = True
+        else:
+            btn.content = ""
+            btn.visible = False
+        if update_page and self._page is not None:
+            with contextlib.suppress(Exception):
+                self._page.update()
+
+    def _on_update_banner_click(self, _e: Any = None) -> None:  # noqa: ANN401
+        result = self._available_update
+        if result is None or not result.available_version:
+            return
+        repo = (
+            self._update_checker.repo
+            if self._update_checker is not None
+            else "markmaxey/notebookbridge"
+        )
+        target_url = result.download_url or f"https://github.com/{repo}/releases/latest"
+        self._launch_external_url(target_url)
+
+    def check_for_updates_once(self) -> UpdateCheckResult | None:
+        """Run DailyUpdateChecker once and update the status-bar footer if newer."""
+        try:
+            result = self._get_update_checker().check_for_updates()
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Non-fatal update check failure: %s", exc)
+            return None
+        self._available_update = result
+        if self._page is not None and self.coordinator.is_page_loop_running(self._page):
+
+            async def _sync_on_ui() -> None:
+                self._sync_update_banner(update_page=True)
+
+            with contextlib.suppress(Exception):
+                self._page.run_task(_sync_on_ui)
+        else:
+            self._sync_update_banner(update_page=True)
+        return result
+
+    def _start_background_update_check(self) -> None:
+        if self._update_check_started:
+            return
+        if self.headless and self._update_checker is None:
+            return
+        self._update_check_started = True
+        thread = threading.Thread(
+            target=self.check_for_updates_once,
+            name="nb-update-checker",
+            daemon=True,
+        )
+        thread.start()
 
     def refresh_profile_badge(self) -> None:
         """Update the sidebar profile badge text to reflect active AppConfig settings."""
@@ -1610,6 +1723,7 @@ class NotebookBridgeUniversalApp:
         cfg = self._load_config_resilient()
         page.theme_mode = resolve_flet_theme_mode(cfg.theme_mode)
         self._mount_shell(page, cfg)
+        self._start_background_update_check()
 
     def _mount_shell(self, page: ft.Page, cfg: AppConfig) -> None:
         """Mount DESKTOP NavigationRail or MOBILE NavigationBar preserving active view."""
