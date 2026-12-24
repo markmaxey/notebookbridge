@@ -898,7 +898,7 @@ class SourceLibraryService:
     @staticmethod
     def _compute_file_sha256(file_path: Path) -> str:
         digest = hashlib.sha256()
-        with file_path.open("rb") as fh:
+        with get_path_lock(file_path), file_path.open("rb") as fh:
             for chunk in iter(lambda: fh.read(65536), b""):
                 digest.update(chunk)
         return digest.hexdigest()
