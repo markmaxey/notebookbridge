@@ -137,6 +137,26 @@ class DesktopInstallerGenerator:
             if include_desktop_shortcut
             else ""
         )
+        file_keypath = "" if install_scope == "perUser" else ' KeyPath="yes"'
+        per_user_reg_xml = (
+            '                        <RegistryValue Root="HKCU" '
+            f'Key="Software\\{esc_manufacturer}\\{esc_app_name}" '
+            'Name="installed" Type="integer" Value="1" KeyPath="yes" />\n'
+            '                        <RemoveFolder Id="RemoveInstallFolder" '
+            'Directory="INSTALLFOLDER" On="uninstall" />\n'
+            if install_scope == "perUser"
+            else ""
+        )
+        internal_key_xml = (
+            '                <RegistryValue Root="HKCU" '
+            f'Key="Software\\{esc_manufacturer}\\{esc_app_name}" '
+            'Name="internal_dir" Type="integer" Value="1" KeyPath="yes" />\n'
+            '                <RemoveFolder Id="RemoveInternalDir" '
+            'Directory="InternalDir" On="uninstall" />\n'
+            if install_scope == "perUser"
+            else ""
+        )
+        main_guid = "A7B3E2D1-6C0F-4D8A-9B5E-1F2C3D4E5F6A" if install_scope == "perUser" else "*"
         return f"""<?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
     <Product Id="{esc_product_code}" Name="{esc_app_name}" Language="1033" Version="{esc_version}"
@@ -148,21 +168,21 @@ class DesktopInstallerGenerator:
         <Directory Id="TARGETDIR" Name="SourceDir">
             <Directory Id="{root_folder}">
                 <Directory Id="INSTALLFOLDER" Name="{esc_app_name}">
-                    <Component Id="MainExecutable" Guid="*">
-                        <File Id="ExecFile" Source="{esc_exec_name}" KeyPath="yes" />
+                    <Component Id="MainExecutable" Guid="{main_guid}">
+                        <File Id="ExecFile" Source="{esc_exec_name}"{file_keypath} />
                         <Shortcut Id="ApplicationStartMenuShortcut" Directory="ProgramMenuFolder"
                                   Name="{esc_app_name}" Target="[INSTALLFOLDER]{esc_exec_name}"
                                   WorkingDirectory="INSTALLFOLDER" />
-{desktop_shortcut_xml}                    </Component>
+{desktop_shortcut_xml}{per_user_reg_xml}                    </Component>
                     <Directory Id="InternalDir" Name="_internal" />
                 </Directory>
             </Directory>
             <Directory Id="ProgramMenuFolder" Name="Programs" />
 {desktop_dir_xml}        </Directory>
         <ComponentGroup Id="OnedirBundleComponents" Directory="InternalDir">
-            <Component Id="OnedirInternalFiles" Guid="*">
+            <Component Id="OnedirInternalFiles" Guid="B8C4F3E2-7D1A-4E9B-A5C6-0F2D8E4B1A9C">
                 <CreateFolder />
-            </Component>
+{internal_key_xml}            </Component>
         </ComponentGroup>
         <Feature Id="ProductFeature" Title="{esc_app_name}" Level="1">
             <ComponentRef Id="MainExecutable" />
