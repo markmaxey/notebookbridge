@@ -44,12 +44,12 @@ jobs:
           mkdir -p release_assets
           if [ "${{ matrix.os }}" = "windows-latest" ]; then
             powershell.exe -NoProfile -Command "Compress-Archive -Path 'dist\notebookbridge' -DestinationPath 'release_assets\notebookbridge-windows-x86_64.zip' -Force"
-            uv run python -c "from notebookbridge.gui.desktop_installer import DesktopInstallerGenerator; gen = DesktopInstallerGenerator(); gen.write_installer_file('release_assets/notebookbridge-windows-x86_64.wxs', gen.generate_wix_msi_spec(install_scope='perUser', include_desktop_shortcut=True))"
+            uv run python -c "from notebookbridge.gui.desktop_installer import DesktopInstallerGenerator; gen = DesktopInstallerGenerator(); gen.write_installer_file('release_assets/notebookbridge-windows-x86_64.wxs', gen.generate_wix_msi_spec(exec_name='notebookbridge.exe', install_scope='perUser', include_desktop_shortcut=True))"
             if command -v wix >/dev/null 2>&1; then
-              wix build release_assets/notebookbridge-windows-x86_64.wxs -o release_assets/notebookbridge-windows-x86_64.msi
+              wix build -b dist/notebookbridge release_assets/notebookbridge-windows-x86_64.wxs -o release_assets/notebookbridge-windows-x86_64.msi
             elif command -v candle >/dev/null 2>&1 && command -v light >/dev/null 2>&1; then
               candle -out release_assets/notebookbridge-windows-x86_64.wixobj release_assets/notebookbridge-windows-x86_64.wxs
-              light -out release_assets/notebookbridge-windows-x86_64.msi release_assets/notebookbridge-windows-x86_64.wixobj
+              light -b dist/notebookbridge -out release_assets/notebookbridge-windows-x86_64.msi release_assets/notebookbridge-windows-x86_64.wixobj
             else
               echo "WiX toolset not preinstalled; emitting .wxs manifest for SignPath/release packaging."
             fi
