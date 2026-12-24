@@ -93,7 +93,7 @@ NotebookBridge uses [uv](https://docs.astral.sh/uv/), [pytest](https://docs.pyte
 | `tests/` | [tests/README.md](tests/README.md) — 100% Gherkin `.feature` BDD suites |
 | `scripts/` | [scripts/README.md](scripts/README.md) — Validation (`validate_all.sh`), packaging, and doc checks |
 | `packaging/` | [packaging/README.md](packaging/README.md) — PyInstaller `.spec` and Linux package definitions |
-| `.github/` | [.github/README.md](.github/README.md) — CI/CD and release workflows |
+| `.github/` | [.github/INDEX.md](.github/INDEX.md) — CI/CD and release workflows |
 
 ---
 
