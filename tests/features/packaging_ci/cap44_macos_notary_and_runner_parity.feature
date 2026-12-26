@@ -1,4 +1,3 @@
-@planned
 Feature: 44.3 macOS Notarization and Runner Parity Invariants
 
   Scenario: Promote macos-15-intel as primary runner and isolate arm64 macos-latest best-effort job

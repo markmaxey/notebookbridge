@@ -19,8 +19,10 @@ Welcome to **NotebookBridge**. This plain-English guide explains every screen, b
 
 NotebookBridge ships as a fast standalone desktop app (`.msi` / `.zip` on Windows, `.dmg` / `.tar.gz` on macOS, `.deb` / `.rpm` / `.tar.gz` on Linux) that launches directly without terminal setup.
 
+Because the Windows and macOS downloads are not yet digitally signed, your computer may show a standard warning the first time you open the app asking you to confirm that you want to run it:
+
 - **Windows SmartScreen Notice:** If Windows shows *"Windows protected your PC"*, click **More info** and then **Run anyway**.
-- **macOS Gatekeeper Notice:** If macOS reports an unverified developer, open **System Settings -> Privacy & Security** and click **Open Anyway**.
+- **macOS Gatekeeper Notice:** If macOS says the app can't be verified, open **System Settings -> Privacy & Security** and click **Open Anyway**.
 - **Browser Sign-In Setup:** When you sign into [Google NotebookLM](https://notebooklm.google.com) or [Google Drive](https://drive.google.com), NotebookBridge uses your installed Microsoft Edge or Google Chrome automatically—or offers a 1-click browser component download saved in your local cache folder.
 
 ---

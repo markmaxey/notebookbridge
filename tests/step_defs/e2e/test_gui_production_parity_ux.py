@@ -913,8 +913,7 @@ def then_verify_default_wired_gateways_and_guards(wiring_context: dict[str, Any]
     assert wiring_context["unauth_has_session"] is False
     assert wiring_context["chromium_launched"] is False
     expected_guard = (
-        "NotebookLM session is not authenticated. "
-        "Run 'notebookbridge auth' or click 'Authenticate NotebookLM'."
+        "NotebookLM session is not authenticated. Click 'Sign in to NotebookLM' to authenticate."
     )
     guard_errors = wiring_context["guard_errors"]
     assert set(guard_errors) == {

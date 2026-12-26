@@ -241,16 +241,21 @@ def _validate_relative_links(doc_path: Path, root_dir: Path) -> list[str]:
 
 
 def audit_folder_readmes(root_dir: Path) -> list[str]:
-    """Verify every functional directory has a README.md linked from its parent README.md."""
+    """Verify every functional directory has a README.md (INDEX.md for .github)."""
     errors: list[str] = []
     func_dirs = _iter_functional_dirs(root_dir)
     func_dir_set = set(func_dirs)
 
+    def _index_name(rel_path: Path) -> str:
+        # GitHub renders .github/README.md as the repo landing page, shadowing root README.md.
+        return "INDEX.md" if rel_path == Path(".github") else "README.md"
+
     for folder in func_dirs:
         rel_folder = folder.relative_to(root_dir)
-        readme = folder / "README.md"
+        index_name = _index_name(rel_folder)
+        readme = folder / index_name
         if not readme.exists():
-            errors.append(f"Functional directory missing README.md: {rel_folder.as_posix()}")
+            errors.append(f"Functional directory missing {index_name}: {rel_folder.as_posix()}")
             continue
         errors.extend(_validate_relative_links(readme, root_dir))
 
@@ -258,16 +263,17 @@ def audit_folder_readmes(root_dir: Path) -> list[str]:
             continue
 
         parent = folder.parent
-        parent_readme = parent / "README.md"
+        parent_index = _index_name(parent.relative_to(root_dir))
+        parent_readme = parent / parent_index
         if parent not in func_dir_set or not parent_readme.exists():
             continue
 
         parent_text = _strip_code_segments(parent_readme.read_text(encoding="utf-8"))
-        child_link = f"{folder.name}/README.md"
+        child_link = f"{folder.name}/{index_name}"
         if child_link not in parent_text:
             parent_rel = parent.relative_to(root_dir).as_posix()
             errors.append(
-                f"Parent README {parent_rel}/README.md missing child link to '{child_link}'"
+                f"Parent README {parent_rel}/{parent_index} missing child link to '{child_link}'"
             )
 
     return errors

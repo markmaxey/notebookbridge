@@ -37,6 +37,8 @@ htmlcov/
 test-results/
 pytest.log
 state/
+sync_ledger.json
+.sync_ledger.lock
 .cache/external_corpus/
 
 # IDE

@@ -123,18 +123,18 @@ def _audit_active_docs() -> list[str]:
 
 
 def _audit_affinity_headings() -> list[str]:
-    """Verify affinity-organized section headings exist in README.md and docs/USER_GUIDE.md."""
+    """Verify required section headings exist in README.md and docs/USER_GUIDE.md."""
     errors: list[str] = []
     required_headings = [
         (
             ROOT_DIR / "README.md",
-            r"^##\s+.*Workflows by Functional Affinity",
-            "Workflows by Functional Affinity",
+            r"^##\s+Quick Install",
+            "Quick Install",
         ),
         (
             ROOT_DIR / "README.md",
-            r"^##\s+.*3rd-Party Dependencies & Consuming Target Tools",
-            "3rd-Party Dependencies & Consuming Target Tools",
+            r"^##\s+What You Can Do",
+            "What You Can Do",
         ),
         (
             ROOT_DIR / "docs" / "USER_GUIDE.md",
@@ -226,56 +226,6 @@ def audit_or_sync_versions(version: str, apply_fixes: bool = False) -> list[str]
             ROOT_DIR / "tests" / "features" / "monitoring_diagnostics" / "web_dashboard.feature",
             rf'version "{SEMVER_INLINE_PATTERN}"',
             f'version "{version}"',
-        ),
-        (
-            ROOT_DIR / "README.md",
-            rf"version-{SEMVER_INLINE_PATTERN}-blue",
-            f"version-{version}-blue",
-        ),
-        (
-            ROOT_DIR / "README.md",
-            rf"Key Features \(v{SEMVER_INLINE_PATTERN}\)",
-            f"Key Features (v{version})",
-        ),
-        (
-            ROOT_DIR / "README.md",
-            r"#-key-features-v[0-9a-z-]+",
-            f"#-key-features-v{re.sub(r'[^0-9a-z_-]', '', version.lower())}",
-        ),
-        (
-            ROOT_DIR / "README.md",
-            rf"Changelog \(v{SEMVER_INLINE_PATTERN}\)",
-            f"Changelog (v{version})",
-        ),
-        (
-            ROOT_DIR / "README.md",
-            r"#-changelog-v[0-9a-z-]+",
-            f"#-changelog-v{re.sub(r'[^0-9a-z_-]', '', version.lower())}",
-        ),
-        (
-            ROOT_DIR / "README.md",
-            rf"notebookbridge_{SEMVER_INLINE_PATTERN}-1_all\.deb",
-            f"notebookbridge_{version}-1_all.deb",
-        ),
-        (
-            ROOT_DIR / "README.md",
-            rf"notebookbridge-{SEMVER_INLINE_PATTERN}-1\.x86_64\.rpm",
-            f"notebookbridge-{version}-1.x86_64.rpm",
-        ),
-        (
-            ROOT_DIR / "README.md",
-            rf"notebookbridge-{SEMVER_INLINE_PATTERN}-py3-none-any\.whl",
-            f"notebookbridge-{version}-py3-none-any.whl",
-        ),
-        (
-            ROOT_DIR / "README.md",
-            rf"--tag v{SEMVER_INLINE_PATTERN}",
-            f"--tag v{version}",
-        ),
-        (
-            ROOT_DIR / "README.md",
-            rf"latest v{SEMVER_INLINE_PATTERN} executable",
-            f"latest v{version} executable",
         ),
         (
             ROOT_DIR / "docs" / "USER_GUIDE.md",

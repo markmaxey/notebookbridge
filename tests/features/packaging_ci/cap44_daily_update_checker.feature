@@ -1,4 +1,3 @@
-@planned
 Feature: 44.2 Daily GitHub Releases Update Checker
 
   Scenario: Detect newer semver release once per day using injected clock and HTTP client
@@ -25,3 +24,9 @@ Feature: 44.2 Daily GitHub Releases Update Checker
     When requesting the Windows in-place upgrade launch command
     Then the checker returns the command tokens for "msiexec /i <verified-path> /passive"
     And attempting to construct the launch command for an unverified artifact raises a verification error
+
+  Scenario: Surface non-blocking update-available banner in the status-bar footer
+    Given a desktop NotebookBridgeUniversalApp wired with an update checker reporting newer version "v9.9.9"
+    When the app checks for updates in the status-bar footer
+    Then the footer retains the current version badge and displays the visible "Update v9.9.9" button
+    And a subsequent failing update check does not crash or raise an exception

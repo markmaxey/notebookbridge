@@ -30,9 +30,11 @@ class WixMsiConfig:
     app_name: str = "NotebookBridge Desktop"
     version: str = "1.0.0"
     manufacturer: str = "NotebookBridge Community"
-    product_code: str = "12345678-1234-1234-1234-123456789012"
+    product_code: str = "*"
     upgrade_code: str = "87654321-4321-4321-4321-210987654321"
     exec_path: str = "notebookbridge-gui.exe"
+    install_scope: str = "perUser"
+    include_desktop_shortcut: bool = True
 
 
 @dataclass
@@ -89,9 +91,12 @@ class DesktopInstallerGenerator:
         app_name: str = "NotebookBridge Desktop",
         version: str = "1.0.0",
         manufacturer: str = "NotebookBridge Community",
-        product_code: str = "12345678-1234-1234-1234-123456789012",
+        product_code: str = "*",
         upgrade_code: str = "87654321-4321-4321-4321-210987654321",
         exec_name: str = "notebookbridge-gui.exe",
+        *,
+        install_scope: str = "perUser",
+        include_desktop_shortcut: bool = True,
     ) -> str:
         """Generate WiX XML configuration string for building Windows .msi packages.
 
@@ -99,9 +104,11 @@ class DesktopInstallerGenerator:
             app_name: Application name.
             version: Product version string.
             manufacturer: Publisher or author name.
-            product_code: GUID string for WiX Product Id.
+            product_code: GUID string (or "*" for auto-generated) for WiX Product Id.
             upgrade_code: GUID string for WiX UpgradeCode.
             exec_name: Target executable binary name.
+            install_scope: WiX InstallScope ("perUser" default or "perMachine").
+            include_desktop_shortcut: Whether to emit a DesktopFolder shortcut.
 
         Returns:
             WiX XML string.
@@ -112,30 +119,70 @@ class DesktopInstallerGenerator:
         esc_product_code = html.escape(product_code, quote=True)
         esc_upgrade_code = html.escape(upgrade_code, quote=True)
         esc_exec_name = html.escape(exec_name, quote=True)
+        esc_scope = html.escape(install_scope, quote=True)
+        root_folder = "LocalAppDataFolder" if install_scope == "perUser" else "ProgramFilesFolder"
+        desktop_shortcut_xml = (
+            (
+                '                        <Shortcut Id="ApplicationDesktopShortcut" '
+                'Directory="DesktopFolder"\n'
+                f'                                  Name="{esc_app_name}" '
+                f'Target="[INSTALLFOLDER]{esc_exec_name}"\n'
+                '                                  WorkingDirectory="INSTALLFOLDER" />\n'
+            )
+            if include_desktop_shortcut
+            else ""
+        )
+        desktop_dir_xml = (
+            '            <Directory Id="DesktopFolder" Name="Desktop" />\n'
+            if include_desktop_shortcut
+            else ""
+        )
+        file_keypath = "" if install_scope == "perUser" else ' KeyPath="yes"'
+        per_user_reg_xml = (
+            '                        <RegistryValue Root="HKCU" '
+            f'Key="Software\\{esc_manufacturer}\\{esc_app_name}" '
+            'Name="installed" Type="integer" Value="1" KeyPath="yes" />\n'
+            '                        <RemoveFolder Id="RemoveInstallFolder" '
+            'Directory="INSTALLFOLDER" On="uninstall" />\n'
+            if install_scope == "perUser"
+            else ""
+        )
+        internal_key_xml = (
+            '                <RegistryValue Root="HKCU" '
+            f'Key="Software\\{esc_manufacturer}\\{esc_app_name}" '
+            'Name="internal_dir" Type="integer" Value="1" KeyPath="yes" />\n'
+            '                <RemoveFolder Id="RemoveInternalDir" '
+            'Directory="InternalDir" On="uninstall" />\n'
+            if install_scope == "perUser"
+            else ""
+        )
+        main_guid = "A7B3E2D1-6C0F-4D8A-9B5E-1F2C3D4E5F6A" if install_scope == "perUser" else "*"
         return f"""<?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
     <Product Id="{esc_product_code}" Name="{esc_app_name}" Language="1033" Version="{esc_version}"
              Manufacturer="{esc_manufacturer}" UpgradeCode="{esc_upgrade_code}">
-        <Package InstallerVersion="200" Compressed="yes" InstallScope="perMachine" />
+        <Package InstallerVersion="200" Compressed="yes" InstallScope="{esc_scope}" />
+        <MajorUpgrade
+            DowngradeErrorMessage="A newer version of {esc_app_name} is already installed." />
         <MediaTemplate EmbedCab="yes" />
         <Directory Id="TARGETDIR" Name="SourceDir">
-            <Directory Id="ProgramFilesFolder">
+            <Directory Id="{root_folder}">
                 <Directory Id="INSTALLFOLDER" Name="{esc_app_name}">
-                    <Component Id="MainExecutable" Guid="*">
-                        <File Id="ExecFile" Source="{esc_exec_name}" KeyPath="yes" />
-                        <Shortcut Id="ApplicationDesktopShortcut" Directory="DesktopFolder"
+                    <Component Id="MainExecutable" Guid="{main_guid}">
+                        <File Id="ExecFile" Source="{esc_exec_name}"{file_keypath} />
+                        <Shortcut Id="ApplicationStartMenuShortcut" Directory="ProgramMenuFolder"
                                   Name="{esc_app_name}" Target="[INSTALLFOLDER]{esc_exec_name}"
                                   WorkingDirectory="INSTALLFOLDER" />
-                    </Component>
+{desktop_shortcut_xml}{per_user_reg_xml}                    </Component>
                     <Directory Id="InternalDir" Name="_internal" />
                 </Directory>
             </Directory>
-            <Directory Id="DesktopFolder" Name="Desktop" />
-        </Directory>
+            <Directory Id="ProgramMenuFolder" Name="Programs" />
+{desktop_dir_xml}        </Directory>
         <ComponentGroup Id="OnedirBundleComponents" Directory="InternalDir">
-            <Component Id="OnedirInternalFiles" Guid="*">
+            <Component Id="OnedirInternalFiles" Guid="B8C4F3E2-7D1A-4E9B-A5C6-0F2D8E4B1A9C">
                 <CreateFolder />
-            </Component>
+{internal_key_xml}            </Component>
         </ComponentGroup>
         <Feature Id="ProductFeature" Title="{esc_app_name}" Level="1">
             <ComponentRef Id="MainExecutable" />

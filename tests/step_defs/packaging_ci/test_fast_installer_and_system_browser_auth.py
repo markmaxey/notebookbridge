@@ -214,7 +214,7 @@ def when_browser_runtime_resolver_detects_or_downloads(
     assert browsers_dir == browser_ctx["cache_dir"] / "NotebookBridge" / "ms-playwright"
     assert os.environ.get("PLAYWRIGHT_BROWSERS_PATH") is None
 
-    # 2. Verify win32 probes msedge before chrome
+    # 2. Verify win32 probes chrome before msedge (Issue #19 fallback order)
     fake_edge = tmp_path / "msedge.exe"
     fake_edge.write_text("exe", encoding="utf-8")
     fake_chrome = tmp_path / "chrome.exe"
@@ -226,8 +226,8 @@ def when_browser_runtime_resolver_detects_or_downloads(
     )
     win_cand = win_resolver.detect_available_runtime()
     assert isinstance(win_cand, BrowserChannelCandidate)
-    assert win_cand.channel == "msedge"
-    assert win_cand.source == "system_edge"
+    assert win_cand.channel == "chrome"
+    assert win_cand.source == "system_chrome"
 
     # 3. Verify linux/darwin probes chrome before msedge
     linux_resolver = BrowserRuntimeResolver(
@@ -356,7 +356,7 @@ def then_auth_session_manager_launches_headed_context(
     assert launched_calls
     call_kw = launched_calls[0]
     assert call_kw["headless"] is False
-    assert call_kw.get("channel") == "msedge"
+    assert call_kw.get("channel") == "chrome"
     assert not str(call_kw["user_data_dir"]).startswith(str(meipass_dir))
     browser_ctx["auth_mgr"] = mgr
 

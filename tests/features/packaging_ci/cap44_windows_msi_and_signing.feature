@@ -1,4 +1,3 @@
-@planned
 Feature: 44.1 Compiled Windows MSI Installer and Authenticode Signing Gate
 
   Scenario: Generate per-user WiX .wxs manifest with MajorUpgrade and shortcuts

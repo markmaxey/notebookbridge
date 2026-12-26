@@ -56,7 +56,7 @@ Feature: Cap 40 Edge and Fault Matrix
   Scenario: BrowserRuntimeResolver falls back across channels and cached Chromium
     Given win32 and linux hosts with varying Edge, Chrome, and cached Chromium states
     When detect_available_runtime probes each host configuration
-    Then win32 prefers msedge then chrome then cache and linux prefers chrome first
+    Then win32 and linux prefer chrome then msedge then cache
 
   @browser_runtime
   Scenario: Launch persistent context raises when missing and falls back to cache

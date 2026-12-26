@@ -166,7 +166,8 @@ def then_verify_subcommands_workspaces_and_no_phantoms(
 
     for doc_name in ("README.md", "docs/USE_CASES_GUI.md", "docs/USER_GUIDE.md"):
         content = docs[doc_name]
-        toc_idx = content.find("## Table of Contents")
+        section_marker = "## What You Can Do" if doc_name == "README.md" else "## Table of Contents"
+        toc_idx = content.find(section_marker)
         body = content[toc_idx:] if toc_idx != -1 else content
         positions: list[int] = []
         for workspace in workspaces:
@@ -379,13 +380,16 @@ def then_verify_pillow_and_dependency_matrix(docs_context: dict[str, Any]) -> No
 
     for name, content in (
         ("src/notebookbridge/adapters/ocr_engine.py", ocr_engine),
-        ("README.md", readme),
         ("docs/USER_GUIDE.md", user_guide),
     ):
         lowered = content.lower()
         assert "opencv" not in lowered, f"{name} still contains false OpenCV claim"
         assert "cv2" not in lowered, f"{name} still contains false cv2 claim"
         assert "pillow" in lowered, f"{name} must document Pillow for OCR preprocessing"
+
+    assert "opencv" not in readme.lower(), "README.md still contains false OpenCV claim"
+    assert "cv2" not in readme.lower(), "README.md still contains false cv2 claim"
+    assert "docs/USER_GUIDE.md" in readme, "README.md must link to docs/USER_GUIDE.md"
 
     assert "pillow" in glossary.lower(), "GLOSSARY.md must document Pillow"
     assert "**2.6** | **Bundled Tesseract OCR & Pillow Engine**" in adr_0009, (
@@ -395,12 +399,14 @@ def then_verify_pillow_and_dependency_matrix(docs_context: dict[str, Any]) -> No
         "ADR 0009 Feature 2.6 traceability heading must reference Pillow instead of OpenCV"
     )
 
-    for doc_name, content in (("README.md", readme), ("docs/USER_GUIDE.md", user_guide)):
-        lowered = content.lower()
-        for dep in all_deps:
-            assert dep in lowered, f"{doc_name} missing 3rd-party dependency '{dep}'"
-        for tool in EXPECTED_CONSUMING_TOOLS:
-            assert tool in content, f"{doc_name} missing consuming target tool '{tool}'"
+    user_guide_lower = user_guide.lower()
+    for dep in all_deps:
+        assert dep in user_guide_lower, f"docs/USER_GUIDE.md missing 3rd-party dependency '{dep}'"
+    for tool in EXPECTED_CONSUMING_TOOLS:
+        assert tool in user_guide, f"docs/USER_GUIDE.md missing consuming target tool '{tool}'"
+        assert tool in readme or (tool == "LocalRAG" and "Local RAG" in readme), (
+            f"README.md missing consuming target tool '{tool}'"
+        )
 
     for tool in EXPECTED_CONSUMING_TOOLS:
         assert tool in glossary, f"GLOSSARY.md missing consuming target tool '{tool}'"

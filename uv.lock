@@ -2081,7 +2081,7 @@ wheels = [
 
 [[package]]
 name = "notebookbridge"
-version = "3.12.1"
+version = "3.13.0"
 source = { editable = "." }
 dependencies = [
     { name = "beautifulsoup4" },

@@ -243,10 +243,8 @@ class BrowserRuntimeResolver:
         return None
 
     def detect_available_runtime(self) -> BrowserChannelCandidate | None:
-        """Probe system Edge/Chrome channels in OS-native order, then platformdirs cache."""
-        channel_order: tuple[str, ...] = (
-            ("msedge", "chrome") if self._platform_name == "win32" else ("chrome", "msedge")
-        )
+        """Probe system Chrome/Edge channels in fallback order, then platformdirs cache."""
+        channel_order: tuple[str, ...] = ("chrome", "msedge")
         for channel in channel_order:
             exe_path = self._probe_channel(channel)
             if exe_path is not None:

@@ -80,19 +80,32 @@ def _terminate_subprocess(
     process: subprocess.Popen[str],
     *,
     timeout: float = _DEFAULT_TERMINATE_TIMEOUT_SECONDS,
+    is_windows: bool | None = None,
+    subprocess_run: Callable[..., Any] | None = None,
 ) -> None:
-    """Terminate a subprocess (and its process group) cleanly, escalating to kill on timeout."""
+    """Terminate a subprocess (and its process tree) cleanly, escalating to kill on timeout."""
     if process.poll() is not None:
         return
+
+    on_windows = (os.name == "nt") if is_windows is None else is_windows
+    runner = subprocess.run if subprocess_run is None else subprocess_run
 
     getpgid_fn = getattr(os, "getpgid", None)
     killpg_fn = getattr(os, "killpg", None)
     pgid: int | None = None
-    if getpgid_fn is not None:
+    if not on_windows and getpgid_fn is not None:
         with contextlib.suppress(OSError):
             pgid = getpgid_fn(process.pid)
 
-    if pgid is not None and killpg_fn is not None:
+    if on_windows:
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            runner(
+                ["taskkill", "/T", "/F", "/PID", str(process.pid)],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+    elif pgid is not None and killpg_fn is not None:
         with contextlib.suppress(ProcessLookupError, OSError):
             killpg_fn(pgid, signal.SIGTERM)
     else:
@@ -102,7 +115,15 @@ def _terminate_subprocess(
     try:
         process.wait(timeout=timeout)
     except subprocess.TimeoutExpired:
-        if pgid is not None and killpg_fn is not None:
+        if on_windows:
+            with contextlib.suppress(OSError, subprocess.SubprocessError):
+                runner(
+                    ["taskkill", "/T", "/F", "/PID", str(process.pid)],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                )
+        elif pgid is not None and killpg_fn is not None:
             with contextlib.suppress(ProcessLookupError, OSError):
                 killpg_fn(pgid, signal.SIGKILL)
         else:

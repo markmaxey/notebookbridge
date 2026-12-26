@@ -1,4 +1,3 @@
-@planned
 Feature: Persisted Two-Tier Scan Cache for Source Library
   As a NotebookBridge user scanning large or messy workspaces
   I want SourceLibraryService to persist a two-tier scan cache keyed by normalized path
