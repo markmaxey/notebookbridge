@@ -689,3 +689,76 @@ def then_verify_real_ingestion_state_persisted(context: dict[str, Any]) -> None:
     assert app.get_job_progress() == 100
     assert app.get_stage_status_label() == "Ingestion complete"
     assert (app.workspace_state.state_dir / "state.json").exists()
+
+
+# --- Scenario 14 (Refs #18) ---
+
+
+@scenario(
+    FEATURE_FILE,
+    "Source preview dialog displays full extracted content over 280-char summary",
+)
+def test_universal_preview_dialog_displays_full_content() -> None:
+    """Regression test for Issue #18: _show_preview_dialog renders full content, not [:280]."""
+
+
+@given(
+    "a DESKTOP NotebookBridgeUniversalApp with a multi-paragraph candidate source "
+    "mounted on a real Flet Session"
+)
+def given_app_with_long_candidate_mounted(context: dict[str, Any]) -> None:
+    app = NotebookBridgeUniversalApp(form_factor="DESKTOP")
+    sess, page, _conn = _create_real_flet_session()
+    app.main(page)
+    assert sess.get_page_patch() is not None
+    full_content = (
+        "## Page 1\n\nCreate your own lament.\n\n"
+        + ("Detailed paragraph content preserved after extraction. " * 20)
+        + "\n\nTAIL_MARKER_PRESERVED"
+    )
+    context["app"] = app
+    context["sess"] = sess
+    context["page"] = page
+    context["full_content"] = full_content
+    context["candidate"] = {
+        "title": "HowToLament_Printable_FNL",
+        "content": full_content,
+        "content_preview": " ".join(full_content.split())[:280],
+    }
+
+
+@when("opening the universal source preview dialog for that candidate")
+def when_opening_universal_preview_dialog(context: dict[str, Any]) -> None:
+    app: NotebookBridgeUniversalApp = context["app"]
+    page: ft.Page = context["page"]
+    app._show_preview_dialog(context["candidate"])  # noqa: SLF001
+    context["preview_dlg"] = page.pop_dialog()
+
+
+@then(
+    "the AlertDialog displays the full scrollable content rather than the 280-char content_preview"
+)
+def then_universal_preview_displays_full_content(context: dict[str, Any]) -> None:
+    dlg = context["preview_dlg"]
+    assert isinstance(dlg, ft.AlertDialog)
+
+    texts: list[str] = []
+    scrollable_found = False
+
+    def _walk(ctrl: Any) -> None:
+        nonlocal scrollable_found
+        if isinstance(ctrl, ft.Column) and ctrl.scroll is not None:
+            scrollable_found = True
+        if isinstance(ctrl, ft.Text) and isinstance(ctrl.value, str):
+            texts.append(ctrl.value)
+        inner = getattr(ctrl, "content", None)
+        if inner is not None and not isinstance(inner, str):
+            _walk(inner)
+        for child in getattr(ctrl, "controls", []) or []:
+            _walk(child)
+
+    _walk(dlg.content)
+    combined = "\n".join(texts)
+    assert "TAIL_MARKER_PRESERVED" in combined
+    assert len(combined) > 280
+    assert scrollable_found is True

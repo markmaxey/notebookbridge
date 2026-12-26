@@ -66,3 +66,8 @@ Feature: 24.1 Flet Universal Cross-Platform App & Adaptive Navigation Shell
     Given a headless DESKTOP NotebookBridgeUniversalApp configured for Obsidian with a real selected file
     When executing execute_ingestion_job_async
     Then job progress should reach 100, status should be "Ingestion complete", and state.json should exist
+
+  Scenario: Source preview dialog displays full extracted content over 280-char summary
+    Given a DESKTOP NotebookBridgeUniversalApp with a multi-paragraph candidate source mounted on a real Flet Session
+    When opening the universal source preview dialog for that candidate
+    Then the AlertDialog displays the full scrollable content rather than the 280-char content_preview
