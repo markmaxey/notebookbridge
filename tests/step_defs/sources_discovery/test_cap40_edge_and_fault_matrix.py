@@ -530,8 +530,8 @@ def given_browser_host_matrix(
 
     ctx["monkeypatch"] = monkeypatch
     ctx["cases"] = [
-        ("win32", {"msedge": edge_exe, "chrome": chrome_exe}, empty_cache, "system_edge"),
-        ("win32", {"msedge": None, "chrome": chrome_exe}, empty_cache, "system_chrome"),
+        ("win32", {"msedge": edge_exe, "chrome": chrome_exe}, empty_cache, "system_chrome"),
+        ("win32", {"msedge": edge_exe, "chrome": None}, empty_cache, "system_edge"),
         ("win32", {"msedge": None, "chrome": None}, cache_with_chromium, "playwright_cache"),
         ("win32", {"msedge": None, "chrome": None}, empty_cache, None),
         ("linux", {"msedge": edge_exe, "chrome": chrome_exe}, empty_cache, "system_chrome"),
@@ -558,7 +558,7 @@ def when_probe_host_configs(ctx: dict[str, Any]) -> None:
     ctx["results"] = results
 
 
-@then("win32 prefers msedge then chrome then cache and linux prefers chrome first")
+@then("win32 and linux prefer chrome then msedge then cache")
 def then_fallback_chain_matches(ctx: dict[str, Any]) -> None:
     for expected, actual in ctx["results"]:
         assert actual == expected
