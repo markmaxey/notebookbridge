@@ -63,6 +63,14 @@ def test_validate_destination_preferences_contract() -> None:
     """Verify backend AppConfig preference persistence contract (GUI verified in Task 14)."""
 
 
+@scenario(
+    _FEATURE,
+    "Windows fallback order prefers chrome over msedge when UserChoice detection misses",
+)
+def test_win32_fallback_prefers_chrome_over_msedge() -> None:
+    """Regression test for Issue #19: win32 fallback order prefers chrome over msedge."""
+
+
 # --- Scenario 1 ---
 
 
@@ -421,3 +429,49 @@ def then_anythingllm_key_not_persisted_in_config_json(ctx: dict[str, Any]) -> No
     assert "anythingllm_api_key" not in raw
     assert "api_key" not in raw
     _ = time.monotonic
+
+
+# --- Scenario 5 (Issue #19 regression) ---
+
+
+@given("a win32 host with both Chrome and Edge installed and missing UserChoice ProgId")
+def given_win32_host_missing_userchoice(ctx: dict[str, Any], tmp_path: Path) -> None:
+    chrome_exe = tmp_path / "chrome.exe"
+    edge_exe = tmp_path / "msedge.exe"
+    chrome_exe.write_text("exe", encoding="utf-8")
+    edge_exe.write_text("exe", encoding="utf-8")
+    ctx["chrome_exe"] = chrome_exe
+    ctx["edge_exe"] = edge_exe
+    ctx["default_order"] = detect_os_default_browser(
+        preferred_browser="auto",
+        prog_id_reader=lambda: None,
+    )
+
+
+@when("detect_available_runtime resolves the fallback runtime")
+def when_detect_available_runtime_win32_fallback(ctx: dict[str, Any]) -> None:
+    chrome_exe: Path = ctx["chrome_exe"]
+    edge_exe: Path = ctx["edge_exe"]
+    both_resolver = BrowserRuntimeResolver(
+        platform_name="win32",
+        executable_finder=lambda ch: chrome_exe if ch == "chrome" else edge_exe,
+    )
+    edge_only_resolver = BrowserRuntimeResolver(
+        platform_name="win32",
+        executable_finder=lambda ch: edge_exe if ch == "msedge" else None,
+    )
+    ctx["both_candidate"] = both_resolver.detect_available_runtime()
+    ctx["edge_only_candidate"] = edge_only_resolver.detect_available_runtime()
+
+
+@then("chrome is selected before msedge and Edge is used only when Chrome is absent")
+def then_win32_prefers_chrome_then_edge(ctx: dict[str, Any]) -> None:
+    assert ctx["default_order"] == ("chrome", "msedge")
+    both_candidate = ctx["both_candidate"]
+    assert both_candidate is not None
+    assert both_candidate.channel == "chrome"
+    assert both_candidate.source == "system_chrome"
+    edge_only_candidate = ctx["edge_only_candidate"]
+    assert edge_only_candidate is not None
+    assert edge_only_candidate.channel == "msedge"
+    assert edge_only_candidate.source == "system_edge"
