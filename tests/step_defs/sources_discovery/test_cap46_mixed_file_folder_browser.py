@@ -302,11 +302,12 @@ def when_wait_bg_counter(ctx: _BrowserCtx) -> None:
     assert ctx.dialog is not None
     assert ctx.large_folder is not None
     deadline = time.monotonic() + 5.0
+    target = ctx.large_folder.resolve()
     while time.monotonic() < deadline:
-        if ctx.large_folder.resolve() in ctx.dialog.folder_counts:
+        if target in ctx.dialog.folder_counts and "500+" in ctx.dialog.summary_text:
             break
         time.sleep(0.02)
-    ctx.count_result = ctx.dialog.folder_counts.get(ctx.large_folder.resolve())
+    ctx.count_result = ctx.dialog.folder_counts.get(target)
 
 
 @then("the checked folder displays an inline badge showing 500+ supported files")
