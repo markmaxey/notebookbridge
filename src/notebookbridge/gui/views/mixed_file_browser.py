@@ -301,7 +301,7 @@ class MixedFilesystemBrowserDialog:
         self._folder_tokens: dict[Path, tuple[int, threading.Event]] = {}
         self._next_generation: int = 1
         self._inline_error: str = ""
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
 
         # Controls
         self._path_field = ft.TextField(
@@ -630,9 +630,9 @@ class MixedFilesystemBrowserDialog:
             if norm not in self.state.selected_folders:
                 return False
             self._folder_counts[norm] = result
-        self._refresh_entries()
-        self._refresh_preview()
-        self._refresh_summary()
+            self._refresh_entries()
+            self._refresh_preview()
+            self._refresh_summary()
         self._apply_mounted_update(self._entry_list)
         self._apply_mounted_update(self._preview_tile)
         self._apply_mounted_update(self._summary_text)

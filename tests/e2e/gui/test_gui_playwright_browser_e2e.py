@@ -160,6 +160,9 @@ def when_mobile_browser_taps_nav_and_toggles_checklist(context: dict[str, Any]) 
     _semantic_by_text(page, "Add & Sync Sources").first.wait_for(
         state="visible", timeout=_UI_ACTION_TIMEOUT_MS
     )
+    _semantic_by_text(page, "Local Files & Folders").first.wait_for(
+        state="visible", timeout=_UI_ACTION_TIMEOUT_MS
+    )
     # Scan deterministic real sample fixtures via Enter and toggle a candidate checkbox
     _scan_path_via_enter(page, _SAMPLE_SOURCES_DIR)
     _semantic_by_text(page, "Scanned").first.wait_for(
