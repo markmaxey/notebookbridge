@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Table of Contents
 
+- [[3.14.1] - 2026-12-26](#3141---2026-12-26)
 - [[3.14.0] - 2026-12-26](#3140---2026-12-26)
 - [[3.13.0] - 2026-12-23](#3130---2026-12-23)
 - [[3.12.1] - 2026-12-23](#3121---2026-12-23)
@@ -42,6 +43,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [[1.2.0] - 2026-12-10](#120---2026-12-10)
 - [[1.1.0] - 2026-12-10](#110---2026-12-10)
 - [[1.0.0] - 2026-12-09](#100---2026-12-09)
+
+---
+
+## [3.14.1] - 2026-12-26
+
+### Fixed
+- **Default Browser Sign-In Flow (PR #42, Refs #19):** Respect OS default browser and use un-automated system sign-in instead of launching a Playwright-controlled Chromium window during interactive login.
+- **CI Stability & Socket Handling (PR #45):** Drain bounded unread POST request bodies in `WebClipperHandler` before returning `403`/`404` so Windows closes connections with `FIN` instead of TCP `RST` (`WinError 10053`), and retry `_click_nav_destination()` in Playwright E2E helpers when hover tooltips trigger Flutter semantics rebuilds.
+
+### Changed
+- **Tech Debt Register:** Logged `TD-047` (P3 optional defensive hardening on `MixedFilesystemBrowserDialog.summary_text` / `_add_btn` update) in `docs/backlog/tech-debt-register.md` after `a7922d8` resolved the Cap 46 Windows race.
 
 ---
 
