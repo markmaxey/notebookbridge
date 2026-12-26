@@ -29,6 +29,7 @@ flowchart LR
     Dom --> F14["gui_theme_and_navigation.feature"]
     Dom --> F15["gui_ergonomics_and_copy.feature"]
     Dom --> F16["unified_connections_auth.feature"]
+    Dom --> F17["cap46_browse_local_library_resync.feature"]
 ```
 
 ## Feature & Step Binding Matrix
@@ -52,3 +53,4 @@ flowchart LR
 | [gui_theme_and_navigation.feature](gui_theme_and_navigation.feature) | Material 3 Theme Parity, Visual Hierarchy, and 5-Destination Navigation | 2 | Capability 35 (35.1) — Completed | [test_gui_theme_and_navigation.py](../../step_defs/setup_presets/test_gui_theme_and_navigation.py) |
 | [gui_ergonomics_and_copy.feature](gui_ergonomics_and_copy.feature) | Form Ergonomics, Keyboard Submit, Plain-Language Copy, and Safeguards | 2 | Capability 35 (35.2) — Completed | [test_gui_ergonomics_and_copy.py](../../step_defs/setup_presets/test_gui_ergonomics_and_copy.py) |
 | [unified_connections_auth.feature](unified_connections_auth.feature) | 37.1 Easy Unified Connections and Auth | 1 | Capability 37 (37.1) — Implemented | [test_unified_connections_auth.py](../../step_defs/setup_presets/test_unified_connections_auth.py) |
+| [cap46_browse_local_library_resync.feature](cap46_browse_local_library_resync.feature) | Browse Local Library Re-Sync Mode and Metadata Filter Chips | 6 | Capability 46 (46.2) — Planned | *Planned (Stage D)* |

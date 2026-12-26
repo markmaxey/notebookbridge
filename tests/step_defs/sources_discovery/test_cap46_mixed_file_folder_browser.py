@@ -1,0 +1,511 @@
+"""Step definitions for Feature 46.1: Custom In-App Mixed Files & Folders Browser."""
+# ruff: noqa: E501, SLF001
+
+from __future__ import annotations
+
+import threading
+import time
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+
+import pytest
+from pytest_bdd import given, scenario, then, when
+
+from notebookbridge.gui.views.mixed_file_browser import (
+    MAX_COUNT_CAP,
+    FolderCountResult,
+    MixedFilesystemBrowserDialog,
+    count_folder_sync,
+)
+from notebookbridge.utils.cloud_placeholders import FolderScanResult, scan_local_paths
+
+if TYPE_CHECKING:
+    import os
+    from pathlib import Path
+
+FEATURE_FILE = "../../features/sources_discovery/cap46_mixed_file_folder_browser.feature"
+
+
+@scenario(
+    FEATURE_FILE,
+    "Multi-select mixed files and folders across navigation preserving selection",
+)
+def test_multi_select_mixed_across_navigation() -> None:
+    pass
+
+
+@scenario(
+    FEATURE_FILE,
+    "Navigate via quick shortcuts, drive switcher, and editable path bar",
+)
+def test_navigate_shortcuts_root_and_path_bar() -> None:
+    pass
+
+
+@scenario(
+    FEATURE_FILE,
+    "Filter entries by filename and toggle Show hidden files",
+)
+def test_filter_entries_and_hidden_toggle() -> None:
+    pass
+
+
+@scenario(
+    FEATURE_FILE,
+    "Compute asynchronous recursive folder count badge with 500+ cap and two-tier summary",
+)
+def test_async_recursive_count_500_cap_and_cancel() -> None:
+    pass
+
+
+@scenario(
+    FEATURE_FILE,
+    "Toggle Include subfolders and expand Preview included files list",
+)
+def test_include_subfolders_and_preview() -> None:
+    pass
+
+
+@scenario(
+    FEATURE_FILE,
+    "Surface plain-English per-file skip reasons in Screen 1 expandable amber warning banner without CLI hints",
+)
+def test_per_file_skip_reasons_without_cli_hints() -> None:
+    pass
+
+
+@scenario(
+    FEATURE_FILE,
+    "Handle unreadable folders, broken symlinks, and missing typed paths gracefully",
+)
+def test_handle_hostile_paths_and_broken_symlinks() -> None:
+    pass
+
+
+@dataclass
+class _BrowserCtx:
+    tmp_path: Path
+    dialog: MixedFilesystemBrowserDialog | None = None
+    start_dir: Path | None = None
+    sibling_dir: Path | None = None
+    md_file: Path | None = None
+    pdf_file: Path | None = None
+    subfolder: Path | None = None
+    large_folder: Path | None = None
+    scan_result: FolderScanResult | None = None
+    count_result: FolderCountResult | None = None
+    stale_applied: bool = False
+    unreadable_dir: Path | None = None
+    valid_sibling: Path | None = None
+    broken_link: Path | None = None
+    empty_file: Path | None = None
+    extra_paths: dict[str, Path] = field(default_factory=dict)
+
+
+@pytest.fixture
+def ctx(tmp_path: Path) -> _BrowserCtx:
+    return _BrowserCtx(tmp_path=tmp_path)
+
+
+@given("the user opens the custom in-app mixed browser dialog from Screen 1 Browse")
+def given_open_mixed_browser(ctx: _BrowserCtx) -> None:
+    start_dir = ctx.tmp_path / "start"
+    sibling_dir = ctx.tmp_path / "sibling"
+    subfolder = start_dir / "nested"
+    subfolder.mkdir(parents=True)
+    sibling_dir.mkdir(parents=True)
+    md_file = start_dir / "notes.md"
+    md_file.write_text("# Notes\n\nContent.", encoding="utf-8")
+    (subfolder / "inner.md").write_text("# Inner\n\nNested.", encoding="utf-8")
+    pdf_file = sibling_dir / "paper.pdf"
+    pdf_file.write_bytes(b"%PDF-1.4 sample")
+
+    ctx.start_dir = start_dir
+    ctx.sibling_dir = sibling_dir
+    ctx.subfolder = subfolder
+    ctx.md_file = md_file
+    ctx.pdf_file = pdf_file
+    ctx.dialog = MixedFilesystemBrowserDialog(start_dir=start_dir, run_async=False)
+
+
+@given("the user checks an individual Markdown file and a subfolder in the starting directory")
+def given_check_file_and_folder(ctx: _BrowserCtx) -> None:
+    assert ctx.dialog is not None
+    assert ctx.md_file is not None
+    assert ctx.subfolder is not None
+    ctx.dialog.toggle_file(ctx.md_file, checked=True)
+    ctx.dialog.toggle_folder(ctx.subfolder, checked=True)
+
+
+@when("the user navigates into a sibling directory and checks an additional PDF file")
+def when_nav_sibling_check_pdf(ctx: _BrowserCtx) -> None:
+    assert ctx.dialog is not None
+    assert ctx.sibling_dir is not None
+    assert ctx.pdf_file is not None
+    assert ctx.dialog.navigate_to(ctx.sibling_dir) is True
+    ctx.dialog.toggle_file(ctx.pdf_file, checked=True)
+
+
+@when("the user navigates back to the starting directory")
+def when_nav_back_to_start(ctx: _BrowserCtx) -> None:
+    assert ctx.dialog is not None
+    assert ctx.start_dir is not None
+    assert ctx.dialog.navigate_to(ctx.start_dir) is True
+
+
+@then("the previously checked file and subfolder remain selected")
+def then_selections_preserved(ctx: _BrowserCtx) -> None:
+    assert ctx.dialog is not None
+    assert ctx.md_file in ctx.dialog.state.selected_files
+    assert ctx.pdf_file in ctx.dialog.state.selected_files
+    assert ctx.subfolder in ctx.dialog.state.selected_folders
+
+
+@then(
+    "the two-tier bottom summary counter reflects all checked files and folders across both directories"
+)
+def then_two_tier_summary(ctx: _BrowserCtx) -> None:
+    assert ctx.dialog is not None
+    assert "2 files, 1 folder selected" in ctx.dialog.summary_text
+    assert "3 total files to import" in ctx.dialog.summary_text
+
+
+@given(
+    "the custom in-app mixed browser dialog is open with quick shortcuts for Home, Desktop, Documents, and Downloads"
+)
+def given_dialog_with_shortcuts(ctx: _BrowserCtx) -> None:
+    home = ctx.tmp_path / "home"
+    desktop = home / "Desktop"
+    docs = home / "Documents"
+    downloads = home / "Downloads"
+    for d in (home, desktop, docs, downloads):
+        d.mkdir(parents=True)
+    ctx.extra_paths = {"target": docs, "home": home, "desktop": desktop}
+    ctx.dialog = MixedFilesystemBrowserDialog(
+        start_dir=home,
+        roots=[ctx.tmp_path, home],
+        shortcuts=[
+            ("Home", home),
+            ("Desktop", desktop),
+            ("Documents", docs),
+            ("Downloads", downloads),
+        ],
+        run_async=False,
+    )
+
+
+@given("a drive or root switcher displays the available Windows drive letters or POSIX root")
+def given_root_switcher_present(ctx: _BrowserCtx) -> None:
+    assert ctx.dialog is not None
+    assert len(ctx.dialog._root_dd.options) >= 1
+
+
+@when(
+    "the user activates a quick shortcut, switches roots, and submits a valid path in the editable path bar"
+)
+def when_nav_via_shortcut_root_path(ctx: _BrowserCtx) -> None:
+    assert ctx.dialog is not None
+    assert ctx.dialog.activate_shortcut("Desktop") is True
+    assert ctx.dialog.switch_root(ctx.tmp_path) is True
+    assert ctx.dialog.navigate_to(ctx.extra_paths["target"]) is True
+
+
+@then("the directory listing updates to each target location without losing existing selections")
+def then_listing_updated(ctx: _BrowserCtx) -> None:
+    assert ctx.dialog is not None
+    assert ctx.dialog.state.current_dir == ctx.extra_paths["target"].resolve()
+
+
+@then(
+    "submitting a nonexistent path shows a plain-English inline error without crashing or printing CLI hints"
+)
+def then_nonexistent_path_inline_error(ctx: _BrowserCtx) -> None:
+    assert ctx.dialog is not None
+    missing = ctx.tmp_path / "does_not_exist_xyz"
+    assert ctx.dialog.navigate_to(missing) is False
+    err = ctx.dialog.inline_error.lower()
+    assert "does not exist" in err
+    assert "notebookbridge auth" not in err
+    assert "uv run" not in err
+
+
+@given("the current directory contains visible files, Unicode filenames, and hidden dotfiles")
+def given_dir_with_unicode_and_hidden(ctx: _BrowserCtx) -> None:
+    d = ctx.tmp_path / "filter_dir"
+    d.mkdir()
+    (d / "report.md").write_text("# Report", encoding="utf-8")
+    (d / "caf\u00e9_notes.md").write_text("# Cafe", encoding="utf-8")
+    (d / ".hidden_report.md").write_text("# Secret", encoding="utf-8")
+    ctx.start_dir = d
+    ctx.dialog = MixedFilesystemBrowserDialog(start_dir=d, run_async=False)
+
+
+@when("the dialog opens with Show hidden files disabled by default")
+def when_dialog_hidden_disabled(ctx: _BrowserCtx) -> None:
+    assert ctx.dialog is not None
+    assert ctx.dialog.state.show_hidden is False
+
+
+@then("hidden entries are not displayed in the listing")
+def then_hidden_not_displayed(ctx: _BrowserCtx) -> None:
+    assert ctx.dialog is not None
+    names = {p.name for p in ctx.dialog.visible_entries()}
+    assert ".hidden_report.md" not in names
+    assert "caf\u00e9_notes.md" in names
+
+
+@when("the user types a case-insensitive substring in the filename filter")
+def when_type_filter_substring(ctx: _BrowserCtx) -> None:
+    assert ctx.dialog is not None
+    ctx.dialog.set_filter_text("REPORT")
+
+
+@then(
+    "only matching entries in the current directory remain visible without clearing prior selections"
+)
+def then_only_matching_visible(ctx: _BrowserCtx) -> None:
+    assert ctx.dialog is not None
+    names = {p.name for p in ctx.dialog.visible_entries()}
+    assert names == {"report.md"}
+
+
+@when("the user enables the Show hidden files toggle")
+def when_enable_hidden_toggle(ctx: _BrowserCtx) -> None:
+    assert ctx.dialog is not None
+    ctx.dialog.set_show_hidden(True)
+
+
+@then("hidden dotfiles matching the active filter become visible")
+def then_hidden_matching_visible(ctx: _BrowserCtx) -> None:
+    assert ctx.dialog is not None
+    names = {p.name for p in ctx.dialog.visible_entries()}
+    assert names == {"report.md", ".hidden_report.md"}
+
+
+@given(
+    "the user checks a large folder containing more than 500 supported files and nested subfolders"
+)
+def given_large_folder_over_500(ctx: _BrowserCtx) -> None:
+    large = ctx.tmp_path / "large"
+    nested = large / "sub"
+    nested.mkdir(parents=True)
+    for i in range(260):
+        (large / f"root_{i}.md").write_text("x", encoding="utf-8")
+        (nested / f"sub_{i}.md").write_text("x", encoding="utf-8")
+    ctx.large_folder = large
+    ctx.dialog = MixedFilesystemBrowserDialog(start_dir=ctx.tmp_path, run_async=True)
+    ctx.dialog.toggle_folder(large, checked=True)
+
+
+@when("the background recursive counter completes without blocking the UI thread")
+def when_wait_bg_counter(ctx: _BrowserCtx) -> None:
+    assert ctx.dialog is not None
+    assert ctx.large_folder is not None
+    deadline = time.monotonic() + 5.0
+    while time.monotonic() < deadline:
+        if ctx.large_folder.resolve() in ctx.dialog.folder_counts:
+            break
+        time.sleep(0.02)
+    ctx.count_result = ctx.dialog.folder_counts.get(ctx.large_folder.resolve())
+
+
+@then("the checked folder displays an inline badge showing 500+ supported files")
+def then_badge_shows_500_plus(ctx: _BrowserCtx) -> None:
+    assert ctx.count_result is not None
+    assert ctx.count_result.capped is True
+    assert ctx.count_result.supported_count == MAX_COUNT_CAP
+    assert "500+ supported files" in ctx.count_result.badge_label()
+
+
+@then("the two-tier bottom summary counter displays 500+ in the total files to import")
+def then_summary_shows_500_plus(ctx: _BrowserCtx) -> None:
+    assert ctx.dialog is not None
+    assert "500+ total files to import" in ctx.dialog.summary_text
+
+
+@when("the user unchecks the folder while another count is in flight")
+def when_uncheck_while_in_flight(ctx: _BrowserCtx) -> None:
+    assert ctx.dialog is not None
+    assert ctx.large_folder is not None
+    ctx.dialog.toggle_folder(ctx.large_folder, checked=False)
+    stale = FolderCountResult(
+        supported_count=12,
+        subfolder_count=1,
+        capped=False,
+        preview_files=(),
+        generation=9999,
+    )
+    ctx.stale_applied = ctx.dialog.handle_count_result(ctx.large_folder, stale)
+
+
+@then("the cancelled count result is discarded without overwriting the UI with stale numbers")
+def then_stale_result_discarded(ctx: _BrowserCtx) -> None:
+    assert ctx.dialog is not None
+    assert ctx.stale_applied is False
+    assert not ctx.dialog.folder_counts
+
+
+@given("the user has checked a folder containing both root-level files and nested subfolder files")
+def given_folder_with_root_and_nested(ctx: _BrowserCtx) -> None:
+    root = ctx.tmp_path / "scope"
+    nested = root / "deep"
+    nested.mkdir(parents=True)
+    (root / "top.md").write_text("# Top", encoding="utf-8")
+    (nested / "inner.md").write_text("# Inner", encoding="utf-8")
+    ctx.subfolder = root
+    ctx.dialog = MixedFilesystemBrowserDialog(start_dir=ctx.tmp_path, run_async=False)
+    ctx.dialog.toggle_folder(root, checked=True)
+
+
+@when("the user disables the Include subfolders toggle")
+def when_disable_include_subfolders(ctx: _BrowserCtx) -> None:
+    assert ctx.dialog is not None
+    ctx.dialog.set_include_subfolders(False)
+
+
+@then("folder counts recompute asynchronously to exclude nested subfolder files")
+def then_counts_exclude_nested(ctx: _BrowserCtx) -> None:
+    assert ctx.dialog is not None
+    assert ctx.subfolder is not None
+    res = ctx.dialog.folder_counts[ctx.subfolder.resolve()]
+    assert res.supported_count == 1
+
+
+@when("the user expands the Preview included files list inside the dialog")
+def when_expand_preview_list(ctx: _BrowserCtx) -> None:
+    assert ctx.dialog is not None
+    ctx.dialog._preview_tile.expanded = True
+
+
+@then("the preview lists only the files matching the current Include subfolders setting")
+def then_preview_matches_setting(ctx: _BrowserCtx) -> None:
+    assert ctx.dialog is not None
+    names = {p.name for p in ctx.dialog.preview_included_files()}
+    assert names == {"top.md"}
+
+
+@given(
+    "a selected batch contains a valid Markdown sibling, an unreadable permission-denied PDF, a legacy .doc file, and a cloud-only OneDrive placeholder"
+)
+def given_mixed_skip_batch(ctx: _BrowserCtx) -> None:
+    valid = ctx.tmp_path / "valid_sibling.md"
+    valid.write_text("# Valid\n\nReady to import.", encoding="utf-8")
+    legacy_doc = ctx.tmp_path / "budget_legacy.doc"
+    legacy_doc.write_bytes(b"legacy binary")
+    placeholder = ctx.tmp_path / "roadmap.onedrive_placeholder"
+    placeholder.write_text("", encoding="utf-8")
+    unreadable = ctx.tmp_path / "quarterly_scan.pdf"
+    unreadable.write_bytes(b"%PDF-1.4")
+    ctx.valid_sibling = valid
+    ctx.extra_paths = {
+        "valid": valid,
+        "legacy": legacy_doc,
+        "placeholder": placeholder,
+        "unreadable": unreadable,
+    }
+
+
+@when("Screen 1 finishes scanning the batch")
+def when_scan_batch(ctx: _BrowserCtx, monkeypatch: pytest.MonkeyPatch) -> None:
+    unreadable_path = ctx.extra_paths["unreadable"]
+    orig_stat = type(unreadable_path).stat
+
+    def _patched_stat(self: Path, *, follow_symlinks: bool = True) -> os.stat_result:
+        if self == unreadable_path:
+            msg = "permission denied"
+            raise PermissionError(msg)
+        return orig_stat(self, follow_symlinks=follow_symlinks)
+
+    monkeypatch.setattr(type(unreadable_path), "stat", _patched_stat)
+    ctx.scan_result = scan_local_paths(list(ctx.extra_paths.values()))
+
+
+@then("the valid Markdown sibling is added as an importable candidate")
+def then_valid_sibling_candidate(ctx: _BrowserCtx) -> None:
+    assert ctx.scan_result is not None
+    names = [c["name"] for c in ctx.scan_result.candidates]
+    assert names == ["valid_sibling.md"]
+
+
+@then(
+    "Screen 1 shows the expandable amber warning banner listing each skipped file beside its full plain-English reason"
+)
+def then_skipped_reasons_present(ctx: _BrowserCtx) -> None:
+    assert ctx.scan_result is not None
+    by_name = {entry.path.name: entry.reason for entry in ctx.scan_result.skipped_reasons}
+    assert "budget_legacy.doc" in by_name
+    assert ".docx" in by_name["budget_legacy.doc"]
+    assert "roadmap.onedrive_placeholder" in by_name
+    assert "Retry OneDrive downloads" in by_name["roadmap.onedrive_placeholder"]
+    assert "quarterly_scan.pdf" in by_name
+    assert "permission denied" in by_name["quarterly_scan.pdf"].lower()
+
+
+@then(
+    "none of the banner text is truncated to 80 characters, contains a raw traceback, or prints CLI command hints such as notebookbridge auth"
+)
+def then_no_truncation_traceback_or_cli_hints(ctx: _BrowserCtx) -> None:
+    assert ctx.scan_result is not None
+    for entry in ctx.scan_result.skipped_reasons:
+        assert not entry.reason.endswith("...")
+        assert "traceback" not in entry.reason.lower()
+        assert "notebookbridge auth" not in entry.reason.lower()
+        assert "uv run" not in entry.reason.lower()
+
+
+@given("a workspace contains a permission-denied folder, a broken symlink, and a zero-byte file")
+def given_hostile_workspace(ctx: _BrowserCtx) -> None:
+    ws = ctx.tmp_path / "hostile"
+    ws.mkdir()
+    locked = ws / "locked"
+    locked.mkdir()
+    valid = ws / "good.md"
+    valid.write_text("# Good\n\nValid content.", encoding="utf-8")
+    empty = ws / "notes_empty.md"
+    empty.write_text("", encoding="utf-8")
+    broken = ws / "broken_link.md"
+    broken.symlink_to(ws / "missing_target.md")
+    ctx.start_dir = ws
+    ctx.unreadable_dir = locked
+    ctx.valid_sibling = valid
+    ctx.empty_file = empty
+    ctx.broken_link = broken
+    ctx.dialog = MixedFilesystemBrowserDialog(start_dir=ws, run_async=False)
+
+
+@when(
+    "the user navigates into the permission-denied folder or submits a missing typed path in the path bar"
+)
+def when_nav_into_missing_or_locked(ctx: _BrowserCtx) -> None:
+    assert ctx.dialog is not None
+    assert ctx.dialog.navigate_to(ctx.tmp_path / "nonexistent_dir") is False
+
+
+@then("the dialog shows a plain-English inline error without closing or losing existing selections")
+def then_inline_error_without_closing(ctx: _BrowserCtx) -> None:
+    assert ctx.dialog is not None
+    assert "does not exist" in ctx.dialog.inline_error.lower()
+    # Also verify count_folder_sync never crashes on broken symlink
+    res = count_folder_sync(ctx.start_dir, cancel_event=threading.Event())
+    assert res.supported_count >= 1
+
+
+@when("the user selects the directory containing the broken symlink and zero-byte file")
+def when_select_broken_and_empty_dir(ctx: _BrowserCtx) -> None:
+    assert ctx.valid_sibling is not None
+    assert ctx.broken_link is not None
+    assert ctx.empty_file is not None
+    ctx.scan_result = scan_local_paths([ctx.valid_sibling, ctx.broken_link, ctx.empty_file])
+
+
+@then(
+    "the scanner skips the broken symlink and zero-byte file with explicit plain-English reasons while keeping valid sibling files ready to import"
+)
+def then_broken_and_empty_skipped_with_reasons(ctx: _BrowserCtx) -> None:
+    assert ctx.scan_result is not None
+    assert [c["name"] for c in ctx.scan_result.candidates] == ["good.md"]
+    by_name = {entry.path.name: entry.reason for entry in ctx.scan_result.skipped_reasons}
+    assert "broken_link.md" in by_name
+    assert "symbolic link" in by_name["broken_link.md"].lower()
+    assert "notes_empty.md" in by_name
+    assert "empty (0 bytes)" in by_name["notes_empty.md"].lower()

@@ -16,6 +16,7 @@ flowchart LR
 
 | Subdirectory | Description |
 | :--- | :--- |
+| [components/README.md](components/README.md) | Reusable Flet 1.1.4 UI components (including shared `BundleInspector`) |
 | [views/README.md](views/README.md) | Builders for the 5 primary `UseCaseDestination` views |
 
 ## Modules
