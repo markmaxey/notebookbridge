@@ -552,6 +552,7 @@ def when_probe_host_configs(ctx: dict[str, Any]) -> None:
         resolver = BrowserRuntimeResolver(
             platform_name=platform_name,
             executable_finder=make_finder(mapping),
+            prog_id_reader=lambda: None,
         )
         candidate = resolver.detect_available_runtime()
         results.append((expected_source, candidate.source if candidate else None))

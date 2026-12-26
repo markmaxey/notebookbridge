@@ -29,6 +29,7 @@ from notebookbridge.gui.config import AppConfig, AppConfigStore
 from notebookbridge.gui.diagnostics import export_diagnostics_gui_action
 from notebookbridge.gui.state import FriendlyErrorTranslator
 from notebookbridge.gui.theme import (
+    SPACING_M,
     SPACING_S,
     SPACING_XS,
     SemanticPalette,
@@ -1581,7 +1582,7 @@ class SettingsToolsView:
                             ft.Text("Sign-In Browser Preference", weight=ft.FontWeight.W_600),
                             self.preferred_browser_dropdown,
                         ],
-                        spacing=SPACING_XS,
+                        spacing=SPACING_M,
                     ),
                     padding=12,
                 )
@@ -1599,6 +1600,8 @@ class SettingsToolsView:
         """Handle 1-click sign-in button."""
 
         def _worker() -> ProviderConnectionStatus:
+            if isinstance(self.auth_manager, AuthSessionManager):
+                return self.auth_manager.launch_system_browser_signin(provider)
             return self.auth_manager.authenticate_browser_provider(provider)
 
         def _on_done(status: ProviderConnectionStatus) -> None:

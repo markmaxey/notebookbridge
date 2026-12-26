@@ -513,7 +513,8 @@ class AuthSessionManager:
             )
             return None, ctx
         playwright_obj = sync_playwright().start()
-        resolver = self._runtime_resolver or BrowserRuntimeResolver()
+        preferred = getattr(self.config, "preferred_browser", "auto")
+        resolver = self._runtime_resolver or BrowserRuntimeResolver(preferred_browser=preferred)
         ctx = resolver.launch_persistent_context(
             playwright_obj,
             profile_dir,
@@ -627,7 +628,8 @@ class AuthSessionManager:
             exe = _default_executable_finder(channel, sys.platform)
             if exe is not None:
                 return exe
-        return None
+        resolver = self._runtime_resolver or BrowserRuntimeResolver(preferred_browser=preferred)
+        return resolver.resolve_executable_path()
 
     def launch_system_browser_signin(
         self,
@@ -809,6 +811,14 @@ def _safe_update_controls(*controls: Any) -> None:  # noqa: ANN401
                 ctrl.update()
 
 
+def _invoke_interactive_signin(
+    mgr: AuthSessionManager, p_kind: ProviderKind
+) -> ProviderConnectionStatus:
+    if isinstance(mgr, AuthSessionManager):
+        return mgr.launch_system_browser_signin(p_kind)
+    return mgr.authenticate_browser_provider(p_kind)
+
+
 def _execute_signin_flow(  # noqa: PLR0913
     mgr: AuthSessionManager,
     p_kind: ProviderKind,
@@ -851,7 +861,7 @@ def _execute_signin_flow(  # noqa: PLR0913
     if coordinator is not None and hasattr(coordinator, "run_background_task"):
         target_page = page if page is not None else getattr(sign_in_btn, "page", None)
         coordinator.run_background_task(
-            lambda: mgr.authenticate_browser_provider(p_kind),
+            lambda: _invoke_interactive_signin(mgr, p_kind),
             page=target_page,
             on_complete=_on_complete,
             on_error=_on_error,
@@ -859,7 +869,7 @@ def _execute_signin_flow(  # noqa: PLR0913
         return
 
     try:
-        status = mgr.authenticate_browser_provider(p_kind)
+        status = _invoke_interactive_signin(mgr, p_kind)
     except Exception as exc:  # noqa: BLE001
         _on_error(exc)
         return

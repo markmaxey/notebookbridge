@@ -214,7 +214,7 @@ def when_browser_runtime_resolver_detects_or_downloads(
     assert browsers_dir == browser_ctx["cache_dir"] / "NotebookBridge" / "ms-playwright"
     assert os.environ.get("PLAYWRIGHT_BROWSERS_PATH") is None
 
-    # 2. Verify win32 probes chrome before msedge (Issue #19 fallback order)
+    # 2. Verify win32 probes chrome before msedge when UserChoice is unset
     fake_edge = tmp_path / "msedge.exe"
     fake_edge.write_text("exe", encoding="utf-8")
     fake_chrome = tmp_path / "chrome.exe"
@@ -223,6 +223,7 @@ def when_browser_runtime_resolver_detects_or_downloads(
     win_resolver = BrowserRuntimeResolver(
         platform_name="win32",
         executable_finder=lambda name: fake_edge if "edge" in name else fake_chrome,
+        prog_id_reader=lambda: None,
     )
     win_cand = win_resolver.detect_available_runtime()
     assert isinstance(win_cand, BrowserChannelCandidate)

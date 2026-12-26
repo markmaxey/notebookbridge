@@ -1393,7 +1393,7 @@ class CompactNotebookView:
         )
 
         def _auth_task() -> bool:
-            status = auth_mgr.authenticate_browser_provider("notebooklm")
+            status = auth_mgr.launch_system_browser_signin("notebooklm")
             return status.status == "connected"
 
         def _on_done(ok: bool) -> None:  # noqa: FBT001

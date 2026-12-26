@@ -35,3 +35,9 @@ Feature: Windows Default Browser Detection and Non-Automated Sign-In
     Given a win32 host with both Chrome and Edge installed and missing UserChoice ProgId
     When detect_available_runtime resolves the fallback runtime
     Then chrome is selected before msedge and Edge is used only when Chrome is absent
+
+  Scenario: BrowserRuntimeResolver honors UserChoice default browser and GUI sign-in launches un-automated browser
+    Given a win32 BrowserRuntimeResolver with both Chrome and Edge installed and UserChoice ProgId values
+    When detect_available_runtime resolves channels and SettingsToolsView triggers provider sign-in
+    Then ChromeHTML selects system_chrome and MSEdgeHTM selects system_edge with preferred_browser override
+    And GUI provider sign-in invokes launch_system_browser_signin instead of Playwright authenticate_browser_provider
