@@ -248,9 +248,16 @@ class BrowserRuntimeResolver:
 
     def detect_available_runtime(self) -> BrowserChannelCandidate | None:
         """Probe system Chrome/Edge channels by OS default/preference, then platformdirs cache."""
+        reader = self._prog_id_reader
+        if reader is None and self._platform_name != "win32":
+
+            def _no_prog_id() -> None:
+                return None
+
+            reader = _no_prog_id
         channel_order: tuple[str, ...] = detect_os_default_browser(
             preferred_browser=self._preferred_browser,
-            prog_id_reader=self._prog_id_reader,
+            prog_id_reader=reader,
         )
         for channel in channel_order:
             exe_path = self._probe_channel(channel)

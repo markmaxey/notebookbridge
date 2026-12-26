@@ -481,6 +481,14 @@ def when_resolver_and_settings_signin_run(
         preferred_browser="msedge",
         prog_id_reader=lambda: "ChromeHTML",
     ).detect_available_runtime()
+    monkeypatch.setattr(
+        "notebookbridge.services.browser_runtime._read_windows_user_choice_prog_id",
+        lambda: "MSEdgeHTM",
+    )
+    ctx["linux_ignores_win_userchoice"] = BrowserRuntimeResolver(
+        platform_name="linux",
+        executable_finder=finder,
+    ).detect_available_runtime()
 
     tmp_path: Path = ctx["tmp_path"]
     store = AppConfigStore(tmp_path / "config.json")
@@ -521,6 +529,8 @@ def then_resolver_selects_expected_browser(ctx: dict[str, Any]) -> None:
     assert ctx["edge_default"].source == "system_edge"
     assert ctx["edge_override"] is not None
     assert ctx["edge_override"].source == "system_edge"
+    assert ctx["linux_ignores_win_userchoice"] is not None
+    assert ctx["linux_ignores_win_userchoice"].source == "system_chrome"
 
 
 @then(
