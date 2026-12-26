@@ -41,6 +41,7 @@ flowchart LR
     Dom --> F26["cap41_fault_fixtures_and_parity_corpus.feature"]
     Dom --> F27["cap42_scraper_crawl_delay_throttling.feature"]
     Dom --> F28["cap42_source_library_incremental_index.feature"]
+    Dom --> F29["cap46_mixed_file_folder_browser.feature"]
 ```
 
 ## Feature & Step Binding Matrix
@@ -76,3 +77,4 @@ flowchart LR
 | [cap41_fault_fixtures_and_parity_corpus.feature](cap41_fault_fixtures_and_parity_corpus.feature) | Shared Fault-Injection Fixture Library and GUI-CLI Parity Corpus | 2 | Capability 41 (41.2) — Planned | *Planned (Stage D)* |
 | [cap42_scraper_crawl_delay_throttling.feature](cap42_scraper_crawl_delay_throttling.feature) | Ethical Crawl Delay Throttling | 4 | Capability 42 (42.3) — Planned | *Planned (Stage D)* |
 | [cap42_source_library_incremental_index.feature](cap42_source_library_incremental_index.feature) | Incremental Source Library Index and Off-Thread GUI Refresh | 4 | Capability 42 (42.4) — Planned | *Planned (Stage D)* |
+| [cap46_mixed_file_folder_browser.feature](cap46_mixed_file_folder_browser.feature) | Custom In-App Mixed Files & Folders Browser & Per-File Skip Reasons | 7 | Capability 46 (46.1) — Planned | *Planned (Stage D)* |

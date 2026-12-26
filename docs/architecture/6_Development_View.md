@@ -61,6 +61,7 @@ flowchart TD
         PCOORD["gui.pipeline (PipelineCoordinator Thread-Safe DTO Marshaling)"]
         WEBDASH["gui.web_dashboard (POST /api/v1/jobs/ingest)"]
         HELP_LINKER["gui.help_linker (Multi-Doc Help Linker & Local HTML Viewer)"]
+        CAP46_GUI["[Planned - Cap 46] MixedBrowserDialog, Library Mode Switcher & Shared BundleInspector"]
     end
 
     subgraph PackagingPresets ["Packaging & Presets (packaging/ & presets/)"]

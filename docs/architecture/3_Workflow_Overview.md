@@ -14,6 +14,7 @@
 - [Capability 36–38 3-Screen Wizard, Lossless Verification & Metadata Audit Workflow](#capability-3638-3-screen-wizard-lossless-verification--metadata-audit-workflow)
 - [Capability 37 Unified Connections & Bidirectional Target Pull Workflow](#capability-37-unified-connections--bidirectional-target-pull-workflow)
 - [Capability 39 Transcription Waterfall, Background URL Crawl & JIT Browser Auth Workflow [Planned]](#capability-39-transcription-waterfall-background-url-crawl--jit-browser-auth-workflow-planned)
+- [Capability 46 Add & Sync Redesign, Browse Local Library & Bundle Inspector Workflow [Planned]](#capability-46-add--sync-redesign-browse-local-library--bundle-inspector-workflow-planned)
 - [Workflow Step Summary](#workflow-step-summary)
 
 ## Core Ingestion & Sync Workflow (Baseline)
@@ -429,6 +430,45 @@ sequenceDiagram
             WF-->>Wiz: Result tier LOCAL_FASTER_WHISPER + JIT Fallback Notice
         else Skipped and stt Missing
             WF-->>Wiz: Raise MediaExtractionError with Sign In or uv sync --extra stt
+        end
+    end
+```
+
+---
+
+## Capability 46 Add & Sync Redesign, Browse Local Library & Bundle Inspector Workflow [Planned]
+
+In Capability 46 (`[Planned]`), `AddSyncWizardView` separates two non-destructive modes (`Add New Sources | Browse Local Library`): new imports use the custom in-app Mixed Files & Folders Browser dialog with async `500+`-capped counts and plain-English per-file skip reasons (`[Planned — Cap 46.1]`), while both newly built bundles and previously imported library bundles share the reusable two-column master-detail `BundleInspector` (`[Planned — Cap 46.3]`) with metadata filter chips and graphical auth recovery during re-sync (`[Planned — Cap 46.2]`).
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User as Desktop User
+    participant Wiz as AddSyncWizardView
+    participant Picker as MixedBrowserDialog [Planned]
+    participant Lib as SourceLibraryService
+    participant Insp as BundleInspector [Planned]
+    participant Coord as NotebookSyncCoordinator
+    participant Auth as AuthSessionManager
+
+    alt Add New Sources Mode
+        User->>Wiz: Click Browse on Screen 1
+        Wiz->>Picker: open mixed files and folders dialog
+        Picker->>Picker: Async recursive folder count (500+ cap)
+        Picker-->>Wiz: Return checked files and folders
+        Wiz-->>User: Expandable amber banner with plain-English skip reasons
+        Wiz->>Insp: Render newly built bundles (Details and ft.Markdown File Content)
+    else Browse Local Library Mode
+        User->>Wiz: Switch to Browse Local Library (staged imports preserved)
+        Wiz->>Lib: Query bundles with date, origin, location, and type filter chips
+        Lib-->>Insp: Render filtered library bundles
+        User->>Insp: Inspect and check bundles for re-sync
+        User->>Wiz: Click Sync Selected Bundles
+        Wiz->>Coord: Re-sync selected bundles without re-importing
+        opt NotebookLM Auth Expired
+            Coord-->>User: Inline Sign in to NotebookLM recovery card
+            User->>Auth: Complete graphical sign-in
+            Auth-->>Coord: Auto-resume pending re-sync
         end
     end
 ```

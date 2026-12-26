@@ -12,7 +12,7 @@ The +1 Scenarios View binds together the Logical, Process, Development, and Phys
 - [5. End-to-End Execution Trace: Scenario 3 — Delta State Tracking, Source Inspection & Diagnostics](#5-end-to-end-execution-trace-scenario-3--delta-state-tracking-source-inspection--diagnostics)
 - [6. End-to-End Execution Trace: Scenario 4 — Security Scan & Transitive SBOM Verification](#6-end-to-end-execution-trace-scenario-4--security-scan--transitive-sbom-verification)
 - [7. System Verification Targets & Quality Metrics](#7-system-verification-targets--quality-metrics)
-- [8. Active Capabilities 33-42 Gherkin Traceability Atlas](#8-active-capabilities-33-42-gherkin-traceability-atlas)
+- [8. Active Capabilities 33-46 Gherkin Traceability Atlas](#8-active-capabilities-33-46-gherkin-traceability-atlas)
   - [8.1 Capability 33: Shared Source Library, Metadata Selection & Multi-Notebook Sync Ledger](#81-capability-33-shared-source-library-metadata-selection--multi-notebook-sync-ledger)
   - [8.2 Capability 34: Streamlined Workflows, Zero-Blocker Defaults & Consolidated Diagnostics](#82-capability-34-streamlined-workflows-zero-blocker-defaults--consolidated-diagnostics)
   - [8.3 Capability 35: Material 3 Visual System, Form Ergonomics & Thread-Safe Views](#83-capability-35-material-3-visual-system-form-ergonomics--thread-safe-views)
@@ -21,6 +21,7 @@ The +1 Scenarios View binds together the Logical, Process, Development, and Phys
   - [8.6 Capability 40: Windows App, Ingestion Fidelity & GUI Hardening (Planned)](#86-capability-40-windows-app-ingestion-fidelity--gui-hardening-planned)
   - [8.7 Capability 41: Exhaustive Journey Verification, Fault Corpus & CI Evidence Gates (Planned)](#87-capability-41-exhaustive-journey-verification-fault-corpus--ci-evidence-gates-planned)
   - [8.8 Capability 42: Core Reliability & Performance Hygiene (Planned)](#88-capability-42-core-reliability--performance-hygiene-planned)
+  - [8.9 Capability 46: Add & Sync Redesign — Mixed File/Folder Browser, Browse Local Library & Bundle Inspector (Planned)](#89-capability-46-add--sync-redesign--mixed-filefolder-browser-browse-local-library--bundle-inspector-planned)
 
 ## 1. Capability→Feature Affinity Atlas (Cap 0–35)
 
@@ -378,7 +379,7 @@ sequenceDiagram
 
 ---
 
-## 8. Active Capabilities 33-42 Gherkin Traceability Atlas
+## 8. Active Capabilities 33-46 Gherkin Traceability Atlas
 
 All implemented feature specifications (`Cap 33–38`) are organized across the canonical domain structure in [tests/features/README.md](../../tests/features/README.md) matching [ADR 0009](../adr/0009-wsjf-feature-prioritization-matrix.md):
 
@@ -511,3 +512,12 @@ Per the [Capability 42 Spec](../superpowers/specs/2026-12-20-cap42-core-reliabil
 | **42.3** Ethical Crawl Delay Throttling | Enforce per-domain `policy.get_crawl_delay(url)` via injectable clock/waiter (`TD-006`, `TD-013`) | [cap42_scraper_crawl_delay_throttling.feature](../../tests/features/sources_discovery/cap42_scraper_crawl_delay_throttling.feature) | Planned |
 | **42.4** Incremental Index & Off-Thread GUI | `(st_mtime_ns, st_size)` cache, off-thread GUI refresh fallback, `datetime.fromisoformat` bounds (`TD-037`, `TD-031`) | [cap42_source_library_incremental_index.feature](../../tests/features/sources_discovery/cap42_source_library_incremental_index.feature) | Planned |
 | **42.5** Dashboard Emit & Webhook Persistence | Wrap `#emit-event-form` fetch in `try...catch` (`TD-011`) & persist `webhook_url`/`webhook_secret_ref` (`TD-026`) | [cap42_dashboard_emit_error_handling.feature](../../tests/features/monitoring_diagnostics/cap42_dashboard_emit_error_handling.feature) | Planned |
+
+### 8.9 Capability 46: Add & Sync Redesign — Mixed File/Folder Browser, Browse Local Library & Bundle Inspector (Planned)
+Per [ADR 0009](../adr/0009-wsjf-feature-prioritization-matrix.md) and the Stage C design specs (`Cap 45` is reserved by Wave 0 for deferred Authenticode/Apple signing):
+
+| Feature | Summary | Design Spec & `.feature` File | Status |
+| :--- | :--- | :--- | :--- |
+| **46.1** Custom In-App Mixed Files & Folders Browser & Per-File Skip Reasons | Cross-nav mixed multi-select, shortcuts/drive switcher/path bar, async `500+` recursive count badge, Include subfolders & preview, Screen 1 amber skip banner (`#16`) | [46.1 Spec](../superpowers/specs/2026-12-26-cap46-1-mixed-file-folder-browser-design.md) / [cap46_mixed_file_folder_browser.feature](../../tests/features/sources_discovery/cap46_mixed_file_folder_browser.feature) | Planned |
+| **46.2** Browse Local Library Re-Sync Mode & Metadata Filter Chips | Two-mode switcher (`Add New Sources \| Browse Local Library`), date/origin/location/type chips, empty states, direct re-sync & graphical auth recovery | [46.2 Spec](../superpowers/specs/2026-12-26-cap46-2-browse-local-library-resync-design.md) / [cap46_browse_local_library_resync.feature](../../tests/features/setup_presets/cap46_browse_local_library_resync.feature) | Planned |
+| **46.3** Graphical Two-Column Master-Detail Bundle Inspector | Decoupled click-to-inspect, plain-English Details cards + collapsed Technical details, `ft.Markdown` File Content tab, Expand/Collapse overlay, shared reuse | [46.3 Spec](../superpowers/specs/2026-12-26-cap46-3-two-column-bundle-inspector-design.md) / [cap46_two_column_bundle_inspector.feature](../../tests/features/e2e/cap46_two_column_bundle_inspector.feature) | Planned |
