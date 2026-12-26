@@ -48,8 +48,9 @@ Download the latest release assets from [GitHub Releases](https://github.com/mar
 - **Python Wheel (`.whl`)**: `pip install notebookbridge-3.13.0-py3-none-any.whl`
 - **[Docker](https://www.docker.com) / Podman**: `docker run --rm -it ghcr.io/markmaxey/notebookbridge:latest --help`
 - **Windows / macOS / Linux Standalone Packages (`--onedir`):** `notebookbridge-windows-x86_64.msi` / `.zip`, `notebookbridge-macos-arm64.dmg`, `notebookbridge-linux-x86_64.tar.gz`
-  - **Windows SmartScreen:** Click **More info** -> **Run anyway** if an unsigned-app notice appears.
-  - **macOS Gatekeeper:** Open **System Settings -> Privacy & Security** -> **Open Anyway** if prompted on first launch.
+  - **Note on unsigned apps:** The Windows and macOS downloads are not yet digitally signed, so your operating system may pause the first launch and ask you to confirm before opening the app.
+  - **Windows SmartScreen:** If you see *"Windows protected your PC"*, click **More info** -> **Run anyway**.
+  - **macOS Gatekeeper:** If you see a prompt saying the app can't be verified, open **System Settings -> Privacy & Security** -> **Open Anyway**.
 
 ### Python Source Installation (`uv`)
 For developers running from source, manage dependencies exclusively with `uv` ([../pyproject.toml](../pyproject.toml)):
