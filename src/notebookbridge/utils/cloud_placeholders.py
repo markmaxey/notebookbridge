@@ -37,11 +37,51 @@ class HydrationResult:
 
 
 @dataclass(frozen=True)
+class SkippedFileEntry:
+    """Structured plain-English reason describing why a selected file was skipped."""
+
+    path: Path
+    category: str
+    reason: str
+    retryable_placeholder: bool = False
+
+
+@dataclass(frozen=True)
 class FolderScanResult:
     """Result of scanning local paths/folders with cloud-placeholder filtering."""
 
     candidates: list[dict[str, Any]]
     skipped_placeholders: list[Path]
+    skipped_reasons: tuple[SkippedFileEntry, ...] = ()
+
+
+def format_skip_reason(path: Path, category: str, detail: str = "") -> str:  # noqa: PLR0911
+    """Return a plain-English per-file skip reason with zero CLI hints or tracebacks."""
+    suffix = path.suffix.lower()
+    if category == "cloud_placeholder":
+        return (
+            "Cloud-only OneDrive placeholder is not downloaded locally. "
+            "Download it or click Retry OneDrive downloads."
+        )
+    if category == "broken_symlink":
+        return "Broken symbolic link points to a missing target."
+    if category == "empty_file":
+        return "File is empty (0 bytes) and contains no extractable text."
+    if category == "permission_denied":
+        return "Could not read file: permission denied. Check file permissions and try again."
+    if category == "unsupported_extension":
+        if suffix == ".doc":
+            return "Unsupported legacy Word format (.doc). Save as .docx to include it."
+        return (
+            f"Unsupported file format ({suffix or 'unknown'}). "
+            "Convert to a supported document format to include it."
+        )
+    cleaned = " ".join(detail.splitlines()).strip()
+    if "Traceback" in cleaned or "notebookbridge auth" in cleaned.lower():
+        cleaned = ""
+    if cleaned:
+        return f"Could not read file: {cleaned}. Check the file and try again."
+    return "Could not read file. Check the file format and permissions, then try again."
 
 
 def is_cloud_only_placeholder(path: Path) -> bool:
@@ -243,36 +283,154 @@ def hydrate_cloud_placeholder(  # noqa: PLR0913
     return result.hydrated
 
 
+def _classify_skipped_entry(  # noqa: C901, PLR0911, PLR0912
+    item: Path,
+    *,
+    attempt_hydration: bool,
+    hydration_timeout: float,
+) -> tuple[SkippedFileEntry | None, int]:
+    """Classify *item* as skippable or return (None, file_size) if ready to import."""
+    try:
+        if item.is_symlink() and not item.exists():
+            return (
+                SkippedFileEntry(
+                    path=item,
+                    category="broken_symlink",
+                    reason=format_skip_reason(item, "broken_symlink"),
+                ),
+                0,
+            )
+    except PermissionError:
+        return (
+            SkippedFileEntry(
+                path=item,
+                category="permission_denied",
+                reason=format_skip_reason(item, "permission_denied"),
+            ),
+            0,
+        )
+    except (OSError, ValueError):
+        return (
+            SkippedFileEntry(
+                path=item,
+                category="unreadable",
+                reason=format_skip_reason(item, "unreadable"),
+            ),
+            0,
+        )
+
+    try:
+        is_regular_file = item.is_file()
+    except PermissionError:
+        return (
+            SkippedFileEntry(
+                path=item,
+                category="permission_denied",
+                reason=format_skip_reason(item, "permission_denied"),
+            ),
+            0,
+        )
+    except (OSError, ValueError):
+        return (
+            SkippedFileEntry(
+                path=item,
+                category="unreadable",
+                reason=format_skip_reason(item, "unreadable"),
+            ),
+            0,
+        )
+    if not is_regular_file:
+        return (
+            SkippedFileEntry(
+                path=item,
+                category="not_a_file",
+                reason="",
+            ),
+            0,
+        )
+
+    was_hydrated = False
+    if is_cloud_only_placeholder(item):
+        if attempt_hydration and hydrate_cloud_placeholder(item, timeout_seconds=hydration_timeout):
+            was_hydrated = True
+        else:
+            return (
+                SkippedFileEntry(
+                    path=item,
+                    category="cloud_placeholder",
+                    reason=format_skip_reason(item, "cloud_placeholder"),
+                    retryable_placeholder=True,
+                ),
+                0,
+            )
+
+    if item.suffix.lower() == ".doc":
+        return (
+            SkippedFileEntry(
+                path=item,
+                category="unsupported_extension",
+                reason=format_skip_reason(item, "unsupported_extension"),
+            ),
+            0,
+        )
+
+    try:
+        size = item.stat().st_size
+    except PermissionError:
+        return (
+            SkippedFileEntry(
+                path=item,
+                category="permission_denied",
+                reason=format_skip_reason(item, "permission_denied"),
+            ),
+            0,
+        )
+    except (OSError, ValueError):
+        return (
+            SkippedFileEntry(
+                path=item,
+                category="unreadable",
+                reason=format_skip_reason(item, "unreadable"),
+            ),
+            0,
+        )
+
+    if size == 0 and not was_hydrated:
+        return (
+            SkippedFileEntry(
+                path=item,
+                category="empty_file",
+                reason=format_skip_reason(item, "empty_file"),
+            ),
+            0,
+        )
+
+    return None, size
+
+
 def scan_local_paths(
     paths: Iterable[Path],
     *,
     attempt_hydration: bool = False,
     hydration_timeout: float = 15.0,
 ) -> FolderScanResult:
-    """Classify local files into hydrated candidates vs skipped cloud placeholders."""
+    """Classify local files into hydrated candidates vs skipped files with plain-English reasons."""
     candidates: list[dict[str, Any]] = []
     skipped_placeholders: list[Path] = []
+    skipped_reasons: list[SkippedFileEntry] = []
 
     for item in paths:
-        try:
-            is_regular_file = item.is_file()
-        except (OSError, ValueError):
-            continue
-        if not is_regular_file:
-            continue
-
-        if is_cloud_only_placeholder(item):
-            if attempt_hydration and hydrate_cloud_placeholder(
-                item, timeout_seconds=hydration_timeout
-            ):
-                pass
-            else:
-                skipped_placeholders.append(item)
+        skip_entry, size = _classify_skipped_entry(
+            item,
+            attempt_hydration=attempt_hydration,
+            hydration_timeout=hydration_timeout,
+        )
+        if skip_entry is not None:
+            if skip_entry.category == "not_a_file":
                 continue
-
-        try:
-            size = item.stat().st_size
-        except (OSError, ValueError):
+            skipped_reasons.append(skip_entry)
+            if skip_entry.retryable_placeholder:
+                skipped_placeholders.append(item)
             continue
 
         candidates.append(
@@ -288,6 +446,7 @@ def scan_local_paths(
     return FolderScanResult(
         candidates=candidates,
         skipped_placeholders=skipped_placeholders,
+        skipped_reasons=tuple(skipped_reasons),
     )
 
 
@@ -341,7 +500,17 @@ def scan_local_folder(
     matched_files: list[Path] = []
     for entry in _iter_folder_entries(folder, recursive=recursive):
         try:
+            is_broken_link = entry.is_symlink() and not entry.exists()
+        except (OSError, ValueError):
+            is_broken_link = False
+        if is_broken_link:
+            matched_files.append(entry)
+            continue
+        try:
             is_regular_file = entry.is_file()
+        except PermissionError:
+            matched_files.append(entry)
+            continue
         except (OSError, ValueError):
             continue
         if not is_regular_file:

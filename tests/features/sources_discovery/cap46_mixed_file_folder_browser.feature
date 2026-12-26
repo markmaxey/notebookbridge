@@ -1,5 +1,4 @@
-# Planned -- Feature 46.1
-@cap46 @feature_46_1 @planned
+@cap46 @feature_46_1
 Feature: Custom In-App Mixed Files & Folders Browser & Per-File Skip Reasons
   As a NotebookBridge desktop user adding local sources on Screen 1
   I want a single in-app browser that multi-selects files and folders together with live counts and plain-English skip reasons

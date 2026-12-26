@@ -100,14 +100,15 @@ def when_inspect_browse_control(ctx: dict[str, Any]) -> None:
 
 @then("the Browse control is a menu exposing both Select Files and Select Folder actions")
 def then_browse_is_menu(ctx: dict[str, Any]) -> None:
-    menus = [c for c in ctx["row_controls"] if isinstance(c, ft.PopupMenuButton)]
-    assert len(menus) == 1, f"Expected 1 PopupMenuButton Browse menu, got {len(menus)}"
-    labels = [
-        str(getattr(item, "content", "") or getattr(item, "text", "") or "")
-        for item in menus[0].items
+    buttons = [
+        c
+        for c in ctx["row_controls"]
+        if isinstance(c, ft.OutlinedButton) and "Browse" in str(getattr(c, "content", ""))
     ]
-    assert any("Select Files" in label for label in labels)
-    assert any("Select Folder" in label for label in labels)
+    assert len(buttons) == 1, f"Expected 1 Browse... OutlinedButton, got {len(buttons)}"
+    tooltip = str(getattr(buttons[0], "tooltip", "") or "").lower()
+    assert "files" in tooltip
+    assert "folder" in tooltip
 
 
 @given("a staged PDF document with missing original_content_type")

@@ -51,6 +51,8 @@ __all__ = [
     "SourceFilterCriteria",
     "SourceLibraryEntry",
     "SourceLibraryService",
+    "classify_entry_content_type",
+    "classify_entry_origin",
     "validate_library_folder_name",
 ]
 
@@ -230,6 +232,8 @@ class SourceFilterCriteria:
     processed_end: str | None = None
     location_prefix: str = ""
     content_type: str = ""
+    origins: tuple[str, ...] = ()
+    content_types: tuple[str, ...] = ()
     linked_notebook: str = ""
     sort_by: Literal[
         "title",
@@ -356,8 +360,46 @@ def _matches_timestamps(entry: SourceLibraryEntry, criteria: SourceFilterCriteri
     )
 
 
+def classify_entry_origin(entry: SourceLibraryEntry) -> str:
+    """Classify a SourceLibraryEntry into a canonical origin category."""
+    loc = entry.original_source_location.lower().strip()
+    if any(token in loc for token in ("imap://", "mailto:", "email:", "@")):
+        return "email"
+    if any(
+        token in loc
+        for token in ("onedrive", "gdrive", "google drive", "dropbox", "icloud", "cloud://")
+    ):
+        return "cloud_drive"
+    if any(
+        token in loc
+        for token in ("youtube.com", "youtu.be", "spotify.com", "podcast", "media://", "audio://")
+    ):
+        return "media"
+    if loc.startswith(("http://", "https://")):
+        return "web"
+    return "local_folder"
+
+
+def classify_entry_content_type(entry: SourceLibraryEntry) -> str:  # noqa: PLR0911
+    """Classify a SourceLibraryEntry into a canonical content-type bucket."""
+    ct = entry.original_content_type.lower().strip()
+    if "mixed" in ct or "bundle" in ct:
+        return "mixed_bundle"
+    if "pdf" in ct:
+        return "pdf"
+    if any(token in ct for token in ("markdown", ".md", "md")):
+        return "markdown"
+    if any(token in ct for token in ("office", "doc", "docx", "pptx", "xlsx", "word", "excel")):
+        return "office"
+    if any(token in ct for token in ("html", "web", "url", "article", "webpage")):
+        return "web_html"
+    if any(token in ct for token in ("audio", "transcript", "mp3", "wav", "m4a", "mp4", "media")):
+        return "audio_transcript"
+    return ct or "markdown"
+
+
 def _matches_facets(entry: SourceLibraryEntry, criteria: SourceFilterCriteria) -> bool:
-    """Check location prefix, content type, and linked notebook facets."""
+    """Check location prefix, content type, origins, content_types, and linked notebook."""
     loc = criteria.location_prefix.lower().strip()
     if loc:
         loc_match = (
@@ -373,6 +415,19 @@ def _matches_facets(entry: SourceLibraryEntry, criteria: SourceFilterCriteria) -
         ct != entry.original_content_type.lower() and ct not in entry.original_content_type.lower()
     ):
         return False
+
+    if criteria.origins:
+        allowed_origins = {o.lower().strip() for o in criteria.origins if o.strip()}
+        if allowed_origins and classify_entry_origin(entry) not in allowed_origins:
+            return False
+
+    if criteria.content_types:
+        allowed_types = {t.lower().strip() for t in criteria.content_types if t.strip()}
+        if allowed_types:
+            entry_bucket = classify_entry_content_type(entry)
+            raw_ct = entry.original_content_type.lower().strip()
+            if entry_bucket not in allowed_types and raw_ct not in allowed_types:
+                return False
 
     nb = criteria.linked_notebook.lower().strip()
     return not (nb and not any(nb == n.lower() or nb in n.lower() for n in entry.linked_notebooks))

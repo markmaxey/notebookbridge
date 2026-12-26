@@ -1,5 +1,4 @@
-# Planned — Feature 46.3
-@cap46 @feature_46_3 @planned
+@cap46 @feature_46_3
 Feature: Two-Column Master-Detail Bundle Inspector
   As a NotebookBridge desktop user reviewing newly built or previously imported bundles
   I want a graphical, non-technical two-column master-detail Bundle Inspector with Details and File Content tabs

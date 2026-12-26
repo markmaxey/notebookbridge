@@ -1,5 +1,4 @@
-# Planned — Feature 46.2
-@cap46 @feature_46_2 @planned
+@cap46 @feature_46_2
 Feature: Browse Local Library Re-Sync Mode and Metadata Filter Chips
 
   Background:

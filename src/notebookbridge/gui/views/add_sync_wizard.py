@@ -9,8 +9,9 @@ import logging
 import math
 import re
 import threading
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Final, cast
+from typing import Any, Final, Literal, cast
 
 import flet as ft
 
@@ -38,6 +39,12 @@ from notebookbridge.gui.bookmark_wizard import (
     toggle_bookmark,
     toggle_folder,
 )
+from notebookbridge.gui.components.bundle_inspector import (
+    BundleFileEntry,
+    BundleInspector,
+    BundleSummary,
+    sanitize_plain_english,
+)
 from notebookbridge.gui.config import AppConfig, AppConfigStore
 from notebookbridge.gui.pipeline import PipelineCoordinator, build_target_provider
 from notebookbridge.gui.state import (
@@ -48,6 +55,7 @@ from notebookbridge.gui.state import (
 )
 from notebookbridge.gui.targets import validate_destination_name
 from notebookbridge.gui.theme import (
+    SPACING_L,
     SPACING_M,
     SPACING_S,
     SPACING_XL,
@@ -57,6 +65,7 @@ from notebookbridge.gui.theme import (
     resolve_is_dark,
     with_semantics,
 )
+from notebookbridge.gui.views.mixed_file_browser import MixedFilesystemBrowserDialog
 from notebookbridge.services.auth_sessions import AuthSessionManager, build_inline_signin_card
 from notebookbridge.services.consolidation import ConsolidationMode, ConsolidationService
 from notebookbridge.services.media_discovery import MediaDiscoveryService
@@ -74,6 +83,8 @@ from notebookbridge.services.notebook_compaction import (
 from notebookbridge.services.policy import EthicalCrawlingPolicy
 from notebookbridge.services.resource_recommender import ResourceRecommendationEngine
 from notebookbridge.services.source_library import (
+    SourceFilterCriteria,
+    SourceLibraryEntry,
     SourceLibraryService,
     validate_library_folder_name,
 )
@@ -81,6 +92,8 @@ from notebookbridge.services.sync_ledger import SyncLedgerEntry, SyncLedgerServi
 from notebookbridge.services.target_pull import PullConflictPolicy, TargetPullService
 from notebookbridge.services.transcription_waterfall import MediaTranscriptionWaterfall
 from notebookbridge.utils.cloud_placeholders import (
+    SkippedFileEntry,
+    format_skip_reason,
     hydrate_cloud_placeholder,
     is_cloud_only_placeholder,
     scan_local_folder,
@@ -137,6 +150,42 @@ def _deduplicate_paragraphs_with_count(text: str) -> tuple[str, int]:
         seen.add(norm)
         kept.append(para)
     return "\n\n".join(kept), removed
+
+
+@dataclass
+class LibraryResyncState:
+    """Isolated state for Browse Local Library re-sync mode (Feature 46.2)."""
+
+    original_start: str | None = None
+    original_end: str | None = None
+    processed_start: str | None = None
+    processed_end: str | None = None
+    location_prefix: str = ""
+    origins: set[str] = field(default_factory=set)
+    content_types: set[str] = field(default_factory=set)
+    selected_bundle_ids: set[str] = field(default_factory=set)
+    selected_targets: set[str] = field(default_factory=set)
+    auth_recovery_required: bool = False
+    pending_resync_resume: bool = False
+    status_message: str = ""
+
+
+_RESYNC_ORIGIN_CHIPS: Final[list[tuple[str, str]]] = [
+    ("Local Folder", "local_folder"),
+    ("Web", "web"),
+    ("Email", "email"),
+    ("Cloud Drive", "cloud_drive"),
+    ("Media", "media"),
+]
+
+_RESYNC_CONTENT_TYPE_CHIPS: Final[list[tuple[str, str]]] = [
+    ("PDF", "pdf"),
+    ("Markdown", "markdown"),
+    ("Office docs", "office"),
+    ("Web/HTML", "web_html"),
+    ("Audio/Transcripts", "audio_transcript"),
+    ("Mixed Bundle", "mixed_bundle"),
+]
 
 
 class AddSyncWizardView:
@@ -203,6 +252,7 @@ class AddSyncWizardView:
         self._init_process_controls()
         self._init_export_controls()
         self._init_wizard_containers()
+        self._init_cap46_controls()
 
     # --- Properties ---
 
@@ -1917,6 +1967,7 @@ class AddSyncWizardView:
         if target_path.is_dir():
             scan_result = scan_local_folder(target_path)
             self._skipped_placeholders = list(scan_result.skipped_placeholders)
+            self._skipped_reasons = list(scan_result.skipped_reasons)
             raw_candidates = list(scan_result.candidates[:_MAX_SCAN_FILES])
             candidates = []
             for cand in raw_candidates:
@@ -1966,6 +2017,7 @@ class AddSyncWizardView:
                 )
         else:
             self._skipped_placeholders = []
+            self._skipped_reasons = []
             try:
                 text = SourceLibraryService.read_text_file(
                     target_path, encoding="utf-8", errors="replace"
@@ -1999,34 +2051,50 @@ class AddSyncWizardView:
         return added
 
     def _sync_onedrive_placeholder_banner(self) -> None:
-        if not self._skipped_placeholders:
+        entries: list[SkippedFileEntry] = list(getattr(self, "_skipped_reasons", []))
+        if not entries and self._skipped_placeholders:
+            entries = [
+                SkippedFileEntry(
+                    path=p,
+                    category="cloud_placeholder" if is_cloud_only_placeholder(p) else "unreadable",
+                    reason=format_skip_reason(
+                        p,
+                        "cloud_placeholder" if is_cloud_only_placeholder(p) else "unreadable",
+                    ),
+                    retryable_placeholder=is_cloud_only_placeholder(p),
+                )
+                for p in self._skipped_placeholders
+            ]
+        if not entries:
             self._skipped_files_tile.visible = False
             self._skipped_files_tile.controls = []
             self._onedrive_placeholder_banner.visible = False
             return
         palette = self._palette()
-        count = len(self._skipped_placeholders)
+        count = len(entries)
         self._skipped_files_tile.title = ft.Text(
             f"Skipped files ({count})",
             weight=ft.FontWeight.W_600,
             color=palette.warning,
         )
         self._skipped_files_tile.subtitle = ft.Text(
-            f"Skipped {count} file(s) (legacy .doc, unreadable/damaged files, or cloud-only "
-            "OneDrive placeholders). Save legacy .doc files as .docx, download placeholders "
-            "locally, or check the file format to include them.",
+            f"Skipped {count} file(s). Expand to view the plain-English reason for each file. "
+            "Valid sibling files continue to import normally.",
             size=12,
             color=palette.warning,
         )
         self._skipped_files_tile.expanded = False
         self._skipped_files_tile.visible = True
         file_rows: list[ft.Control] = [
-            ft.Text(p.name, size=12, color=palette.on_surface_variant)
-            for p in self._skipped_placeholders
+            ft.Text(
+                f"{entry.path.name} -- {sanitize_plain_english(entry.reason)}",
+                size=12,
+                color=palette.on_surface_variant,
+                no_wrap=False,
+            )
+            for entry in entries
         ]
-        retryable_placeholders = [
-            p for p in self._skipped_placeholders if is_cloud_only_placeholder(p)
-        ]
+        retryable_placeholders = [e.path for e in entries if e.retryable_placeholder]
         file_rows.append(
             ft.FilledButton(
                 "Retry OneDrive downloads",
@@ -4504,46 +4572,19 @@ class AddSyncWizardView:
         page.run_task(_pick)
 
     def _build_files_panel(self) -> ft.Control:
-        browse_menu = ft.PopupMenuButton(
-            content=ft.Container(
-                content=ft.Row(
-                    controls=[
-                        ft.Icon(ft.Icons.FOLDER_OPEN, size=18),
-                        ft.Text("Browse..."),
-                        ft.Icon(ft.Icons.ARROW_DROP_DOWN, size=18),
-                    ],
-                    spacing=SPACING_XS,
-                    tight=True,
-                ),
-                padding=ft.Padding.symmetric(horizontal=SPACING_M, vertical=SPACING_S),
-                border=ft.Border.all(1, ft.Colors.OUTLINE),
-                border_radius=8,
-            ),
-            tooltip="Browse individual files or a folder",
-            items=[
-                ft.PopupMenuItem(
-                    content="Select Files...",
-                    icon=ft.Icons.INSERT_DRIVE_FILE_OUTLINED,
-                    on_click=lambda _e: self._pick_files_for_scan(
-                        self._file_path_field, "Select Files to Scan"
-                    ),
-                ),
-                ft.PopupMenuItem(
-                    content="Select Folder...",
-                    icon=ft.Icons.FOLDER_OPEN,
-                    on_click=lambda _e: self._pick_directory(
-                        self._file_path_field, "Select Directory to Scan"
-                    ),
-                ),
-            ],
+        browse_btn = ft.OutlinedButton(
+            content="Browse...",
+            icon=ft.Icons.FOLDER_OPEN,
+            tooltip="Open in-app browser to select files and folders",
+            on_click=lambda _e: self.open_mixed_file_browser(),
         )
-        setattr(browse_menu, "semantics_label", "Browse files or folder")  # noqa: B010
+        setattr(browse_btn, "semantics_label", "Browse files or folder")  # noqa: B010
         return ft.Column(
             controls=[
                 ft.Row(
                     controls=[
                         self._file_path_field,
-                        browse_menu,
+                        browse_btn,
                     ],
                     spacing=SPACING_S,
                     run_spacing=SPACING_S,
@@ -5335,6 +5376,12 @@ class AddSyncWizardView:
                         padding=SPACING_M,
                     )
                 ),
+                ft.Card(
+                    content=ft.Container(
+                        content=self._build_preview_bundle_inspector(),
+                        padding=SPACING_M,
+                    )
+                ),
                 ft.Container(
                     content=ft.Card(
                         content=ft.Container(
@@ -5435,6 +5482,10 @@ class AddSyncWizardView:
             content=ft.Column(
                 controls=[
                     header_section,
+                    ft.Row(
+                        controls=[self._mode_switcher],
+                        scroll=ft.ScrollMode.AUTO,
+                    ),
                     ft.Divider(height=1),
                     self._error_card_container,
                     self._active_screen_host,
@@ -5445,8 +5496,569 @@ class AddSyncWizardView:
             padding=SPACING_M,
             expand=True,
         )
+        if self.wizard_mode == "browse_library":
+            self._step_indicator_text.value = "Browse Local Library"
+            self._helper_text.value = (
+                "Filter previously imported bundles and re-sync directly to destinations."
+            )
+            self._active_screen_host.content = self._build_browse_library_mode_panel()
         self._built_control = self._root_control
         return self._root_control
+
+    # --- Capability 46: Mixed Browser, Browse Local Library & Shared BundleInspector ---
+
+    def _init_cap46_controls(self) -> None:
+        self.wizard_mode: Literal["add_sources", "browse_library"] = "add_sources"
+        self.library_resync_state = LibraryResyncState()
+        self._skipped_reasons: list[SkippedFileEntry] = []
+        self._preview_bundle_inspector = BundleInspector(
+            (),
+            page=self.page,
+            palette=self._palette(),
+            mode_label="preview",
+            embedded_in_scroll=True,
+        )
+        self._library_bundle_inspector = BundleInspector(
+            (),
+            page=self.page,
+            palette=self._palette(),
+            on_selection_change=self._on_resync_selection_changed,
+            mode_label="library_resync",
+            embedded_in_scroll=True,
+        )
+        self._mode_switcher = ft.SegmentedButton(
+            selected=["add_sources"],
+            allow_multiple_selection=False,
+            allow_empty_selection=False,
+            segments=[
+                ft.Segment(
+                    value="add_sources",
+                    label=ft.Text("Add New Sources"),
+                    icon=ft.Icon(ft.Icons.ADD_CIRCLE_OUTLINE),
+                ),
+                ft.Segment(
+                    value="browse_library",
+                    label=ft.Text("Browse Local Library"),
+                    icon=ft.Icon(ft.Icons.LIBRARY_BOOKS_OUTLINED),
+                ),
+            ],
+            on_change=self._on_mode_switcher_changed,
+        )
+        self._resync_location_field = ft.TextField(
+            label="Folder / path prefix",
+            hint_text="e.g. research/",
+            dense=True,
+            width=220,
+            on_change=self._on_resync_location_changed,
+        )
+        self._resync_count_badge = ft.Text(
+            "Showing 0 of 0 bundles",
+            size=12,
+            weight=ft.FontWeight.W_600,
+        )
+        self._resync_status_text = ft.Text("", size=12)
+        self._resync_auth_card_container = ft.Container(visible=False)
+        self._resync_library_entries: list[SourceLibraryEntry] = []
+        self._resync_filtered_entries: list[SourceLibraryEntry] = []
+
+    def _on_mode_switcher_changed(self, e: Any) -> None:  # noqa: ANN401
+        raw = getattr(getattr(e, "control", None), "selected", None)
+        mode_val = "add_sources"
+        if isinstance(raw, list | set | tuple) and raw:
+            mode_val = str(next(iter(raw)))
+        elif isinstance(raw, str) and raw:
+            mode_val = raw
+        if mode_val == "browse_library":
+            self.set_wizard_mode("browse_library")
+        else:
+            self.set_wizard_mode("add_sources")
+
+    def set_wizard_mode(self, mode: Literal["add_sources", "browse_library"]) -> None:
+        """Switch between Add New Sources and Browse Local Library without losing staged items."""
+        self.wizard_mode = mode
+        self._mode_switcher.selected = [mode]
+        if mode == "browse_library":
+            self._step_indicator_text.value = "Browse Local Library"
+            self._helper_text.value = (
+                "Filter previously imported bundles and re-sync directly to destinations."
+            )
+            self._active_screen_host.content = self._build_browse_library_mode_panel()
+        else:
+            step = self.wizard_state.current_step
+            if step == _STEP_MAX - 1:
+                self._step_indicator_text.value = "Step 2 of 3: Clean, Compact & Inspect"
+                self._active_screen_host.content = self._build_screen2()
+            elif step == _STEP_MAX:
+                self._step_indicator_text.value = "Step 3 of 3: Choose Destinations & Sync"
+                self._active_screen_host.content = self._build_screen3()
+            else:
+                self._step_indicator_text.value = "Step 1 of 3: Choose Sources"
+                self._active_screen_host.content = self._build_screen1()
+        self._apply_mounted_update(self._mode_switcher)
+        self._apply_mounted_update(self._step_indicator_text)
+        self._apply_mounted_update(self._helper_text)
+        self._apply_mounted_update(self._active_screen_host)
+
+    def open_mixed_file_browser(
+        self,
+        *,
+        start_dir: Path | None = None,
+        run_async: bool = True,
+    ) -> MixedFilesystemBrowserDialog:
+        """Open the custom in-app mixed files & folders browser dialog."""
+        dialog = MixedFilesystemBrowserDialog(
+            start_dir=start_dir,
+            page=self.page,
+            palette=self._palette(),
+            on_confirm=self._on_mixed_browser_confirmed,
+            run_async=run_async,
+        )
+        dialog.open()
+        return dialog
+
+    def _on_mixed_browser_confirmed(self, selected_paths: list[Path]) -> None:
+        if not selected_paths:
+            return
+        self._file_path_field.value = str(selected_paths[0])
+        self._apply_mounted_update(self._file_path_field)
+        all_candidates: list[dict[str, Any]] = []
+        all_placeholders: list[Path] = []
+        all_reasons: list[SkippedFileEntry] = []
+        for target in selected_paths:
+            if target.is_dir():
+                scan_res = scan_local_folder(target)
+                all_candidates.extend(scan_res.candidates)
+                all_placeholders.extend(scan_res.skipped_placeholders)
+                all_reasons.extend(scan_res.skipped_reasons)
+            else:
+                self._scan_files_worker(str(target))
+                all_placeholders.extend(self._skipped_placeholders)
+                all_reasons.extend(self._skipped_reasons)
+        self._skipped_placeholders = all_placeholders
+        self._skipped_reasons = all_reasons
+        self._sync_onedrive_placeholder_banner()
+        self._apply_mounted_update(self._onedrive_placeholder_banner)
+
+    def set_library_entries_for_resync(self, entries: list[SourceLibraryEntry]) -> None:
+        """Inject or load local Source Library entries for Browse Local Library mode."""
+        self._resync_library_entries = list(entries)
+        self._apply_resync_filters()
+
+    def clear_library_filters(self) -> None:
+        """Reset all Browse Local Library metadata filter chips and location prefix."""
+        rs = self.library_resync_state
+        rs.original_start = None
+        rs.original_end = None
+        rs.processed_start = None
+        rs.processed_end = None
+        rs.location_prefix = ""
+        rs.origins.clear()
+        rs.content_types.clear()
+        self._resync_location_field.value = ""
+        self._apply_resync_filters()
+        if self.wizard_mode == "browse_library":
+            self._active_screen_host.content = self._build_browse_library_mode_panel()
+            self._apply_mounted_update(self._active_screen_host)
+
+    def _on_resync_location_changed(self, e: Any) -> None:  # noqa: ANN401
+        val = str(getattr(getattr(e, "control", None), "value", "") or "")
+        self.library_resync_state.location_prefix = val
+        self._apply_resync_filters()
+
+    def _on_resync_selection_changed(self, selected_ids: set[str]) -> None:
+        self.library_resync_state.selected_bundle_ids = set(selected_ids)
+
+    def _load_library_entries_if_needed(self) -> list[SourceLibraryEntry]:
+        if self._resync_library_entries:
+            return self._resync_library_entries
+        lib_svc = getattr(self.app, "source_library_service", None)
+        if lib_svc is not None and hasattr(lib_svc, "scan_library"):
+            with contextlib.suppress(Exception):
+                root = getattr(self.state, "source_library_dir", None)
+                if root:
+                    self._resync_library_entries = list(lib_svc.scan_library(root))
+        return self._resync_library_entries
+
+    def _apply_resync_filters(self) -> list[SourceLibraryEntry]:
+        all_entries = self._load_library_entries_if_needed()
+        rs = self.library_resync_state
+        criteria = SourceFilterCriteria(
+            original_start=rs.original_start,
+            original_end=rs.original_end,
+            processed_start=rs.processed_start,
+            processed_end=rs.processed_end,
+            location_prefix=rs.location_prefix,
+            origins=tuple(sorted(rs.origins)),
+            content_types=tuple(sorted(rs.content_types)),
+        )
+        svc = SourceLibraryService()
+        try:
+            filtered = svc.filter_and_sort(all_entries, criteria)
+        except ValidationError as exc:
+            rs.status_message = sanitize_plain_english(str(exc))
+            filtered = []
+        self._resync_filtered_entries = filtered
+        self._resync_count_badge.value = f"Showing {len(filtered)} of {len(all_entries)} bundles"
+        summaries = [self._entry_to_bundle_summary(e) for e in filtered]
+        self._library_bundle_inspector.set_palette(self._palette())
+        self._library_bundle_inspector.update_bundles(summaries)
+        self._apply_mounted_update(self._resync_count_badge)
+        return filtered
+
+    def _build_preview_bundle_inspector(self) -> ft.Control:
+        """Build the shared BundleInspector for newly built bundles on Screen 3."""
+        summaries: list[BundleSummary] = []
+        for idx, bundle in enumerate(self.wizard_state.compacted_bundles, start=1):
+            raw_content = str(getattr(bundle, "content", "") or "")
+            raw_title = str(getattr(bundle, "title", "") or f"Bundle {idx}")
+            raw_id = str(getattr(bundle, "id", "") or f"bundle_{idx}")
+            words = len(raw_content.split())
+            file_entry = BundleFileEntry(
+                file_id=f"{raw_id}_md",
+                filename=f"{sanitize_notebook_slug(raw_title)}.md",
+                content_type="markdown",
+                word_count=words,
+                markdown_content=raw_content or f"# {raw_title}\n\nReady to sync.",
+                plain_text=raw_content,
+                sha256=str(getattr(getattr(bundle, "content_hash", None), "value", "") or ""),
+                mime_type="text/markdown",
+                internal_path=str(getattr(bundle, "url", "") or ""),
+            )
+            summaries.append(
+                BundleSummary(
+                    bundle_id=raw_id,
+                    title=raw_title,
+                    created_date="New",
+                    added_date="Staged",
+                    word_count=words,
+                    tags=(),
+                    source_origin_label="Add New Sources",
+                    source_origin_icon="local_folder",
+                    synced_targets=("Local Library",),
+                    slug=sanitize_notebook_slug(raw_title),
+                    files=(file_entry,),
+                )
+            )
+        self._preview_bundle_inspector.set_palette(self._palette())
+        self._preview_bundle_inspector.update_bundles(summaries)
+        return self._preview_bundle_inspector.build()
+
+    @staticmethod
+    def _entry_to_bundle_summary(entry: SourceLibraryEntry) -> BundleSummary:
+        content = ""
+        with contextlib.suppress(OSError, UnicodeDecodeError):
+            content = SourceLibraryService.read_text_file(
+                entry.path, encoding="utf-8", errors="replace"
+            )
+        file_entry = BundleFileEntry(
+            file_id=entry.source_id,
+            filename=entry.path.name,
+            content_type=entry.original_content_type or "markdown",
+            word_count=entry.word_count,
+            markdown_content=content or f"# {entry.title}\n\nNo preview text available.",
+            plain_text=content,
+            is_low_yield=entry.extraction_quality == "low_yield",
+            sha256=entry.file_sha256,
+            mime_type=entry.original_content_type or "text/markdown",
+            internal_path=str(entry.path),
+        )
+        targets = tuple(entry.linked_notebooks) if entry.linked_notebooks else ("Local Library",)
+        return BundleSummary(
+            bundle_id=entry.source_id,
+            title=entry.title or entry.path.stem,
+            created_date=entry.original_timestamp[:10] if entry.original_timestamp else "Unknown",
+            added_date=entry.processed_timestamp[:10] if entry.processed_timestamp else "Unknown",
+            word_count=entry.word_count,
+            tags=tuple(entry.tags),
+            source_origin_label=entry.original_source_location or "Local Folder",
+            source_origin_icon="local_folder",
+            synced_targets=targets,
+            slug=entry.source_id,
+            files=(file_entry,),
+        )
+
+    def sync_selected_library_bundles(self) -> bool:
+        """Route selected local library bundles directly to destinations with skip_import=True."""
+        rs = self.library_resync_state
+        selected = sorted(
+            rs.selected_bundle_ids or self._library_bundle_inspector.state.selected_bundle_ids
+        )
+        if not selected:
+            rs.status_message = "Select at least one bundle to sync."
+            self._resync_status_text.value = rs.status_message
+            self._apply_mounted_update(self._resync_status_text)
+            return False
+        targets = sorted(rs.selected_targets) or ["AnythingLLM"]
+        if "Google NotebookLM" in targets and getattr(self.state, "auth_required", False):
+            rs.auth_recovery_required = True
+            rs.pending_resync_resume = True
+            rs.status_message = "Sign in to Google NotebookLM to resume syncing selected bundles."
+            self._resync_status_text.value = rs.status_message
+            self._render_resync_auth_card()
+            self._apply_mounted_update(self._resync_status_text)
+            self._apply_mounted_update(self._resync_auth_card_container)
+            return False
+
+        rs.auth_recovery_required = False
+        rs.pending_resync_resume = False
+        sync_fn = getattr(self.coordinator, "sync_library_bundles", None)
+        if callable(sync_fn):
+            sync_fn(selected, targets=targets, skip_import=True)
+        rs.status_message = (
+            f"Synced {len(selected)} bundle(s) to {', '.join(targets)} "
+            "(no local Markdown files were re-imported)."
+        )
+        self._resync_status_text.value = rs.status_message
+        self._render_resync_auth_card()
+        self._apply_mounted_update(self._resync_status_text)
+        self._apply_mounted_update(self._resync_auth_card_container)
+        return True
+
+    def complete_resync_auth_and_resume(self) -> bool:
+        """Clear expired NotebookLM auth state and automatically resume pending re-sync."""
+        self.state.auth_required = False
+        rs = self.library_resync_state
+        rs.auth_recovery_required = False
+        if rs.pending_resync_resume:
+            rs.pending_resync_resume = False
+            return self.sync_selected_library_bundles()
+        self._render_resync_auth_card()
+        self._apply_mounted_update(self._resync_auth_card_container)
+        return True
+
+    def _render_resync_auth_card(self) -> None:
+        rs = self.library_resync_state
+        if not rs.auth_recovery_required:
+            self._resync_auth_card_container.visible = False
+            self._resync_auth_card_container.content = None
+            return
+        palette = self._palette()
+        self._resync_auth_card_container.visible = True
+        self._resync_auth_card_container.content = ft.Container(
+            content=ft.Row(
+                controls=[
+                    ft.Icon(ft.Icons.LOCK_OUTLINE, color=palette.warning, size=20),
+                    ft.Column(
+                        controls=[
+                            ft.Text(
+                                "Sign in to NotebookLM",
+                                weight=ft.FontWeight.BOLD,
+                                color=palette.warning,
+                            ),
+                            ft.Text(
+                                "Your Google NotebookLM session has expired. "
+                                "Sign in below and your selected bundles will sync automatically.",
+                                size=12,
+                                color=palette.on_surface_variant,
+                            ),
+                        ],
+                        spacing=2,
+                    ),
+                    ft.FilledButton(
+                        content="Sign in to NotebookLM",
+                        icon=ft.Icons.LOGIN,
+                        on_click=lambda _e: self.complete_resync_auth_and_resume(),
+                    ),
+                ],
+                spacing=SPACING_S,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                wrap=True,
+            ),
+            bgcolor=palette.warning_bg,
+            border=ft.Border.all(1.5, palette.warning),
+            border_radius=8,
+            padding=SPACING_M,
+        )
+
+    def _toggle_origin_chip(self, origin_key: str, selected: bool) -> None:  # noqa: FBT001
+        if selected:
+            self.library_resync_state.origins.add(origin_key)
+        else:
+            self.library_resync_state.origins.discard(origin_key)
+        self._apply_resync_filters()
+        if self.wizard_mode == "browse_library":
+            self._active_screen_host.content = self._build_browse_library_mode_panel()
+            self._apply_mounted_update(self._active_screen_host)
+
+    def _toggle_content_type_chip(self, ct_key: str, selected: bool) -> None:  # noqa: FBT001
+        if selected:
+            self.library_resync_state.content_types.add(ct_key)
+        else:
+            self.library_resync_state.content_types.discard(ct_key)
+        self._apply_resync_filters()
+        if self.wizard_mode == "browse_library":
+            self._active_screen_host.content = self._build_browse_library_mode_panel()
+            self._apply_mounted_update(self._active_screen_host)
+
+    def _build_browse_library_mode_panel(self) -> ft.Control:
+        palette = self._palette()
+        all_entries = self._load_library_entries_if_needed()
+        filtered = self._apply_resync_filters()
+        rs = self.library_resync_state
+
+        read_only_note = ft.Container(
+            content=ft.Row(
+                controls=[
+                    ft.Icon(ft.Icons.CHECK_CIRCLE_OUTLINE, size=16, color=palette.info),
+                    ft.Text(
+                        "Normalized Markdown is already stored in your local Source Library.",
+                        size=12,
+                        color=palette.on_surface_variant,
+                    ),
+                ],
+                spacing=SPACING_XS,
+            ),
+            padding=ft.Padding.symmetric(horizontal=SPACING_S, vertical=4),
+        )
+
+        origin_chips = [
+            ft.Chip(
+                label=ft.Text(label),
+                selected=key in rs.origins,
+                on_select=lambda e, k=key: self._toggle_origin_chip(
+                    k,
+                    bool(getattr(getattr(e, "control", None), "selected", False)),
+                ),
+            )
+            for label, key in _RESYNC_ORIGIN_CHIPS
+        ]
+        type_chips = [
+            ft.Chip(
+                label=ft.Text(label),
+                selected=key in rs.content_types,
+                on_select=lambda e, k=key: self._toggle_content_type_chip(
+                    k,
+                    bool(getattr(getattr(e, "control", None), "selected", False)),
+                ),
+            )
+            for label, key in _RESYNC_CONTENT_TYPE_CHIPS
+        ]
+        chip_bar = ft.Column(
+            controls=[
+                ft.Row(
+                    controls=[
+                        ft.Text("Origin:", size=12, weight=ft.FontWeight.W_600),
+                        *origin_chips,
+                        self._resync_location_field,
+                    ],
+                    spacing=SPACING_XS,
+                    run_spacing=SPACING_XS,
+                    wrap=True,
+                ),
+                ft.Row(
+                    controls=[
+                        ft.Text("Type:", size=12, weight=ft.FontWeight.W_600),
+                        *type_chips,
+                    ],
+                    spacing=SPACING_XS,
+                    run_spacing=SPACING_XS,
+                    wrap=True,
+                ),
+                ft.Row(
+                    controls=[
+                        self._resync_count_badge,
+                        ft.TextButton(
+                            content="Clear filters",
+                            icon=ft.Icons.CLEAR_ALL,
+                            on_click=lambda _e: self.clear_library_filters(),
+                        ),
+                    ],
+                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                    wrap=True,
+                ),
+            ],
+            spacing=SPACING_XS,
+        )
+
+        self._render_resync_auth_card()
+
+        if not all_entries:
+            body_area: ft.Control = ft.Container(
+                content=ft.Column(
+                    controls=[
+                        ft.Icon(
+                            ft.Icons.LIBRARY_BOOKS_OUTLINED,
+                            size=40,
+                            color=palette.on_surface_variant,
+                        ),
+                        ft.Text(
+                            "Your local Source Library is empty.",
+                            size=15,
+                            weight=ft.FontWeight.W_600,
+                        ),
+                        ft.Text(
+                            "Import documents or folders first, then return here to re-sync them "
+                            "to any destination without re-importing.",
+                            size=12,
+                            color=palette.on_surface_variant,
+                        ),
+                        ft.FilledButton(
+                            content="Add New Sources",
+                            icon=ft.Icons.ADD,
+                            on_click=lambda _e: self.set_wizard_mode("add_sources"),
+                        ),
+                    ],
+                    spacing=SPACING_S,
+                    horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                ),
+                padding=SPACING_L,
+            )
+        elif not filtered:
+            body_area = ft.Container(
+                content=ft.Column(
+                    controls=[
+                        ft.Icon(ft.Icons.SEARCH_OFF, size=40, color=palette.on_surface_variant),
+                        ft.Text(
+                            "No bundles match your current filters.",
+                            size=15,
+                            weight=ft.FontWeight.W_600,
+                        ),
+                        ft.Text(
+                            "Try adjusting or clearing the active filter chips to see all "
+                            f"{len(all_entries)} imported bundle(s).",
+                            size=12,
+                            color=palette.on_surface_variant,
+                        ),
+                        ft.OutlinedButton(
+                            content="Clear filters",
+                            icon=ft.Icons.CLEAR_ALL,
+                            on_click=lambda _e: self.clear_library_filters(),
+                        ),
+                    ],
+                    spacing=SPACING_S,
+                    horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                ),
+                padding=SPACING_L,
+            )
+        else:
+            body_area = self._library_bundle_inspector.build()
+
+        sync_footer = ft.Row(
+            controls=[
+                ft.FilledButton(
+                    content="Sync Selected Bundles",
+                    icon=ft.Icons.SYNC,
+                    on_click=lambda _e: self.sync_selected_library_bundles(),
+                ),
+                self._resync_status_text,
+            ],
+            spacing=SPACING_S,
+            wrap=True,
+            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+        )
+
+        return ft.Column(
+            controls=[
+                read_only_note,
+                chip_bar,
+                self._resync_auth_card_container,
+                body_area,
+                sync_footer,
+            ],
+            spacing=SPACING_S,
+            scroll=ft.ScrollMode.AUTO,
+            expand=True,
+        )
 
 
 def build_add_sync_wizard_view(app: Any) -> ft.Control:  # noqa: ANN401
