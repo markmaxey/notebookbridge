@@ -2,6 +2,10 @@
 
 Goldfish-reviewed EGM design specifications ready for Stage C human PR review and Stage D execution:
 
+- **Capability 46 (`Planned`):**
+  - [2026-12-26-cap46-1-mixed-file-folder-browser-design.md](2026-12-26-cap46-1-mixed-file-folder-browser-design.md) — EGM Design Specification (`Feature 46.1`, custom in-app mixed files & folders browser, async `500+` recursive count badge, Screen 1 plain-English per-file skip banner)
+  - [2026-12-26-cap46-2-browse-local-library-resync-design.md](2026-12-26-cap46-2-browse-local-library-resync-design.md) — EGM Design Specification (`Feature 46.2`, `Add New Sources | Browse Local Library` mode switcher, metadata filter chips, direct re-sync & graphical auth recovery)
+  - [2026-12-26-cap46-3-two-column-bundle-inspector-design.md](2026-12-26-cap46-3-two-column-bundle-inspector-design.md) — EGM Design Specification (`Feature 46.3`, reusable two-column master-detail `BundleInspector` with plain-English Details cards, `ft.Markdown` File Content tab, and Expand/Collapse overlay)
 - **Capability 44 (`Planned`):**
   - [2026-12-23-cap44-windows-msi-signing-updater-and-ci-design.md](2026-12-23-cap44-windows-msi-signing-updater-and-ci-design.md) — EGM Design Specification (`Features 44.1`–`44.3`, per-user WiX `.msi`, SignPath.io + `signtool verify /pa`, daily SHA-256-verified update checker, macOS `notarytool` & runner parity)
 - **Capability 43 (`Planned`):**

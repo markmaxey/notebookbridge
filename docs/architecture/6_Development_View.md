@@ -61,6 +61,7 @@ flowchart TD
         PCOORD["gui.pipeline (PipelineCoordinator Thread-Safe DTO Marshaling)"]
         WEBDASH["gui.web_dashboard (POST /api/v1/jobs/ingest)"]
         HELP_LINKER["gui.help_linker (Multi-Doc Help Linker & Local HTML Viewer)"]
+        CAP46_GUI["[Planned - Cap 46] MixedBrowserDialog, Library Mode Switcher & Shared BundleInspector"]
     end
 
     subgraph PackagingPresets ["Packaging & Presets (packaging/ & presets/)"]
@@ -171,6 +172,6 @@ To monitor codebase size independently of whitespace, comments, docstrings, and 
 
 | Scope | Path | Logical Lines of Code (LLOC) | Notes |
 | :--- | :--- | :---: | :--- |
-| **Production Source** | [src/notebookbridge/](../../src/notebookbridge/) | 26,948 | Excludes blank lines, comments, formatting, and docstrings |
-| **Test Suites** | [tests/](../../tests/) | 61,569 | BDD step definitions, fixtures, and E2E suites |
+| **Production Source** | [src/notebookbridge/](../../src/notebookbridge/) | 28,128 | Excludes blank lines, comments, formatting, and docstrings |
+| **Test Suites** | [tests/](../../tests/) | 62,391 | BDD step definitions, fixtures, and E2E suites |
 | **Automation Scripts** | [scripts/](../../scripts/) | 2,434 | Build, docs integrity, and CI helper utilities |

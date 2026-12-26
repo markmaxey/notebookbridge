@@ -27,6 +27,7 @@ flowchart LR
     T2 --> C40["cap40_gui_hardening_and_e2e_parity.feature"]
     T2 --> C41A["cap41_tier1_gui_journeys_and_regressions.feature"]
     T2 --> C41B["cap41_tier2_fuzzing_and_issue_context.feature"]
+    T2 --> C46["cap46_two_column_bundle_inspector.feature"]
 ```
 
 ## Tier 1: Primary Use-Case E2E Suites
@@ -68,3 +69,4 @@ Non-functional quality, harness readiness, session determinism, scale/performanc
 | [cap40_gui_hardening_and_e2e_parity.feature](cap40_gui_hardening_and_e2e_parity.feature) | All-View GUI Hardening, Dark Mode Contrast, Resets, and Live E2E Parity | 4 | Capability 40 (40.5) — Planned | *Planned (Stage D)* |
 | [cap41_tier1_gui_journeys_and_regressions.feature](cap41_tier1_gui_journeys_and_regressions.feature) | Tier 1 GUI User Journeys and Issue Regression Backfill | 4 | Capability 41 (41.3) — Planned | *Planned (Stage D)* |
 | [cap41_tier2_fuzzing_and_issue_context.feature](cap41_tier2_fuzzing_and_issue_context.feature) | Tier 2 Adapter Matrix, Stateful Fuzzing, and Journey-Aware Bug Reporting | 2 | Capability 41 (41.4) — Planned | *Planned (Stage D)* |
+| [cap46_two_column_bundle_inspector.feature](cap46_two_column_bundle_inspector.feature) | Two-Column Master-Detail Bundle Inspector | 6 | Capability 46 (46.3) — Planned | *Planned (Stage D)* |
