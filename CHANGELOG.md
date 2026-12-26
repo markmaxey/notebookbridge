@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Table of Contents
 
+- [[3.14.0] - 2026-12-26](#3140---2026-12-26)
 - [[3.13.0] - 2026-12-23](#3130---2026-12-23)
 - [[3.12.1] - 2026-12-23](#3121---2026-12-23)
 - [[3.12.0] - 2026-12-22](#3120---2026-12-22)
@@ -41,6 +42,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [[1.2.0] - 2026-12-10](#120---2026-12-10)
 - [[1.1.0] - 2026-12-10](#110---2026-12-10)
 - [[1.0.0] - 2026-12-09](#100---2026-12-09)
+
+---
+
+## [3.14.0] - 2026-12-26
+
+### Added
+- **Capability 46 / Feature 46.2 — Browse Local Library Re-Sync Mode & Metadata Filter Chips:** Two-mode switcher (`Add New Sources` | `Browse Local Library`) at the top of `Add & Sync Sources`, multi-select `origins` and `content_types` facets on `SourceFilterCriteria` (AND across facets, OR within), live count badge, `Clear filters`, distinct plain-English empty states, read-only local storage note, `skip_import=True` direct re-sync routing, and inline graphical `Sign in to NotebookLM` recovery card with auto-resume and zero CLI hints.
+- **Capability 46 / Feature 46.3 — Two-Column Master-Detail Bundle Inspector:** Shared reusable `BundleInspector` component (`src/notebookbridge/gui/components/bundle_inspector.py`) used identically in Screen 3 Preview & Sync and Browse Local Library mode with decoupled card-click vs checkbox selection, plain-English **Details** tab with collapsed **Technical details**, `ft.Markdown` **File Content** tab with **Show plain text** toggle, plain-English warning banners, and full-screen **Expand / Collapse / Escape** overlay.
+- **Capability 46 / Feature 46.1 — Custom In-App Mixed Files & Folders Browser & Per-File Skip Reasons (Refs #16):** Replaced Screen 1's `PopupMenuButton` with `MixedFilesystemBrowserDialog` (`src/notebookbridge/gui/views/mixed_file_browser.py`) supporting cross-navigation mixed file + folder checkboxes, quick shortcuts, drive/root switcher, editable path bar, filename filter, `Show hidden files` toggle, cancellable async recursive folder counts capped at `500+` with stale-result guard, `Include subfolders`, expandable `Preview included files`, two-tier bottom summary, and `SkippedFileEntry` plain-English per-file skip reasons in Screen 1's amber warning banner.
+
+### Changed
+- **Documentation & WSJF Sync:** Marked Capability 46 Implemented in `docs/adr/0009-wsjf-feature-prioritization-matrix.md` and synchronized LLOC metrics in `docs/architecture/6_Development_View.md`.
 
 ---
 
