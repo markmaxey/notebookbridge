@@ -200,10 +200,14 @@ class BrowserRuntimeResolver:
         platform_name: str | None = None,
         executable_finder: Callable[[str], Path | None] | None = None,
         command_runner: Callable[[list[str], dict[str, str]], int] | None = None,
+        preferred_browser: str = "auto",
+        prog_id_reader: Callable[[], str | None] | None = None,
     ) -> None:
         self._platform_name = platform_name or sys.platform
         self._executable_finder = executable_finder
         self._command_runner = command_runner or _default_command_runner
+        self._preferred_browser = preferred_browser
+        self._prog_id_reader = prog_id_reader
 
     def _default_playwright_cache_dirs(self) -> tuple[Path, ...]:
         """Return standard OS Playwright cache directories for fallback lookup."""
@@ -243,9 +247,10 @@ class BrowserRuntimeResolver:
         return None
 
     def detect_available_runtime(self) -> BrowserChannelCandidate | None:
-        """Probe system Edge/Chrome channels in OS-native order, then platformdirs cache."""
-        channel_order: tuple[str, ...] = (
-            ("msedge", "chrome") if self._platform_name == "win32" else ("chrome", "msedge")
+        """Probe system Chrome/Edge channels by OS default/preference, then platformdirs cache."""
+        channel_order: tuple[str, ...] = detect_os_default_browser(
+            preferred_browser=self._preferred_browser,
+            prog_id_reader=self._prog_id_reader,
         )
         for channel in channel_order:
             exe_path = self._probe_channel(channel)

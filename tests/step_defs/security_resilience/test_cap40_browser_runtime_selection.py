@@ -13,7 +13,13 @@ from pytest_bdd import given, scenario, then, when
 
 from notebookbridge.adapters.dynamic_scraper import DynamicWebScraper
 from notebookbridge.gui.config import AppConfig, AppConfigStore
-from notebookbridge.services.auth_sessions import AuthSessionManager, ProviderKind
+from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
+from notebookbridge.gui.views.settings_tools import SettingsToolsView
+from notebookbridge.services.auth_sessions import (
+    AuthSessionManager,
+    ProviderConnectionStatus,
+    ProviderKind,
+)
 from notebookbridge.services.browser_runtime import (
     BrowserRuntimeResolver,
     build_default_launch_args,
@@ -421,3 +427,105 @@ def then_anythingllm_key_not_persisted_in_config_json(ctx: dict[str, Any]) -> No
     assert "anythingllm_api_key" not in raw
     assert "api_key" not in raw
     _ = time.monotonic
+
+
+# --- Scenario 5 (Refs #19) ---
+
+
+@scenario(
+    _FEATURE,
+    "BrowserRuntimeResolver honors UserChoice default browser and GUI sign-in launches "
+    "un-automated browser",
+)
+def test_resolver_userchoice_and_gui_unautomated_signin() -> None:
+    """Regression test for Issue #19: respect OS default browser and avoid Playwright sign-in."""
+
+
+@given(
+    "a win32 BrowserRuntimeResolver with both Chrome and Edge installed and UserChoice "
+    "ProgId values"
+)
+def given_win32_resolver_with_both_browsers(ctx: dict[str, Any], tmp_path: Path) -> None:
+    chrome_exe = tmp_path / "chrome.exe"
+    edge_exe = tmp_path / "msedge.exe"
+    chrome_exe.write_text("chrome", encoding="utf-8")
+    edge_exe.write_text("msedge", encoding="utf-8")
+
+    def _finder(ch: str) -> Path | None:
+        return chrome_exe if ch == "chrome" else (edge_exe if ch == "msedge" else None)
+
+    ctx["finder"] = _finder
+    ctx["tmp_path"] = tmp_path
+
+
+@when("detect_available_runtime resolves channels and SettingsToolsView triggers provider sign-in")
+def when_resolver_and_settings_signin_run(
+    ctx: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    finder = ctx["finder"]
+    ctx["chrome_default"] = BrowserRuntimeResolver(
+        platform_name="win32",
+        executable_finder=finder,
+        preferred_browser="auto",
+        prog_id_reader=lambda: "ChromeHTML",
+    ).detect_available_runtime()
+    ctx["edge_default"] = BrowserRuntimeResolver(
+        platform_name="win32",
+        executable_finder=finder,
+        preferred_browser="auto",
+        prog_id_reader=lambda: "MSEdgeHTM",
+    ).detect_available_runtime()
+    ctx["edge_override"] = BrowserRuntimeResolver(
+        platform_name="win32",
+        executable_finder=finder,
+        preferred_browser="msedge",
+        prog_id_reader=lambda: "ChromeHTML",
+    ).detect_available_runtime()
+
+    tmp_path: Path = ctx["tmp_path"]
+    store = AppConfigStore(tmp_path / "config.json")
+    mgr = AuthSessionManager(base_dir=tmp_path / "auth", config_store=store)
+    calls: list[str] = []
+
+    def _fake_system_signin(provider: Any, **_kwargs: Any) -> ProviderConnectionStatus:
+        calls.append(f"system:{provider}")
+        return ProviderConnectionStatus(
+            provider=ProviderKind.NOTEBOOKLM,
+            status="connected",
+            message="ok",
+        )
+
+    def _fail_playwright(*_args: Any, **_kwargs: Any) -> ProviderConnectionStatus:
+        calls.append("playwright")
+        msg = "GUI sign-in must not invoke Playwright authenticate_browser_provider"
+        raise AssertionError(msg)
+
+    monkeypatch.setattr(mgr, "launch_system_browser_signin", _fake_system_signin)
+    monkeypatch.setattr(mgr, "authenticate_browser_provider", _fail_playwright)
+
+    app = NotebookBridgeUniversalApp(form_factor="DESKTOP", config_store=store)
+    app.auth_manager = mgr
+    settings = SettingsToolsView(app, active_section="connections")
+    settings._on_provider_signin_clicked(ProviderKind.NOTEBOOKLM)  # noqa: SLF001
+    ctx["signin_calls"] = calls
+
+
+@then(
+    "ChromeHTML selects system_chrome and MSEdgeHTM selects system_edge with "
+    "preferred_browser override"
+)
+def then_resolver_selects_expected_browser(ctx: dict[str, Any]) -> None:
+    assert ctx["chrome_default"] is not None
+    assert ctx["chrome_default"].source == "system_chrome"
+    assert ctx["edge_default"] is not None
+    assert ctx["edge_default"].source == "system_edge"
+    assert ctx["edge_override"] is not None
+    assert ctx["edge_override"].source == "system_edge"
+
+
+@then(
+    "GUI provider sign-in invokes launch_system_browser_signin instead of Playwright "
+    "authenticate_browser_provider"
+)
+def then_gui_signin_invokes_system_browser(ctx: dict[str, Any]) -> None:
+    assert ctx["signin_calls"] == [f"system:{ProviderKind.NOTEBOOKLM}"]

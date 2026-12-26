@@ -4251,13 +4251,16 @@ class AddSyncWizardView:
         self._apply_mounted_update(self._export_alert_container)
 
     def _launch_notebooklm_signin_from_alert(self) -> None:
-        auth_mgr = AuthSessionManager(self.state.state_dir)
+        auth_mgr = AuthSessionManager(
+            base_dir=self.state.state_dir,
+            config_store=self.config_store,
+        )
 
         def _do_auth() -> Any:  # noqa: ANN401
-            return auth_mgr.authenticate_browser_provider("notebooklm")
+            return auth_mgr.launch_system_browser_signin("notebooklm")
 
         def _on_done(status: Any) -> None:  # noqa: ANN401
-            if getattr(status, "connected", False):
+            if getattr(status, "is_connected", getattr(status, "connected", False)):
                 self._on_notebooklm_jit_signin_success()
             else:
                 reason = self._strip_cli_auth_hints(
