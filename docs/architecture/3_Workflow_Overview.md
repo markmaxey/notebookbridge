@@ -453,11 +453,11 @@ sequenceDiagram
 
     alt Add New Sources Mode
         User->>Wiz: Click Browse on Screen 1
-        Wiz->>Picker: open mixed files and folders dialog
+        Wiz->>Picker: open mixed files/folders dialog
         Picker->>Picker: Async recursive folder count (500+ cap)
-        Picker-->>Wiz: Return checked files and folders
+        Picker-->>Wiz: Return checked files/folders
         Wiz-->>User: Expandable amber banner with plain-English skip reasons
-        Wiz->>Insp: Render newly built bundles (Details and ft.Markdown File Content)
+        Wiz->>Insp: Open newly built bundles in inspector
     else Browse Local Library Mode
         User->>Wiz: Switch to Browse Local Library (staged imports preserved)
         Wiz->>Lib: Query bundles with date, origin, location, and type filter chips
@@ -465,7 +465,7 @@ sequenceDiagram
         User->>Insp: Inspect and check bundles for re-sync
         User->>Wiz: Click Sync Selected Bundles
         Wiz->>Coord: Re-sync selected bundles without re-importing
-        opt NotebookLM Auth Expired
+        opt NotebookLM Sign-In Expired
             Coord-->>User: Inline Sign in to NotebookLM recovery card
             User->>Auth: Complete graphical sign-in
             Auth-->>Coord: Auto-resume pending re-sync
