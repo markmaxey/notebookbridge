@@ -1346,16 +1346,26 @@ class NotebookBridgeUniversalApp:
             self._closing_dialogs.discard(dlg_id)
 
     def _show_preview_dialog(self, item: dict[str, Any]) -> None:
-        """Show content preview modal dialog for a source item via Flet 1.1.4 API."""
+        """Show full scrollable content preview modal dialog for a source item."""
         if self._page is None:
             return
 
         title = str(item.get("title", "Source Preview"))
-        preview_text = str(item.get("content_preview", "No preview content available."))
+        preview_text = str(
+            item.get("content") or item.get("content_preview") or "No preview content available."
+        )
 
         dialog = ft.AlertDialog(
             title=ft.Text(title),
-            content=ft.Text(preview_text),
+            content=ft.Container(
+                width=None if self.form_factor == "MOBILE" else 760,
+                height=420,
+                content=ft.Column(
+                    controls=[ft.Text(preview_text, size=13, selectable=True)],
+                    scroll=ft.ScrollMode.AUTO,
+                    expand=True,
+                ),
+            ),
             actions=[
                 ft.TextButton("Close", on_click=lambda _e: self.close_dialog(dialog)),
             ],
