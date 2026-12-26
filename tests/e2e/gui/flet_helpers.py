@@ -406,19 +406,35 @@ def _click_nav_destination(page: Page, label: str) -> None:
     fallback_loc = page.get_by_role("button", name=pattern).or_(
         page.get_by_role("tab", name=pattern)
     )
-    fallback_loc.first.wait_for(state="attached", timeout=_UI_ACTION_TIMEOUT_MS)
-    if tab_loc.count() > 0:
-        btn = tab_loc.first
-    elif exact_loc.count() > 0:
-        btn = exact_loc.last
-    else:
-        btn = fallback_loc.last
-    btn.wait_for(state="attached", timeout=_UI_ACTION_TIMEOUT_MS)
-    _scroll_into_flutter_view(page, btn)
-    _assert_bounding_box_in_viewport(page, btn, label=label)
-    _wait_for_locator_settled(btn)
-    btn.click(timeout=_UI_ACTION_TIMEOUT_MS)
-    page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+    last_err: PlaywrightTimeoutError | None = None
+    for _attempt in range(3):
+        fallback_loc.first.wait_for(state="attached", timeout=_UI_ACTION_TIMEOUT_MS)
+        if tab_loc.count() > 0:
+            btn = tab_loc.first
+        elif exact_loc.count() > 0:
+            btn = exact_loc.last
+        else:
+            btn = fallback_loc.last
+        try:
+            btn.wait_for(state="visible", timeout=5_000)
+            _scroll_into_flutter_view(page, btn)
+            _assert_bounding_box_in_viewport(page, btn, label=label)
+            _wait_for_locator_settled(btn)
+            btn.click(timeout=_UI_ACTION_TIMEOUT_MS)
+            page.evaluate(
+                "() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
+            )
+        except PlaywrightTimeoutError as exc:
+            last_err = exc
+            # Dismiss transient hover tooltips that can rebuild Flutter semantics
+            page.mouse.move(0, 0)
+            page.evaluate(
+                "() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
+            )
+        else:
+            return
+    if last_err is not None:
+        raise last_err
 
 
 def _click_source_chip(page: Page, label: str) -> None:
