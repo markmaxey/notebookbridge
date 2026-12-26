@@ -274,3 +274,68 @@ def when_nlm_raises_timeout(ctx: dict[str, Any]) -> None:
 def then_timeout_reason_shown(ctx: dict[str, Any]) -> None:
     results: list[str] = ctx["timeout_results"]
     assert any("NotebookLM (Deferred:" in r and "timed out" in r.lower() for r in results)
+
+
+@scenario(
+    FEATURE_FILE,
+    "Unauthenticated NotebookLM export error never leaks CLI commands, never truncates, "
+    "and shows a prominent alert card",
+)
+def test_unauthenticated_nlm_export_alert_card_and_no_cli_hint() -> None:
+    pass
+
+
+@when("NotebookLM raises an unauthenticated session error containing a CLI hint")
+def when_nlm_raises_unauthenticated_with_cli(ctx: dict[str, Any]) -> None:
+    view: AddSyncWizardView = ctx["view"]
+    view.state.auth_required = False
+    view.app.set_status_bar = MagicMock()
+    view.coordinator.execute_target_pipeline = MagicMock(  # type: ignore[method-assign]
+        side_effect=RuntimeError(
+            "NotebookLM session is not authenticated. "
+            "Run 'notebookbridge auth' or click 'Authenticate NotebookLM'."
+        )
+    )
+    ctx["cli_hint_results"] = view.execute_export()
+
+
+def _collect_control_texts(ctrl: Any) -> list[str]:
+    texts: list[str] = []
+    if ctrl is None:
+        return texts
+    for attr in ("value", "content", "tooltip", "label"):
+        val = getattr(ctrl, attr, None)
+        if isinstance(val, str) and val:
+            texts.append(val)
+        elif val is not None and attr == "content":
+            texts.extend(_collect_control_texts(val))
+    for child in getattr(ctrl, "controls", None) or ():
+        texts.extend(_collect_control_texts(child))
+    return texts
+
+
+@then("the export alert card is visible with a Sign in to NotebookLM action and no CLI hint")
+def then_alert_card_visible_with_signin(ctx: dict[str, Any]) -> None:
+    view: AddSyncWizardView = ctx["view"]
+    alert = view._export_alert_container  # noqa: SLF001
+    assert alert.visible is True
+    text_dump = " ".join(_collect_control_texts(alert.content))
+    assert "Sign in to NotebookLM" in text_dump
+    assert "notebookbridge auth" not in text_dump.lower()
+
+
+@then("the export warning message is not truncated with ellipsis and sets auth_required")
+def then_not_truncated_and_auth_required(ctx: dict[str, Any]) -> None:
+    view: AddSyncWizardView = ctx["view"]
+    results: list[str] = ctx["cli_hint_results"]
+    assert view.state.auth_required is True
+    assert any("authentication required" in r.lower() for r in results)
+    assert all("..." not in r for r in results)
+
+
+@then("the app status bar receives warning severity")
+def then_status_bar_receives_warning(ctx: dict[str, Any]) -> None:
+    view: AddSyncWizardView = ctx["view"]
+    view.app.set_status_bar.assert_called()
+    _, kwargs = view.app.set_status_bar.call_args
+    assert kwargs.get("severity") == "warning"

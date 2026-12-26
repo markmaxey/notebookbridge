@@ -68,6 +68,9 @@ Every workflow is available in both the Desktop GUI and the CLI:
 ## Choose How You Run It
 
 - **Desktop App (Windows, macOS, Linux):** Native-feeling [Flet](https://flet.dev) GUI (`notebookbridge-gui`).
+  - **Unsigned Desktop Downloads (Windows & macOS):** The downloadable Windows and macOS apps are not yet digitally signed. Because they don't carry a commercial publisher signature, your computer may show a standard warning the first time you open the app asking you to confirm you want to run it.
+    - **Windows:** If you see *"Windows protected your PC"*, click **More info**, then **Run anyway**.
+    - **macOS:** If you see a prompt saying the app can't be verified, open **System Settings → Privacy & Security** and click **Open Anyway**.
 - **Web Dashboard:** Run `notebookbridge gui --web` to use the same interface in any browser.
 - **CLI & Automation:** Scriptable subcommands including `auth`, `backup`, `bug-report`, `compact`, `consolidate`, `extract-notebook`, `gui`, `library`, `merge`, `pull`, `recommend`, `setup`, `sync-state`, `test-health`, `watch`, and `web-dashboard`.
 

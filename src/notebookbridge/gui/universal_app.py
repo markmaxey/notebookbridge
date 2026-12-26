@@ -695,6 +695,7 @@ class NotebookBridgeUniversalApp:
             self._skipped_placeholders.append(file_path)
             return
         logger.warning("Skipping unreadable source %s: %s", file_path, exc)
+        self._skipped_placeholders.append(file_path)
         self._report_error(exc)
 
     def load_candidate_sources_from_path(
@@ -1381,14 +1382,51 @@ class NotebookBridgeUniversalApp:
                 with contextlib.suppress(Exception):
                     close_fn()
 
+    def _apply_status_bar_severity(self, severity: str) -> None:
+        """Apply semantic color, icon, and surface tint for the bottom status bar."""
+        palette = get_semantic_palette(resolve_is_dark(self._page))
+        sev = severity.lower().strip()
+        styles = {
+            "error": (palette.error, ft.FontWeight.W_600, ft.Icons.ERROR_OUTLINE, palette.error_bg),
+            "warning": (
+                palette.warning,
+                ft.FontWeight.W_600,
+                ft.Icons.WARNING_AMBER_ROUNDED,
+                palette.warning_bg,
+            ),
+            "success": (
+                palette.success,
+                ft.FontWeight.W_500,
+                ft.Icons.CHECK_CIRCLE_OUTLINE,
+                ft.Colors.SURFACE_CONTAINER,
+            ),
+        }
+        style = styles.get(sev)
+        if hasattr(self, "_bottom_status_text") and self._bottom_status_text is not None:
+            self._bottom_status_text.color = style[0] if style else None
+            self._bottom_status_text.weight = style[1] if style else ft.FontWeight.NORMAL
+        if hasattr(self, "_bottom_status_icon") and self._bottom_status_icon is not None:
+            if style is not None:
+                self._bottom_status_icon.icon = style[2]
+                self._bottom_status_icon.color = style[0]
+            self._bottom_status_icon.visible = style is not None
+        if self._status_bar_container is not None:
+            is_alert = sev in ("error", "warning") and style is not None
+            self._status_bar_container.bgcolor = style[3] if style else ft.Colors.SURFACE_CONTAINER
+            border_color = style[0] if is_alert else ft.Colors.OUTLINE_VARIANT
+            self._status_bar_container.border = ft.Border(
+                top=ft.BorderSide(2 if is_alert else 1, border_color)
+            )
+
     def set_status_bar(
         self,
         message: str,
         progress: float | None = 0.0,
         *,
         indeterminate: bool = False,
+        severity: str = "info",
     ) -> None:
-        """Update the unified bottom status bar message and clamped progress (0.0 hides bar)."""
+        """Update the unified bottom status bar message, severity styling, and progress."""
         self._stage_status_label = message
         if indeterminate or progress is None:
             val: float | None = None
@@ -1405,6 +1443,7 @@ class NotebookBridgeUniversalApp:
             bar_visible = val > 0.0
         if hasattr(self, "_bottom_status_text") and self._bottom_status_text is not None:
             self._bottom_status_text.value = message
+        self._apply_status_bar_severity(severity)
         if hasattr(self, "_bottom_progress_bar") and self._bottom_progress_bar is not None:
             self._bottom_progress_bar.value = val
             self._bottom_progress_bar.visible = bar_visible
@@ -1455,11 +1494,16 @@ class NotebookBridgeUniversalApp:
 
     def _build_unified_status_bar(self) -> ft.Container:
         is_mobile = self.form_factor == "MOBILE"
+        self._bottom_status_icon = ft.Icon(
+            ft.Icons.INFO_OUTLINE,
+            size=18,
+            visible=False,
+        )
         self._bottom_status_text = ft.Text(
             self._stage_status_label,
             size=13,
             expand=True,
-            max_lines=1,
+            max_lines=3,
             overflow=ft.TextOverflow.ELLIPSIS,
         )
         self._bottom_progress_bar = ft.ProgressBar(
@@ -1495,12 +1539,14 @@ class NotebookBridgeUniversalApp:
 
         content = ft.Row(
             controls=[
+                self._bottom_status_icon,
                 self._bottom_status_text,
                 self._bottom_progress_bar,
                 version_badge,
                 self._update_banner_button,
                 guide_btn,
             ],
+            spacing=8,
             alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
         )

@@ -245,11 +245,11 @@ class SystemTrayAdapter:
             logger.info("Notification: %s - %s", title, message)
 
     def notify_session_expired(self) -> None:
-        """Display desktop system tray warning popup prompting user to run notebookbridge auth."""
+        """Display desktop system tray warning popup prompting user to sign in again."""
         title = "NotebookBridge: Session Expired"
         message = (
             "Google NotebookLM session has expired. "
-            "Please run 'notebookbridge auth' to re-authenticate."
+            "Open NotebookBridge and click 'Sign in to NotebookLM' to reconnect."
         )
         self.notify(title, message)
 

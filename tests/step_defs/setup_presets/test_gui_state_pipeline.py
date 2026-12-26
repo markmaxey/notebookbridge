@@ -1002,9 +1002,11 @@ def when_clicking_scan_local_path_on_both(scan_hosts_ctx: dict[str, Any]) -> Non
         done = threading.Event()
         orig_set_status_bar = app.set_status_bar
 
-        def _track_status_bar(message: str, *, progress: float | None = None) -> None:
+        def _track_status_bar(
+            message: str, *, progress: float | None = None, severity: str = "info"
+        ) -> None:
             ui_thread_ids.append(threading.get_ident())
-            orig_set_status_bar(message, progress=progress)
+            orig_set_status_bar(message, progress=progress, severity=severity)
             if "Scanned sources from" in message:
                 done.set()
 
