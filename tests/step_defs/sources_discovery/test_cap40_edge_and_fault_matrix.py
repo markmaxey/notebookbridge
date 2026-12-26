@@ -559,7 +559,7 @@ def when_probe_host_configs(ctx: dict[str, Any]) -> None:
     ctx["results"] = results
 
 
-@then("win32 prefers chrome then msedge then cache and linux prefers chrome first")
+@then("win32 and linux prefer chrome then msedge then cache")
 def then_fallback_chain_matches(ctx: dict[str, Any]) -> None:
     for expected, actual in ctx["results"]:
         assert actual == expected

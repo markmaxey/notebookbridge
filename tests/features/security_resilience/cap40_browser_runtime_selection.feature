@@ -31,6 +31,11 @@ Feature: Windows Default Browser Detection and Non-Automated Sign-In
     Then inline validation errors prevent saving invalid URLs or paths
     And the UI clearly labels the AnythingLLM API key as session-only unless stored in the OS keyring
 
+  Scenario: Windows fallback order prefers chrome over msedge when UserChoice detection misses
+    Given a win32 host with both Chrome and Edge installed and missing UserChoice ProgId
+    When detect_available_runtime resolves the fallback runtime
+    Then chrome is selected before msedge and Edge is used only when Chrome is absent
+
   Scenario: BrowserRuntimeResolver honors UserChoice default browser and GUI sign-in launches un-automated browser
     Given a win32 BrowserRuntimeResolver with both Chrome and Edge installed and UserChoice ProgId values
     When detect_available_runtime resolves channels and SettingsToolsView triggers provider sign-in
