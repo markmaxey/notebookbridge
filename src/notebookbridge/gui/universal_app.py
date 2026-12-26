@@ -1560,13 +1560,16 @@ class NotebookBridgeUniversalApp:
             logger.debug("Non-fatal update check failure: %s", exc)
             return None
         self._available_update = result
-        if self._page is not None and self.coordinator.is_page_loop_running(self._page):
+        page = self._page
+        if page is not None and self.coordinator.is_page_loop_running(page):
 
-            async def _sync_on_ui() -> None:
+            def _sync_on_ui() -> None:
                 self._sync_update_banner(update_page=True)
 
             with contextlib.suppress(Exception):
-                self._page.run_task(_sync_on_ui)
+                loop = page.session.connection.loop
+                if loop.is_running() and not loop.is_closed():
+                    loop.call_soon_threadsafe(_sync_on_ui)
         else:
             self._sync_update_banner(update_page=True)
         return result
