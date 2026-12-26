@@ -435,8 +435,8 @@ def given_anythingllm_configured(ctx: _ResyncContext) -> None:
 
 @when("the user checks both bundles in the shared Bundle Inspector")
 def when_check_both_bundles(ctx: _ResyncContext) -> None:
-    ctx.view._library_bundle_inspector.toggle_bundle_checked("imp1", True)
-    ctx.view._library_bundle_inspector.toggle_bundle_checked("imp2", True)
+    ctx.view._library_bundle_inspector.toggle_bundle_checked("imp1", checked=True)
+    ctx.view._library_bundle_inspector.toggle_bundle_checked("imp2", checked=True)
 
 
 @when('the user selects "AnythingLLM" as the target destination')
@@ -478,7 +478,7 @@ def given_nlm_auth_expired(ctx: _ResyncContext) -> None:
 
 @when("the user checks the bundle in the shared Bundle Inspector")
 def when_check_single_bundle(ctx: _ResyncContext) -> None:
-    ctx.view._library_bundle_inspector.toggle_bundle_checked("imp_only", True)
+    ctx.view._library_bundle_inspector.toggle_bundle_checked("imp_only", checked=True)
 
 
 @when('the user selects "Google NotebookLM" as the target destination')

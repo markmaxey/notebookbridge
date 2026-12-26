@@ -530,7 +530,7 @@ class MixedFilesystemBrowserDialog:
         self._apply_mounted_update(self._preview_tile)
         self._apply_mounted_update(self._summary_text)
 
-    def toggle_file(self, path: Path, checked: bool | None = None) -> None:
+    def toggle_file(self, path: Path, *, checked: bool | None = None) -> None:
         """Toggle or set selection state of an individual file."""
         norm = _normalize_path(path)
         should_check = checked if checked is not None else norm not in self.state.selected_files
@@ -546,7 +546,7 @@ class MixedFilesystemBrowserDialog:
         self._apply_mounted_update(self._summary_text)
         self._apply_mounted_update(self._add_btn)
 
-    def toggle_folder(self, path: Path, checked: bool | None = None) -> None:
+    def toggle_folder(self, path: Path, *, checked: bool | None = None) -> None:
         """Toggle or set selection state of a folder and start/cancel its count."""
         norm = _normalize_path(path)
         should_check = checked if checked is not None else norm not in self.state.selected_folders
@@ -722,7 +722,7 @@ class MixedFilesystemBrowserDialog:
                         value=checked,
                         on_change=lambda e, p=entry: self.toggle_folder(
                             p,
-                            bool(getattr(getattr(e, "control", None), "value", False)),
+                            checked=bool(getattr(getattr(e, "control", None), "value", False)),
                         ),
                     ),
                 )
@@ -762,7 +762,7 @@ class MixedFilesystemBrowserDialog:
                         value=checked,
                         on_change=lambda e, p=entry: self.toggle_file(
                             p,
-                            bool(getattr(getattr(e, "control", None), "value", False)),
+                            checked=bool(getattr(getattr(e, "control", None), "value", False)),
                         ),
                     ),
                 )

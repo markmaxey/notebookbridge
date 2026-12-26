@@ -366,7 +366,7 @@ def then_toggle_back_restores_markdown(ctx: _InspectorCtx) -> None:
 def given_inspector_compact_viewport(ctx: _InspectorCtx) -> None:
     ctx.inspector.select_bundle("b1")
     ctx.inspector.select_file("f2")
-    ctx.inspector.toggle_bundle_checked("b1", True)
+    ctx.inspector.toggle_bundle_checked("b1", checked=True)
     ctx.inspector.set_tab("content")
 
 

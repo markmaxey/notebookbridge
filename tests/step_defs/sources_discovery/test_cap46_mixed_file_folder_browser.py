@@ -1,5 +1,5 @@
 """Step definitions for Feature 46.1: Custom In-App Mixed Files & Folders Browser."""
-# ruff: noqa: E501, FBT003, SLF001
+# ruff: noqa: E501, SLF001
 
 from __future__ import annotations
 
@@ -133,8 +133,8 @@ def given_check_file_and_folder(ctx: _BrowserCtx) -> None:
     assert ctx.dialog is not None
     assert ctx.md_file is not None
     assert ctx.subfolder is not None
-    ctx.dialog.toggle_file(ctx.md_file, True)
-    ctx.dialog.toggle_folder(ctx.subfolder, True)
+    ctx.dialog.toggle_file(ctx.md_file, checked=True)
+    ctx.dialog.toggle_folder(ctx.subfolder, checked=True)
 
 
 @when("the user navigates into a sibling directory and checks an additional PDF file")
@@ -143,7 +143,7 @@ def when_nav_sibling_check_pdf(ctx: _BrowserCtx) -> None:
     assert ctx.sibling_dir is not None
     assert ctx.pdf_file is not None
     assert ctx.dialog.navigate_to(ctx.sibling_dir) is True
-    ctx.dialog.toggle_file(ctx.pdf_file, True)
+    ctx.dialog.toggle_file(ctx.pdf_file, checked=True)
 
 
 @when("the user navigates back to the starting directory")
@@ -294,7 +294,7 @@ def given_large_folder_over_500(ctx: _BrowserCtx) -> None:
         (nested / f"sub_{i}.md").write_text("x", encoding="utf-8")
     ctx.large_folder = large
     ctx.dialog = MixedFilesystemBrowserDialog(start_dir=ctx.tmp_path, run_async=True)
-    ctx.dialog.toggle_folder(large, True)
+    ctx.dialog.toggle_folder(large, checked=True)
 
 
 @when("the background recursive counter completes without blocking the UI thread")
@@ -327,7 +327,7 @@ def then_summary_shows_500_plus(ctx: _BrowserCtx) -> None:
 def when_uncheck_while_in_flight(ctx: _BrowserCtx) -> None:
     assert ctx.dialog is not None
     assert ctx.large_folder is not None
-    ctx.dialog.toggle_folder(ctx.large_folder, False)
+    ctx.dialog.toggle_folder(ctx.large_folder, checked=False)
     stale = FolderCountResult(
         supported_count=12,
         subfolder_count=1,
@@ -354,7 +354,7 @@ def given_folder_with_root_and_nested(ctx: _BrowserCtx) -> None:
     (nested / "inner.md").write_text("# Inner", encoding="utf-8")
     ctx.subfolder = root
     ctx.dialog = MixedFilesystemBrowserDialog(start_dir=ctx.tmp_path, run_async=False)
-    ctx.dialog.toggle_folder(root, True)
+    ctx.dialog.toggle_folder(root, checked=True)
 
 
 @when("the user disables the Include subfolders toggle")

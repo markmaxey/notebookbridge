@@ -276,7 +276,7 @@ class BundleInspector:
         self._refresh_all_controls()
         self._apply_mounted_update(self._root)
 
-    def toggle_bundle_checked(self, bundle_id: str, checked: bool | None = None) -> None:
+    def toggle_bundle_checked(self, bundle_id: str, *, checked: bool | None = None) -> None:
         """Toggle or set selection checkbox for *bundle_id* without changing active inspection."""
         if not any(b.bundle_id == bundle_id for b in self._bundles):
             return
@@ -574,7 +574,7 @@ class BundleInspector:
                     value=is_checked,
                     on_change=lambda e, bid=bundle.bundle_id: self.toggle_bundle_checked(
                         bid,
-                        bool(getattr(getattr(e, "control", None), "value", False)),
+                        checked=bool(getattr(getattr(e, "control", None), "value", False)),
                     ),
                 ),
             )
