@@ -89,15 +89,34 @@ class WebClipperHandler(BaseHTTPRequestHandler):
         else:
             self._send_json(404, {"status": "error", "message": "Not Found"})
 
+    def _drain_request_body(self) -> None:
+        """Discard bounded unread POST body so Windows closes with FIN, not TCP RST."""
+        raw_length = self.headers.get("Content-Length")
+        if not raw_length:
+            return
+        try:
+            remaining = int(raw_length)
+        except ValueError:
+            return
+        if remaining <= 0 or remaining > MAX_CLIP_PAYLOAD_BYTES:
+            return
+        while remaining > 0:
+            chunk = self.rfile.read(min(remaining, 65536))
+            if not chunk:
+                break
+            remaining -= len(chunk)
+
     def do_POST(self) -> None:
         """Handle POST requests for web clipping."""
         allowed, reason = _is_allowed_csrf_request(self.headers, self.endpoint.host)
         if not allowed:
+            self._drain_request_body()
             self._send_json(403, {"status": "error", "message": reason})
             return
         if self.path == "/api/clip":
             self._handle_clip()
         else:
+            self._drain_request_body()
             self._send_json(404, {"status": "error", "message": "Not Found"})
 
     def _handle_clip(self) -> None:
