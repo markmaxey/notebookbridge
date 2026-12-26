@@ -26,3 +26,10 @@ Feature: GUI version badge, unified Browse menu, silent metadata auto-fix, bundl
     Then the export result identifies NotebookLM deferred for authentication required and sets auth_required
     When NotebookLM raises a network timeout error
     Then the export result identifies NotebookLM deferred with the timeout reason
+
+  Scenario: Unauthenticated NotebookLM export error never leaks CLI commands, never truncates, and shows a prominent alert card
+    Given an AddSyncWizardView exporting to Disk Only and NotebookLM
+    When NotebookLM raises an unauthenticated session error containing a CLI hint
+    Then the export alert card is visible with a Sign in to NotebookLM action and no CLI hint
+    And the export warning message is not truncated with ellipsis and sets auth_required
+    And the app status bar receives warning severity

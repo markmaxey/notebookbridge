@@ -43,8 +43,7 @@ _SESSION_ARTIFACT_NAMES: tuple[str, ...] = (
 )
 
 _UNAUTHENTICATED_SESSION_MSG = (
-    "NotebookLM session is not authenticated. "
-    "Run 'notebookbridge auth' or click 'Authenticate NotebookLM'."
+    "NotebookLM session is not authenticated. Click 'Sign in to NotebookLM' to authenticate."
 )
 
 SELECTOR_FALLBACKS: dict[str, tuple[str, ...]] = {
@@ -587,7 +586,7 @@ _AUTH_CANCELLED_MSG = (
 )
 _AUTH_REDIRECT_MSG = (
     "NotebookLM session is not authenticated (redirected to sign-in). "
-    "Run 'notebookbridge auth' and complete Google sign-in."
+    "Click 'Sign in to NotebookLM' and complete Google sign-in."
 )
 
 

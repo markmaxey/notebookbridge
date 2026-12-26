@@ -182,6 +182,8 @@ class AddSyncWizardView:
         )
         self._process_feedback_text = ft.Text("", size=13, weight=ft.FontWeight.W_500)
         self._export_feedback_text = ft.Text("", size=13, weight=ft.FontWeight.W_500)
+        self._export_alert_container = ft.Container(visible=False)
+        self._pending_nlm_auth_retry: bool = False
         self._schedule_feedback_text = ft.Text("", size=12, color=ft.Colors.ON_SURFACE_VARIANT)
         self._error_card_container = ft.Container(visible=False)
 
@@ -896,15 +898,23 @@ class AddSyncWizardView:
             with contextlib.suppress(Exception):
                 page.update()
 
-    def _set_status(self, message: str, *, is_error: bool = False, progress: float = 0.0) -> None:
+    def _set_status(
+        self,
+        message: str,
+        *,
+        is_error: bool = False,
+        progress: float = 0.0,
+        severity: str | None = None,
+    ) -> None:
         self.status_message = message
-        if is_error:
+        resolved_severity = severity or ("warning" if is_error else "info")
+        if is_error or resolved_severity in ("warning", "error"):
             logger.warning("AddSyncWizardView status error: %s", message)
 
         set_bar_fn = getattr(self.app, "set_status_bar", None)
         if callable(set_bar_fn):
             with contextlib.suppress(Exception):
-                set_bar_fn(message, progress=progress)
+                set_bar_fn(message, progress=progress, severity=resolved_severity)
         elif hasattr(self.app, "_stage_status_label"):
             self.app._stage_status_label = message  # noqa: SLF001
             if hasattr(self.app, "_job_progress"):
@@ -2002,9 +2012,9 @@ class AddSyncWizardView:
             color=palette.warning,
         )
         self._skipped_files_tile.subtitle = ft.Text(
-            f"Skipped {count} file(s) (legacy .doc files and/or cloud-only OneDrive "
-            "placeholders). Save legacy .doc files as .docx or download placeholders "
-            "locally to include them.",
+            f"Skipped {count} file(s) (legacy .doc, unreadable/damaged files, or cloud-only "
+            "OneDrive placeholders). Save legacy .doc files as .docx, download placeholders "
+            "locally, or check the file format to include them.",
             size=12,
             color=palette.warning,
         )
@@ -2029,7 +2039,7 @@ class AddSyncWizardView:
         self._skipped_files_tile.controls = file_rows
         self._onedrive_placeholder_banner.visible = True
         self._onedrive_placeholder_banner.bgcolor = palette.warning_bg
-        self._onedrive_placeholder_banner.border = ft.Border.all(1, palette.warning)
+        self._onedrive_placeholder_banner.border = ft.Border.all(1.5, palette.warning)
         self._onedrive_placeholder_banner.padding = ft.Padding.symmetric(horizontal=12, vertical=8)
         self._onedrive_placeholder_banner.border_radius = 6
         self._onedrive_placeholder_banner.content = self._skipped_files_tile
@@ -4062,6 +4072,10 @@ class AddSyncWizardView:
         if any(tok in err_name for tok in ("auth", "unauthorized", "permission")):
             return True
         auth_keywords = (
+            "not authenticated",
+            "not signed in",
+            "re-authenticate",
+            "run 'notebookbridge auth'",
             "authentication",
             "unauthenticated",
             "session expired",
@@ -4075,16 +4089,27 @@ class AddSyncWizardView:
         )
         return any(kw in msg for kw in auth_keywords)
 
+    @staticmethod
+    def _strip_cli_auth_hints(text: str) -> str:
+        """Remove CLI command hints so the GUI always guides users graphically."""
+        cleaned = " ".join(text.split()).strip()
+        for phrase in (
+            "Run 'notebookbridge auth' or click 'Authenticate NotebookLM'.",
+            "Run 'notebookbridge auth' and complete Google sign-in.",
+            "Run 'notebookbridge auth' to sign in.",
+            "Run 'notebookbridge auth'.",
+            "Run 'notebookbridge auth'",
+        ):
+            cleaned = cleaned.replace(phrase, "Use the Sign in button below to authenticate.")
+        return " ".join(cleaned.split()).strip()
+
     @classmethod
     def _format_defer_reason(cls, target: str, exc: Exception) -> str:
         if cls._is_auth_error(exc):
-            return f"{target} (Deferred: authentication required)"
-        short = " ".join(str(exc).split()).strip()
+            return f"{target} (Deferred: authentication required — click Sign in below)"
+        short = cls._strip_cli_auth_hints(str(exc))
         if not short:
             short = type(exc).__name__
-        max_reason_len = 80
-        if len(short) > max_reason_len:
-            short = short[: max_reason_len - 3].rstrip() + "..."
         return f"{target} (Deferred: {short})"
 
     def _export_to_target_pipeline(
@@ -4121,6 +4146,8 @@ class AddSyncWizardView:
             logger.warning("Target export warning: %s", exc)
             if self._is_auth_error(exc):
                 self.state.auth_required = True
+                if resolved_target == "NotebookLM":
+                    self._pending_nlm_auth_retry = True
                 with contextlib.suppress(Exception):
                     self._refresh_jit_panels()
             return self._format_defer_reason(resolved_target, exc)
@@ -4140,13 +4167,135 @@ class AddSyncWizardView:
             and not bool(self._nlm_over_50_confirm_chk.value)
         )
 
+    def _dismiss_export_alert(self, _e: Any = None) -> None:  # noqa: ANN401
+        self._export_alert_container.visible = False
+        self._export_alert_container.content = None
+        self._apply_mounted_update(self._export_alert_container)
+        self.update_page()
+
+    def _show_export_alert(
+        self,
+        msg: str,
+        *,
+        severity: str = "warning",
+        show_nlm_signin: bool = False,
+        show_nlm_retry: bool = False,
+    ) -> None:
+        palette = self._palette()
+        is_error = severity == "error"
+        is_success = severity == "success"
+        accent = palette.error if is_error else (palette.success if is_success else palette.warning)
+        bg = (
+            palette.error_bg
+            if is_error
+            else (palette.surface_container if is_success else palette.warning_bg)
+        )
+        icon_name = (
+            ft.Icons.ERROR_OUTLINE
+            if is_error
+            else (ft.Icons.CHECK_CIRCLE_OUTLINE if is_success else ft.Icons.WARNING_AMBER_ROUNDED)
+        )
+        heading = "Sync Error" if is_error else ("Ready to Sync" if is_success else "Sync Warning")
+        actions: list[ft.Control] = []
+        if show_nlm_signin:
+            actions.append(
+                ft.FilledButton(
+                    "Sign in to NotebookLM",
+                    icon=ft.Icons.LOGIN,
+                    tooltip="Open guided browser sign-in for Google NotebookLM",
+                    on_click=lambda _e: self._launch_notebooklm_signin_from_alert(),
+                )
+            )
+        if show_nlm_retry:
+            actions.append(
+                ft.FilledButton(
+                    "Retry Sync to NotebookLM",
+                    icon=ft.Icons.SYNC,
+                    tooltip="Retry syncing your staged content to Google NotebookLM",
+                    on_click=lambda _e: self.execute_export(),
+                )
+            )
+        body_controls: list[ft.Control] = [
+            ft.Row(
+                controls=[
+                    ft.Icon(icon_name, color=accent, size=20),
+                    ft.Text(
+                        heading,
+                        weight=ft.FontWeight.BOLD,
+                        size=14,
+                        color=accent,
+                        expand=True,
+                    ),
+                    ft.IconButton(
+                        icon=ft.Icons.CLOSE,
+                        icon_size=16,
+                        tooltip="Dismiss alert",
+                        on_click=self._dismiss_export_alert,
+                    ),
+                ],
+                spacing=SPACING_S,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            ),
+            ft.Text(msg, size=13, color=palette.on_surface, selectable=True),
+        ]
+        if actions:
+            body_controls.append(ft.Row(controls=actions, spacing=SPACING_S, wrap=True))
+        self._export_alert_container.content = ft.Container(
+            content=ft.Column(controls=body_controls, spacing=SPACING_XS),
+            bgcolor=bg,
+            border=ft.Border.all(1.5, accent),
+            border_radius=8,
+            padding=ft.Padding.symmetric(horizontal=SPACING_M, vertical=SPACING_S),
+        )
+        self._export_alert_container.visible = True
+        self._apply_mounted_update(self._export_alert_container)
+
+    def _launch_notebooklm_signin_from_alert(self) -> None:
+        auth_mgr = AuthSessionManager(self.state.state_dir)
+
+        def _do_auth() -> Any:  # noqa: ANN401
+            return auth_mgr.authenticate_browser_provider("notebooklm")
+
+        def _on_done(status: Any) -> None:  # noqa: ANN401
+            if getattr(status, "connected", False):
+                self._on_notebooklm_jit_signin_success()
+            else:
+                reason = self._strip_cli_auth_hints(
+                    str(getattr(status, "message", "Sign-in was not completed."))
+                )
+                self._show_export_alert(reason, severity="warning", show_nlm_signin=True)
+                self._set_status(reason, is_error=True, severity="warning")
+                self.update_page()
+
+        def _on_err(exc: BaseException) -> None:
+            reason = self._strip_cli_auth_hints(str(exc)) or "Could not start Google sign-in."
+            self._show_export_alert(reason, severity="error", show_nlm_signin=True)
+            self._set_status(reason, is_error=True, severity="error")
+            self.update_page()
+
+        self._show_export_alert(
+            "Opening a browser window so you can sign in to Google NotebookLM...",
+            severity="warning",
+        )
+        self.coordinator.run_background_task(
+            _do_auth,
+            page=self.page,
+            on_complete=_on_done,
+            on_error=_on_err,
+        )
+
     def _set_export_warning(self, msg: str, color: str | None = None) -> None:
         self._export_feedback_text.value = msg
         self._export_feedback_text.color = color or self._palette().warning
-        self._set_status(msg, is_error=True)
+        self._show_export_alert(
+            msg,
+            severity="warning",
+            show_nlm_signin=self.state.auth_required and self.dest_notebooklm,
+        )
+        self._set_status(msg, is_error=True, severity="warning")
         self.update_page()
 
-    def execute_export(self) -> list[str]:  # noqa: C901
+    def execute_export(self) -> list[str]:  # noqa: C901, PLR0912
         """Execute simultaneous exports to all selected destinations."""
         docs = self.collect_documents()
         if not docs:
@@ -4207,7 +4356,16 @@ class AddSyncWizardView:
         self._export_feedback_text.color = (
             self._palette().warning if has_warning else self._palette().success
         )
-        self._set_status(summary, is_error=has_warning)
+        if has_warning:
+            self._show_export_alert(
+                summary,
+                severity="warning",
+                show_nlm_signin=self.state.auth_required and self.dest_notebooklm,
+            )
+            self._set_status(summary, is_error=True, severity="warning")
+        else:
+            self._dismiss_export_alert()
+            self._set_status(summary, is_error=False, severity="success")
         self.update_page()
         return results
 
@@ -4888,6 +5046,29 @@ class AddSyncWizardView:
     def _on_notebooklm_jit_signin_success(self) -> None:
         self.state.auth_required = False
         self._refresh_jit_panels()
+        if self._pending_nlm_auth_retry:
+            self._pending_nlm_auth_retry = False
+            self._set_status(
+                "Signed in to Google NotebookLM. Completing your pending sync...",
+                is_error=False,
+                severity="success",
+            )
+            results = self.execute_export()
+            has_warning = any(self._is_export_warning(r) for r in results)
+            if results and not has_warning:
+                self._show_export_alert(
+                    f"Signed in and synced: {', '.join(results)}",
+                    severity="success",
+                )
+            self.update_page()
+            return
+        self._show_export_alert(
+            "Signed in to Google NotebookLM. Click Retry Sync to NotebookLM "
+            "to upload your staged content.",
+            severity="success",
+            show_nlm_retry=True,
+        )
+        self._set_status("Signed in to Google NotebookLM.", is_error=False, severity="success")
         self.update_page()
 
     # --- 3 Wizard Screen Builders ---
@@ -5084,7 +5265,23 @@ class AddSyncWizardView:
                                 ),
                                 ft.Row(
                                     controls=[
-                                        self._dest_disk_chk,
+                                        ft.Icon(
+                                            ft.Icons.CHECK_CIRCLE_OUTLINE,
+                                            size=16,
+                                            color=ft.Colors.PRIMARY,
+                                        ),
+                                        ft.Text(
+                                            "Always saves normalized Markdown to your "
+                                            "local Source Library.",
+                                            size=12,
+                                            color=ft.Colors.ON_SURFACE_VARIANT,
+                                        ),
+                                    ],
+                                    spacing=SPACING_XS,
+                                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                ),
+                                ft.Row(
+                                    controls=[
                                         self._dest_notebooklm_chk,
                                         self._dest_obsidian_chk,
                                         self._dest_anythingllm_chk,
@@ -5130,6 +5327,7 @@ class AddSyncWizardView:
                                 self._audit_summary_text,
                                 self._audit_issues_column,
                                 self._step3_progress,
+                                self._export_alert_container,
                                 self._export_feedback_text,
                             ],
                             spacing=SPACING_S,
