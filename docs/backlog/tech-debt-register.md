@@ -35,6 +35,7 @@ This register tracks non-blocking code quality, test coverage, architectural ref
 | TD-039 | P3 | Low | Cap 39 Pre-Mortem | [.github/workflows/release.yml](../../.github/workflows/release.yml) | Provision paid EV/OV Windows Authenticode and Apple Developer ID notarization certificates (optional CI secret hooks added in Feature 39.1). | External Provisioning (certs) |
 | TD-040 | P3 | Low | Cap 39 Pre-Mortem | [src/notebookbridge/gui/bookmark_wizard.py](../../src/notebookbridge/gui/bookmark_wizard.py) | Add streaming SAX parser for `BookmarkImporter.parse_html_bookmarks` to support `50,000+` bookmark exports with constant memory. | Unassigned |
 | TD-041 | P3 | Low | Cap 39 Pre-Mortem | [scripts/validate_all.sh](../../scripts/validate_all.sh) | Extend static UX/Flet AST anti-pattern gate to inspect any custom `ft.Control` subclasses added outside `src/notebookbridge/gui/views/`. | Reserved (Cap 40+41 joint plan) |
+| TD-047 | P3 | Low | Cap 46 Race Follow-Up | [src/notebookbridge/gui/views/mixed_file_browser.py](../../src/notebookbridge/gui/views/mixed_file_browser.py) | Optional defensive hardening left over after `a7922d8` resolved the Windows race: wrap `summary_text` getter read in `with self._lock:` and call `self._apply_mounted_update(self._add_btn)` after updating `_summary_text` in `handle_count_result()`. Zero active bug impact. | Unassigned |
 
 ## Resolved Tech Debt
 
