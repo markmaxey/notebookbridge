@@ -56,3 +56,17 @@ Feature: Custom In-App Mixed Files & Folders Browser & Per-File Skip Reasons
     Then the dialog shows a plain-English inline error without closing or losing existing selections
     When the user selects the directory containing the broken symlink and zero-byte file
     Then the scanner skips the broken symlink and zero-byte file with explicit plain-English reasons while keeping valid sibling files ready to import
+
+  Scenario: Confirming a folder in the mixed browser stages candidate files and deduplicates repeated selections
+    Given a Screen 1 wizard with a folder containing valid Markdown files and a cloud-only placeholder
+    When the user confirms the folder via the mixed browser callback
+    Then the wizard stages the valid Markdown files and displays the skipped files banner
+    When the user confirms the same folder and one of its Markdown files again
+    Then the wizard candidate list contains no duplicate paths
+
+  Scenario: Confirming a single PDF dispatches scanning onto a background task instead of blocking the UI thread
+    Given a Screen 1 wizard with a slow PDF scan worker
+    When the user confirms the PDF via the mixed browser callback
+    Then the confirmation callback returns immediately before the scan worker completes
+    When the background scan task finishes
+    Then the PDF is staged in the wizard candidate list and the scan progress bar resets to idle

@@ -11,6 +11,9 @@ from typing import TYPE_CHECKING
 import pytest
 from pytest_bdd import given, scenario, then, when
 
+from notebookbridge.gui.config import AppConfig, AppConfigStore
+from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
+from notebookbridge.gui.views.add_sync_wizard import AddSyncWizardView
 from notebookbridge.gui.views.mixed_file_browser import (
     MAX_COUNT_CAP,
     FolderCountResult,
@@ -18,10 +21,13 @@ from notebookbridge.gui.views.mixed_file_browser import (
     count_folder_sync,
 )
 from notebookbridge.utils.cloud_placeholders import FolderScanResult, scan_local_paths
+from tests.fixtures.fault_builders import build_onedrive_placeholder
 
 if TYPE_CHECKING:
     import os
+    from collections.abc import Callable
     from pathlib import Path
+    from typing import Any
 
 FEATURE_FILE = "../../features/sources_discovery/cap46_mixed_file_folder_browser.feature"
 
@@ -82,6 +88,22 @@ def test_handle_hostile_paths_and_broken_symlinks() -> None:
     pass
 
 
+@scenario(
+    FEATURE_FILE,
+    "Confirming a folder in the mixed browser stages candidate files and deduplicates repeated selections",
+)
+def test_confirm_folder_stages_and_deduplicates_candidates() -> None:
+    pass
+
+
+@scenario(
+    FEATURE_FILE,
+    "Confirming a single PDF dispatches scanning onto a background task instead of blocking the UI thread",
+)
+def test_confirm_single_pdf_dispatches_background_scan() -> None:
+    pass
+
+
 @dataclass
 class _BrowserCtx:
     tmp_path: Path
@@ -100,6 +122,10 @@ class _BrowserCtx:
     broken_link: Path | None = None
     empty_file: Path | None = None
     extra_paths: dict[str, Path] = field(default_factory=dict)
+    wizard: AddSyncWizardView | None = None
+    bg_calls: list[tuple[Callable[..., Any], dict[str, Any]]] = field(default_factory=list)
+    worker_started: bool = False
+    worker_finished: bool = False
 
 
 @pytest.fixture
@@ -510,3 +536,143 @@ def then_broken_and_empty_skipped_with_reasons(ctx: _BrowserCtx) -> None:
     assert "symbolic link" in by_name["broken_link.md"].lower()
     assert "notes_empty.md" in by_name
     assert "empty (0 bytes)" in by_name["notes_empty.md"].lower()
+
+
+def _make_wizard(tmp_path: Path) -> AddSyncWizardView:
+    ws_dir = tmp_path / "wizard_workspace"
+    ws_dir.mkdir(parents=True, exist_ok=True)
+    cfg_store = AppConfigStore(config_path=tmp_path / "wizard_config.json")
+    cfg_store.save(
+        AppConfig(
+            workspace_dir=str(ws_dir),
+            state_dir=str(tmp_path / "wizard_state"),
+            downloads_dir=str(tmp_path / "wizard_downloads"),
+        )
+    )
+    app = NotebookBridgeUniversalApp(config_store=cfg_store, headless=True)
+    return AddSyncWizardView(app)
+
+
+@given(
+    "a Screen 1 wizard with a folder containing valid Markdown files and a cloud-only placeholder"
+)
+def given_wizard_with_folder_and_placeholder(ctx: _BrowserCtx) -> None:
+    folder = ctx.tmp_path / "mixed_folder"
+    folder.mkdir(parents=True, exist_ok=True)
+    md1 = folder / "alpha.md"
+    md1.write_text("# Alpha\n\nFirst doc.", encoding="utf-8")
+    md2 = folder / "beta.md"
+    md2.write_text("# Beta\n\nSecond doc.", encoding="utf-8")
+    placeholder = folder / "deferred.onedrive_placeholder"
+    build_onedrive_placeholder(placeholder)
+    ctx.start_dir = folder
+    ctx.md_file = md1
+    ctx.wizard = _make_wizard(ctx.tmp_path)
+
+
+@when("the user confirms the folder via the mixed browser callback")
+def when_confirm_folder_callback(ctx: _BrowserCtx) -> None:
+    assert ctx.wizard is not None
+    assert ctx.start_dir is not None
+    ctx.wizard._on_mixed_browser_confirmed([ctx.start_dir])
+
+
+@then("the wizard stages the valid Markdown files and displays the skipped files banner")
+def then_wizard_stages_folder_and_shows_banner(ctx: _BrowserCtx) -> None:
+    assert ctx.wizard is not None
+    assert ctx.start_dir is not None
+    staged_paths = {str(c.get("path_or_url", "")) for c in ctx.wizard.state.candidate_sources}
+    assert str(ctx.start_dir / "alpha.md") in staged_paths
+    assert str(ctx.start_dir / "beta.md") in staged_paths
+    assert ctx.wizard._onedrive_placeholder_banner.visible is True
+    assert ctx.wizard._skipped_files_tile.visible is True
+    assert len(ctx.wizard._skipped_placeholders) == 1
+
+
+@when("the user confirms the same folder and one of its Markdown files again")
+def when_confirm_same_folder_and_file_again(ctx: _BrowserCtx) -> None:
+    assert ctx.wizard is not None
+    assert ctx.start_dir is not None
+    assert ctx.md_file is not None
+    ctx.wizard._on_mixed_browser_confirmed([ctx.start_dir, ctx.md_file])
+
+
+@then("the wizard candidate list contains no duplicate paths")
+def then_no_duplicate_staged_paths(ctx: _BrowserCtx) -> None:
+    assert ctx.wizard is not None
+    paths = [str(c.get("path_or_url", "")) for c in ctx.wizard.state.candidate_sources]
+    assert len(paths) == len(set(paths))
+    assert len(paths) == 2
+
+
+@given("a Screen 1 wizard with a slow PDF scan worker")
+def given_wizard_with_slow_pdf_worker(ctx: _BrowserCtx, monkeypatch: pytest.MonkeyPatch) -> None:
+    pdf_dir = ctx.tmp_path / "pdf_docs"
+    pdf_dir.mkdir(parents=True, exist_ok=True)
+    pdf = pdf_dir / "report.pdf"
+    pdf.write_text("fake pdf text content for staging", encoding="utf-8")
+    ctx.pdf_file = pdf
+    wizard = _make_wizard(ctx.tmp_path)
+    ctx.wizard = wizard
+
+    def _fake_scan_files_worker(path_str: str) -> int:
+        ctx.worker_started = True
+        ctx.worker_finished = True
+        return wizard.state.merge_candidates(
+            [
+                {
+                    "id": f"file_{pdf.name}",
+                    "title": pdf.name,
+                    "file_type": "pdf",
+                    "path_or_url": path_str,
+                    "origin_group": "local",
+                    "content": "fake pdf text",
+                    "content_preview": "fake pdf text",
+                    "selected": True,
+                }
+            ]
+        )
+
+    def _capture_background_task(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> None:
+        ctx.bg_calls.append((fn, {"args": args, "kwargs": kwargs}))
+
+    monkeypatch.setattr(wizard, "_scan_files_worker", _fake_scan_files_worker)
+    monkeypatch.setattr(wizard.coordinator, "run_background_task", _capture_background_task)
+
+
+@when("the user confirms the PDF via the mixed browser callback")
+def when_confirm_pdf_callback(ctx: _BrowserCtx) -> None:
+    assert ctx.wizard is not None
+    assert ctx.pdf_file is not None
+    ctx.wizard._on_mixed_browser_confirmed([ctx.pdf_file])
+
+
+@then("the confirmation callback returns immediately before the scan worker completes")
+def then_callback_returns_before_worker_completes(ctx: _BrowserCtx) -> None:
+    assert ctx.wizard is not None
+    assert len(ctx.bg_calls) == 1
+    assert ctx.worker_started is False
+    assert ctx.worker_finished is False
+    assert ctx.wizard._file_scan_progress_bar.visible is True
+    assert ctx.wizard._file_scan_progress_bar.value is None
+
+
+@when("the background scan task finishes")
+def when_background_scan_finishes(ctx: _BrowserCtx) -> None:
+    assert ctx.bg_calls
+    fn, meta = ctx.bg_calls[0]
+    kwargs = meta["kwargs"]
+    result = fn(*meta["args"])
+    on_complete = kwargs.get("on_complete")
+    if callable(on_complete):
+        on_complete(result)
+
+
+@then("the PDF is staged in the wizard candidate list and the scan progress bar resets to idle")
+def then_pdf_staged_and_progress_reset(ctx: _BrowserCtx) -> None:
+    assert ctx.wizard is not None
+    assert ctx.worker_finished is True
+    staged_paths = {str(c.get("path_or_url", "")) for c in ctx.wizard.state.candidate_sources}
+    assert str(ctx.pdf_file) in staged_paths
+    assert ctx.wizard._file_scan_progress_bar.value == 0.0
+    assert ctx.wizard._file_scan_progress_bar.visible is False
