@@ -1962,6 +1962,7 @@ class AddSyncWizardView:
         if callable(loader):
             loader(str(target_path), update_ui=False)
             self._skipped_placeholders = list(getattr(self.app, "_skipped_placeholders", []))
+            self._skipped_reasons = list(getattr(self.app, "_skipped_reasons", []))
             self.invalidate_compaction()
             return len(self.state.candidate_sources)
 
@@ -5634,13 +5635,13 @@ class AddSyncWizardView:
         self._apply_mounted_update(self._file_scan_status)
 
         def _worker() -> tuple[int, list[Path], list[SkippedFileEntry]]:
-            added_total = 0
+            before_count = len(self.state.candidate_sources)
             all_placeholders: list[Path] = []
             all_reasons: list[SkippedFileEntry] = []
             seen_placeholders: set[Path] = set()
             seen_reasons: set[tuple[Path, str]] = set()
             for target in paths_snapshot:
-                added_total += self._scan_files_worker(str(target))
+                self._scan_files_worker(str(target))
                 for placeholder in self._skipped_placeholders:
                     if placeholder not in seen_placeholders:
                         seen_placeholders.add(placeholder)
@@ -5650,6 +5651,7 @@ class AddSyncWizardView:
                     if key not in seen_reasons:
                         seen_reasons.add(key)
                         all_reasons.append(reason)
+            added_total = max(0, len(self.state.candidate_sources) - before_count)
             return added_total, all_placeholders, all_reasons
 
         def _on_complete(result: tuple[int, list[Path], list[SkippedFileEntry]]) -> None:
