@@ -93,3 +93,17 @@ Feature: Custom In-App Mixed Files & Folders Browser & Per-File Skip Reasons
     And count_folder_sync never calls Path.exists on symlinks and .jpeg remains excluded from SUPPORTED_EXTENSIONS
     When scan_local_folder and scan_local_paths scan the same junk-mixed corpus
     Then __MACOSX and ._* entries are absent from candidates and skipped reasons
+
+  Scenario: Confirming a folder in the mixed browser stages candidate files and deduplicates repeated selections
+    Given a Screen 1 wizard with a folder containing valid Markdown files and a cloud-only placeholder
+    When the user confirms the folder via the mixed browser callback
+    Then the wizard stages the valid Markdown files and displays the skipped files banner
+    When the user confirms the same folder and one of its Markdown files again
+    Then the wizard candidate list contains no duplicate paths
+
+  Scenario: Confirming a single PDF dispatches scanning onto a background task instead of blocking the UI thread
+    Given a Screen 1 wizard with a slow PDF scan worker
+    When the user confirms the PDF via the mixed browser callback
+    Then the confirmation callback returns immediately before the scan worker completes
+    When the background scan task finishes
+    Then the PDF is staged in the wizard candidate list and the scan progress bar resets to idle
