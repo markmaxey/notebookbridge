@@ -11,7 +11,6 @@ a two-tier bottom summary counter.
 from __future__ import annotations
 
 import os
-import stat
 import string
 import sys
 import threading
@@ -104,12 +103,73 @@ class FolderCountResult:
         return f"{file_label} supported files - {self.subfolder_count} {sub_label}"
 
 
-def _normalize_path(path: Path) -> Path:
-    """Normalize *path* safely without crashing on broken symlinks or long Windows paths."""
+_MIN_QUOTED_LEN = 2
+_WIN_DRIVE_PREFIX_LEN = 2
+
+
+def _clean_path_input(raw_path: str | Path) -> str:
+    """Strip whitespace and matching quotes from pasted paths; normalize Windows drive roots."""
+    text = str(raw_path).strip()
+    while len(text) >= _MIN_QUOTED_LEN and text[0] == text[-1] and text[0] in {'"', "'"}:
+        text = text[1:-1].strip()
+    if sys.platform == "win32" and text:
+        text = os.path.expandvars(text)
+        if len(text) == _WIN_DRIVE_PREFIX_LEN and text[0].isalpha() and text[1] == ":":
+            text = f"{text}\\"
+    return text
+
+
+def _expand_path(path: Path) -> Path:
+    """Expand user home marker safely without raising RuntimeError/OSError."""
     try:
-        return path.expanduser().resolve(strict=False)
-    except (OSError, ValueError):
+        return path.expanduser()
+    except (OSError, ValueError, RuntimeError):
         return path
+
+
+def _normalize_path(path: Path) -> Path:
+    """Normalize *path* safely without crashing on broken symlinks or reparse points."""
+    expanded = _expand_path(path)
+    try:
+        return expanded.resolve(strict=False)
+    except (OSError, ValueError, RuntimeError):
+        return expanded
+
+
+def _detect_onedrive_dir(base: Path) -> Path | None:
+    """Return the first existing OneDrive directory from env vars or *base*/OneDrive."""
+    candidates: list[Path] = []
+    for var in ("OneDrive", "OneDriveConsumer", "OneDriveCommercial"):
+        raw = _clean_path_input(os.environ.get(var, ""))
+        if raw:
+            candidates.append(Path(raw))
+    candidates.append(base / "OneDrive")
+
+    for candidate in candidates:
+        normalized = _normalize_path(candidate)
+        try:
+            if normalized.is_dir():
+                return normalized
+        except (OSError, ValueError):
+            continue
+    return None
+
+
+def _entry_is_os_hidden(entry: os.DirEntry[str]) -> bool:
+    """Return True if *entry* carries Windows FILE_ATTRIBUTE_HIDDEN."""
+    if sys.platform != "win32":
+        return False
+    try:
+        st = entry.stat(follow_symlinks=False)
+        attrs = int(getattr(st, "st_file_attributes", 0) or 0)
+        return bool(attrs & FILE_ATTRIBUTE_HIDDEN)
+    except (OSError, ValueError):
+        return False
+
+
+def _is_macos_junk_name(name: str) -> bool:
+    """Return True for macOS archive metadata names (__MACOSX or ._* AppleDouble)."""
+    return name == "__MACOSX" or name.startswith("._")
 
 
 def is_hidden_entry(path: Path) -> bool:
@@ -140,21 +200,83 @@ def list_available_roots() -> list[Path]:
 
 
 def get_quick_shortcuts(home: Path | None = None) -> list[tuple[str, Path]]:
-    """Return Home, Desktop, Documents, and Downloads quick shortcut targets."""
+    """Return Home, Desktop, Documents, Downloads, and optional OneDrive shortcut targets."""
     base = _normalize_path(home if home is not None else Path.home())
-    return [
+    shortcuts: list[tuple[str, Path]] = [
         ("Home", base),
         ("Desktop", base / "Desktop"),
         ("Documents", base / "Documents"),
         ("Downloads", base / "Downloads"),
     ]
+    onedrive_dir = _detect_onedrive_dir(base)
+    if onedrive_dir is not None:
+        shortcuts.append(("OneDrive", onedrive_dir))
+    return shortcuts
 
 
-def _is_supported_file(path: Path, supported_extensions: frozenset[str]) -> bool:
-    return path.suffix.lower() in supported_extensions
+def _probe_directory(candidate: Path) -> tuple[bool, str | None]:
+    """Check whether *candidate* can be opened via os.scandir and return (ok, error_kind)."""
+    try:
+        with os.scandir(candidate):
+            pass
+    except PermissionError:
+        return False, "permission"
+    except NotADirectoryError:
+        return False, "not_dir"
+    except FileNotFoundError:
+        return False, "missing"
+    except (OSError, ValueError):
+        return False, "unreadable"
+    return True, None
 
 
-def count_folder_sync(  # noqa: C901, PLR0912, PLR0913
+def _entry_extension_lower(name: str) -> str:
+    """Return lowercase extension matching Path(name).suffix without allocating a Path."""
+    dot = name.rfind(".")
+    return name[dot:].lower() if dot > 0 else ""
+
+
+def _partition_dir_entries(
+    entries: list[os.DirEntry[str]],
+    *,
+    show_hidden: bool,
+    cancel_event: threading.Event | None,
+) -> tuple[list[os.DirEntry[str]], list[os.DirEntry[str]], int]:
+    """Split directory entries into (dirs, files, unreadable_count), skipping junk/symlinks."""
+    dir_entries: list[os.DirEntry[str]] = []
+    file_entries: list[os.DirEntry[str]] = []
+    unreadable = 0
+    for entry in entries:
+        if cancel_event is not None and cancel_event.is_set():
+            break
+        name = entry.name
+        if _is_macos_junk_name(name):
+            continue
+        if not show_hidden and name.startswith("."):
+            continue
+
+        try:
+            is_link = entry.is_symlink()
+            is_dir_entry = entry.is_dir(follow_symlinks=False)
+            is_file_entry = False if is_dir_entry else entry.is_file(follow_symlinks=False)
+        except (OSError, ValueError):
+            unreadable += 1
+            continue
+
+        if not show_hidden and _entry_is_os_hidden(entry):
+            continue
+        if is_link:
+            # Skip symlinks without calling exists() to avoid recursion and extra stats.
+            continue
+
+        if is_dir_entry:
+            dir_entries.append(entry)
+        elif is_file_entry:
+            file_entries.append(entry)
+    return dir_entries, file_entries, unreadable
+
+
+def count_folder_sync(  # noqa: C901, PLR0913
     folder: Path,
     *,
     include_subfolders: bool = True,
@@ -185,40 +307,27 @@ def count_folder_sync(  # noqa: C901, PLR0912, PLR0913
             continue
 
         entries.sort(key=lambda e: e.name.lower())
-        for entry in entries:
+        dir_entries, file_entries, dir_unreadable = _partition_dir_entries(
+            entries,
+            show_hidden=show_hidden,
+            cancel_event=cancel_event,
+        )
+        unreadable_count += dir_unreadable
+
+        if include_subfolders:
+            for entry in dir_entries:
+                if cancel_event is not None and cancel_event.is_set():
+                    break
+                subfolder_count += 1
+                stack.append(Path(entry.path))
+
+        for entry in file_entries:
             if cancel_event is not None and cancel_event.is_set():
                 break
-            entry_path = Path(entry.path)
-            if not show_hidden and is_hidden_entry(entry_path):
-                continue
-
-            try:
-                is_link = entry.is_symlink()
-                lstat_result = entry.stat(follow_symlinks=False)
-                is_dir_entry = stat.S_ISDIR(lstat_result.st_mode)
-                is_file_entry = stat.S_ISREG(lstat_result.st_mode)
-                if is_link and not is_dir_entry and not is_file_entry:
-                    # Broken or dangling symlink: exclude safely from counts
-                    continue
-                if is_link:
-                    # Avoid infinite recursion and broken targets
-                    if not entry_path.exists():
-                        continue
-                    continue
-            except (OSError, ValueError):
-                unreadable_count += 1
-                continue
-
-            if is_dir_entry:
-                if include_subfolders:
-                    subfolder_count += 1
-                    stack.append(entry_path)
-                continue
-
-            if is_file_entry and _is_supported_file(entry_path, supported_extensions):
+            if _entry_extension_lower(entry.name) in supported_extensions:
                 supported_count += 1
                 if len(preview) < max_preview:
-                    preview.append(entry_path)
+                    preview.append(Path(entry.path))
                 if supported_count >= cap:
                     capped = True
                     stack.clear()
@@ -301,13 +410,24 @@ class MixedFilesystemBrowserDialog:
         self._folder_tokens: dict[Path, tuple[int, threading.Event]] = {}
         self._next_generation: int = 1
         self._inline_error: str = ""
+        self._history: list[Path] = []
         self._lock = threading.RLock()
 
         # Controls
+        self._back_btn = ft.IconButton(
+            icon=ft.Icons.ARROW_BACK,
+            tooltip="Go back to previous folder",
+            disabled=True,
+            on_click=lambda _e: self.go_back(),
+        )
+        self._up_btn = ft.IconButton(
+            icon=ft.Icons.ARROW_UPWARD,
+            tooltip="Go to parent folder",
+            on_click=lambda _e: self.go_up(),
+        )
         self._path_field = ft.TextField(
             label="Path",
             value=str(self.state.current_dir),
-            expand=True,
             dense=True,
             on_submit=lambda _e: self.navigate_to(self._path_field.value or ""),
         )
@@ -336,7 +456,6 @@ class MixedFilesystemBrowserDialog:
             label="Filter filenames",
             hint_text="Type to filter entries in this folder",
             dense=True,
-            expand=True,
             on_change=lambda e: self.set_filter_text(
                 str(getattr(getattr(e, "control", None), "value", "") or "")
             ),
@@ -359,6 +478,8 @@ class MixedFilesystemBrowserDialog:
             spacing=2,
             height=260,
             expand=False,
+            scroll=ft.ScrollMode.ALWAYS,
+            padding=ft.Padding.only(right=SPACING_M),
         )
         self._preview_tile = ft.ExpansionTile(
             title=ft.Text("Preview included files", size=13, weight=ft.FontWeight.W_600),
@@ -381,6 +502,7 @@ class MixedFilesystemBrowserDialog:
             on_click=lambda _e: self.cancel(),
         )
         self._dialog: ft.AlertDialog = self._build_dialog()
+        self._sync_nav_buttons()
         self._refresh_entries()
         self._refresh_summary()
 
@@ -451,55 +573,75 @@ class MixedFilesystemBrowserDialog:
         self._set_error(f"Shortcut not available: {name}.")
         return False
 
-    def navigate_to(self, raw_path: str | Path) -> bool:  # noqa: PLR0911
+    def go_back(self) -> bool:
+        """Navigate to the previous folder in the history stack."""
+        if not self._history:
+            self._sync_nav_buttons()
+            return False
+        previous = self._history.pop()
+        ok = self.navigate_to(previous, _record_history=False)
+        self._sync_nav_buttons()
+        self._apply_mounted_update(self._back_btn)
+        self._apply_mounted_update(self._up_btn)
+        return ok
+
+    def go_up(self) -> bool:
+        """Navigate to the parent directory of the current folder."""
+        parent = self.state.current_dir.parent
+        if parent == self.state.current_dir:
+            self._sync_nav_buttons()
+            return False
+        return self.navigate_to(parent)
+
+    def _sync_nav_buttons(self) -> None:
+        self._back_btn.disabled = len(self._history) == 0
+        self._up_btn.disabled = self.state.current_dir.parent == self.state.current_dir
+
+    def navigate_to(self, raw_path: str | Path, *, _record_history: bool = True) -> bool:
         """Navigate to *raw_path*; show plain-English inline error if missing or unreadable."""
-        text = str(raw_path).strip()
+        text = _clean_path_input(raw_path)
         if not text:
             self._set_error("Please enter a valid folder path.")
             return False
 
-        target = _normalize_path(Path(text))
-        try:
-            exists = target.exists()
-        except PermissionError:
-            self._set_error(f"Permission denied: cannot open this folder ({text}).")
-            return False
-        except (OSError, ValueError):
-            self._set_error(f"Folder could not be accessed: {text}.")
+        expanded = _expand_path(Path(text))
+        resolved = _normalize_path(expanded)
+        candidates = [resolved]
+        if expanded != resolved:
+            candidates.append(expanded)
+
+        chosen: Path | None = None
+        last_error: str | None = None
+        for candidate in candidates:
+            ok, err_kind = _probe_directory(candidate)
+            if ok:
+                chosen = candidate
+                break
+            last_error = err_kind
+
+        if chosen is None:
+            if last_error == "permission":
+                self._set_error(f"Permission denied: cannot open this folder ({text}).")
+            elif last_error == "not_dir":
+                self._set_error(f"Path is not a folder: {text}.")
+            elif last_error == "missing":
+                self._set_error(f"Folder does not exist: {text}.")
+            else:
+                self._set_error(f"Folder could not be read: {text}.")
             return False
 
-        if not exists:
-            self._set_error(f"Folder does not exist: {text}.")
-            return False
+        prev_dir = self.state.current_dir
+        if _record_history and chosen != prev_dir:
+            self._history.append(prev_dir)
 
-        try:
-            is_dir = target.is_dir()
-        except PermissionError:
-            self._set_error(f"Permission denied: cannot open this folder ({text}).")
-            return False
-        except (OSError, ValueError):
-            self._set_error(f"Folder could not be accessed: {text}.")
-            return False
-
-        if not is_dir:
-            self._set_error(f"Path is not a folder: {text}.")
-            return False
-
-        try:
-            with os.scandir(target):
-                pass
-        except PermissionError:
-            self._set_error(f"Permission denied: cannot open this folder ({text}).")
-            return False
-        except (OSError, ValueError):
-            self._set_error(f"Folder could not be read: {text}.")
-            return False
-
-        self.state.current_dir = target
-        self._path_field.value = str(target)
+        self.state.current_dir = chosen
+        self._path_field.value = str(chosen)
+        self._sync_nav_buttons()
         self._clear_error()
         self._refresh_entries()
         self._apply_mounted_update(self._path_field)
+        self._apply_mounted_update(self._back_btn)
+        self._apply_mounted_update(self._up_btn)
         self._apply_mounted_update(self._entry_list)
         return True
 
@@ -728,7 +870,14 @@ class MixedFilesystemBrowserDialog:
                 )
                 label_row: list[ft.Control] = [
                     ft.Icon(ft.Icons.FOLDER_OUTLINED, size=18),
-                    ft.Text(entry.name, size=13, expand=True),
+                    ft.Text(
+                        entry.name,
+                        size=13,
+                        expand=True,
+                        max_lines=1,
+                        overflow=ft.TextOverflow.ELLIPSIS,
+                        tooltip=entry.name,
+                    ),
                 ]
                 if badge_text:
                     label_row.append(
@@ -736,13 +885,15 @@ class MixedFilesystemBrowserDialog:
                             badge_text,
                             size=11,
                             color=self._palette.on_surface_variant,
+                            max_lines=1,
+                            overflow=ft.TextOverflow.ELLIPSIS,
                         )
                     )
-                open_target = with_semantics(
-                    f"Open folder {entry.name}",
-                    ft.Container(
+                open_target = ft.Semantics(
+                    label=f"Open folder {entry.name}",
+                    expand=True,
+                    content=ft.Container(
                         content=ft.Row(controls=label_row, spacing=SPACING_S),
-                        expand=True,
                         ink=True,
                         on_click=lambda _e, p=entry: self.navigate_to(p),
                     ),
@@ -771,7 +922,14 @@ class MixedFilesystemBrowserDialog:
                         controls=[
                             checkbox,
                             ft.Icon(ft.Icons.INSERT_DRIVE_FILE_OUTLINED, size=16),
-                            ft.Text(entry.name, size=13, expand=True),
+                            ft.Text(
+                                entry.name,
+                                size=13,
+                                expand=True,
+                                max_lines=1,
+                                overflow=ft.TextOverflow.ELLIPSIS,
+                                tooltip=entry.name,
+                            ),
                         ],
                         spacing=SPACING_S,
                         vertical_alignment=ft.CrossAxisAlignment.CENTER,
@@ -800,7 +958,14 @@ class MixedFilesystemBrowserDialog:
             ]
             return
         preview_rows: list[ft.Control] = [
-            ft.Text(str(f), size=11, color=self._palette.on_surface_variant)
+            ft.Text(
+                str(f),
+                size=11,
+                color=self._palette.on_surface_variant,
+                max_lines=1,
+                overflow=ft.TextOverflow.ELLIPSIS,
+                tooltip=str(f),
+            )
             for f in files[:MAX_PREVIEW_FILES]
         ]
         if len(files) > MAX_PREVIEW_FILES:
@@ -850,20 +1015,21 @@ class MixedFilesystemBrowserDialog:
         ]
         nav_row = ft.Row(
             controls=[
+                with_semantics("Back to previous folder", self._back_btn),
+                with_semantics("Up to parent folder", self._up_btn),
                 with_semantics("Drive or root switcher", self._root_dd),
-                with_semantics("Path bar", self._path_field),
+                ft.Semantics(label="Path bar", content=self._path_field, expand=True),
                 with_semantics("Open typed path", self._go_btn),
             ],
-            spacing=SPACING_S,
+            spacing=SPACING_XS,
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
         )
         filter_row = ft.Row(
             controls=[
-                with_semantics("Filename filter", self._filter_field),
+                ft.Semantics(label="Filename filter", content=self._filter_field, expand=True),
                 with_semantics("Show hidden files", self._hidden_switch),
             ],
             spacing=SPACING_S,
-            wrap=True,
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
         )
         options_row = ft.Row(

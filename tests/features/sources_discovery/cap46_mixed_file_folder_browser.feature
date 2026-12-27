@@ -56,3 +56,40 @@ Feature: Custom In-App Mixed Files & Folders Browser & Per-File Skip Reasons
     Then the dialog shows a plain-English inline error without closing or losing existing selections
     When the user selects the directory containing the broken symlink and zero-byte file
     Then the scanner skips the broken symlink and zero-byte file with explicit plain-English reasons while keeping valid sibling files ready to import
+
+  Scenario: Bound path bar and long labels inside dialog with visible entry list scrollbar
+    Given the user opens the custom in-app mixed browser dialog from Screen 1 Browse
+    When the user checks a folder with a very long nested file path and inspects the dialog controls
+    Then the path bar and folder row expansion flags live on direct Row children to prevent overflow
+    And long file, folder, and preview labels truncate with ellipsis on a single line
+    And the entry list enables an always-visible scrollbar
+
+  Scenario: Navigate backward and upward using Back and Up icon buttons
+    Given the user opens the custom in-app mixed browser dialog from Screen 1 Browse
+    Then the Back button is initially disabled and Back, Up, and Go buttons expose unique accessible labels
+    When the user navigates into the nested subfolder and clicks Up then Back
+    Then Up returns to the starting directory and Back returns to the nested subfolder
+    And navigating to the filesystem root disables the Up button
+
+  Scenario: Include OneDrive quick shortcut from environment variables or home fallback
+    Given a synthetic home directory with and without OneDrive directories and environment variables
+    When quick shortcuts are queried for each OneDrive configuration
+    Then OneDrive appears alongside Home, Desktop, Documents, and Downloads only when a OneDrive directory exists
+
+  Scenario: Navigate pasted quoted paths and handle resolve failures gracefully
+    Given the user opens the custom in-app mixed browser dialog from Screen 1 Browse
+    When the user navigates to a sibling directory wrapped in quotes with a trailing slash
+    Then navigation succeeds and updates the current directory
+    When Path.resolve raises OSError during manual navigation to a valid directory
+    Then navigation still succeeds using the expanded path without crashing
+    When Path.expanduser raises RuntimeError during navigation
+    Then navigation handles it gracefully without an unhandled exception
+
+  Scenario: Ignore __MACOSX and AppleDouble files and count nested subfolders accurately
+    Given a folder containing nested subfolders, valid files, __MACOSX junk, and ._* AppleDouble files
+    When counting the folder with show_hidden enabled and disabled
+    Then __MACOSX and ._* entries are excluded from file counts, subfolder counts, and previews
+    And subfolder_count reflects the real nested subfolders even when 500+ files sort before a subfolder
+    And count_folder_sync never calls Path.exists on symlinks and .jpeg remains excluded from SUPPORTED_EXTENSIONS
+    When scan_local_folder and scan_local_paths scan the same junk-mixed corpus
+    Then __MACOSX and ._* entries are absent from candidates and skipped reasons

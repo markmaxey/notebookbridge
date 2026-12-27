@@ -22,6 +22,11 @@ UF_DATALESS = 0x40000000
 _PLACEHOLDER_SUFFIX = ".onedrive_placeholder"
 
 
+def is_macos_junk_path(path: Path) -> bool:
+    """Return True for macOS archive metadata (__MACOSX dirs or ._* AppleDouble files)."""
+    return path.name.startswith("._") or "__MACOSX" in path.parts
+
+
 @dataclass(frozen=True)
 class HydrationResult:
     """Structured outcome of attempting to hydrate a cloud-only placeholder."""
@@ -420,6 +425,8 @@ def scan_local_paths(
     skipped_reasons: list[SkippedFileEntry] = []
 
     for item in paths:
+        if is_macos_junk_path(item):
+            continue
         skip_entry, size = _classify_skipped_entry(
             item,
             attempt_hydration=attempt_hydration,
@@ -451,10 +458,10 @@ def scan_local_paths(
 
 
 def _iter_folder_entries(folder: Path, *, recursive: bool) -> list[Path]:
-    """Enumerate folder entries while skipping directories that raise OSError."""
+    """Enumerate folder entries while skipping __MACOSX/._* junk and unreadable dirs."""
     if not recursive:
         try:
-            return sorted(folder.iterdir())
+            return sorted(entry for entry in folder.iterdir() if not is_macos_junk_path(entry))
         except (OSError, ValueError):
             return []
 
@@ -467,6 +474,8 @@ def _iter_folder_entries(folder: Path, *, recursive: bool) -> list[Path]:
         except (OSError, ValueError):
             continue
         for entry in entries:
+            if is_macos_junk_path(entry):
+                continue
             collected.append(entry)
             try:
                 if entry.is_dir() and not entry.is_symlink():
