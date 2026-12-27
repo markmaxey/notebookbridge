@@ -60,7 +60,7 @@ jobs:
             cp -r dist/notebookbridge/* "${DEB_DIR}/opt/notebookbridge/"
             ln -sf /opt/notebookbridge/notebookbridge "${DEB_DIR}/usr/local/bin/notebookbridge"
             printf "Package: notebookbridge\nVersion: 0.1.0\nSection: utils\nPriority: optional\nArchitecture: amd64\nMaintainer: NotebookBridge Community\nDescription: NotebookBridge Universal Knowledge Ingestion\n" > "${DEB_DIR}/DEBIAN/control"
-            dpkg-deb --build "${DEB_DIR}" release_assets/notebookbridge-linux-x86_64.deb || true
+            dpkg-deb --build "${DEB_DIR}" release_assets/notebookbridge-linux-x86_64.deb
           fi
       - name: Sign Windows Binaries & MSI (Optional)
         if: ${{ matrix.os == 'windows-latest' }}
@@ -196,7 +196,7 @@ jobs:
         run: |
           mkdir -p release_assets
           tar -czf release_assets/${{ matrix.asset_name }}.tar.gz -C dist notebookbridge
-          hdiutil create -volname "NotebookBridge Desktop" -srcfolder dist/notebookbridge -ov -format UDZO release_assets/${{ matrix.asset_name }}.dmg || true
+          hdiutil create -volname "NotebookBridge Desktop" -srcfolder dist/notebookbridge -ov -format UDZO release_assets/${{ matrix.asset_name }}.dmg
       - name: Upload Executable Artifact
         uses: actions/upload-artifact@v4
         with:
@@ -246,7 +246,7 @@ jobs:
         run: |
           mkdir -p release_assets
           tar -czf release_assets/notebookbridge-macos-arm64.tar.gz -C dist notebookbridge
-          hdiutil create -volname "NotebookBridge Desktop" -srcfolder dist/notebookbridge -ov -format UDZO release_assets/notebookbridge-macos-arm64.dmg || true
+          hdiutil create -volname "NotebookBridge Desktop" -srcfolder dist/notebookbridge -ov -format UDZO release_assets/notebookbridge-macos-arm64.dmg
       - name: Upload Executable Artifact
         uses: actions/upload-artifact@v4
         with:

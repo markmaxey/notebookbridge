@@ -554,6 +554,7 @@ class SettingsToolsView:
             expand=True,
             spacing=4,
             auto_scroll=True,
+            scroll=ft.ScrollMode.ALWAYS,
         )
         self.activity_log_list.controls.append(
             ft.Text(f"[{time.strftime('%H:%M:%S')}] Activity monitor ready.")
