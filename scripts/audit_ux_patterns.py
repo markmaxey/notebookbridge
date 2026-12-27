@@ -246,18 +246,41 @@ def _get_controls_elts(node: ast.Call) -> list[ast.expr] | None:
     return None
 
 
+_WITH_SEMANTICS_MIN_ARGS = 2
+
+
+def _unwrap_semantics_child(child: ast.Call) -> tuple[ast.Call, ast.expr | None]:
+    """Unwrap ft.Semantics/with_semantics to inspect the inner control and expand kwarg."""
+    cname = _full_attr_name(child.func)
+    outer_expand = next((kw.value for kw in child.keywords if kw.arg == "expand"), None)
+    if cname in {"ft.Semantics", "Semantics"}:
+        inner = next((kw.value for kw in child.keywords if kw.arg == "content"), None)
+        if isinstance(inner, ast.Call):
+            return inner, outer_expand
+    elif (
+        cname == "with_semantics"
+        and len(child.args) >= _WITH_SEMANTICS_MIN_ARGS
+        and isinstance(child.args[1], ast.Call)
+    ):
+        return child.args[1], outer_expand
+    return child, outer_expand
+
+
 def _check_row_input_sizing(node: ast.Call, rel: str, *, is_wrap: bool) -> list[str]:
     elts = _get_controls_elts(node)
     if elts is None:
         return []
     errors: list[str] = []
-    for child in elts:
-        if not isinstance(child, ast.Call):
+    for raw_child in elts:
+        if not isinstance(raw_child, ast.Call):
             continue
+        child, outer_expand = _unwrap_semantics_child(raw_child)
         cname = _full_attr_name(child.func)
         if cname not in _INPUT_CONTROL_NAMES:
             continue
-        expand_kw = next((kw.value for kw in child.keywords if kw.arg == "expand"), None)
+        expand_kw = outer_expand or next(
+            (kw.value for kw in child.keywords if kw.arg == "expand"), None
+        )
         has_expand = _is_expand_positive(expand_kw)
         if is_wrap:
             if has_expand:
@@ -280,6 +303,18 @@ def _check_row_input_sizing(node: ast.Call, rel: str, *, is_wrap: bool) -> list[
                 f"or explicit width>={_MIN_ROW_INPUT_WIDTH} (grey collapsed input bug)"
             )
     return errors
+
+
+def _check_listview_scroll_mode(node: ast.Call, rel: str) -> list[str]:
+    scroll_kw = next((kw.value for kw in node.keywords if kw.arg == "scroll"), None)
+    if scroll_kw is None or not _is_truthy_non_none(scroll_kw):
+        return [
+            (
+                f"{rel}:{node.lineno}: ft.ListView requires explicit scroll=ft.ScrollMode.ALWAYS "
+                "or AUTO (hidden scrollbar bug)"
+            )
+        ]
+    return []
 
 
 def _find_container_kind(node: ast.Call) -> str | None:
@@ -324,6 +359,8 @@ def _check_flet_layout_rules(tree: ast.Module, rel: str) -> list[str]:
         if cname in {"ft.Row", "Row"}:
             is_wrap = any(kw.arg == "wrap" and _is_constant_true(kw.value) for kw in node.keywords)
             errors.extend(_check_row_input_sizing(node, rel, is_wrap=is_wrap))
+        elif cname in {"ft.ListView", "ListView"}:
+            errors.extend(_check_listview_scroll_mode(node, rel))
         container_kind = _find_container_kind(node)
         if container_kind is None:
             continue

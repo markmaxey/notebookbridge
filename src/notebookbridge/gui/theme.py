@@ -99,9 +99,19 @@ def resolve_flet_theme_mode(mode: str) -> ft.ThemeMode:
     return ft.ThemeMode.SYSTEM
 
 
-def with_semantics(label: str, control: ft.Control) -> ft.Semantics:
-    """Wrap a Flet control in ft.Semantics with an explicit accessibility label."""
-    return ft.Semantics(label=label, content=control)
+def with_semantics(
+    label: str,
+    control: ft.Control,
+    *,
+    expand: bool | int | None = None,
+) -> ft.Semantics:
+    """Wrap a Flet control in ft.Semantics, preserving flex expansion for Row/Column layouts."""
+    resolved_expand = expand
+    if resolved_expand is None:
+        inner_expand = getattr(control, "expand", None)
+        if inner_expand:
+            resolved_expand = inner_expand
+    return ft.Semantics(label=label, content=control, expand=resolved_expand)
 
 
 def build_light_theme() -> ft.Theme:
