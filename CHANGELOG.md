@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Table of Contents
 
+- [[3.14.2] - 2026-12-27](#3142---2026-12-27)
 - [[3.14.1] - 2026-12-26](#3141---2026-12-26)
 - [[3.14.0] - 2026-12-26](#3140---2026-12-26)
 - [[3.13.0] - 2026-12-23](#3130---2026-12-23)
@@ -43,6 +44,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [[1.2.0] - 2026-12-10](#120---2026-12-10)
 - [[1.1.0] - 2026-12-10](#110---2026-12-10)
 - [[1.0.0] - 2026-12-09](#100---2026-12-09)
+
+---
+
+## [3.14.2] - 2026-12-27
+
+### Fixed
+- **Windows MSI Packaging & Smoke Check (PR #54, Refs #49):** Harvest the full `dist/notebookbridge/_internal/` directory tree into deterministic WiX `<Directory>`, `<Component>`, and `<File>` elements in `DesktopInstallerGenerator.generate_wix_msi_spec()` and run a post-install `notebookbridge.exe --help` smoke check in `.github/workflows/release.yml`.
+- **Mixed Files & Folders Browser UX (PR #54, Fixes #50):** Move `expand=True` onto direct `ft.Semantics` children to eliminate path overflow, add **Back** and **Up** navigation buttons, enable `scroll=ft.ScrollMode.ALWAYS` on the entry list, add OneDrive quick-access shortcut detection, harden Windows/quoted path navigation, ignore `__MACOSX/` and `._*` AppleDouble files, and count nested subfolders accurately before the 500-file cap.
+- **Add Selected Async Staging (PR #54, Fixes #51):** Dispatch folder/file scanning onto `coordinator.run_background_task()` in `AddSyncWizardView._on_mixed_browser_confirmed()`, merge/deduplicate discovered candidates into `state.candidate_sources`, reset `ProgressBar(value=0.0)` on idle/complete/error, compute exact `added_total` deltas, and sync `_skipped_reasons` on the `loader` branch.
+
+### Changed
+- **SDLC Guardrails & Release Gates (PR #58):** Auto-forward `expand` in `with_semantics()`, unwrap `ft.Semantics` and require explicit `scroll=` on every `ft.ListView` in `scripts/audit_ux_patterns.py` (fixing `settings_tools.py` `activity_log_list`), remove `|| true` from `dpkg-deb --build` and `hdiutil create` in `.github/workflows/release.yml`, update `.opencode/skills/ux-grill/SKILL.md`, and record batch `#49`–`#51` in `docs/quality/defect-retrospectives.md`.
 
 ---
 
