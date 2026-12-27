@@ -44,7 +44,7 @@ jobs:
           mkdir -p release_assets
           if [ "${{ matrix.os }}" = "windows-latest" ]; then
             powershell.exe -NoProfile -Command "Compress-Archive -Path 'dist\notebookbridge' -DestinationPath 'release_assets\notebookbridge-windows-x86_64.zip' -Force"
-            uv run python -c "from notebookbridge.gui.desktop_installer import DesktopInstallerGenerator; gen = DesktopInstallerGenerator(); gen.write_installer_file('release_assets/notebookbridge-windows-x86_64.wxs', gen.generate_wix_msi_spec(exec_name='notebookbridge.exe', install_scope='perUser', include_desktop_shortcut=True))"
+            uv run python -c "from notebookbridge.gui.desktop_installer import DesktopInstallerGenerator; gen = DesktopInstallerGenerator(); gen.write_installer_file('release_assets/notebookbridge-windows-x86_64.wxs', gen.generate_wix_msi_spec(exec_name='notebookbridge.exe', install_scope='perUser', include_desktop_shortcut=True, dist_dir='dist/notebookbridge'))"
             if command -v wix >/dev/null 2>&1; then
               wix build -b dist/notebookbridge release_assets/notebookbridge-windows-x86_64.wxs -o release_assets/notebookbridge-windows-x86_64.msi
             elif command -v candle >/dev/null 2>&1 && command -v light >/dev/null 2>&1; then
@@ -102,9 +102,46 @@ jobs:
             Write-Host "MSI artifact not built on this runner; skipping msiexec install/upgrade/uninstall lifecycle check."
             exit 0
           }
-          Write-Host "Running silent per-user msiexec install, MajorUpgrade check, and /x uninstall..."
-          Start-Process msiexec.exe -ArgumentList "/i `"$msiPath`" /qn" -Wait -NoNewWindow
-          Start-Process msiexec.exe -ArgumentList "/x `"$msiPath`" /qn" -Wait -NoNewWindow
+          Write-Host "Running silent per-user msiexec install, MajorUpgrade check, smoke test, and /x uninstall..."
+          $installProc = Start-Process msiexec.exe -ArgumentList "/i `"$msiPath`" /qn" -Wait -NoNewWindow -PassThru
+          if ($installProc.ExitCode -ne 0) {
+            Write-Error "msiexec /i failed with exit code $($installProc.ExitCode)"
+            exit $installProc.ExitCode
+          }
+          try {
+            $installDir = Join-Path $env:LOCALAPPDATA "NotebookBridge Desktop"
+            $installedExe = Join-Path $installDir "notebookbridge.exe"
+            $installedInternal = Join-Path $installDir "_internal"
+            if (-not (Test-Path $installedExe)) {
+              Write-Error "Installed executable missing at $installedExe"
+              exit 1
+            }
+            if (-not (Test-Path $installedInternal)) {
+              Write-Error "Installed _internal directory missing at $installedInternal"
+              exit 1
+            }
+            $internalFiles = Get-ChildItem -Path $installedInternal -Recurse -File
+            if (-not $internalFiles -or $internalFiles.Count -eq 0) {
+              Write-Error "Installed _internal directory is empty at $installedInternal"
+              exit 1
+            }
+            Write-Host "Verified $($internalFiles.Count) files under $installedInternal"
+            $smokeProc = Start-Process -FilePath $installedExe -ArgumentList "--help" -NoNewWindow -PassThru
+            if (-not $smokeProc.WaitForExit(30000)) {
+              $smokeProc.Kill()
+              Write-Error "Installed notebookbridge.exe --help timed out after 30s"
+              exit 1
+            }
+            if ($smokeProc.ExitCode -ne 0) {
+              Write-Error "Installed notebookbridge.exe --help failed with exit code $($smokeProc.ExitCode)"
+              exit $smokeProc.ExitCode
+            }
+          } finally {
+            $uninstallProc = Start-Process msiexec.exe -ArgumentList "/x `"$msiPath`" /qn" -Wait -NoNewWindow -PassThru
+            if ($uninstallProc.ExitCode -ne 0) {
+              Write-Warning "msiexec /x exited with code $($uninstallProc.ExitCode)"
+            }
+          }
       - name: Upload Executable Artifact
         uses: actions/upload-artifact@v4
         with:

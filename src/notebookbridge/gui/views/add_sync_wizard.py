@@ -335,6 +335,7 @@ class AddSyncWizardView:
             width=w,
             on_submit=self._on_scan_files_clicked,
         )
+        self._file_scan_progress_bar = ft.ProgressBar(value=0.0, visible=False)
         self._file_scan_status = ft.Text(
             "Select a folder or press Enter to scan.", size=12, color=ft.Colors.ON_SURFACE_VARIANT
         )
@@ -1961,6 +1962,7 @@ class AddSyncWizardView:
         if callable(loader):
             loader(str(target_path), update_ui=False)
             self._skipped_placeholders = list(getattr(self.app, "_skipped_placeholders", []))
+            self._skipped_reasons = list(getattr(self.app, "_skipped_reasons", []))
             self.invalidate_compaction()
             return len(self.state.candidate_sources)
 
@@ -4594,6 +4596,7 @@ class AddSyncWizardView:
                     wrap=True,
                 ),
                 self._onedrive_placeholder_banner,
+                self._file_scan_progress_bar,
                 self._file_scan_status,
             ],
             spacing=SPACING_S,
@@ -5622,25 +5625,69 @@ class AddSyncWizardView:
     def _on_mixed_browser_confirmed(self, selected_paths: list[Path]) -> None:
         if not selected_paths:
             return
-        self._file_path_field.value = str(selected_paths[0])
+        paths_snapshot = list(selected_paths)
+        self._file_path_field.value = str(paths_snapshot[0])
+        self._file_scan_progress_bar.value = None
+        self._file_scan_progress_bar.visible = True
+        self._file_scan_status.value = f"Scanning {len(paths_snapshot)} selected item(s)..."
         self._apply_mounted_update(self._file_path_field)
-        all_candidates: list[dict[str, Any]] = []
-        all_placeholders: list[Path] = []
-        all_reasons: list[SkippedFileEntry] = []
-        for target in selected_paths:
-            if target.is_dir():
-                scan_res = scan_local_folder(target)
-                all_candidates.extend(scan_res.candidates)
-                all_placeholders.extend(scan_res.skipped_placeholders)
-                all_reasons.extend(scan_res.skipped_reasons)
-            else:
+        self._apply_mounted_update(self._file_scan_progress_bar)
+        self._apply_mounted_update(self._file_scan_status)
+
+        def _worker() -> tuple[int, list[Path], list[SkippedFileEntry]]:
+            before_count = len(self.state.candidate_sources)
+            all_placeholders: list[Path] = []
+            all_reasons: list[SkippedFileEntry] = []
+            seen_placeholders: set[Path] = set()
+            seen_reasons: set[tuple[Path, str]] = set()
+            for target in paths_snapshot:
                 self._scan_files_worker(str(target))
-                all_placeholders.extend(self._skipped_placeholders)
-                all_reasons.extend(self._skipped_reasons)
-        self._skipped_placeholders = all_placeholders
-        self._skipped_reasons = all_reasons
-        self._sync_onedrive_placeholder_banner()
-        self._apply_mounted_update(self._onedrive_placeholder_banner)
+                for placeholder in self._skipped_placeholders:
+                    if placeholder not in seen_placeholders:
+                        seen_placeholders.add(placeholder)
+                        all_placeholders.append(placeholder)
+                for reason in self._skipped_reasons:
+                    key = (reason.path, reason.category)
+                    if key not in seen_reasons:
+                        seen_reasons.add(key)
+                        all_reasons.append(reason)
+            added_total = max(0, len(self.state.candidate_sources) - before_count)
+            return added_total, all_placeholders, all_reasons
+
+        def _on_complete(result: tuple[int, list[Path], list[SkippedFileEntry]]) -> None:
+            added_total, all_placeholders, all_reasons = result
+            self._skipped_placeholders = all_placeholders
+            self._skipped_reasons = all_reasons
+            self._file_scan_progress_bar.value = 0.0
+            self._file_scan_progress_bar.visible = False
+            self.invalidate_compaction()
+            self._sync_onedrive_placeholder_banner()
+            self._update_candidate_list()
+            total = len(self.state.candidate_sources)
+            msg = (
+                f"Scanned {len(paths_snapshot)} selected item(s) "
+                f"({added_total} newly added, {total} total staged)."
+            )
+            self._file_scan_status.value = msg
+            self._set_status(msg)
+            self._apply_mounted_update(self._file_scan_progress_bar)
+            self._apply_mounted_update(self._onedrive_placeholder_banner)
+            self._apply_mounted_update(self._file_scan_status)
+            self.update_page()
+
+        def _on_error(exc: BaseException) -> None:
+            self._file_scan_progress_bar.value = 0.0
+            self._file_scan_progress_bar.visible = False
+            self._apply_mounted_update(self._file_scan_progress_bar)
+            self.record_error(exc, self._file_scan_status)
+            self._apply_mounted_update(self._file_scan_status)
+
+        self.coordinator.run_background_task(
+            _worker,
+            page=self.page,
+            on_complete=_on_complete,
+            on_error=_on_error,
+        )
 
     def set_library_entries_for_resync(self, entries: list[SourceLibraryEntry]) -> None:
         """Inject or load local Source Library entries for Browse Local Library mode."""
