@@ -9,6 +9,7 @@ flowchart TB
     Docs --> Arch["architecture/README.md (C4 + 4+1 Views)"]
     Docs --> Agents["agents/README.md (Repo Agent Standards)"]
     Docs --> Backlog["backlog/README.md (Tech Debt)"]
+    Docs --> Quality["quality/README.md (Defect Retrospectives)"]
     Docs --> SP["superpowers/README.md (Active Specs & Plans)"]
     Docs --> Archive["archive/README.md (Completed History)"]
 ```
@@ -22,6 +23,7 @@ flowchart TB
 | [architecture/README.md](architecture/README.md) | C4 (`1`–`3`) and Kruchten 4+1 (`4`–`8`) architecture documentation and [Mermaid](https://mermaid.js.org) views |
 | [archive/README.md](archive/README.md) | Archived WSJF Capabilities (`0`–`38`), completed specs, and completed plans |
 | [backlog/README.md](backlog/README.md) | Deferred non-blocking technical debt register (`TD-xxx`) |
+| [quality/README.md](quality/README.md) | Defect escape ledger and recurring-theme SDLC retrospectives |
 | [superpowers/README.md](superpowers/README.md) | Active pre-code design specs and implementation plans |
 
 ## Key Guides
