@@ -6,22 +6,29 @@ from __future__ import annotations
 import threading
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING
 
+import flet as ft
 import pytest
 from pytest_bdd import given, scenario, then, when
 
 from notebookbridge.gui.views.mixed_file_browser import (
     MAX_COUNT_CAP,
+    SUPPORTED_EXTENSIONS,
     FolderCountResult,
     MixedFilesystemBrowserDialog,
     count_folder_sync,
+    get_quick_shortcuts,
 )
-from notebookbridge.utils.cloud_placeholders import FolderScanResult, scan_local_paths
+from notebookbridge.utils.cloud_placeholders import (
+    FolderScanResult,
+    scan_local_folder,
+    scan_local_paths,
+)
 
 if TYPE_CHECKING:
     import os
-    from pathlib import Path
 
 FEATURE_FILE = "../../features/sources_discovery/cap46_mixed_file_folder_browser.feature"
 
@@ -82,6 +89,46 @@ def test_handle_hostile_paths_and_broken_symlinks() -> None:
     pass
 
 
+@scenario(
+    FEATURE_FILE,
+    "Bound path bar and long labels inside dialog with visible entry list scrollbar",
+)
+def test_bound_path_bar_ellipsis_and_scrollbar() -> None:
+    pass
+
+
+@scenario(
+    FEATURE_FILE,
+    "Navigate backward and upward using Back and Up icon buttons",
+)
+def test_back_and_up_navigation_buttons() -> None:
+    pass
+
+
+@scenario(
+    FEATURE_FILE,
+    "Include OneDrive quick shortcut from environment variables or home fallback",
+)
+def test_onedrive_quick_shortcut_detection() -> None:
+    pass
+
+
+@scenario(
+    FEATURE_FILE,
+    "Navigate pasted quoted paths and handle resolve failures gracefully",
+)
+def test_quoted_paths_and_resolve_fallbacks() -> None:
+    pass
+
+
+@scenario(
+    FEATURE_FILE,
+    "Ignore __MACOSX and AppleDouble files and count nested subfolders accurately",
+)
+def test_ignore_macos_junk_and_count_subfolders() -> None:
+    pass
+
+
 @dataclass
 class _BrowserCtx:
     tmp_path: Path
@@ -100,6 +147,12 @@ class _BrowserCtx:
     broken_link: Path | None = None
     empty_file: Path | None = None
     extra_paths: dict[str, Path] = field(default_factory=dict)
+    shortcut_results: dict[str, list[tuple[str, Path]]] = field(default_factory=dict)
+    count_hidden_on: FolderCountResult | None = None
+    count_hidden_off: FolderCountResult | None = None
+    count_capped_with_sub: FolderCountResult | None = None
+    exists_calls_on_symlink: int = 0
+    folder_scan_result: FolderScanResult | None = None
 
 
 @pytest.fixture
@@ -487,6 +540,7 @@ def then_inline_error_without_closing(ctx: _BrowserCtx) -> None:
     assert ctx.dialog is not None
     assert "does not exist" in ctx.dialog.inline_error.lower()
     # Also verify count_folder_sync never crashes on broken symlink
+    assert ctx.start_dir is not None
     res = count_folder_sync(ctx.start_dir, cancel_event=threading.Event())
     assert res.supported_count >= 1
 
@@ -510,3 +564,392 @@ def then_broken_and_empty_skipped_with_reasons(ctx: _BrowserCtx) -> None:
     assert "symbolic link" in by_name["broken_link.md"].lower()
     assert "notes_empty.md" in by_name
     assert "empty (0 bytes)" in by_name["notes_empty.md"].lower()
+
+
+@when("the user checks a folder with a very long nested file path and inspects the dialog controls")
+def when_check_long_path_and_inspect_controls(ctx: _BrowserCtx) -> None:
+    assert ctx.dialog is not None
+    assert ctx.start_dir is not None
+    long_dir = ctx.start_dir / ("long_segment_" * 6)
+    long_dir.mkdir(parents=True, exist_ok=True)
+    long_file = long_dir / ("very_long_filename_" * 5 + ".md")
+    long_file.write_text("# Long", encoding="utf-8")
+    ctx.dialog.toggle_folder(long_dir, checked=True)
+    ctx.dialog._refresh_entries()
+    ctx.dialog._refresh_preview()
+
+
+@then("the path bar and folder row expansion flags live on direct Row children to prevent overflow")
+def then_row_expand_on_direct_children(ctx: _BrowserCtx) -> None:
+    assert ctx.dialog is not None
+    body = ctx.dialog.dialog.content
+    assert isinstance(body, ft.Container)
+    col = body.content
+    assert isinstance(col, ft.Column)
+    nav_row = col.controls[1]
+    assert isinstance(nav_row, ft.Row)
+    path_matches = [
+        c
+        for c in nav_row.controls
+        if isinstance(c, ft.Semantics) and c.content is ctx.dialog._path_field
+    ]
+    assert len(path_matches) == 1
+    assert path_matches[0].expand is True
+    assert not ctx.dialog._path_field.expand
+
+    # Check folder row open_target Semantics carries expand=True rather than inner Container
+    folder_rows = [
+        r
+        for r in ctx.dialog._entry_list.controls
+        if isinstance(r, ft.Row)
+        and any(
+            isinstance(c, ft.Semantics) and (c.label or "").startswith("Open folder ")
+            for c in r.controls
+        )
+    ]
+    assert folder_rows, "Expected at least one folder row in entry list"
+    for row in folder_rows:
+        open_sem = next(
+            c
+            for c in row.controls
+            if isinstance(c, ft.Semantics) and (c.label or "").startswith("Open folder ")
+        )
+        assert open_sem.expand is True
+        assert isinstance(open_sem.content, ft.Container)
+        assert not open_sem.content.expand
+
+
+@then("long file, folder, and preview labels truncate with ellipsis on a single line")
+def then_long_labels_ellipsis(ctx: _BrowserCtx) -> None:
+    assert ctx.dialog is not None
+    for row in ctx.dialog._entry_list.controls:
+        if not isinstance(row, ft.Row):
+            continue
+        for ctrl in row.controls:
+            if isinstance(ctrl, ft.Semantics) and isinstance(ctrl.content, ft.Container):
+                inner_row = ctrl.content.content
+                if isinstance(inner_row, ft.Row):
+                    texts = [t for t in inner_row.controls if isinstance(t, ft.Text) and t.expand]
+                    for t in texts:
+                        assert t.max_lines == 1
+                        assert t.overflow == ft.TextOverflow.ELLIPSIS
+            elif isinstance(ctrl, ft.Text) and ctrl.expand:
+                assert ctrl.max_lines == 1
+                assert ctrl.overflow == ft.TextOverflow.ELLIPSIS
+
+    preview_controls = ctx.dialog._preview_tile.controls or []
+    preview_texts = [c for c in preview_controls if isinstance(c, ft.Text)]
+    assert preview_texts, "Expected preview rows for checked long-path folder"
+    for pt in preview_texts:
+        assert pt.max_lines == 1
+        assert pt.overflow == ft.TextOverflow.ELLIPSIS
+
+
+@then("the entry list enables an always-visible scrollbar")
+def then_entry_list_scrollbar_visible(ctx: _BrowserCtx) -> None:
+    assert ctx.dialog is not None
+    assert ctx.dialog._entry_list.scroll == ft.ScrollMode.ALWAYS
+
+
+@then(
+    "the Back button is initially disabled and Back, Up, and Go buttons expose unique accessible labels"
+)
+def then_back_disabled_and_unique_labels(ctx: _BrowserCtx) -> None:
+    assert ctx.dialog is not None
+    assert ctx.dialog._back_btn.disabled is True
+    assert ctx.dialog._up_btn.disabled is False
+    tooltips = [
+        ctx.dialog._back_btn.tooltip,
+        ctx.dialog._up_btn.tooltip,
+        ctx.dialog._go_btn.tooltip,
+    ]
+    assert all(isinstance(t, str) and t.strip() for t in tooltips)
+    assert len(set(tooltips)) == 3
+
+    body = ctx.dialog.dialog.content
+    assert isinstance(body, ft.Container)
+    col = body.content
+    assert isinstance(col, ft.Column)
+    nav_row = col.controls[1]
+    assert isinstance(nav_row, ft.Row)
+    sem_labels = [
+        c.label
+        for c in nav_row.controls
+        if isinstance(c, ft.Semantics)
+        and c.content in (ctx.dialog._back_btn, ctx.dialog._up_btn, ctx.dialog._go_btn)
+    ]
+    assert len(sem_labels) == 3
+    assert len(set(sem_labels)) == 3
+
+
+@when("the user navigates into the nested subfolder and clicks Up then Back")
+def when_nav_nested_then_up_then_back(ctx: _BrowserCtx) -> None:
+    assert ctx.dialog is not None
+    assert ctx.subfolder is not None
+    assert ctx.dialog.navigate_to(ctx.subfolder) is True
+    assert ctx.dialog._back_btn.disabled is False
+    assert ctx.dialog.go_up() is True
+    ctx.extra_paths["after_up"] = ctx.dialog.state.current_dir
+    assert ctx.dialog.go_back() is True
+    ctx.extra_paths["after_back"] = ctx.dialog.state.current_dir
+
+
+@then("Up returns to the starting directory and Back returns to the nested subfolder")
+def then_up_and_back_targets(ctx: _BrowserCtx) -> None:
+    assert ctx.start_dir is not None
+    assert ctx.subfolder is not None
+    assert ctx.extra_paths["after_up"] == ctx.start_dir.resolve()
+    assert ctx.extra_paths["after_back"] == ctx.subfolder.resolve()
+
+
+@then("navigating to the filesystem root disables the Up button")
+def then_root_disables_up(ctx: _BrowserCtx) -> None:
+    assert ctx.dialog is not None
+    assert ctx.start_dir is not None
+    fs_root = Path(ctx.start_dir.resolve().anchor)
+    assert ctx.dialog.navigate_to(fs_root) is True
+    assert ctx.dialog._up_btn.disabled is True
+    assert ctx.dialog.go_up() is False
+
+
+@given("a synthetic home directory with and without OneDrive directories and environment variables")
+def given_synthetic_onedrive_homes(ctx: _BrowserCtx) -> None:
+    home_plain = ctx.tmp_path / "home_plain"
+    home_with_od = ctx.tmp_path / "home_with_od"
+    od_fallback = home_with_od / "OneDrive"
+    od_env = ctx.tmp_path / "env_onedrive"
+    od_consumer = ctx.tmp_path / "env_consumer"
+    od_commercial = ctx.tmp_path / "env_commercial"
+    for d in (home_plain, home_with_od, od_fallback, od_env, od_consumer, od_commercial):
+        d.mkdir(parents=True)
+    ctx.extra_paths = {
+        "home_plain": home_plain,
+        "home_with_od": home_with_od,
+        "od_fallback": od_fallback,
+        "od_env": od_env,
+        "od_consumer": od_consumer,
+        "od_commercial": od_commercial,
+    }
+
+
+@when("quick shortcuts are queried for each OneDrive configuration")
+def when_query_onedrive_shortcuts(ctx: _BrowserCtx, monkeypatch: pytest.MonkeyPatch) -> None:
+    for var in ("OneDrive", "OneDriveConsumer", "OneDriveCommercial"):
+        monkeypatch.delenv(var, raising=False)
+
+    ctx.shortcut_results["none"] = get_quick_shortcuts(home=ctx.extra_paths["home_plain"])
+    ctx.shortcut_results["fallback"] = get_quick_shortcuts(home=ctx.extra_paths["home_with_od"])
+
+    monkeypatch.setenv("OneDrive", str(ctx.extra_paths["od_env"]))
+    ctx.shortcut_results["env_main"] = get_quick_shortcuts(home=ctx.extra_paths["home_plain"])
+
+    monkeypatch.delenv("OneDrive", raising=False)
+    monkeypatch.setenv("OneDriveConsumer", str(ctx.extra_paths["od_consumer"]))
+    ctx.shortcut_results["env_consumer"] = get_quick_shortcuts(home=ctx.extra_paths["home_plain"])
+
+    monkeypatch.delenv("OneDriveConsumer", raising=False)
+    monkeypatch.setenv("OneDriveCommercial", str(ctx.extra_paths["od_commercial"]))
+    ctx.shortcut_results["env_commercial"] = get_quick_shortcuts(home=ctx.extra_paths["home_plain"])
+
+
+@then(
+    "OneDrive appears alongside Home, Desktop, Documents, and Downloads only when a OneDrive directory exists"
+)
+def then_onedrive_shortcut_results(ctx: _BrowserCtx) -> None:
+    assert [label for label, _ in ctx.shortcut_results["none"]] == [
+        "Home",
+        "Desktop",
+        "Documents",
+        "Downloads",
+    ]
+    fallback = dict(ctx.shortcut_results["fallback"])
+    assert fallback["OneDrive"] == ctx.extra_paths["od_fallback"].resolve()
+    assert dict(ctx.shortcut_results["env_main"])["OneDrive"] == ctx.extra_paths["od_env"].resolve()
+    assert (
+        dict(ctx.shortcut_results["env_consumer"])["OneDrive"]
+        == ctx.extra_paths["od_consumer"].resolve()
+    )
+    assert (
+        dict(ctx.shortcut_results["env_commercial"])["OneDrive"]
+        == ctx.extra_paths["od_commercial"].resolve()
+    )
+
+
+@when("the user navigates to a sibling directory wrapped in quotes with a trailing slash")
+def when_nav_quoted_trailing_slash(ctx: _BrowserCtx) -> None:
+    assert ctx.dialog is not None
+    assert ctx.sibling_dir is not None
+    quoted = f'"{ctx.sibling_dir}/"'
+    ctx.extra_paths["quoted_ok"] = Path("ok" if ctx.dialog.navigate_to(quoted) else "fail")
+
+
+@then("navigation succeeds and updates the current directory")
+def then_nav_quoted_succeeded(ctx: _BrowserCtx) -> None:
+    assert ctx.dialog is not None
+    assert ctx.sibling_dir is not None
+    assert ctx.extra_paths["quoted_ok"].name == "ok"
+    assert ctx.dialog.state.current_dir == ctx.sibling_dir.resolve()
+
+
+@when("Path.resolve raises OSError during manual navigation to a valid directory")
+def when_resolve_raises_oserror(ctx: _BrowserCtx, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert ctx.dialog is not None
+    assert ctx.start_dir is not None
+    target = ctx.start_dir
+    orig_resolve = Path.resolve
+
+    def _patched_resolve(self: Path, strict: bool = False) -> Path:  # noqa: FBT001, FBT002
+        if self == target:
+            msg = "reparse point resolve error"
+            raise OSError(msg)
+        return orig_resolve(self, strict=strict)
+
+    monkeypatch.setattr(Path, "resolve", _patched_resolve)
+    ok = ctx.dialog.navigate_to(str(target))
+    ctx.extra_paths["resolve_ok"] = Path("ok" if ok else "fail")
+
+
+@then("navigation still succeeds using the expanded path without crashing")
+def then_resolve_fallback_succeeded(ctx: _BrowserCtx) -> None:
+    assert ctx.dialog is not None
+    assert ctx.start_dir is not None
+    assert ctx.extra_paths["resolve_ok"].name == "ok"
+    assert ctx.dialog.state.current_dir == ctx.start_dir
+
+
+@when("Path.expanduser raises RuntimeError during navigation")
+def when_expanduser_raises_runtime(ctx: _BrowserCtx, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert ctx.dialog is not None
+    assert ctx.sibling_dir is not None
+
+    def _patched_expanduser(_self: Path) -> Path:
+        msg = "Could not determine home directory"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(Path, "expanduser", _patched_expanduser)
+    ok = ctx.dialog.navigate_to(str(ctx.sibling_dir))
+    ctx.extra_paths["expanduser_ok"] = Path("ok" if ok else "fail")
+
+
+@then("navigation handles it gracefully without an unhandled exception")
+def then_expanduser_runtime_handled(ctx: _BrowserCtx) -> None:
+    assert ctx.dialog is not None
+    assert ctx.sibling_dir is not None
+    assert ctx.extra_paths["expanduser_ok"].name == "ok"
+    assert ctx.dialog.state.current_dir == ctx.sibling_dir.resolve()
+
+
+@given(
+    "a folder containing nested subfolders, valid files, __MACOSX junk, and ._* AppleDouble files"
+)
+def given_macos_junk_corpus(ctx: _BrowserCtx) -> None:
+    root = ctx.tmp_path / "macos_corpus"
+    sub_a = root / "alpha"
+    sub_b = sub_a / "deep"
+    macosx = root / "__MACOSX"
+    macosx_sub = macosx / "alpha"
+    for d in (sub_b, macosx_sub):
+        d.mkdir(parents=True)
+    (root / "keep.md").write_text("# Keep", encoding="utf-8")
+    (root / "._keep.md").write_bytes(b"\x00\x05\x16\x07appledouble")
+    (sub_a / "nested.pdf").write_bytes(b"%PDF-1.4 valid")
+    (sub_a / "._nested.pdf").write_bytes(b"\x00\x05\x16\x07appledouble")
+    (sub_b / "deep.txt").write_text("deep text", encoding="utf-8")
+    (macosx / "._keep.md").write_bytes(b"\x00\x05\x16\x07junk")
+    (macosx_sub / "ghost.md").write_text("# Ghost", encoding="utf-8")
+    sym = root / "sym_target.md"
+    sym.symlink_to(root / "keep.md")
+
+    capped_root = ctx.tmp_path / "capped_with_sub"
+    z_sub = capped_root / "z_sub"
+    z_sub.mkdir(parents=True)
+    for i in range(505):
+        (capped_root / f"a_{i:04d}.md").write_text("x", encoding="utf-8")
+    (z_sub / "z_doc.md").write_text("z", encoding="utf-8")
+
+    ctx.extra_paths = {"root": root, "capped_root": capped_root, "symlink": sym}
+
+
+@when("counting the folder with show_hidden enabled and disabled")
+def when_count_with_hidden_modes(ctx: _BrowserCtx, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = ctx.extra_paths["root"]
+    sym = ctx.extra_paths["symlink"]
+    orig_exists = Path.exists
+
+    def _tracking_exists(self: Path) -> bool:
+        if self == sym:
+            ctx.exists_calls_on_symlink += 1
+        return orig_exists(self)
+
+    monkeypatch.setattr(Path, "exists", _tracking_exists)
+    ctx.count_hidden_off = count_folder_sync(root, include_subfolders=True, show_hidden=False)
+    ctx.count_hidden_on = count_folder_sync(root, include_subfolders=True, show_hidden=True)
+    ctx.count_capped_with_sub = count_folder_sync(
+        ctx.extra_paths["capped_root"], include_subfolders=True, show_hidden=False
+    )
+
+
+@then("__MACOSX and ._* entries are excluded from file counts, subfolder counts, and previews")
+def then_macos_junk_excluded_from_counts(ctx: _BrowserCtx) -> None:
+    for res in (ctx.count_hidden_off, ctx.count_hidden_on):
+        assert res is not None
+        assert res.supported_count == 3
+        assert res.subfolder_count == 2
+        preview_names = {p.name for p in res.preview_files}
+        assert preview_names == {"keep.md", "nested.pdf", "deep.txt"}
+        assert all("__MACOSX" not in p.parts for p in res.preview_files)
+        assert all(not p.name.startswith("._") for p in res.preview_files)
+
+
+@then(
+    "subfolder_count reflects the real nested subfolders even when 500+ files sort before a subfolder"
+)
+def then_subfolder_count_accurate_when_capped(ctx: _BrowserCtx) -> None:
+    assert ctx.count_capped_with_sub is not None
+    assert ctx.count_capped_with_sub.capped is True
+    assert ctx.count_capped_with_sub.supported_count == MAX_COUNT_CAP
+    assert ctx.count_capped_with_sub.subfolder_count == 1
+    assert ctx.count_capped_with_sub.badge_label() == "500+ supported files - 1 subfolder"
+
+
+@then(
+    "count_folder_sync never calls Path.exists on symlinks and .jpeg remains excluded from SUPPORTED_EXTENSIONS"
+)
+def then_no_exists_on_symlink_and_no_jpeg(ctx: _BrowserCtx) -> None:
+    assert ctx.exists_calls_on_symlink == 0
+    assert ".jpeg" not in SUPPORTED_EXTENSIONS
+
+
+@when("scan_local_folder and scan_local_paths scan the same junk-mixed corpus")
+def when_scan_junk_corpus(ctx: _BrowserCtx) -> None:
+    root = ctx.extra_paths["root"]
+    ctx.folder_scan_result = scan_local_folder(root, recursive=True)
+    ctx.scan_result = scan_local_paths(
+        [
+            root / "keep.md",
+            root / "._keep.md",
+            root / "__MACOSX" / "alpha" / "ghost.md",
+            root / "alpha" / "nested.pdf",
+        ]
+    )
+
+
+@then("__MACOSX and ._* entries are absent from candidates and skipped reasons")
+def then_macos_junk_absent_from_scans(ctx: _BrowserCtx) -> None:
+    assert ctx.folder_scan_result is not None
+    assert ctx.scan_result is not None
+    for scan in (ctx.folder_scan_result, ctx.scan_result):
+        candidate_names = {c["name"] for c in scan.candidates}
+        assert all(not n.startswith("._") for n in candidate_names)
+        assert all("__MACOSX" not in c["path"] for c in scan.candidates)
+        assert all(
+            not s.path.name.startswith("._") and "__MACOSX" not in s.path.parts
+            for s in scan.skipped_reasons
+        )
+    assert {c["name"] for c in ctx.folder_scan_result.candidates} == {
+        "keep.md",
+        "nested.pdf",
+        "deep.txt",
+        "sym_target.md",
+    }
+    assert {c["name"] for c in ctx.scan_result.candidates} == {"keep.md", "nested.pdf"}
