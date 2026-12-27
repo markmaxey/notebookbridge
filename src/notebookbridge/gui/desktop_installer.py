@@ -1,9 +1,142 @@
 """OS Desktop installer and shortcut configuration generator for Linux, Windows, and macOS."""
 
+import hashlib
 import html
 import json
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
+
+_WIX_COMPONENT_NAMESPACE = uuid.UUID("7f1e6b3a-4e2d-4c8f-9b1a-3d5e7f9a0b2c")
+
+
+def _wix_id(prefix: str, rel_posix: str) -> str:
+    """Return a deterministic, valid WiX identifier (<= 72 chars)."""
+    digest = hashlib.sha256(rel_posix.encode("utf-8")).hexdigest()[:16]
+    return f"{prefix}_{digest}"
+
+
+def _wix_guid(rel_posix: str) -> str:
+    """Return a deterministic uppercase GUID for a WiX component."""
+    return str(uuid.uuid5(_WIX_COMPONENT_NAMESPACE, rel_posix)).upper()
+
+
+def _build_harvest_components(
+    subdirs: list[tuple[str, str]],
+    files: list[tuple[str, str]],
+    *,
+    install_scope: str,
+    esc_manufacturer: str,
+    esc_app_name: str,
+) -> list[str]:
+    """Emit WiX Component XML lines for harvested subdirectories and files."""
+    cmp_lines: list[str] = []
+    if install_scope == "perUser":
+        for dir_id, rel_posix in subdirs:
+            cmp_id = _wix_id("IntDirCmp", rel_posix)
+            cmp_guid = _wix_guid(f"dir:{rel_posix}")
+            reg_name = _wix_id("d", rel_posix)
+            rm_id = _wix_id("IntRm", rel_posix)
+            reg_line = (
+                f'                <RegistryValue Root="HKCU" '
+                f'Key="Software\\{esc_manufacturer}\\{esc_app_name}\\Dirs" '
+                f'Name="{reg_name}" Type="integer" Value="1" KeyPath="yes" />'
+            )
+            rm_line = (
+                f'                <RemoveFolder Id="{rm_id}" Directory="{dir_id}" On="uninstall" />'
+            )
+            cmp_lines.extend(
+                [
+                    f'            <Component Id="{cmp_id}" Guid="{cmp_guid}" Directory="{dir_id}">',
+                    "                <CreateFolder />",
+                    reg_line,
+                    rm_line,
+                    "            </Component>",
+                ]
+            )
+
+    for rel_posix, dir_id in files:
+        cmp_id = _wix_id("IntCmp", rel_posix)
+        cmp_guid = _wix_guid(f"file:{rel_posix}")
+        file_id = _wix_id("IntFile", rel_posix)
+        source_win = html.escape(f"_internal/{rel_posix}".replace("/", "\\"), quote=True)
+        if install_scope == "perUser":
+            reg_name = _wix_id("f", rel_posix)
+            reg_line = (
+                f'                <RegistryValue Root="HKCU" '
+                f'Key="Software\\{esc_manufacturer}\\{esc_app_name}\\Files" '
+                f'Name="{reg_name}" Type="integer" Value="1" KeyPath="yes" />'
+            )
+            cmp_lines.extend(
+                [
+                    f'            <Component Id="{cmp_id}" Guid="{cmp_guid}" Directory="{dir_id}">',
+                    f'                <File Id="{file_id}" Source="{source_win}" />',
+                    reg_line,
+                    "            </Component>",
+                ]
+            )
+        else:
+            cmp_lines.extend(
+                [
+                    f'            <Component Id="{cmp_id}" Guid="{cmp_guid}" Directory="{dir_id}">',
+                    f'                <File Id="{file_id}" Source="{source_win}" KeyPath="yes" />',
+                    "            </Component>",
+                ]
+            )
+    return cmp_lines
+
+
+def _harvest_internal_tree(
+    internal_dir: Path,
+    *,
+    install_scope: str,
+    esc_manufacturer: str,
+    esc_app_name: str,
+) -> tuple[str, str]:
+    """Build nested WiX Directory XML and Component XML for ``_internal/``.
+
+    Returns:
+        Tuple of ``(nested_dir_xml, component_xml)``.
+    """
+    if not internal_dir.is_dir():
+        return "", ""
+
+    subdirs: list[tuple[str, str]] = []
+    files: list[tuple[str, str]] = []
+
+    def _build_dirs(current: Path, parent_rel: str, indent: str) -> list[str]:
+        lines: list[str] = []
+        for entry in sorted(current.iterdir(), key=lambda p: p.name):
+            rel_posix = f"{parent_rel}/{entry.name}" if parent_rel else entry.name
+            if entry.is_dir():
+                dir_id = _wix_id("IntDir", rel_posix)
+                subdirs.append((dir_id, rel_posix))
+                esc_name = html.escape(entry.name, quote=True)
+                child_lines = _build_dirs(entry, rel_posix, indent + "    ")
+                if child_lines:
+                    lines.append(f'{indent}<Directory Id="{dir_id}" Name="{esc_name}">')
+                    lines.extend(child_lines)
+                    lines.append(f"{indent}</Directory>")
+                else:
+                    lines.append(f'{indent}<Directory Id="{dir_id}" Name="{esc_name}" />')
+            elif entry.is_file():
+                parent_id = _wix_id("IntDir", parent_rel) if parent_rel else "InternalDir"
+                files.append((rel_posix, parent_id))
+        return lines
+
+    dir_lines = _build_dirs(internal_dir, "", "                        ")
+    subdirs.sort(key=lambda item: item[1])
+    files.sort(key=lambda item: item[0])
+    cmp_lines = _build_harvest_components(
+        subdirs,
+        files,
+        install_scope=install_scope,
+        esc_manufacturer=esc_manufacturer,
+        esc_app_name=esc_app_name,
+    )
+    nested_dir_xml = "\n".join(dir_lines) + "\n" if dir_lines else ""
+    component_xml = "\n".join(cmp_lines) + "\n" if cmp_lines else ""
+    return nested_dir_xml, component_xml
 
 
 def _sanitize_desktop_value(value: str) -> str:
@@ -97,6 +230,7 @@ class DesktopInstallerGenerator:
         *,
         install_scope: str = "perUser",
         include_desktop_shortcut: bool = True,
+        dist_dir: str | Path | None = None,
     ) -> str:
         """Generate WiX XML configuration string for building Windows .msi packages.
 
@@ -109,6 +243,8 @@ class DesktopInstallerGenerator:
             exec_name: Target executable binary name.
             install_scope: WiX InstallScope ("perUser" default or "perMachine").
             include_desktop_shortcut: Whether to emit a DesktopFolder shortcut.
+            dist_dir: Optional PyInstaller ``--onedir`` root directory whose
+                ``_internal/`` tree will be harvested into WiX components.
 
         Returns:
             WiX XML string.
@@ -121,6 +257,24 @@ class DesktopInstallerGenerator:
         esc_exec_name = html.escape(exec_name, quote=True)
         esc_scope = html.escape(install_scope, quote=True)
         root_folder = "LocalAppDataFolder" if install_scope == "perUser" else "ProgramFilesFolder"
+        nested_dir_xml = ""
+        harvested_components_xml = ""
+        if dist_dir is not None:
+            nested_dir_xml, harvested_components_xml = _harvest_internal_tree(
+                Path(dist_dir) / "_internal",
+                install_scope=install_scope,
+                esc_manufacturer=esc_manufacturer,
+                esc_app_name=esc_app_name,
+            )
+        internal_dir_block = (
+            (
+                '                    <Directory Id="InternalDir" Name="_internal">\n'
+                f"{nested_dir_xml}"
+                "                    </Directory>"
+            )
+            if nested_dir_xml
+            else '                    <Directory Id="InternalDir" Name="_internal" />'
+        )
         desktop_shortcut_xml = (
             (
                 '                        <Shortcut Id="ApplicationDesktopShortcut" '
@@ -174,7 +328,7 @@ class DesktopInstallerGenerator:
                                   Name="{esc_app_name}" Target="[INSTALLFOLDER]{esc_exec_name}"
                                   WorkingDirectory="INSTALLFOLDER" />
 {desktop_shortcut_xml}{per_user_reg_xml}                    </Component>
-                    <Directory Id="InternalDir" Name="_internal" />
+{internal_dir_block}
                 </Directory>
             </Directory>
             <Directory Id="ProgramMenuFolder" Name="Programs" />
@@ -183,7 +337,7 @@ class DesktopInstallerGenerator:
             <Component Id="OnedirInternalFiles" Guid="B8C4F3E2-7D1A-4E9B-A5C6-0F2D8E4B1A9C">
                 <CreateFolder />
 {internal_key_xml}            </Component>
-        </ComponentGroup>
+{harvested_components_xml}        </ComponentGroup>
         <Feature Id="ProductFeature" Title="{esc_app_name}" Level="1">
             <ComponentRef Id="MainExecutable" />
             <ComponentGroupRef Id="OnedirBundleComponents" />

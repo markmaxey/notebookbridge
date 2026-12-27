@@ -25,3 +25,18 @@ Feature: 44.1 Compiled Windows MSI Installer and Authenticode Signing Gate
     Then the "4.0.0" binary installs under the user profile directory without elevation
     And the "4.1.0" upgrade replaces the previous version cleanly with zero duplicate entries
     And uninstall removes the application binary and registered shortcuts cleanly
+
+  Scenario: Harvest _internal directory tree into WiX MSI components
+    Given a DesktopInstallerGenerator and a temp onedir bundle with nested "_internal" files
+    When generating the WiX .wxs manifest with dist_dir for both "perUser" and "perMachine" scopes
+    Then every nested "_internal" file is emitted as a unique WiX File component with valid IDs
+    And "perUser" components use HKCU RegistryValue KeyPath and RemoveFolder per subdirectory
+    And "perMachine" components use File KeyPath="yes" without HKCU registry keys
+    And repeated generation produces byte-identical WiX XML
+
+  Scenario: Release workflow passes dist_dir and smoke-tests installed MSI executable
+    Given the release workflow ".github/workflows/release.yml" runs on "windows-latest"
+    When inspecting the MSI generation and lifecycle verification steps
+    Then the WiX generation step passes dist_dir pointing to "dist/notebookbridge"
+    And the MSI lifecycle step verifies "notebookbridge.exe" and "_internal" files exist after install
+    And the MSI lifecycle step executes the installed binary with "--help" and checks exit code before uninstall
