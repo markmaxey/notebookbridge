@@ -1,7 +1,7 @@
 ---
 description: Flet 1.1.4 GUI and Playwright E2E specialist (flet MCP enabled, #high reasoning)
 mode: subagent
-model: google-ai-plan/gemini-helium#high
+model: google/gemini-helium#high
 permissions:
   - action: "debug-py_*"
     resource: "*"
