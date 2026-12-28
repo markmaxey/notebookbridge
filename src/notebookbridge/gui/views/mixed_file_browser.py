@@ -22,6 +22,7 @@ import flet as ft
 
 from notebookbridge.gui.constants import IMAGE_EXTENSIONS
 from notebookbridge.gui.theme import (
+    SPACING_L,
     SPACING_M,
     SPACING_S,
     SPACING_XS,
@@ -1055,6 +1056,7 @@ class MixedFilesystemBrowserDialog:
                         border=ft.Border.all(1, ft.Colors.OUTLINE_VARIANT),
                         border_radius=6,
                         padding=SPACING_XS,
+                        margin=ft.Margin.only(right=SPACING_L),
                     ),
                     options_row,
                     with_semantics("Preview included files", self._preview_tile),
