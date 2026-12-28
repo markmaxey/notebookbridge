@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import subprocess
@@ -524,8 +525,6 @@ def given_simulated_win32_eacces_lock(context: dict[str, Any], tmp_path: Path) -
 
 @when("_lock_fd_exclusive acquires the lock")
 def when_lock_fd_exclusive_simulated_win32(context: dict[str, Any]) -> None:
-    import errno
-
     fd: int = context["lock_fd"]
 
     def _fake_try_lock(_fd: int) -> bool:
