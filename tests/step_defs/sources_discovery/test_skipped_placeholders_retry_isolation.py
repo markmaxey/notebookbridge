@@ -4,7 +4,8 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from pathlib import Path
+from typing import Any
 
 import pytest
 from pytest_bdd import given, scenario, then, when
@@ -13,10 +14,9 @@ from notebookbridge.gui.config import AppConfig, AppConfigStore
 from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
 from notebookbridge.gui.views import add_sync_wizard as add_sync_wizard_mod
 from notebookbridge.gui.views.add_sync_wizard import AddSyncWizardView
+from notebookbridge.utils.cloud_placeholders import scan_local_folder
 from tests.fixtures.fault_builders import build_ole2_doc, build_onedrive_placeholder
-
-if TYPE_CHECKING:
-    from pathlib import Path
+from tests.fixtures.hostile_fs import build_hostile_fs_corpus
 
 FEATURE_PATH = "../../features/sources_discovery/skipped_placeholders_retry_isolation.feature"
 
@@ -322,3 +322,45 @@ def then_error_feedback_recorded(ctx: dict[str, Any]) -> None:
 def then_hydration_flag_reset(ctx: dict[str, Any]) -> None:
     wizard: AddSyncWizardView = ctx["wizard"]
     assert wizard._is_hydrating_placeholders is False
+
+
+@given("a hostile filesystem corpus for cloud placeholder scanning")
+def given_hostile_fs_for_placeholders(ctx: dict[str, Any], tmp_path: Path) -> None:
+    ctx["corpus"] = build_hostile_fs_corpus(
+        tmp_path / "placeholder_hostile",
+        outside_dir=tmp_path / "placeholder_outside",
+    )
+
+
+@when("scan_local_folder scans the hostile filesystem corpus recursively")
+def when_scan_local_folder_hostile_fs(ctx: dict[str, Any]) -> None:
+    corpus = ctx["corpus"]
+    ctx["scan_result"] = scan_local_folder(corpus.root, recursive=True)
+
+
+@then(
+    "valid control documents are returned as candidates and macOS junk is absent "
+    "from candidates and skipped reasons"
+)
+def then_valid_docs_retained_and_macos_junk_absent(ctx: dict[str, Any]) -> None:
+    corpus = ctx["corpus"]
+    scan = ctx["scan_result"]
+    candidate_names = {c["name"] for c in scan.candidates}
+    assert "notes.md" in candidate_names
+    assert "report.pdf" in candidate_names
+    assert "guide.md" in candidate_names
+    assert corpus.unicode_file.name in candidate_names
+    assert all(not n.startswith("._") for n in candidate_names)
+    assert all("__MACOSX" not in Path(c["path"]).parts for c in scan.candidates)
+    assert all(
+        not s.path.name.startswith("._") and "__MACOSX" not in s.path.parts
+        for s in scan.skipped_reasons
+    )
+
+
+@then("cloud placeholder and empty stubs are recorded in skipped reasons")
+def then_placeholders_and_empty_recorded(ctx: dict[str, Any]) -> None:
+    scan = ctx["scan_result"]
+    skipped_by_name = {s.path.name: s.category for s in scan.skipped_reasons}
+    assert skipped_by_name.get("cloud_only.onedrive_placeholder") == "cloud_placeholder"
+    assert skipped_by_name.get("empty_stub.md") == "empty_file"

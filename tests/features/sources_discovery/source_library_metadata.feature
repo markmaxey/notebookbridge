@@ -15,3 +15,8 @@ Feature: Source Library Metadata Filtering and Sorting
     And the user selects sources and triggers Add to Notebook(s)
     Then the selected items are staged directly into Update Notebook export readiness without redundant disk reprocessing
     And existing linked notebook relationships remain intact in the sync ledger
+
+  Scenario: Source Library indexer excludes hostile filesystem junk and symlink escapes
+    Given a Source Library workspace populated with a hostile filesystem corpus
+    When SourceLibraryService indexes the workspace and lists library folders and directory entries
+    Then __MACOSX, AppleDouble files, and external symlinks are excluded while valid control documents are indexed

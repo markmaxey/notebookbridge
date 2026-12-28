@@ -30,6 +30,7 @@ from notebookbridge.utils.cloud_placeholders import (
     scan_local_paths,
 )
 from tests.fixtures.fault_builders import build_onedrive_placeholder
+from tests.fixtures.hostile_fs import build_hostile_fs_corpus
 
 if TYPE_CHECKING:
     import os
@@ -1119,3 +1120,40 @@ def then_pdf_staged_and_progress_reset(ctx: _BrowserCtx) -> None:
     assert str(ctx.pdf_file) in staged_paths
     assert ctx.wizard._file_scan_progress_bar.value == 0.0
     assert ctx.wizard._file_scan_progress_bar.visible is False
+
+
+@given("a hostile filesystem corpus directory")
+def given_hostile_fs_corpus_dir(ctx: _BrowserCtx) -> None:
+    corpus = build_hostile_fs_corpus(
+        ctx.tmp_path / "browser_hostile",
+        outside_dir=ctx.tmp_path / "browser_outside",
+    )
+    ctx.extra_paths["hostile_corpus_root"] = corpus.root
+
+
+@when("count_folder_sync counts the hostile filesystem corpus")
+def when_count_hostile_fs_corpus(ctx: _BrowserCtx) -> None:
+    root = ctx.extra_paths["hostile_corpus_root"]
+    ctx.count_results["hostile_hidden_on"] = count_folder_sync(
+        root, include_subfolders=True, show_hidden=True
+    )
+    ctx.count_results["hostile_hidden_off"] = count_folder_sync(
+        root, include_subfolders=True, show_hidden=False
+    )
+
+
+@then(
+    "the mixed browser count excludes __MACOSX, AppleDouble files, and symlinks while keeping valid control files"
+)
+def then_mixed_browser_excludes_hostile_artifacts(ctx: _BrowserCtx) -> None:
+    for key in ("hostile_hidden_on", "hostile_hidden_off"):
+        res = ctx.count_results[key]
+        preview_names = {p.name for p in res.preview_files}
+        assert all("__MACOSX" not in p.parts for p in res.preview_files)
+        assert all(not p.name.startswith("._") for p in res.preview_files)
+        assert "escape_link.md" not in preview_names
+        assert "broken_link.md" not in preview_names
+        assert "notes.md" in preview_names
+        assert "report.pdf" in preview_names
+        assert "guide.md" in preview_names
+        assert "résumé_日本語.txt" in preview_names

@@ -107,3 +107,8 @@ Feature: Custom In-App Mixed Files & Folders Browser & Per-File Skip Reasons
     Then the confirmation callback returns immediately before the scan worker completes
     When the background scan task finishes
     Then the PDF is staged in the wizard candidate list and the scan progress bar resets to idle
+
+  Scenario: Mixed browser counter excludes hostile filesystem artifacts while retaining valid control documents
+    Given a hostile filesystem corpus directory
+    When count_folder_sync counts the hostile filesystem corpus
+    Then the mixed browser count excludes __MACOSX, AppleDouble files, and symlinks while keeping valid control files

@@ -19,7 +19,9 @@ from notebookbridge.services.deduplication_service import DeduplicationService
 from notebookbridge.services.watchlist_monitor import (
     WatchlistMonitorService,
     WatchlistPollOutcome,
+    _collect_local_files,
 )
+from tests.fixtures.hostile_fs import build_hostile_fs_corpus
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -59,6 +61,14 @@ def test_skipping_unchanged_sources_via_sha256_and_etag() -> None:
 )
 def test_running_continuous_tray_scheduler_monitoring_cycle() -> None:
     """Scenario 4: Running continuous TrayScheduler monitoring cycle updates changed sources."""
+
+
+@scenario(
+    FEATURE_FILE,
+    "Local watchlist collector ignores hostile filesystem junk and symlink escapes",
+)
+def test_watchlist_collector_ignores_hostile_fs_junk() -> None:
+    """Scenario 5: Local watchlist collector ignores __MACOSX, AppleDouble, and escapes."""
 
 
 @pytest.fixture
@@ -406,3 +416,37 @@ def then_service_updates_baseline_and_records_cycle(context: dict[str, Any]) -> 
     assert empty_outcome.status == SourceChangeStatus.ERROR
     assert "empty" in empty_outcome.error_message.lower()
     assert repo.load_baseline(empty_entry.entry_id) == "Existing Baseline Snapshot"
+
+
+@given("a hostile filesystem corpus directory for watchlist monitoring")
+def given_hostile_fs_for_watchlist(context: dict[str, Any], tmp_path: Path) -> None:
+    corpus = build_hostile_fs_corpus(
+        tmp_path / "watchlist_hostile",
+        outside_dir=tmp_path / "watchlist_outside",
+    )
+    context["corpus"] = corpus
+
+
+@when("watchlist local file collection scans the hostile filesystem corpus")
+def when_watchlist_collects_hostile_fs(context: dict[str, Any]) -> None:
+    corpus = context["corpus"]
+    context["collected_files"] = _collect_local_files(corpus.root)
+
+
+@then(
+    "__MACOSX, AppleDouble files, and external symlink targets are excluded "
+    "while valid control files remain"
+)
+def then_watchlist_excludes_hostile_junk(context: dict[str, Any]) -> None:
+    corpus = context["corpus"]
+    collected: list[Path] = context["collected_files"]
+    assert all("__MACOSX" not in p.parts for p in collected)
+    assert all(not p.name.startswith("._") for p in collected)
+    if corpus.symlink_path is not None:
+        assert corpus.symlink_path not in collected
+    if corpus.broken_symlink_path is not None:
+        assert corpus.broken_symlink_path not in collected
+    collected_names = {p.name for p in collected}
+    assert "notes.md" in collected_names
+    assert "guide.md" in collected_names
+    assert corpus.unicode_file.name in collected_names

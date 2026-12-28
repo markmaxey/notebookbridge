@@ -9,6 +9,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from notebookbridge.adapters.atomic_json_state import atomic_replace_with_retry
+from notebookbridge.utils.cloud_placeholders import is_macos_junk_path
 
 
 @dataclass
@@ -116,6 +117,8 @@ class CloudSyncGateway:
         total_bytes = 0
 
         for file_path in profile.archive_dir.rglob("*"):
+            if is_macos_junk_path(file_path):
+                continue
             if file_path.is_symlink() or not file_path.is_file():
                 continue
             real_file = file_path.resolve()
