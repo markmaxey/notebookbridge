@@ -14,6 +14,8 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import expect
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from playwright.sync_api import Locator, Page
 
 _SAMPLE_SOURCES_DIR = str(Path(__file__).resolve().parents[2] / "fixtures" / "sample_sources")
@@ -268,6 +270,31 @@ def _wait_for_locator_settled(
     )
 
 
+def _settle_and_clear_flet_textfield(
+    page: Page,
+    field: Locator,
+    *,
+    is_last_attempt: bool,
+) -> bool:
+    """Wait for Flutter Web text-channel attach, clear existing text, and verify empty."""
+    # Let Flutter Web DomTextEditingStrategy attach and hydrate the focused input.
+    page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+    page.wait_for_function("() => document.activeElement !== null")
+
+    page.keyboard.press("ControlOrMeta+a")
+    page.keyboard.press("Backspace")
+    if field.input_value():
+        field.evaluate("el => el.select()")
+        page.keyboard.press("Backspace")
+    try:
+        expect(field).to_have_value("", timeout=2_000)
+    except AssertionError:
+        if is_last_attempt:
+            raise
+        return False
+    return True
+
+
 def _focus_and_clear_flet_textfield(
     page: Page,
     field: Locator,
@@ -289,18 +316,7 @@ def _focus_and_clear_flet_textfield(
             if is_last_attempt:
                 raise
             return False
-    # Let Flutter Web DomTextEditingStrategy attach and hydrate the focused input.
-    page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
-    page.wait_for_function("() => document.activeElement !== null")
-
-    page.keyboard.press("ControlOrMeta+a")
-    page.keyboard.press("Backspace")
-    if field.input_value():
-        field.evaluate("el => el.select()")
-        page.keyboard.press("Backspace")
-    with contextlib.suppress(Exception):
-        expect(field).to_have_value("", timeout=2000)
-    return True
+    return _settle_and_clear_flet_textfield(page, field, is_last_attempt=is_last_attempt)
 
 
 def _resolve_textfield_locator(page: Page, label: str) -> Locator:
@@ -325,30 +341,35 @@ def _resolve_textfield_locator(page: Page, label: str) -> Locator:
     return matches.first
 
 
-def _type_flet_textfield(
+_KEYSTROKE_DELAY_MS = 15
+
+
+def _type_resolved_flet_textfield(
     page: Page,
+    field: Locator,
     label: str,
     value: str,
     *,
     use_keyboard_type: bool = True,
+    focus_clear_fn: Callable[..., bool] | None = None,
 ) -> str:
-    """Type into a Flet TextField with real keyboard input and verify persisted value."""
-    field = _resolve_textfield_locator(page, label)
+    """Type into a pre-resolved Flet TextField with pacing, WS sync, and retry."""
     field.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
     _scroll_into_flutter_view(page, field)
     _assert_bounding_box_in_viewport(page, field, label=label)
     ws_sent: list[bytes] | None = getattr(page, "_flet_ws_sent_frames", None)
+    focus_fn = _focus_and_clear_flet_textfield if focus_clear_fn is None else focus_clear_fn
 
     last_dom_value = ""
     last_ws_count = 0
     for attempt in range(3):
-        if not _focus_and_clear_flet_textfield(page, field, is_last_attempt=attempt == 2):
+        if not focus_fn(page, field, is_last_attempt=attempt == 2):
             continue
 
         start_idx = len(ws_sent) if ws_sent is not None else 0
         if value:
             if use_keyboard_type:
-                page.keyboard.type(value)
+                page.keyboard.type(value, delay=_KEYSTROKE_DELAY_MS)
             else:
                 page.keyboard.insert_text(value)
 
@@ -385,6 +406,24 @@ def _type_flet_textfield(
         f"last_ws_tail={last_tail}"
     )
     raise AssertionError(msg)
+
+
+def _type_flet_textfield(
+    page: Page,
+    label: str,
+    value: str,
+    *,
+    use_keyboard_type: bool = True,
+) -> str:
+    """Type into a Flet TextField with real keyboard input and verify persisted value."""
+    field = _resolve_textfield_locator(page, label)
+    return _type_resolved_flet_textfield(
+        page,
+        field,
+        label,
+        value,
+        use_keyboard_type=use_keyboard_type,
+    )
 
 
 def _fill_flet_textfield(page: Page, label: str, value: str) -> None:

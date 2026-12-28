@@ -8,6 +8,7 @@ End-to-end system integration, batch scale, benchmarks, [Playwright](https://pla
 | :--- | :--- |
 | [__init__.py](__init__.py) | Package marker |
 | [test_cross_platform_linux_parity.py](test_cross_platform_linux_parity.py) | [cross_platform_linux_parity.feature](../../features/e2e/cross_platform_linux_parity.feature) |
+| [test_flet_textfield_typing_resilience.py](test_flet_textfield_typing_resilience.py) | [flet_textfield_typing_resilience.feature](../../features/e2e/flet_textfield_typing_resilience.feature) |
 | [test_gui_control_tree_e2e_matrix.py](test_gui_control_tree_e2e_matrix.py) | [gui_control_tree_e2e_matrix.feature](../../features/e2e/gui_control_tree_e2e_matrix.feature) |
 | [test_gui_e2e_harness_preflight.py](test_gui_e2e_harness_preflight.py) | [gui_e2e_harness_preflight.feature](../../features/e2e/gui_e2e_harness_preflight.feature) |
 | [test_gui_navigation_scroll_and_help_e2e.py](test_gui_navigation_scroll_and_help_e2e.py) | [gui_navigation_scroll_and_help_e2e.feature](../../features/e2e/gui_navigation_scroll_and_help_e2e.feature) |
