@@ -279,8 +279,9 @@ def then_skipped_banner_shows_ocr_reason(ctx: dict[str, Any]) -> None:
         if getattr(ctrl, "text", None) == "Retry OneDrive downloads"
         or getattr(ctrl, "content", None) == "Retry OneDrive downloads"
     ]
-    assert retry_buttons, "Expected Retry OneDrive downloads button in skipped tile controls"
-    assert retry_buttons[0].disabled is True
+    assert retry_buttons == [], (
+        "Expected Retry OneDrive downloads button to be hidden when 0 cloud placeholders exist"
+    )
 
 
 @then("none of the translated reports should fall back to Unexpected Operation Error")
