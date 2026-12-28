@@ -36,6 +36,22 @@ jobs:
         run: uv python install
       - name: Install dependencies
         run: uv sync --all-groups
+      - name: Verify Release Tag Version Consistency & LLOC Telemetry
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          uv run python scripts/measure_lloc.py --check-docs
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG_VER="${GITHUB_REF#refs/tags/v}"
+            PYPROJECT_VER=$(uv run python -c "import tomllib, pathlib; print(tomllib.loads(pathlib.Path('pyproject.toml').read_text(encoding='utf-8'))['project']['version'])")
+            INIT_VER=$(uv run python -c "import re, pathlib; m = re.search(r'__version__\s*=\s*\"([^\"]+)\"', pathlib.Path('src/notebookbridge/__init__.py').read_text(encoding='utf-8')); print(m.group(1) if m else '')")
+            RPM_VER=$(uv run python -c "import re, pathlib; m = re.search(r'^Version:\s*(\S+)', pathlib.Path('packaging/notebookbridge-rpm.spec').read_text(encoding='utf-8'), re.M); print(m.group(1) if m else '')")
+            echo "Tag: ${TAG_VER} | pyproject.toml: ${PYPROJECT_VER} | __init__.py: ${INIT_VER} | rpm.spec: ${RPM_VER}"
+            if [[ "${TAG_VER}" != "${PYPROJECT_VER}" || "${TAG_VER}" != "${INIT_VER}" || "${TAG_VER}" != "${RPM_VER}" ]]; then
+              echo "::error::Version mismatch across tag/pyproject.toml/__init__.py/packaging/notebookbridge-rpm.spec"
+              exit 1
+            fi
+          fi
       - name: Build PyInstaller Binary
         run: uv run pyinstaller packaging/notebookbridge.spec --noconfirm --clean
       - name: Package --onedir Archives & Platform Installers

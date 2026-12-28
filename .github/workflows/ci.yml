@@ -52,7 +52,16 @@ jobs:
           uv run python scripts/verify_docs_integrity.py
           PYTHONIOENCODING=cp1252 uv run python scripts/verify_journey_coverage.py --allow-planned
           uv run python scripts/check_case_collisions.py
+      - name: Check LLOC Telemetry (Advisory on PR)
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        run: uv run python scripts/measure_lloc.py --check-docs
+      - name: Check LLOC Telemetry (Enforced on Master)
+        if: github.event_name != 'pull_request'
+        run: uv run python scripts/measure_lloc.py --check-docs
       - name: Run Pytest Test Suite
+        env:
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
         run: uv run pytest -v --tb=short 2>&1 | tee pytest.log
       - name: Upload Failure Diagnostics
         if: failure()
