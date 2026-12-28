@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Table of Contents
 
+- [[3.14.3] - 2026-12-27](#3143---2026-12-27)
 - [[3.14.2] - 2026-12-27](#3142---2026-12-27)
 - [[3.14.1] - 2026-12-26](#3141---2026-12-26)
 - [[3.14.0] - 2026-12-26](#3140---2026-12-26)
@@ -44,6 +45,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [[1.2.0] - 2026-12-10](#120---2026-12-10)
 - [[1.1.0] - 2026-12-10](#110---2026-12-10)
 - [[1.0.0] - 2026-12-09](#100---2026-12-09)
+
+---
+
+## [3.14.3] - 2026-12-27
+
+### Fixed
+- **Windows MSI WiX v3 Compilation (PR #60, Refs #49):** Move `Directory="InternalDir"` from `<ComponentGroup Id="OnedirBundleComponents">` onto `<Component Id="OnedirInternalFiles">` to resolve `candle.exe` error `CNDL0062` caught during the `v3.14.2` `windows-latest` release build, and add a regression assertion in `test_cap44_windows_msi_and_signing.py`.
 
 ---
 
