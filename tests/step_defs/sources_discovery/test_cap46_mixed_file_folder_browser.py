@@ -1077,7 +1077,12 @@ def given_wizard_with_slow_pdf_worker(ctx: _BrowserCtx, monkeypatch: pytest.Monk
     wizard = _make_wizard(ctx.tmp_path)
     ctx.wizard = wizard
 
-    def _fake_scan_files_worker(path_str: str) -> int:
+    def _fake_scan_files_worker(
+        path_str: str,
+        *,
+        include_subfolders: bool = False,
+    ) -> int:
+        _ = include_subfolders
         ctx.worker_started = True
         ctx.worker_finished = True
         return wizard.state.merge_candidates(
