@@ -645,6 +645,8 @@ class NotebookBridgeUniversalApp:
             for entry in entries:
                 if entry.is_symlink():
                     continue
+                if entry.name == "__MACOSX" or entry.name.startswith("._"):
+                    continue
                 if entry.is_file():
                     collected.append(entry)
                 elif entry.is_dir() and depth < max_depth:
