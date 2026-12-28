@@ -12,11 +12,14 @@ import pytest
 from pytest_bdd import given, scenario, then, when
 
 from notebookbridge.adapters.playwright_gateway import (
+    _AUTH_CANCELLED_MSG,
+    _AUTH_REDIRECT_MSG,
     NOTEBOOKLM_BASE_URL,
     PlaywrightNotebookLMGateway,
     is_unauthenticated_url,
 )
 from notebookbridge.domain.exceptions import ValidationError
+from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
 from notebookbridge.services.browser_runtime import BrowserRuntimeResolver
 
 _FEATURE = "../../features/security_resilience/auth_google_signin_hardening.feature"
@@ -247,3 +250,147 @@ def then_clean_redirect_errors(auth_ctx: dict[str, Any]) -> None:
     assert is_unauthenticated_url("https://notebooklm.google.com/notebook/abc123") is False
     assert "not authenticated" in auth_ctx["errors"]["gw_accounts"].lower()
     assert "not authenticated" in auth_ctx["errors"]["gw_trynow"].lower()
+
+
+@scenario(
+    _FEATURE,
+    "Interactive authenticate override launches un-automated browser "
+    "when gateway defaults to headless",
+)
+def test_interactive_authenticate_override_launches_unautomated_browser() -> None:
+    pass
+
+
+@scenario(
+    _FEATURE,
+    "1-Click Re-Auth requests interactive sign-in and suppresses bug-report banner "
+    "on incomplete sign-in",
+)
+def test_reauth_interactive_and_suppresses_bug_report_on_incomplete_signin() -> None:
+    pass
+
+
+@given("a headless PlaywrightNotebookLMGateway with a runtime resolver spy and stale profile lock")
+def given_headless_gw_with_spy(auth_ctx: dict[str, Any]) -> None:
+    profile = auth_ctx["tmp_path"] / "headless_override_profile"
+    profile.mkdir(parents=True, exist_ok=True)
+    stale_lock = profile / "SingletonLock"
+    stale_lock.write_text("stale", encoding="utf-8")
+
+    fake_proc = MagicMock()
+    fake_proc.wait.return_value = 0
+
+    resolver = MagicMock()
+    resolver.launch_unautomated_browser.return_value = fake_proc
+
+    def _ok_page_factory() -> Any:
+        page = MagicMock()
+        page.url = NOTEBOOKLM_BASE_URL
+        page.wait_for_selector.return_value = None
+        return page
+
+    gw = PlaywrightNotebookLMGateway(
+        user_data_dir=profile,
+        headless=True,
+        runtime_resolver=resolver,
+    )
+    auth_ctx["override_gw"] = gw
+    auth_ctx["override_resolver"] = resolver
+    auth_ctx["stale_lock"] = stale_lock
+    auth_ctx["ok_page_factory"] = _ok_page_factory
+
+
+@when("authenticate is invoked with headless=False")
+def when_authenticate_headless_false(
+    auth_ctx: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gw: PlaywrightNotebookLMGateway = auth_ctx["override_gw"]
+    ok_page = auth_ctx["ok_page_factory"]()
+
+    monkeypatch.setattr(gw, "_get_page", lambda **_kwargs: ok_page)
+    monkeypatch.setattr(gw, "close", lambda: None)
+
+    result = gw.authenticate(timeout_ms=5_000, headless=False)
+    auth_ctx["override_result"] = result
+
+
+@then("stale profile locks are cleared and launch_unautomated_browser is invoked")
+def then_locks_cleared_and_browser_launched(auth_ctx: dict[str, Any]) -> None:
+    assert auth_ctx["override_result"] is True
+    assert not auth_ctx["stale_lock"].exists()
+    auth_ctx["override_resolver"].launch_unautomated_browser.assert_called_once()
+
+
+@given(
+    "a NotebookBridgeUniversalApp mounted with a gateway that rejects headless auth "
+    "or returns incomplete sign-in"
+)
+def given_app_for_reauth_recovery(auth_ctx: dict[str, Any]) -> None:
+    tmp_path: Path = auth_ctx["tmp_path"]
+    auth_calls: list[dict[str, Any]] = []
+    mode: dict[str, str] = {"kind": "redirect"}
+
+    class _Gateway:
+        headless = True
+
+        def authenticate(self, *, timeout_ms: int = 120_000, headless: bool | None = None) -> bool:
+            auth_calls.append({"timeout_ms": timeout_ms, "headless": headless})
+            if headless is not False or mode["kind"] == "redirect":
+                raise ValidationError(_AUTH_REDIRECT_MSG)
+            if mode["kind"] == "cancelled":
+                raise ValidationError(_AUTH_CANCELLED_MSG)
+            if mode["kind"] == "unexpected":
+                crash_msg = "Unexpected transport crash"
+                raise RuntimeError(crash_msg)
+            return True
+
+    app = NotebookBridgeUniversalApp(
+        target_gateway=_Gateway(),
+        audio_gateway=None,
+        audio_download_gateway=None,
+    )
+    app.workspace_state.state_dir = tmp_path
+    app.workspace_state.auth_required = True
+    # Pre-seed an auth-redirect last_error like the one produced before clicking 1-Click Re-Auth
+    app._report_error(ValidationError(_AUTH_REDIRECT_MSG))  # noqa: SLF001
+    auth_ctx["app"] = app
+    auth_ctx["auth_calls"] = auth_calls
+    auth_ctx["mode"] = mode
+
+
+@when("the user triggers 1-Click Re-Auth and sign-in is incomplete or cancelled")
+def when_reauth_incomplete_or_cancelled(auth_ctx: dict[str, Any]) -> None:
+    app = auth_ctx["app"]
+    mode = auth_ctx["mode"]
+
+    mode["kind"] = "redirect"
+    app._on_reauth_click()  # noqa: SLF001
+    auth_ctx["after_redirect_auth_required"] = app.workspace_state.auth_required
+    auth_ctx["after_redirect_last_error"] = app.workspace_state.last_error
+    auth_ctx["after_redirect_status"] = app._stage_status_label  # noqa: SLF001
+
+    mode["kind"] = "cancelled"
+    app._on_reauth_click()  # noqa: SLF001
+    auth_ctx["after_cancel_auth_required"] = app.workspace_state.auth_required
+    auth_ctx["after_cancel_last_error"] = app.workspace_state.last_error
+    auth_ctx["after_cancel_status"] = app._stage_status_label  # noqa: SLF001
+
+    mode["kind"] = "unexpected"
+    app._on_reauth_click()  # noqa: SLF001
+    auth_ctx["after_unexpected_last_error"] = app.workspace_state.last_error
+
+
+@then(
+    "authenticate receives headless=False, auth_required stays active, "
+    "last_error stays cleared, and non-auth errors still report"
+)
+def then_reauth_behavior_verified(auth_ctx: dict[str, Any]) -> None:
+    assert all(call["headless"] is False for call in auth_ctx["auth_calls"])
+    assert auth_ctx["after_redirect_auth_required"] is True
+    assert auth_ctx["after_redirect_last_error"] is None
+    assert "sign-in" in auth_ctx["after_redirect_status"].lower()
+    assert auth_ctx["after_cancel_auth_required"] is True
+    assert auth_ctx["after_cancel_last_error"] is None
+    assert "sign-in" in auth_ctx["after_cancel_status"].lower()
+    assert auth_ctx["after_unexpected_last_error"] is not None
+    assert "Unexpected" in auth_ctx["after_unexpected_last_error"].title
