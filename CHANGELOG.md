@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Table of Contents
 
+- [[3.16.1] - 2026-12-28](#3161---2026-12-28)
 - [[3.16.0] - 2026-12-28](#3160---2026-12-28)
 - [[3.15.0] - 2026-12-27](#3150---2026-12-27)
 - [[3.14.3] - 2026-12-27](#3143---2026-12-27)
@@ -49,6 +50,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [[1.0.0] - 2026-12-09](#100---2026-12-09)
 
 ---
+
+## [3.16.1] - 2026-12-28
+
+### Fixed
+- **Screen 1 `Skipped files` Banner Fallback & Retry Button Gating (PR #79, Refs #16):** Hide **Retry OneDrive downloads** in `AddSyncWizardView._sync_onedrive_placeholder_banner` when zero cloud placeholders are present (keeping it shown and disabled only while hydrating retryable placeholders), and map legacy `.doc` files to the `unsupported_extension` fallback reason when `_skipped_reasons` is empty.
+- **UI-Thread Blocking & Hostile-FS Filtering (PR #82):** Dispatch `_on_execute_export_clicked`, `_on_notebooklm_jit_signin_success`, and `_load_folder` in `src/notebookbridge/gui/views/add_sync_wizard.py` off the UI thread via `coordinator.run_background_task(...)`, and skip `__MACOSX` and `._*` AppleDouble files in `_collect_local_files` (`src/notebookbridge/gui/views/universal_app.py`).
+
+### Changed
+- **Automated AST/CI Prevention Gates & Shared Error Classifier (PR #82):** Extended `scripts/audit_ux_patterns.py` with transitive UI-thread blocking, write-only control-binding, nested-scroll right-clearance, and bare `page.keyboard.type(` AST gates; added shared `src/notebookbridge/gui/error_classification.py`, default-constructor/missing-binary and hostile-FS BDD smoke tests, advisory PR LLOC telemetry + release-tag version preflight checks, `.pre-commit-config.yaml` hooks, `docs/ACCEPTANCE_TESTING.md` pre-release Windows `--onedir` smoke checklist, and updated `ux-grill` / defect retrospective docs.
 
 ## [3.16.0] - 2026-12-28
 

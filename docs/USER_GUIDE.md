@@ -1,11 +1,11 @@
-# NotebookBridge: Universal Knowledge Ingestion Software Factory — User Guide & Setup Manual (v3.16.0)
+# NotebookBridge: Universal Knowledge Ingestion Software Factory — User Guide & Setup Manual (v3.16.1)
 
-Welcome to the **NotebookBridge: Universal Knowledge Ingestion Software Factory** (v3.16.0). This manual provides end-to-end instructions for installing, configuring, operating, and automating production ingestion pipelines for **[Google NotebookLM](https://notebooklm.google.com)**, **[AnythingLLM](https://anythingllm.com)**, **LocalRAG** vector stores, and **[Obsidian](https://obsidian.md) / [Logseq](https://logseq.com)** Markdown vaults.
+Welcome to the **NotebookBridge: Universal Knowledge Ingestion Software Factory** (v3.16.1). This manual provides end-to-end instructions for installing, configuring, operating, and automating production ingestion pipelines for **[Google NotebookLM](https://notebooklm.google.com)**, **[AnythingLLM](https://anythingllm.com)**, **LocalRAG** vector stores, and **[Obsidian](https://obsidian.md) / [Logseq](https://logseq.com)** Markdown vaults.
 
 ---
 
 ## Table of Contents
-1. [Overview & Core v3.16.0 Capabilities](#overview--core-v3160-capabilities)
+1. [Overview & Core v3.16.1 Capabilities](#overview--core-v3161-capabilities)
 2. [Installation Guide](#installation-guide)
 3. [Architecture Overview & Package Boundaries](#architecture-overview--package-boundaries)
 4. [Add & Sync Sources](#add--sync-sources)
@@ -25,7 +25,7 @@ Welcome to the **NotebookBridge: Universal Knowledge Ingestion Software Factory*
 
 ---
 
-## Overview & Core v3.16.0 Capabilities
+## Overview & Core v3.16.1 Capabilities
 
 NotebookBridge is an automated, fault-tolerant, idempotent pipeline that aligns every CLI command and [Flet](https://flet.dev) Desktop GUI view around **5 primary destinations** defined in [`UseCaseDestination`](../src/notebookbridge/gui/state.py):
 
@@ -43,9 +43,9 @@ NotebookBridge is an automated, fault-tolerant, idempotent pipeline that aligns 
 
 ### Windows, macOS & Linux Packages / Standalone Executables
 Download the latest release assets from [GitHub Releases](https://github.com/markmaxey/notebookbridge/releases):
-- **Debian / Ubuntu (`.deb`)**: `sudo apt install ./notebookbridge_3.16.0-1_all.deb`
-- **RHEL / Fedora / Rocky (`.rpm`)**: `sudo dnf localinstall notebookbridge-3.16.0-1.x86_64.rpm`
-- **Python Wheel (`.whl`)**: `pip install notebookbridge-3.16.0-py3-none-any.whl`
+- **Debian / Ubuntu (`.deb`)**: `sudo apt install ./notebookbridge_3.16.1-1_all.deb`
+- **RHEL / Fedora / Rocky (`.rpm`)**: `sudo dnf localinstall notebookbridge-3.16.1-1.x86_64.rpm`
+- **Python Wheel (`.whl`)**: `pip install notebookbridge-3.16.1-py3-none-any.whl`
 - **[Docker](https://www.docker.com) / Podman**: `docker run --rm -it ghcr.io/markmaxey/notebookbridge:latest --help`
 - **Windows / macOS / Linux Standalone Packages (`--onedir`):** `notebookbridge-windows-x86_64.msi` / `.zip`, `notebookbridge-macos-arm64.dmg`, `notebookbridge-linux-x86_64.tar.gz`
   - **Note on unsigned apps:** The Windows and macOS downloads are not yet digitally signed, so your operating system may pause the first launch and ask you to confirm before opening the app.
@@ -388,4 +388,4 @@ uv run notebookbridge auth --user-data-dir ~/.config/notebooklm/playwright --tim
 - **Robots.txt & Polite Crawl Delays**: Web crawlers obey site `robots.txt` directives and enforce a default polite crawl delay.
 - **Fair Use Compliance (17 U.S.C. § 107)**: Designed for personal research, study, and knowledge synthesis.
 
-*Thank you for using NotebookBridge: Universal Knowledge Ingestion Software Factory v3.16.0!*
+*Thank you for using NotebookBridge: Universal Knowledge Ingestion Software Factory v3.16.1!*
