@@ -42,6 +42,22 @@ def test_pass_compliant_flet_gui_under_budget() -> None:
     """A compliant GUI repository must produce zero violations in under 2 seconds."""
 
 
+@scenario(
+    FEATURE_FILE,
+    "Flag direct synchronous worker, scan, and discover calls inside _on_* handlers",
+)
+def test_flag_sync_worker_scan_discover_in_on_handlers() -> None:
+    """Direct sync *_worker, scan_*, and discover_* calls inside _on_* must be flagged."""
+
+
+@scenario(
+    FEATURE_FILE,
+    "Allow worker, scan, and discover calls dispatched off the UI thread",
+)
+def test_allow_dispatched_worker_scan_discover_calls() -> None:
+    """Calls dispatched via run_background_task, nested _worker, or page.run_task must pass."""
+
+
 @given("a synthetic GUI repository containing every Flet 1.1.4 static anti-pattern")
 def given_synthetic_bad_gui_repo(context: dict[str, Any], tmp_path: Path) -> None:
     root = tmp_path / "bad_repo"
@@ -197,6 +213,81 @@ def then_every_rule_reported(context: dict[str, Any]) -> None:
         "CompositeDocumentParser",
         "anchor '#missing-anchor' not found in 'docs/HELP_GUI.md'",
         "HelpLinker topic 'unknown-topic' not registered in HelpLinker.TOPIC_TARGETS",
+    )
+    for fragment in expected_fragments:
+        assert fragment in joined, f"Missing expected violation fragment {fragment!r} in:\n{joined}"
+
+
+@given(
+    "a synthetic GUI repository with direct sync worker, scan, and discover calls in _on_* handlers"
+)
+def given_synthetic_sync_handler_repo(context: dict[str, Any], tmp_path: Path) -> None:
+    root = tmp_path / "sync_handler_repo"
+    _write(
+        root / "src" / "notebookbridge" / "gui" / "views" / "bad_handlers.py",
+        """
+class BadView:
+    def _on_scan_clicked(self, path) -> None:
+        self._scan_files_worker(path)
+
+    def _on_folder_picked(self, path) -> None:
+        scan_local_folder(path)
+
+    def _on_discover_clicked(self) -> None:
+        discover_resources()
+
+    def _on_eager_dispatch(self, path) -> None:
+        self.coordinator.run_background_task(self._scan_files_worker(path))
+
+    async def _on_async_sync_call(self) -> None:
+        self.discover_items()
+""",
+    )
+    context["root"] = root
+
+
+@given(
+    "a synthetic GUI repository dispatching worker, scan, and discover calls via background helpers"
+)
+def given_synthetic_dispatched_handler_repo(context: dict[str, Any], tmp_path: Path) -> None:
+    root = tmp_path / "dispatched_handler_repo"
+    _write(
+        root / "src" / "notebookbridge" / "gui" / "views" / "good_handlers.py",
+        """
+class GoodView:
+    def _on_scan_clicked(self, path) -> None:
+        self.coordinator.run_background_task(self._scan_files_worker, path)
+
+    def _on_nested_worker_clicked(self, path) -> None:
+        def _worker():
+            self._scan_files_worker(path)
+            scan_local_folder(path)
+            discover_resources()
+
+        self.coordinator.run_background_task(_worker)
+
+    def _on_page_run_task_clicked(self, path) -> None:
+        self.page.run_task(self._scan_files_worker, path)
+
+    def _on_lambda_dispatch_clicked(self) -> None:
+        self.coordinator.run_background_task(lambda: discover_resources())
+
+    def _scan_files_worker(self, path) -> None:
+        scan_local_folder(path)
+""",
+    )
+    context["root"] = root
+
+
+@then("every direct sync worker, scan, and discover call in _on_* handlers is flagged")
+def then_sync_handler_calls_flagged(context: dict[str, Any]) -> None:
+    joined = "\n".join(context["violations"])
+    expected_fragments = (
+        "synchronous '_scan_files_worker()' call in UI-thread handler '_on_scan_clicked'",
+        "synchronous 'scan_local_folder()' call in UI-thread handler '_on_folder_picked'",
+        "synchronous 'discover_resources()' call in UI-thread handler '_on_discover_clicked'",
+        "synchronous '_scan_files_worker()' call in UI-thread handler '_on_eager_dispatch'",
+        "synchronous 'discover_items()' call in UI-thread handler '_on_async_sync_call'",
     )
     for fragment in expected_fragments:
         assert fragment in joined, f"Missing expected violation fragment {fragment!r} in:\n{joined}"
