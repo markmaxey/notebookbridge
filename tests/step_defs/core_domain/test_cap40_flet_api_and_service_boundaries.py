@@ -183,6 +183,7 @@ def when_gui_constructs_primitives(ctx: dict[str, Any], tmp_path: Path) -> None:
     ):
         ctx["clipboard_ok"] = app._copy_text_to_clipboard("diagnostic payload")  # noqa: SLF001
         ctx["fake_clipboard"] = fake_clipboard
+        app._gh_available_probe = lambda: False  # type: ignore[attr-defined]  # noqa: SLF001
         app.open_bug_report_modal_for_error(
             RuntimeError("Boom for alice@example.com"),
             view_name="Settings & Tools",
