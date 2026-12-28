@@ -28,6 +28,7 @@ flowchart LR
     T2 --> C41A["cap41_tier1_gui_journeys_and_regressions.feature"]
     T2 --> C41B["cap41_tier2_fuzzing_and_issue_context.feature"]
     T2 --> C46["cap46_two_column_bundle_inspector.feature"]
+    T2 --> OCR64["ocr_unavailable_live_e2e.feature"]
 ```
 
 ## Tier 1: Primary Use-Case E2E Suites
@@ -48,6 +49,7 @@ Non-functional quality, harness readiness, session determinism, scale/performanc
 | Feature File | Feature Title | Scenarios | Capability / Feature | Bound Test Module(s) |
 | :--- | :--- | :---: | :--- | :--- |
 | [cross_platform_linux_parity.feature](cross_platform_linux_parity.feature) | 28.3 Cross-Platform Linux Parity Suite and Multi-Viewport Sweeps | 4 | Capability 28 (28.3) | [test_cross_platform_linux_parity.py](../../step_defs/e2e/test_cross_platform_linux_parity.py), [test_gui_viewport_sweep_e2e.py](../../../tests/e2e/gui/test_gui_viewport_sweep_e2e.py) |
+| [flet_textfield_typing_resilience.feature](flet_textfield_typing_resilience.feature) | Flutter Web [Flet](https://flet.dev) TextField Typing Race Resilience | 1 | Issue #65 Regression Guard | [test_flet_textfield_typing_resilience.py](../../step_defs/e2e/test_flet_textfield_typing_resilience.py) |
 | [e2e_benchmarks.feature](e2e_benchmarks.feature) | NotebookLM End-to-End Performance Benchmarks and Audit Metrics | 3 | Capability 5 (5.3) | [test_e2e_benchmarks.py](../../../tests/e2e/test_e2e_benchmarks.py) |
 | [e2e_system_flow.feature](e2e_system_flow.feature) | NotebookLM End-to-End Integration System Flow | 4 | Core | [test_system_flow.py](../../../tests/e2e/test_system_flow.py) |
 | [gui_control_tree_e2e_matrix.feature](gui_control_tree_e2e_matrix.feature) | 25.6 Unmocked [Flet](https://flet.dev) Control-Tree & Real-Backend BDD Test Matrix | 3 | Capability 25 (25.6) *(Superseded by Tier 1 `uc_*.feature` in Cap 32)* | [test_gui_control_tree_e2e_matrix.py](../../step_defs/e2e/test_gui_control_tree_e2e_matrix.py) |
@@ -70,3 +72,5 @@ Non-functional quality, harness readiness, session determinism, scale/performanc
 | [cap41_tier1_gui_journeys_and_regressions.feature](cap41_tier1_gui_journeys_and_regressions.feature) | Tier 1 GUI User Journeys and Issue Regression Backfill | 4 | Capability 41 (41.3) — Planned | *Planned (Stage D)* |
 | [cap41_tier2_fuzzing_and_issue_context.feature](cap41_tier2_fuzzing_and_issue_context.feature) | Tier 2 Adapter Matrix, Stateful Fuzzing, and Journey-Aware Bug Reporting | 2 | Capability 41 (41.4) — Planned | *Planned (Stage D)* |
 | [cap46_two_column_bundle_inspector.feature](cap46_two_column_bundle_inspector.feature) | Two-Column Master-Detail Bundle Inspector | 6 | Capability 46 (46.3) — Planned | *Planned (Stage D)* |
+| [ocr_unavailable_live_e2e.feature](ocr_unavailable_live_e2e.feature) | Live [Playwright](https://playwright.dev) Graceful Skip When OCR Engine Is Unavailable | 1 | Bugfix (#64) — Implemented | [test_ocr_unavailable_live_e2e.py](../../../tests/e2e/gui/test_ocr_unavailable_live_e2e.py) |
+| [wizard_sync_and_inspector_fixes.feature](wizard_sync_and_inspector_fixes.feature) | Add & Sync Wizard Sync Threading, Inspect Button Gating & Step 3 Bundle Inspector | 4 | Bugfixes (#70, #71, #72) — Implemented | [test_wizard_sync_and_inspector_fixes.py](../../step_defs/e2e/test_wizard_sync_and_inspector_fixes.py) |

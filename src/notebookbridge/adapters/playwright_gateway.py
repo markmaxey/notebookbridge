@@ -701,7 +701,18 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway, SummarizationGatewayProtoco
             dom_snapshot=raw_dom,
         )
 
+    @staticmethod
+    def _clean_stale_locks(user_data_dir: Path) -> None:
+        if not user_data_dir.is_dir():
+            return
+        for lock_name in ("SingletonLock", "SingletonSocket", "SingletonCookie"):
+            lock_path = user_data_dir / lock_name
+            with contextlib.suppress(OSError):
+                if lock_path.is_symlink() or lock_path.exists():
+                    lock_path.unlink(missing_ok=True)
+
     def _launch_and_wait_unautomated(self, timeout_ms: int) -> None:
+        self._clean_stale_locks(self.user_data_dir)
         resolver = self._runtime_resolver or BrowserRuntimeResolver()
         proc = resolver.launch_unautomated_browser(NOTEBOOKLM_BASE_URL, self.user_data_dir)
         sys.stdout.write(
@@ -717,17 +728,24 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway, SummarizationGatewayProtoco
             msg = "NotebookLM browser authentication timed out waiting for browser window to close."
             raise ValidationError(msg) from exc
 
-    def authenticate(self, *, timeout_ms: int = 120_000) -> bool:
+    def authenticate(
+        self,
+        *,
+        timeout_ms: int = 120_000,
+        headless: bool | None = None,
+    ) -> bool:
         """Open NotebookLM for sign-in (un-automated subprocess when headed) and persist session."""
+        effective_headless = self.headless if headless is None else headless
+        redirected = False
         try:
-            if not self.headless and self.page_factory is None:
+            if not effective_headless and self.page_factory is None:
                 self._launch_and_wait_unautomated(timeout_ms)
 
             page: Any = self._get_page(require_session=False)
             if hasattr(page, "goto"):
                 page.goto(NOTEBOOKLM_BASE_URL)
             if (
-                not self.headless
+                not effective_headless
                 and self.page_factory is not None
                 and hasattr(page, "wait_for_selector")
             ):

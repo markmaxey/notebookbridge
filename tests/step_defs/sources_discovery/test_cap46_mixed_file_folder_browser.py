@@ -162,6 +162,14 @@ def test_image_extensions_included_consistently() -> None:
     pass
 
 
+@scenario(
+    FEATURE_FILE,
+    "Separate inner entry list scrollbar from outer dialog scrollbar with right-side clearance",
+)
+def test_separate_inner_and_outer_scrollbars() -> None:
+    pass
+
+
 @dataclass
 class _BrowserCtx:
     tmp_path: Path
@@ -1069,7 +1077,12 @@ def given_wizard_with_slow_pdf_worker(ctx: _BrowserCtx, monkeypatch: pytest.Monk
     wizard = _make_wizard(ctx.tmp_path)
     ctx.wizard = wizard
 
-    def _fake_scan_files_worker(path_str: str) -> int:
+    def _fake_scan_files_worker(
+        path_str: str,
+        *,
+        include_subfolders: bool = False,
+    ) -> int:
+        _ = include_subfolders
         ctx.worker_started = True
         ctx.worker_finished = True
         return wizard.state.merge_candidates(
@@ -1234,3 +1247,42 @@ def then_mixed_browser_excludes_hostile_artifacts(ctx: _BrowserCtx) -> None:
         assert "report.pdf" in preview_names
         assert "guide.md" in preview_names
         assert "résumé_日本語.txt" in preview_names
+
+
+def _find_dialog_outer_column_and_entry_container(
+    dialog: MixedFilesystemBrowserDialog,
+) -> tuple[ft.Column, ft.Container]:
+    body = dialog.dialog.content
+    assert isinstance(body, ft.Container)
+    outer_column = body.content
+    assert isinstance(outer_column, ft.Column)
+    entry_container = next(
+        (
+            ctrl
+            for ctrl in outer_column.controls
+            if isinstance(ctrl, ft.Container) and ctrl.content is dialog._entry_list
+        ),
+        None,
+    )
+    assert entry_container is not None, "Expected bordered Container wrapping _entry_list"
+    return outer_column, entry_container
+
+
+@then("both the outer dialog column and the inner entry list keep scrolling enabled")
+def then_both_scroll_containers_enabled(ctx: _BrowserCtx) -> None:
+    assert ctx.dialog is not None
+    outer_column, _entry_container = _find_dialog_outer_column_and_entry_container(ctx.dialog)
+    assert outer_column.scroll == ft.ScrollMode.AUTO
+    assert ctx.dialog._entry_list.scroll == ft.ScrollMode.ALWAYS
+
+
+@then(
+    "the inner entry list container reserves explicit right-side margin clearance from the outer scrollbar track"
+)
+def then_entry_container_has_right_clearance(ctx: _BrowserCtx) -> None:
+    assert ctx.dialog is not None
+    _outer_column, entry_container = _find_dialog_outer_column_and_entry_container(ctx.dialog)
+    assert isinstance(entry_container.margin, ft.Margin)
+    assert entry_container.margin.right >= 16
+    assert isinstance(ctx.dialog._entry_list.padding, ft.Padding)
+    assert ctx.dialog._entry_list.padding.right >= 16
