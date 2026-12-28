@@ -103,6 +103,14 @@ def test_no_stray_temp_files_on_error() -> None:
     """Verify temp files are cleaned up on atomic replace errors."""
 
 
+@scenario(
+    FEATURE,
+    "Windows lock initialization tolerates concurrent EACCES on first byte write",
+)
+def test_windows_lock_init_eacces_tolerance() -> None:
+    """Verify _lock_fd_exclusive ignores EACCES during Windows 1-byte lock init."""
+
+
 def _deep_nested_json(depth: int = 2000) -> str:
     return ("[" * depth) + "0" + ("]" * depth)
 
@@ -501,3 +509,51 @@ def when_each_store_saves_and_fails(context: dict[str, Any]) -> None:
 def then_no_leftover_tmp(context: dict[str, Any]) -> None:
     assert len(context["errors"]) == 4, f"Expected 4 OSError results, got {context['errors']}"
     assert context["leftovers"] == [], f"Leftover temp files found: {context['leftovers']}"
+
+
+# --- Windows concurrent lock init EACCES race ---
+
+
+@given("a simulated Windows zero-byte lock descriptor whose initial byte write raises EACCES")
+def given_simulated_win32_eacces_lock(context: dict[str, Any], tmp_path: Path) -> None:
+    lock_path = tmp_path / "win_init.lock"
+    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+    context["lock_fd"] = fd
+    context["try_lock_calls"] = 0
+
+
+@when("_lock_fd_exclusive acquires the lock")
+def when_lock_fd_exclusive_simulated_win32(context: dict[str, Any]) -> None:
+    import errno
+
+    fd: int = context["lock_fd"]
+
+    def _fake_try_lock(_fd: int) -> bool:
+        context["try_lock_calls"] += 1
+        return context["try_lock_calls"] >= 2
+
+    try:
+        with (
+            patch("notebookbridge.services.sync_ledger.sys.platform", "win32"),
+            patch(
+                "notebookbridge.services.sync_ledger.os.write",
+                side_effect=PermissionError(errno.EACCES, "Permission denied"),
+            ),
+            patch(
+                "notebookbridge.services.sync_ledger._try_lock_fd_once",
+                side_effect=_fake_try_lock,
+            ),
+        ):
+            _lock_fd_exclusive(fd, timeout=1.0)
+        context["exc"] = None
+    except OSError as exc:
+        context["exc"] = exc
+    finally:
+        with suppress(OSError):
+            os.close(fd)
+
+
+@then("the lock acquisition completes cleanly without leaking PermissionError")
+def then_lock_acquired_no_permission_error(context: dict[str, Any]) -> None:
+    assert context["exc"] is None, f"Unexpected error: {context['exc']!r}"
+    assert context["try_lock_calls"] == 2
