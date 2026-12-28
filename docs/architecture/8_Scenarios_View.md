@@ -21,7 +21,7 @@ The +1 Scenarios View binds together the Logical, Process, Development, and Phys
   - [8.6 Capability 40: Windows App, Ingestion Fidelity & GUI Hardening (Planned)](#86-capability-40-windows-app-ingestion-fidelity--gui-hardening-planned)
   - [8.7 Capability 41: Exhaustive Journey Verification, Fault Corpus & CI Evidence Gates (Planned)](#87-capability-41-exhaustive-journey-verification-fault-corpus--ci-evidence-gates-planned)
   - [8.8 Capability 42: Core Reliability & Performance Hygiene (Planned)](#88-capability-42-core-reliability--performance-hygiene-planned)
-  - [8.9 Capability 46: Add & Sync Redesign — Mixed File/Folder Browser, Browse Local Library & Bundle Inspector (Planned)](#89-capability-46-add--sync-redesign--mixed-filefolder-browser-browse-local-library--bundle-inspector-planned)
+  - [8.9 Capability 46: Add & Sync Redesign — Mixed File/Folder Browser, Browse Local Library & Bundle Inspector](#89-capability-46-add--sync-redesign--mixed-filefolder-browser-browse-local-library--bundle-inspector)
 
 ## 1. Capability→Feature Affinity Atlas (Cap 0–35)
 
