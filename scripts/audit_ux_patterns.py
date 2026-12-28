@@ -98,6 +98,16 @@ _UNVIRTUALIZED_LIST_TOKENS: tuple[str, ...] = (
     "staged_list",
 )
 
+_BINDING_CONTROL_NAMES: frozenset[str] = frozenset(
+    {
+        "ft.Dropdown",
+        "Dropdown",
+        "ft.Checkbox",
+        "Checkbox",
+        "ft.Switch",
+        "Switch",
+    }
+)
 _INPUT_CONTROL_NAMES: frozenset[str] = frozenset(
     {"ft.TextField", "TextField", "ft.Dropdown", "Dropdown"}
 )
@@ -681,6 +691,85 @@ def _trace_handler_blocking_calls(
     return errors
 
 
+def _expr_references_control_value(node: ast.AST) -> bool:
+    return any(
+        isinstance(sub, ast.Attribute)
+        and sub.attr == "value"
+        and isinstance(sub.value, ast.Attribute)
+        and sub.value.attr == "control"
+        for sub in ast.walk(node)
+    )
+
+
+def _collect_binding_change_handlers(cls_node: ast.ClassDef) -> set[str]:
+    handlers: set[str] = set()
+    for node in ast.walk(cls_node):
+        if not isinstance(node, ast.Call):
+            continue
+        if _full_attr_name(node.func) not in _BINDING_CONTROL_NAMES:
+            continue
+        on_change = next((kw.value for kw in node.keywords if kw.arg == "on_change"), None)
+        if (
+            isinstance(on_change, ast.Attribute)
+            and isinstance(on_change.value, ast.Name)
+            and on_change.value.id == "self"
+            and on_change.attr.startswith("_on_")
+        ):
+            handlers.add(on_change.attr)
+    return handlers
+
+
+def _collect_handler_control_writes(
+    item: ast.FunctionDef | ast.AsyncFunctionDef,
+    written: dict[str, int],
+) -> None:
+    skip_suffixes = ("_chk", "_dd", "_sw", "_checkbox", "_dropdown", "_switch")
+    for sub in ast.walk(item):
+        if not isinstance(sub, ast.Assign) or not _expr_references_control_value(sub.value):
+            continue
+        for target in sub.targets:
+            if (
+                isinstance(target, ast.Attribute)
+                and isinstance(target.value, ast.Name)
+                and target.value.id == "self"
+                and not target.attr.endswith(skip_suffixes)
+            ):
+                written.setdefault(target.attr, sub.lineno)
+
+
+def _check_write_only_control_bindings(tree: ast.Module, rel: str) -> list[str]:
+    errors: list[str] = []
+    for cls_node in ast.walk(tree):
+        if not isinstance(cls_node, ast.ClassDef):
+            continue
+        change_handlers = _collect_binding_change_handlers(cls_node)
+        if not change_handlers:
+            continue
+        written: dict[str, int] = {}
+        read_attrs: set[str] = set()
+        for item in cls_node.body:
+            if not isinstance(item, ast.FunctionDef | ast.AsyncFunctionDef):
+                continue
+            if item.name in change_handlers:
+                _collect_handler_control_writes(item, written)
+            elif item.name != "__init__":
+                for sub in ast.walk(item):
+                    if (
+                        isinstance(sub, ast.Attribute)
+                        and isinstance(sub.value, ast.Name)
+                        and sub.value.id == "self"
+                        and isinstance(sub.ctx, ast.Load)
+                    ):
+                        read_attrs.add(sub.attr)
+        errors.extend(
+            f"{rel}:{lineno}: write-only control backing attribute 'self.{attr}' "
+            f"in '{cls_node.name}' is never read outside UI setup"
+            for attr, lineno in sorted(written.items())
+            if attr not in read_attrs
+        )
+    return errors
+
+
 def _check_transitive_blocking_calls_in_handlers(tree: ast.Module, rel: str) -> list[str]:
     """Flag _on_* handlers that transitively reach blocking sinks without run_background_task."""
     funcs = _collect_scoped_functions(tree)
@@ -964,6 +1053,7 @@ def _audit_gui_files(root: Path) -> list[str]:
         errors.extend(_check_sync_io_in_views_and_handlers(tree, rel))
         errors.extend(_check_sync_worker_calls_in_handlers(tree, rel))
         errors.extend(_check_transitive_blocking_calls_in_handlers(tree, rel))
+        errors.extend(_check_write_only_control_bindings(tree, rel))
     return errors
 
 

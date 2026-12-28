@@ -32,3 +32,13 @@ Feature: Static Flet 1.1.4 UX AST Gate
     Given a synthetic GUI repository dispatching blocking calls via run_background_task
     When the static UX AST gate audits the synthetic repository
     Then zero violations are reported in under 2 seconds
+
+  Scenario: Flag write-only Dropdown, Checkbox, and Switch backing attributes
+    Given a synthetic GUI repository with write-only Dropdown, Checkbox, and Switch backing attributes
+    When the static UX AST gate audits the synthetic repository
+    Then every write-only control backing attribute is flagged
+
+  Scenario: Allow Dropdown, Checkbox, and Switch backing attributes read outside UI setup
+    Given a synthetic GUI repository where control backing attributes are read in behavior methods
+    When the static UX AST gate audits the synthetic repository
+    Then zero violations are reported in under 2 seconds

@@ -74,6 +74,22 @@ def test_allow_transitive_blocking_calls_via_background_task() -> None:
     """Helpers that cross run_background_task must not trigger transitive blocking violations."""
 
 
+@scenario(
+    FEATURE_FILE,
+    "Flag write-only Dropdown, Checkbox, and Switch backing attributes",
+)
+def test_flag_write_only_control_backing_attrs() -> None:
+    """Write-only backing attributes for Dropdown/Checkbox/Switch must be flagged."""
+
+
+@scenario(
+    FEATURE_FILE,
+    "Allow Dropdown, Checkbox, and Switch backing attributes read outside UI setup",
+)
+def test_allow_read_control_backing_attrs() -> None:
+    """Control backing attributes read in behavior methods must pass."""
+
+
 @given("a synthetic GUI repository containing every Flet 1.1.4 static anti-pattern")
 def given_synthetic_bad_gui_repo(context: dict[str, Any], tmp_path: Path) -> None:
     root = tmp_path / "bad_repo"
@@ -397,4 +413,75 @@ def then_transitive_blocking_flagged(context: dict[str, Any]) -> None:
         "'_on_sync_clicked'",
     )
     for fragment in expected_fragments:
+        assert fragment in joined, f"Missing expected violation fragment {fragment!r} in:\n{joined}"
+
+
+@given(
+    "a synthetic GUI repository with write-only Dropdown, Checkbox, and Switch backing attributes"
+)
+def given_synthetic_write_only_controls_repo(context: dict[str, Any], tmp_path: Path) -> None:
+    root = tmp_path / "write_only_controls_repo"
+    _write(
+        root / "src" / "notebookbridge" / "gui" / "views" / "write_only_view.py",
+        """
+import flet as ft
+
+class WriteOnlyView:
+    def __init__(self) -> None:
+        self.unused_mode = "fast"
+        self.unused_enabled = False
+        self.unused_toggle = True
+        self._mode_dd = ft.Dropdown(value=self.unused_mode, on_change=self._on_mode_changed)
+        self._enabled_chk = ft.Checkbox(
+            value=self.unused_enabled,
+            on_change=self._on_enabled_changed,
+        )
+        self._toggle_sw = ft.Switch(value=self.unused_toggle, on_change=self._on_toggle_changed)
+
+    def _on_mode_changed(self, e) -> None:
+        self.unused_mode = str(e.control.value or "fast")
+
+    def _on_enabled_changed(self, e) -> None:
+        self.unused_enabled = bool(e.control.value)
+
+    def _on_toggle_changed(self, e) -> None:
+        self.unused_toggle = bool(e.control.value)
+""",
+    )
+    context["root"] = root
+
+
+@given("a synthetic GUI repository where control backing attributes are read in behavior methods")
+def given_synthetic_read_controls_repo(context: dict[str, Any], tmp_path: Path) -> None:
+    root = tmp_path / "read_controls_repo"
+    _write(
+        root / "src" / "notebookbridge" / "gui" / "views" / "read_controls_view.py",
+        """
+import flet as ft
+
+class ReadControlsView:
+    def __init__(self) -> None:
+        self.mode = "fast"
+        self.enabled = False
+        self._mode_dd = ft.Dropdown(value=self.mode, on_change=self._on_mode_changed)
+        self._enabled_chk = ft.Checkbox(value=self.enabled, on_change=self._on_enabled_changed)
+
+    def _on_mode_changed(self, e) -> None:
+        self.mode = str(e.control.value or "fast")
+
+    def _on_enabled_changed(self, e) -> None:
+        self.enabled = bool(e.control.value)
+
+    def run_export(self) -> tuple[str, bool]:
+        return self.mode, self.enabled
+""",
+    )
+    context["root"] = root
+
+
+@then("every write-only control backing attribute is flagged")
+def then_write_only_controls_flagged(context: dict[str, Any]) -> None:
+    joined = "\n".join(context["violations"])
+    for attr in ("unused_mode", "unused_enabled", "unused_toggle"):
+        fragment = f"write-only control backing attribute 'self.{attr}'"
         assert fragment in joined, f"Missing expected violation fragment {fragment!r} in:\n{joined}"
