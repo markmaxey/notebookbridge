@@ -28,6 +28,7 @@ from notebookbridge.domain.watchlist import (
 )
 from notebookbridge.services.deduplication_service import DeduplicationService
 from notebookbridge.services.diff_analyzer import ContentDiffAnalyzer
+from notebookbridge.utils.cloud_placeholders import is_macos_junk_path
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -70,6 +71,8 @@ def _collect_local_files(path: Path) -> list[Path]:
     root_resolved = path.resolve()
     files: list[Path] = []
     for candidate in sorted(path.rglob("*")):
+        if is_macos_junk_path(candidate):
+            continue
         if any(part.startswith(".") for part in candidate.relative_to(path).parts):
             continue
         if candidate.suffix.lower() in _IGNORED_LOCAL_EXTS:

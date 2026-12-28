@@ -114,3 +114,8 @@ Feature: Custom In-App Mixed Files & Folders Browser & Per-File Skip Reasons
     Then SUPPORTED_EXTENSIONS contains every extension from the shared IMAGE_EXTENSIONS constant
     And the folder count badge, preview list, and bottom summary include all six image files and exclude the .exe file
     And scan_local_folder stages all six image files alongside the Markdown and PDF siblings
+
+  Scenario: Mixed browser counter excludes hostile filesystem artifacts while retaining valid control documents
+    Given a hostile filesystem corpus directory
+    When count_folder_sync counts the hostile filesystem corpus
+    Then the mixed browser count excludes __MACOSX, AppleDouble files, and symlinks while keeping valid control files

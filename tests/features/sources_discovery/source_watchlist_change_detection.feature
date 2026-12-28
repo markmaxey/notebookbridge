@@ -20,3 +20,8 @@ Feature: 27.1 Source Watchlist Scheduler & Conditional Change-Detection Engine
     Given a WatchlistMonitorService wired to TrayScheduler with a changed monitored source
     When TrayScheduler triggers a monitoring cycle via trigger_now or scheduled tick
     Then WatchlistMonitorService should update the entry baseline hash and record the change cycle without blocking
+
+  Scenario: Local watchlist collector ignores hostile filesystem junk and symlink escapes
+    Given a hostile filesystem corpus directory for watchlist monitoring
+    When watchlist local file collection scans the hostile filesystem corpus
+    Then __MACOSX, AppleDouble files, and external symlink targets are excluded while valid control files remain

@@ -7,6 +7,7 @@ import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
 from notebookbridge.adapters.cloud_sync import AccountProfile, CloudSyncGateway
+from tests.fixtures.hostile_fs import build_hostile_fs_corpus
 
 scenarios("../../features/monitoring_diagnostics/cloud_sync.feature")
 
@@ -183,3 +184,43 @@ def verify_active_profile(context: dict, account_id: str) -> None:
     assert active is not None
     assert active.account_id == account_id
     assert context["switched_profile"].account_id == account_id
+
+
+@given(
+    parsers.parse('a hostile filesystem corpus exists in the archive directory for "{account_id}"')
+)
+def create_hostile_archive_corpus(context: dict, account_id: str) -> None:
+    profile = context["gateway"].get_profile(account_id)
+    corpus = build_hostile_fs_corpus(
+        profile.archive_dir,
+        include_long_path=False,
+        outside_dir=context["temp_dir"] / "outside_secret",
+    )
+    context["corpus"] = corpus
+
+
+@then(
+    "__MACOSX, AppleDouble files, and symlinks should not be copied to the cloud target directory"
+)
+def verify_hostile_junk_not_copied(context: dict) -> None:
+    cloud_dir = context["profile"].cloud_target_dir
+    assert cloud_dir is not None
+    assert not (cloud_dir / "__MACOSX").exists()
+    copied_rel = {p.relative_to(cloud_dir).as_posix() for p in cloud_dir.rglob("*") if p.is_file()}
+    assert all("__MACOSX" not in rel for rel in copied_rel)
+    assert all(not Path(rel).name.startswith("._") for rel in copied_rel)
+    corpus = context["corpus"]
+    if corpus.symlink_path is not None:
+        assert corpus.symlink_path.name not in copied_rel
+    if corpus.broken_symlink_path is not None:
+        assert corpus.broken_symlink_path.name not in copied_rel
+
+
+@then("valid control documents should exist in the cloud target directory")
+def verify_valid_control_docs_copied(context: dict) -> None:
+    cloud_dir = context["profile"].cloud_target_dir
+    assert cloud_dir is not None
+    corpus = context["corpus"]
+    for valid_file in corpus.valid_files:
+        rel = valid_file.relative_to(corpus.root)
+        assert (cloud_dir / rel).is_file(), f"Missing valid control file in cloud target: {rel}"
