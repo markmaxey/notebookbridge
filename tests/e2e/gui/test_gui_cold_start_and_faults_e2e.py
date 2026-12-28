@@ -19,7 +19,7 @@ from playwright.sync_api import expect
 from pytest_bdd import given, scenario, then, when
 from scripts.audit_ux_patterns import audit_repository
 
-from notebookbridge.adapters.ocr_engine import OCRError
+from notebookbridge.adapters.ocr_engine import OCREngineUnavailableError, OCRError
 from notebookbridge.adapters.webhook_relay import WebhookRelayError
 from notebookbridge.domain.exceptions import (
     BrowserRuntimeMissingError,
@@ -133,12 +133,17 @@ def _verify_eight_external_boundary_faults(tmp_path: Path) -> dict[str, str]:
     assert "Validation Failed" in robots_report.title
     results["robots_disallow"] = robots_report.title
 
-    # 4. 0-text scanned PDF / OCR fallback failure
+    # 4. 0-text scanned PDF / OCR fallback failure + OCREngineUnavailableError MRO check
     ocr_report = FriendlyErrorTranslator.translate(
         OCRError("0-text scanned PDF; Tesseract OCR binary unavailable")
     )
     assert "OCR Text Recognition Failed" in ocr_report.title
     assert "Tesseract" in ocr_report.user_guidance
+    ocr_unavail_report = FriendlyErrorTranslator.translate(
+        OCREngineUnavailableError("Tesseract OCR binary is not available")
+    )
+    assert ocr_unavail_report.title == "OCR Engine Unavailable"
+    assert "Tesseract" in ocr_unavail_report.user_guidance
     results["ocr_fallback"] = ocr_report.title
 
     # 5. Un-hydrated OneDrive placeholder

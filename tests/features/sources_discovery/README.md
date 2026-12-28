@@ -42,6 +42,7 @@ flowchart LR
     Dom --> F27["cap42_scraper_crawl_delay_throttling.feature"]
     Dom --> F28["cap42_source_library_incremental_index.feature"]
     Dom --> F29["cap46_mixed_file_folder_browser.feature"]
+    Dom --> F30["ocr_unavailable_graceful_skip.feature"]
 ```
 
 ## Feature & Step Binding Matrix
@@ -78,3 +79,4 @@ flowchart LR
 | [cap42_scraper_crawl_delay_throttling.feature](cap42_scraper_crawl_delay_throttling.feature) | Ethical Crawl Delay Throttling | 4 | Capability 42 (42.3) — Planned | *Planned (Stage D)* |
 | [cap42_source_library_incremental_index.feature](cap42_source_library_incremental_index.feature) | Incremental Source Library Index and Off-Thread GUI Refresh | 4 | Capability 42 (42.4) — Planned | *Planned (Stage D)* |
 | [cap46_mixed_file_folder_browser.feature](cap46_mixed_file_folder_browser.feature) | Custom In-App Mixed Files & Folders Browser & Per-File Skip Reasons | 7 | Capability 46 (46.1) — Planned | *Planned (Stage D)* |
+| [ocr_unavailable_graceful_skip.feature](ocr_unavailable_graceful_skip.feature) | Graceful Skip When OCR Engine Is Unavailable | 3 | Bugfix (#64) — Implemented | [test_ocr_unavailable_graceful_skip.py](../../step_defs/sources_discovery/test_ocr_unavailable_graceful_skip.py) |

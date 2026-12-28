@@ -74,6 +74,8 @@ def format_skip_reason(path: Path, category: str, detail: str = "") -> str:  # n
         return "File is empty (0 bytes) and contains no extractable text."
     if category == "permission_denied":
         return "Could not read file: permission denied. Check file permissions and try again."
+    if category == "ocr_unavailable":
+        return "OCR unavailable (install Tesseract OCR to read text from images)."
     if category == "unsupported_extension":
         if suffix == ".doc":
             return "Unsupported legacy Word format (.doc). Save as .docx to include it."

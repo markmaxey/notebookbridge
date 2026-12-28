@@ -136,6 +136,13 @@ _ERROR_CATALOG: Final[dict[str, tuple[str, str]]] = {
         "OCR Text Recognition Failed",
         "Ensure Tesseract OCR dependencies are installed and the image file is readable.",
     ),
+    "OCREngineUnavailableError": (
+        "OCR Engine Unavailable",
+        (
+            "Tesseract OCR is not installed on this system. Install Tesseract OCR to read text "
+            "from images, or convert the image to a PDF or text document."
+        ),
+    ),
     "WebhookRelayError": (
         "Webhook Dispatch Failed",
         "Confirm the webhook URL is reachable and the HMAC secret matches the receiver.",
@@ -186,7 +193,11 @@ class FriendlyErrorTranslator:
     def translate(cls, exc: BaseException) -> FriendlyErrorReport:
         """Translate an exception into a sanitized FriendlyErrorReport."""
         exc_type_name = type(exc).__name__
-        mapping = _ERROR_CATALOG.get(exc_type_name)
+        mapping: tuple[str, str] | None = None
+        for base_cls in type(exc).__mro__:
+            mapping = _ERROR_CATALOG.get(base_cls.__name__)
+            if mapping is not None:
+                break
         if mapping is None and isinstance(exc, DomainError):
             mapping = _ERROR_CATALOG["DomainError"]
         if mapping is None:

@@ -59,7 +59,11 @@ from notebookbridge.services.update_checker import (
     HttpResponse,
     UpdateCheckResult,
 )
-from notebookbridge.utils.cloud_placeholders import is_cloud_only_placeholder
+from notebookbridge.utils.cloud_placeholders import (
+    SkippedFileEntry,
+    format_skip_reason,
+    is_cloud_only_placeholder,
+)
 from notebookbridge.utils.diagnostics import sanitize_pii
 
 logger = logging.getLogger(__name__)
@@ -241,6 +245,7 @@ class NotebookBridgeUniversalApp:
         self._dialog_stack: list[ft.AlertDialog] = []
         self._dialog_dismiss_handlers: dict[int, tuple[Any, Any]] = {}
         self._skipped_placeholders: list[Path] = []
+        self._skipped_reasons: list[SkippedFileEntry] = []
         self._document_parser: CompositeDocumentParser | None = None
         self._clipboard_service: ft.Clipboard | None = None
         self._url_launcher: ft.UrlLauncher | None = None
@@ -685,15 +690,41 @@ class NotebookBridgeUniversalApp:
             entry["page_count"] = page_count
         return entry
 
+    def _record_skipped(
+        self,
+        file_path: Path,
+        category: str,
+        *,
+        detail: str = "",
+        retryable_placeholder: bool = False,
+    ) -> None:
+        self._skipped_placeholders.append(file_path)
+        self._skipped_reasons.append(
+            SkippedFileEntry(
+                path=file_path,
+                category=category,
+                reason=format_skip_reason(file_path, category, detail=detail),
+                retryable_placeholder=retryable_placeholder,
+            )
+        )
+
     def _handle_local_parse_error(
-        self, file_path: Path, exc: BaseException, parser_error_cls: type[BaseException]
+        self,
+        file_path: Path,
+        exc: BaseException,
+        parser_error_cls: type[BaseException],
+        ocr_unavailable_cls: type[BaseException],
     ) -> None:
         if self._is_legacy_doc_error(exc, parser_error_cls):
             logger.warning("Skipping legacy .doc source %s: %s", file_path, exc)
-            self._skipped_placeholders.append(file_path)
+            self._record_skipped(file_path, "unsupported_extension")
+            return
+        if isinstance(exc, ocr_unavailable_cls):
+            logger.warning("Skipping image source %s (OCR unavailable): %s", file_path, exc)
+            self._record_skipped(file_path, "ocr_unavailable")
             return
         logger.warning("Skipping unreadable source %s: %s", file_path, exc)
-        self._skipped_placeholders.append(file_path)
+        self._record_skipped(file_path, "unreadable", detail=str(exc))
         self._report_error(exc)
 
     def load_candidate_sources_from_path(
@@ -711,6 +742,7 @@ class NotebookBridgeUniversalApp:
             max_depth: Maximum directory recursion depth (1 = immediate children only).
         """
         self._skipped_placeholders = []
+        self._skipped_reasons = []
         path = Path(source_path).expanduser()
         if not path.exists():
             self._report_error(ValidationError(f"Source path does not exist: {source_path}"))
@@ -726,6 +758,7 @@ class NotebookBridgeUniversalApp:
 
         from notebookbridge.adapters.ocr_engine import (
             OCREngineAdapter,
+            OCREngineUnavailableError,
             OCRError,
         )
         from notebookbridge.extractors.parsers import ParserError
@@ -736,12 +769,21 @@ class NotebookBridgeUniversalApp:
         found_sources: list[dict[str, Any]] = []
         for file_path in files:
             if is_cloud_only_placeholder(file_path):
-                self._skipped_placeholders.append(file_path)
+                self._record_skipped(
+                    file_path,
+                    "cloud_placeholder",
+                    retryable_placeholder=True,
+                )
                 continue
             try:
                 enriched_doc = self._parse_local_source_file(file_path, parser, ocr_adapter)
             except (ParserError, OCRError, OSError, ValidationError) as exc:
-                self._handle_local_parse_error(file_path, exc, ParserError)
+                self._handle_local_parse_error(
+                    file_path,
+                    exc,
+                    ParserError,
+                    OCREngineUnavailableError,
+                )
                 continue
 
             self._upsert_extracted_document(enriched_doc)

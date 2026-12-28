@@ -14,3 +14,4 @@ Tier 2 [Playwright](https://playwright.dev) Chromium E2E runners verifying the r
 | [test_gui_playwright_browser_e2e.py](test_gui_playwright_browser_e2e.py) | Browser E2E suite bound to [gui_playwright_browser_e2e.feature](../../features/e2e/gui_playwright_browser_e2e.feature) |
 | [test_gui_viewport_sweep_e2e.py](test_gui_viewport_sweep_e2e.py) | Multi-viewport desktop/mobile sweep bound to [cross_platform_linux_parity.feature](../../features/e2e/cross_platform_linux_parity.feature) |
 | [test_uc_gui_playwright_e2e.py](test_uc_gui_playwright_e2e.py) | Use-case desktop/mobile rendered E2E suite bound to [uc_settings_tools_e2e.feature](../../features/e2e/uc_settings_tools_e2e.feature) |
+| [test_ocr_unavailable_live_e2e.py](test_ocr_unavailable_live_e2e.py) | Live Chromium regression for Issue #64 graceful OCR-unavailable skip bound to [ocr_unavailable_live_e2e.feature](../../features/e2e/ocr_unavailable_live_e2e.feature) |
