@@ -7,8 +7,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import flet as ft
 import pytest
-from pytest_bdd import given, scenario, then, when
+from pytest_bdd import given, parsers, scenario, then, when
 
 from notebookbridge.gui.config import AppConfig, AppConfigStore
 from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
@@ -79,6 +80,38 @@ def test_onedrive_hydration_oserror_retains_placeholder_and_feedback() -> None:
 )
 def test_onedrive_hydration_runtime_error_retains_placeholder_and_feedback() -> None:
     """RuntimeError during hydration must retain placeholder and surface error feedback."""
+
+
+@scenario(
+    FEATURE_PATH,
+    "Legacy .doc-only folder hides Retry OneDrive downloads button and shows .doc skip reason",
+)
+def test_legacy_doc_only_hides_retry_button_and_shows_doc_reason() -> None:
+    """Legacy .doc-only folder: omit Retry button and show .doc skip reason."""
+
+
+@scenario(
+    FEATURE_PATH,
+    "Mixed folder shows Retry OneDrive downloads enabled when idle and disabled while hydrating",
+)
+def test_mixed_folder_shows_retry_button_enabled_then_disabled_while_hydrating() -> None:
+    """Mixed folder: Retry button enabled when idle, disabled while hydrating."""
+
+
+@scenario(
+    FEATURE_PATH,
+    "Unreadable-only skipped files hide Retry OneDrive downloads button",
+)
+def test_unreadable_only_hides_retry_button() -> None:
+    """Unreadable-only skipped files: omit Retry OneDrive downloads button."""
+
+
+@scenario(
+    FEATURE_PATH,
+    "Legacy .doc fallback without skipped_reasons shows .doc reason and hides Retry button",
+)
+def test_legacy_doc_fallback_without_skipped_reasons() -> None:
+    """Fallback reconstruction without _skipped_reasons maps .doc and hides Retry button."""
 
 
 # --- Given steps ---
@@ -364,3 +397,85 @@ def then_placeholders_and_empty_recorded(ctx: dict[str, Any]) -> None:
     skipped_by_name = {s.path.name: s.category for s in scan.skipped_reasons}
     assert skipped_by_name.get("cloud_only.onedrive_placeholder") == "cloud_placeholder"
     assert skipped_by_name.get("empty_stub.md") == "empty_file"
+
+
+def _find_retry_buttons(wizard: AddSyncWizardView) -> list[ft.FilledButton]:
+    return [
+        ctrl
+        for ctrl in wizard._skipped_files_tile.controls
+        if isinstance(ctrl, ft.FilledButton) and ctrl.content == "Retry OneDrive downloads"
+    ]
+
+
+@given("the wizard has only an unreadable non-placeholder skipped file")
+def given_unreadable_only_skipped_file(ctx: dict[str, Any], tmp_path: Path) -> None:
+    wizard = _make_wizard(tmp_path)
+    broken_pdf = tmp_path / "broken_scan.pdf"
+    broken_pdf.write_bytes(b"%PDF-corrupt")
+    wizard._skipped_placeholders = [broken_pdf]
+    wizard._skipped_reasons = []
+    ctx["wizard"] = wizard
+    ctx["broken_pdf"] = broken_pdf
+
+
+@given("the wizard has only a legacy .doc path in skipped placeholders without skipped reasons")
+def given_legacy_doc_fallback_only(ctx: dict[str, Any], tmp_path: Path) -> None:
+    wizard = _make_wizard(tmp_path)
+    doc_path = build_ole2_doc(tmp_path / "fallback_legacy.doc")
+    wizard._skipped_placeholders = [doc_path]
+    wizard._skipped_reasons = []
+    ctx["wizard"] = wizard
+    ctx["doc_path"] = doc_path
+
+
+@when("the wizard syncs the skipped files banner")
+def when_wizard_syncs_skipped_banner(ctx: dict[str, Any]) -> None:
+    wizard: AddSyncWizardView = ctx["wizard"]
+    wizard._sync_onedrive_placeholder_banner()
+
+
+@when("hydration is in progress and the wizard syncs the skipped files banner")
+def when_hydrating_and_sync_banner(ctx: dict[str, Any]) -> None:
+    wizard: AddSyncWizardView = ctx["wizard"]
+    wizard._is_hydrating_placeholders = True
+    wizard._sync_onedrive_placeholder_banner()
+
+
+@then(
+    parsers.parse('the skipped files banner lists "{filename}" with the legacy Word format reason')
+)
+def then_banner_lists_legacy_doc_reason(ctx: dict[str, Any], filename: str) -> None:
+    wizard: AddSyncWizardView = ctx["wizard"]
+    texts = [
+        str(ctrl.value or "")
+        for ctrl in wizard._skipped_files_tile.controls
+        if isinstance(ctrl, ft.Text)
+    ]
+    matching = [line for line in texts if filename in line]
+    assert matching, f"Expected {filename!r} in skipped banner rows, got {texts!r}"
+    assert "Unsupported legacy Word format (.doc). Save as .docx to include it." in matching[0], (
+        f"Expected legacy .doc skip reason, got {matching[0]!r}"
+    )
+
+
+@then("the Retry OneDrive downloads button is absent from the skipped files banner")
+def then_retry_button_absent(ctx: dict[str, Any]) -> None:
+    wizard: AddSyncWizardView = ctx["wizard"]
+    buttons = _find_retry_buttons(wizard)
+    assert buttons == [], f"Expected Retry OneDrive downloads button to be hidden, got {buttons!r}"
+
+
+@then("the Retry OneDrive downloads button is visible and enabled in the skipped files banner")
+def then_retry_button_visible_and_enabled(ctx: dict[str, Any]) -> None:
+    wizard: AddSyncWizardView = ctx["wizard"]
+    buttons = _find_retry_buttons(wizard)
+    assert len(buttons) == 1
+    assert buttons[0].disabled is False
+
+
+@then("the Retry OneDrive downloads button is visible and disabled in the skipped files banner")
+def then_retry_button_visible_and_disabled(ctx: dict[str, Any]) -> None:
+    wizard: AddSyncWizardView = ctx["wizard"]
+    buttons = _find_retry_buttons(wizard)
+    assert len(buttons) == 1
+    assert buttons[0].disabled is True

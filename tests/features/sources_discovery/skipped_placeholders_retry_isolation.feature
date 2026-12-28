@@ -48,3 +48,30 @@ Feature: Mixed-Type Skipped Placeholders Retry Isolation
     When scan_local_folder scans the hostile filesystem corpus recursively
     Then valid control documents are returned as candidates and macOS junk is absent from candidates and skipped reasons
     And cloud placeholder and empty stubs are recorded in skipped reasons
+
+  Scenario: Legacy .doc-only folder hides Retry OneDrive downloads button and shows .doc skip reason
+    Given a local folder containing only a legacy OLE2 .doc file
+    And the wizard scans that local folder into skipped placeholders
+    When the wizard syncs the skipped files banner
+    Then the skipped files banner lists "legacy_only.doc" with the legacy Word format reason
+    And the Retry OneDrive downloads button is absent from the skipped files banner
+
+  Scenario: Mixed folder shows Retry OneDrive downloads enabled when idle and disabled while hydrating
+    Given a local folder containing a legacy OLE2 .doc file, an OneDrive placeholder stub, and a valid Markdown file
+    And the wizard scans that local folder into skipped placeholders
+    When the wizard syncs the skipped files banner
+    Then the skipped files banner lists "legacy_notes.doc" with the legacy Word format reason
+    And the Retry OneDrive downloads button is visible and enabled in the skipped files banner
+    When hydration is in progress and the wizard syncs the skipped files banner
+    Then the Retry OneDrive downloads button is visible and disabled in the skipped files banner
+
+  Scenario: Unreadable-only skipped files hide Retry OneDrive downloads button
+    Given the wizard has only an unreadable non-placeholder skipped file
+    When the wizard syncs the skipped files banner
+    Then the Retry OneDrive downloads button is absent from the skipped files banner
+
+  Scenario: Legacy .doc fallback without skipped_reasons shows .doc reason and hides Retry button
+    Given the wizard has only a legacy .doc path in skipped placeholders without skipped reasons
+    When the wizard syncs the skipped files banner
+    Then the skipped files banner lists "fallback_legacy.doc" with the legacy Word format reason
+    And the Retry OneDrive downloads button is absent from the skipped files banner

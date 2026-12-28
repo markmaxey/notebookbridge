@@ -74,6 +74,12 @@ Feature: Cap 41 Add & Sync Sources GUI User Journeys and Input-Preview-Output Ma
     When the user scans the folder and expands the skipped files card to trigger Retry OneDrive downloads
     Then the .doc file does not crash the app and the OneDrive placeholder triggers off-thread retry
 
+  @issue:16
+  Scenario: Legacy OLE2 .doc-only folder hides Retry OneDrive downloads and shows .doc skip reason
+    Given a live Flet Add & Sync Sources session with only a legacy OLE2 .doc and a valid Markdown file
+    When the user scans the .doc-only folder and expands the skipped files card
+    Then the .doc skip reason is visible and Retry OneDrive downloads is absent
+
   @journey:ADD-R2 @issue:18
   Scenario: ADD-R2 Full extracted Source Preview (>280 chars) and low-yield PDF raw toggle
     Given a live Flet Add & Sync Sources session with a multi-paragraph PDF (>280 chars) and a low-yield PDF

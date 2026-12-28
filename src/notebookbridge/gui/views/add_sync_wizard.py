@@ -2106,15 +2106,20 @@ class AddSyncWizardView:
     def _sync_onedrive_placeholder_banner(self) -> None:
         entries: list[SkippedFileEntry] = list(getattr(self, "_skipped_reasons", []))
         if not entries and self._skipped_placeholders:
+
+            def _fallback_category(path: Path) -> str:
+                if is_cloud_only_placeholder(path):
+                    return "cloud_placeholder"
+                if path.suffix.lower() == ".doc":
+                    return "unsupported_extension"
+                return "unreadable"
+
             entries = [
                 SkippedFileEntry(
                     path=p,
-                    category="cloud_placeholder" if is_cloud_only_placeholder(p) else "unreadable",
-                    reason=format_skip_reason(
-                        p,
-                        "cloud_placeholder" if is_cloud_only_placeholder(p) else "unreadable",
-                    ),
-                    retryable_placeholder=is_cloud_only_placeholder(p),
+                    category=(category := _fallback_category(p)),
+                    reason=format_skip_reason(p, category),
+                    retryable_placeholder=(category == "cloud_placeholder"),
                 )
                 for p in self._skipped_placeholders
             ]
@@ -2148,15 +2153,16 @@ class AddSyncWizardView:
             for entry in entries
         ]
         retryable_placeholders = [e.path for e in entries if e.retryable_placeholder]
-        file_rows.append(
-            ft.FilledButton(
-                "Retry OneDrive downloads",
-                icon=ft.Icons.CLOUD_DOWNLOAD,
-                disabled=self._is_hydrating_placeholders or not retryable_placeholders,
-                tooltip="Attempt to download skipped cloud-only files and re-scan",
-                on_click=self._on_retry_onedrive_placeholders_clicked,
+        if retryable_placeholders:
+            file_rows.append(
+                ft.FilledButton(
+                    "Retry OneDrive downloads",
+                    icon=ft.Icons.CLOUD_DOWNLOAD,
+                    disabled=self._is_hydrating_placeholders,
+                    tooltip="Attempt to download skipped cloud-only files and re-scan",
+                    on_click=self._on_retry_onedrive_placeholders_clicked,
+                )
             )
-        )
         self._skipped_files_tile.controls = file_rows
         self._onedrive_placeholder_banner.visible = True
         self._onedrive_placeholder_banner.bgcolor = palette.warning_bg
