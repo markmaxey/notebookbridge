@@ -49,3 +49,19 @@ repos:
     hooks:
       - id: zizmor
         args: [--persona=regular, --min-severity=medium, --min-confidence=medium]
+
+  # === Fast Local SDLC Gates ===
+  - repo: local
+    hooks:
+      - id: audit-ux-patterns
+        name: Audit UX/Flet/Import AST patterns
+        entry: uv run python scripts/audit_ux_patterns.py
+        language: system
+        types: [python]
+        pass_filenames: false
+      - id: verify-docs-integrity
+        name: Verify docs and Gherkin integrity
+        entry: uv run python scripts/verify_docs_integrity.py
+        language: system
+        types: [markdown]
+        pass_filenames: false
