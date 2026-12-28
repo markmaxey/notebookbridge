@@ -83,6 +83,23 @@ def test_friendly_error_translator_resolves_subclasses_via_mro() -> None:
     """FriendlyErrorTranslator must walk MRO so subclasses inherit catalog entries."""
 
 
+@scenario(
+    FEATURE_PATH,
+    "Mixed browser confirmation on a folder with supported files, a subfolder, "
+    "and an un-OCRable image stages all supported files and skips the image",
+)
+def test_mixed_browser_folder_with_subfolder_and_unocrable_image() -> None:
+    """Issue #68: mixed folder with subfolder + image stages all supported files and skips image."""
+
+
+@scenario(
+    FEATURE_PATH,
+    "Mixed browser confirmation respects Include subfolders when disabled",
+)
+def test_mixed_browser_folder_respects_include_subfolders_disabled() -> None:
+    """Disabling Include subfolders in mixed browser limits staging to top-level files."""
+
+
 # --- Given steps ---
 
 
@@ -140,6 +157,36 @@ def given_exception_subclasses(ctx: dict[str, Any]) -> None:
     }
 
 
+@given(
+    "a local folder containing a supported Markdown file, a subfolder with supported documents, "
+    "and a PNG image with OCR unavailable"
+)
+def given_mixed_folder_with_subfolder_and_png(
+    ctx: dict[str, Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    folder = tmp_path / "webinar_metrics"
+    subfolder = folder / "slides"
+    subfolder.mkdir(parents=True, exist_ok=True)
+    top_md = folder / "overview.md"
+    top_md.write_text("# Webinar Overview\n\nTop-level supported document.\n", encoding="utf-8")
+    sub_md = subfolder / "metrics.md"
+    sub_md.write_text("# Metrics\n\nSubfolder markdown content.\n", encoding="utf-8")
+    sub_txt = subfolder / "transcript.txt"
+    sub_txt.write_text("Subfolder plain text transcript.", encoding="utf-8")
+    png_path = _write_sample_image(folder / "chart.png", "PNG")
+
+    monkeypatch.setattr(OCREngineAdapter, "is_available", lambda _self: False)
+    app, wizard = _make_app_and_wizard(tmp_path)
+    ctx["app"] = app
+    ctx["wizard"] = wizard
+    ctx["folder"] = folder
+    ctx["top_md"] = top_md
+    ctx["sub_files"] = [sub_md, sub_txt]
+    ctx["image_path"] = png_path
+
+
 # --- When steps ---
 
 
@@ -164,6 +211,26 @@ def when_translator_translates_subclasses(ctx: dict[str, Any]) -> None:
     for key, exc in ctx["exceptions"].items():
         reports[key] = FriendlyErrorTranslator.translate(exc)
     ctx["reports"] = reports
+
+
+@when("the user confirms the folder via the mixed browser with Include subfolders enabled")
+def when_user_confirms_folder_include_subfolders_on(ctx: dict[str, Any]) -> None:
+    wizard: AddSyncWizardView = ctx["wizard"]
+    folder: Path = ctx["folder"]
+    dialog = wizard.open_mixed_file_browser(start_dir=folder.parent, run_async=False)
+    dialog.set_include_subfolders(True)
+    dialog.state.selected_folders.add(folder)
+    dialog.confirm()
+
+
+@when("the user confirms the folder via the mixed browser with Include subfolders disabled")
+def when_user_confirms_folder_include_subfolders_off(ctx: dict[str, Any]) -> None:
+    wizard: AddSyncWizardView = ctx["wizard"]
+    folder: Path = ctx["folder"]
+    dialog = wizard.open_mixed_file_browser(start_dir=folder.parent, run_async=False)
+    dialog.set_include_subfolders(False)
+    dialog.state.selected_folders.add(folder)
+    dialog.confirm()
 
 
 # --- Then steps ---
@@ -241,3 +308,29 @@ def then_subclasses_inherit_parent_titles(ctx: dict[str, Any]) -> None:
     assert reports["webhook_dispatch"].title == "Webhook Dispatch Failed"
     assert reports["gmail_auth"].title == "Gmail Attachment Extraction Failed"
     assert reports["imap_conn"].title == "IMAP Mailbox Connection Failed"
+
+
+@then("all supported files including those inside the subfolder are staged as candidate sources")
+def then_all_supported_files_including_subfolder_staged(ctx: dict[str, Any]) -> None:
+    wizard: AddSyncWizardView = ctx["wizard"]
+    top_md: Path = ctx["top_md"]
+    sub_files: list[Path] = ctx["sub_files"]
+    staged_paths = {str(c.get("path_or_url", "")) for c in wizard.state.candidate_sources}
+    assert str(top_md) in staged_paths
+    for sub_file in sub_files:
+        assert str(sub_file) in staged_paths, (
+            f"Missing subfolder file in staged sources: {sub_file}"
+        )
+
+
+@then("only top-level supported files are staged as candidate sources")
+def then_only_top_level_supported_files_staged(ctx: dict[str, Any]) -> None:
+    wizard: AddSyncWizardView = ctx["wizard"]
+    top_md: Path = ctx["top_md"]
+    sub_files: list[Path] = ctx["sub_files"]
+    staged_paths = {str(c.get("path_or_url", "")) for c in wizard.state.candidate_sources}
+    assert str(top_md) in staged_paths
+    for sub_file in sub_files:
+        assert str(sub_file) not in staged_paths, (
+            f"Unexpected subfolder file staged with Include subfolders disabled: {sub_file}"
+        )

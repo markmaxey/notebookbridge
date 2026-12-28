@@ -123,6 +123,7 @@ _MOBILE_INPUT_WIDTH: Final[int] = 260
 _DESKTOP_INPUT_WIDTH: Final[int] = 340
 _BOOKMARK_SNACK_DURATION_MS: Final[int] = 5000
 _MAX_SCAN_FILES: Final[int] = 200
+_MAX_RECURSIVE_SCAN_DEPTH: Final[int] = 64
 _COLLAPSE_GROUP_THRESHOLD: Final[int] = 20
 _NOTEBOOKLM_SOURCE_LIMIT: Final[int] = 50
 _INLINE_PREVIEW_LIMIT: Final[int] = 4000
@@ -1952,22 +1953,28 @@ class AddSyncWizardView:
 
         return docs
 
-    def _scan_files_worker(self, path_str: str) -> int:
+    def _scan_files_worker(
+        self,
+        path_str: str,
+        *,
+        include_subfolders: bool = False,
+    ) -> int:
         target_path = Path(path_str).expanduser()
         if not target_path.exists():
             msg = f"Source path does not exist: {path_str}"
             raise ValidationError(msg)
 
+        max_depth = _MAX_RECURSIVE_SCAN_DEPTH if include_subfolders else 1
         loader = getattr(self.app, "load_candidate_sources_from_path", None)
         if callable(loader):
-            loader(str(target_path), update_ui=False)
+            loader(str(target_path), update_ui=False, max_depth=max_depth)
             self._skipped_placeholders = list(getattr(self.app, "_skipped_placeholders", []))
             self._skipped_reasons = list(getattr(self.app, "_skipped_reasons", []))
             self.invalidate_compaction()
             return len(self.state.candidate_sources)
 
         if target_path.is_dir():
-            scan_result = scan_local_folder(target_path)
+            scan_result = scan_local_folder(target_path, recursive=include_subfolders)
             self._skipped_placeholders = list(scan_result.skipped_placeholders)
             self._skipped_reasons = list(scan_result.skipped_reasons)
             raw_candidates = list(scan_result.candidates[:_MAX_SCAN_FILES])
@@ -5612,17 +5619,29 @@ class AddSyncWizardView:
         run_async: bool = True,
     ) -> MixedFilesystemBrowserDialog:
         """Open the custom in-app mixed files & folders browser dialog."""
+
+        def _handle_confirm(selected_paths: list[Path]) -> None:
+            self._on_mixed_browser_confirmed(
+                selected_paths,
+                include_subfolders=dialog.state.include_subfolders,
+            )
+
         dialog = MixedFilesystemBrowserDialog(
             start_dir=start_dir,
             page=self.page,
             palette=self._palette(),
-            on_confirm=self._on_mixed_browser_confirmed,
+            on_confirm=_handle_confirm,
             run_async=run_async,
         )
         dialog.open()
         return dialog
 
-    def _on_mixed_browser_confirmed(self, selected_paths: list[Path]) -> None:
+    def _on_mixed_browser_confirmed(
+        self,
+        selected_paths: list[Path],
+        *,
+        include_subfolders: bool = True,
+    ) -> None:
         if not selected_paths:
             return
         paths_snapshot = list(selected_paths)
@@ -5641,7 +5660,10 @@ class AddSyncWizardView:
             seen_placeholders: set[Path] = set()
             seen_reasons: set[tuple[Path, str]] = set()
             for target in paths_snapshot:
-                self._scan_files_worker(str(target))
+                self._scan_files_worker(
+                    str(target),
+                    include_subfolders=include_subfolders,
+                )
                 for placeholder in self._skipped_placeholders:
                     if placeholder not in seen_placeholders:
                         seen_placeholders.add(placeholder)
