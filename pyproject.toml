@@ -187,6 +187,7 @@ addopts = [
     "--cov-fail-under=80",
 ]
 filterwarnings = [
+    "error::DeprecationWarning:notebookbridge",
     "ignore:Unknown pytest\\.mark\\.capability\\x3a:pytest.PytestUnknownMarkWarning",
     "ignore:Unknown pytest\\.mark\\.cli_journey\\x3a:pytest.PytestUnknownMarkWarning",
     "ignore:Unknown pytest\\.mark\\.domain\\x3a:pytest.PytestUnknownMarkWarning",
@@ -207,6 +208,7 @@ markers = [
     "cap-discovery: discovery capability tests",
     "cap40: Capability 40 tests",
     "cap41: Capability 41 tests",
+    "cap46: Capability 46 tests",
     "cli: CLI interface tests",
     "cli_only: CLI-only journey tests",
     "cli_parity: CLI-to-GUI parity journey tests",
@@ -232,6 +234,9 @@ markers = [
     "feature_41_3a: Feature 41.3a scenarios",
     "feature_41_4: Feature 41.4 scenarios",
     "feature_41_5: Feature 41.5 scenarios",
+    "feature_46_1: Feature 46.1 scenarios",
+    "feature_46_2: Feature 46.2 scenarios",
+    "feature_46_3: Feature 46.3 scenarios",
     "fix: regression fix scenarios",
     "gui: GUI unit and integration scenarios",
     "hardening: hardening scenarios",
@@ -249,6 +254,7 @@ markers = [
     "persistence: persistence scenarios",
     "planned: planned specification scenarios",
     "processing_targets: processing and targets domain scenarios",
+    "regression: regression verification scenarios",
     "security_resilience: security and resilience domain scenarios",
     "services: service-level scenarios",
     "sources_discovery: sources discovery domain scenarios",

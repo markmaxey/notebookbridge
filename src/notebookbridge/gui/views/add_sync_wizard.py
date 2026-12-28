@@ -2515,12 +2515,13 @@ class AddSyncWizardView:
 
         def _load_folder(_ev: Any = None) -> None:  # noqa: ANN401
             prov = str(provider_dd.value or "gdrive")
-            try:
-                page_data = browser.list_folder(prov, "root")
-            except Exception as exc:  # noqa: BLE001
-                status_txt.value = f"Cloud browser note: {exc}"
-                items_col.controls = []
-            else:
+            status_txt.value = f"Loading {prov} folder..."
+            self.update_page()
+
+            def _fetch_folder() -> Any:  # noqa: ANN401
+                return browser.list_folder(prov, "root")
+
+            def _on_loaded(page_data: Any) -> None:  # noqa: ANN401
                 status_txt.value = f"Folder {page_data.folder_path}: {len(page_data.items)} item(s)"
                 chks: list[ft.Control] = []
                 for it in page_data.items:
@@ -2555,7 +2556,19 @@ class AddSyncWizardView:
                         )
                     )
                 items_col.controls = chks
-            self.update_page()
+                self.update_page()
+
+            def _on_failed(exc: BaseException) -> None:
+                status_txt.value = f"Cloud browser note: {exc}"
+                items_col.controls = []
+                self.update_page()
+
+            self.coordinator.run_background_task(
+                _fetch_folder,
+                page=getattr(self, "page", None),
+                on_complete=_on_loaded,
+                on_error=_on_failed,
+            )
 
         def _stage_and_close(_ev: Any = None) -> None:  # noqa: ANN401
             if selected_urls:
@@ -4237,6 +4250,10 @@ class AddSyncWizardView:
 
     @staticmethod
     def _is_auth_error(exc: Exception) -> bool:
+        from notebookbridge.gui.error_classification import is_recoverable_auth_error
+
+        if is_recoverable_auth_error(exc):
+            return True
         err_name = type(exc).__name__.lower()
         msg = str(exc).lower()
         if any(tok in err_name for tok in ("auth", "unauthorized", "permission")):
@@ -4665,7 +4682,10 @@ class AddSyncWizardView:
                     )
 
     def _on_execute_export_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
-        self.execute_export()
+        self.coordinator.run_background_task(
+            self.execute_export,
+            page=getattr(self, "page", None),
+        )
 
     def register_schedule(self, frequency: str | None = None) -> Any:  # noqa: ANN401
         """Register OS background sync schedule and update watchlist repository."""
@@ -5266,14 +5286,21 @@ class AddSyncWizardView:
                 is_error=False,
                 severity="success",
             )
-            results = self.execute_export()
-            has_warning = any(self._is_export_warning(r) for r in results)
-            if results and not has_warning:
-                self._show_export_alert(
-                    f"Signed in and synced: {', '.join(results)}",
-                    severity="success",
-                )
-            self.update_page()
+
+            def _after_retry(results: list[str]) -> None:
+                has_warning = any(self._is_export_warning(r) for r in results)
+                if results and not has_warning:
+                    self._show_export_alert(
+                        f"Signed in and synced: {', '.join(results)}",
+                        severity="success",
+                    )
+                self.update_page()
+
+            self.coordinator.run_background_task(
+                self.execute_export,
+                page=getattr(self, "page", None),
+                on_complete=_after_retry,
+            )
             return
         self._show_export_alert(
             "Signed in to Google NotebookLM. Click Retry Sync to NotebookLM "

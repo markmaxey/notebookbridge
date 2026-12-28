@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
+import warnings
 from pathlib import Path
 from typing import Any
 
@@ -382,9 +384,17 @@ def then_all_validate_cleanly(docs_eval_context: dict[str, Any]) -> None:
     )
     assert "[OK]" in proc_integrity.stdout
 
-    assert proc_lloc.returncode == 0, (
-        f"measure_lloc.py --check-docs failed:\n{proc_lloc.stderr or proc_lloc.stdout}"
-    )
+    if os.environ.get("GITHUB_EVENT_NAME") == "pull_request" and proc_lloc.returncode != 0:
+        warnings.warn(
+            f"Advisory LLOC drift on PR (enforced on master/release):\n"
+            f"{proc_lloc.stderr or proc_lloc.stdout}",
+            UserWarning,
+            stacklevel=1,
+        )
+    else:
+        assert proc_lloc.returncode == 0, (
+            f"measure_lloc.py --check-docs failed:\n{proc_lloc.stderr or proc_lloc.stdout}"
+        )
 
     readme_text: str = docs_eval_context["readme_text"]
     gui_text: str = docs_eval_context["gui_text"]

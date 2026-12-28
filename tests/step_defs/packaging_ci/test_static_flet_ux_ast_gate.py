@@ -58,6 +58,70 @@ def test_allow_dispatched_worker_scan_discover_calls() -> None:
     """Calls dispatched via run_background_task, nested _worker, or page.run_task must pass."""
 
 
+@scenario(
+    FEATURE_FILE,
+    "Flag transitive UI-thread blocking calls in handlers",
+)
+def test_flag_transitive_blocking_calls_in_handlers() -> None:
+    """Transitive UI-thread paths to blocking sinks must be flagged."""
+
+
+@scenario(
+    FEATURE_FILE,
+    "Allow transitive blocking calls crossed via run_background_task",
+)
+def test_allow_transitive_blocking_calls_via_background_task() -> None:
+    """Helpers that cross run_background_task must not trigger transitive blocking violations."""
+
+
+@scenario(
+    FEATURE_FILE,
+    "Flag write-only Dropdown, Checkbox, and Switch backing attributes",
+)
+def test_flag_write_only_control_backing_attrs() -> None:
+    """Write-only backing attributes for Dropdown/Checkbox/Switch must be flagged."""
+
+
+@scenario(
+    FEATURE_FILE,
+    "Allow Dropdown, Checkbox, and Switch backing attributes read outside UI setup",
+)
+def test_allow_read_control_backing_attrs() -> None:
+    """Control backing attributes read in behavior methods must pass."""
+
+
+@scenario(
+    FEATURE_FILE,
+    "Flag nested ListView inside scrollable Column without right-side clearance",
+)
+def test_flag_nested_listview_without_clearance() -> None:
+    """Nested scrollable ListView inside scrollable Column must have right clearance >= 16px."""
+
+
+@scenario(
+    FEATURE_FILE,
+    "Allow nested ListView inside scrollable Column with explicit right-side clearance",
+)
+def test_allow_nested_listview_with_clearance() -> None:
+    """Nested scrollable ListView with right padding >= 16px must pass."""
+
+
+@scenario(
+    FEATURE_FILE,
+    "Flag bare page.keyboard.type outside tests/e2e/gui/flet_helpers.py",
+)
+def test_flag_bare_keyboard_type_outside_helpers() -> None:
+    """Bare page.keyboard.type() outside flet_helpers.py must be flagged."""
+
+
+@scenario(
+    FEATURE_FILE,
+    "Allow page.keyboard.type inside tests/e2e/gui/flet_helpers.py",
+)
+def test_allow_keyboard_type_inside_helpers() -> None:
+    """page.keyboard.type() inside flet_helpers.py must pass."""
+
+
 @given("a synthetic GUI repository containing every Flet 1.1.4 static anti-pattern")
 def given_synthetic_bad_gui_repo(context: dict[str, Any], tmp_path: Path) -> None:
     root = tmp_path / "bad_repo"
@@ -297,3 +361,255 @@ def then_sync_handler_calls_flagged(context: dict[str, Any]) -> None:
 def then_zero_violations_fast(context: dict[str, Any]) -> None:
     assert context["violations"] == [], f"Unexpected violations: {context['violations']}"
     assert context["elapsed_s"] < 2.0, f"AST gate too slow: {context['elapsed_s']:.3f}s"
+
+
+@given("a synthetic GUI repository where _on_* handlers transitively reach blocking calls")
+def given_synthetic_transitive_blocking_repo(context: dict[str, Any], tmp_path: Path) -> None:
+    root = tmp_path / "transitive_blocking_repo"
+    _write(
+        root / "src" / "notebookbridge" / "gui" / "views" / "bad_transitive.py",
+        """
+class BadTransitiveView:
+    def _on_login_clicked(self) -> None:
+        self._start_login()
+
+    def _start_login(self) -> None:
+        self._open_browser()
+
+    def _open_browser(self) -> None:
+        sync_playwright().start()
+
+    def _on_run_clicked(self) -> None:
+        self._launch_pipeline()
+
+    def _launch_pipeline(self) -> None:
+        execute_target_pipeline()
+
+    def _on_sync_clicked(self) -> None:
+        self._delegate_sync()
+
+    def _delegate_sync(self) -> None:
+        self._sync_worker()
+
+    def _sync_worker(self) -> None:
+        pass
+""",
+    )
+    context["root"] = root
+
+
+@given("a synthetic GUI repository dispatching blocking calls via run_background_task")
+def given_synthetic_transitive_safe_repo(context: dict[str, Any], tmp_path: Path) -> None:
+    root = tmp_path / "transitive_safe_repo"
+    _write(
+        root / "src" / "notebookbridge" / "gui" / "views" / "good_transitive.py",
+        """
+class GoodTransitiveView:
+    def _on_login_clicked(self) -> None:
+        self._start_login()
+
+    def _start_login(self) -> None:
+        self.coordinator.run_background_task(self._open_browser)
+
+    def _open_browser(self) -> None:
+        sync_playwright().start()
+
+    def _on_run_clicked(self) -> None:
+        self._launch_pipeline()
+
+    def _launch_pipeline(self) -> None:
+        self.coordinator.run_background_task(execute_target_pipeline)
+
+    def _on_sync_clicked(self) -> None:
+        self._delegate_sync()
+
+    def _delegate_sync(self) -> None:
+        self.coordinator.run_background_task(self._sync_worker)
+
+    def _sync_worker(self) -> None:
+        pass
+""",
+    )
+    context["root"] = root
+
+
+@then("every transitive blocking call chain from _on_* handlers is flagged")
+def then_transitive_blocking_flagged(context: dict[str, Any]) -> None:
+    joined = "\n".join(context["violations"])
+    expected_fragments = (
+        (
+            "transitive blocking call 'sync_playwright()' reached from UI-thread handler "
+            "'_on_login_clicked'"
+        ),
+        (
+            "transitive blocking call 'execute_target_pipeline()' reached from UI-thread handler "
+            "'_on_run_clicked'"
+        ),
+        (
+            "transitive blocking call '_sync_worker()' reached from UI-thread handler "
+            "'_on_sync_clicked'"
+        ),
+    )
+    for fragment in expected_fragments:
+        assert fragment in joined, f"Missing expected violation fragment {fragment!r} in:\n{joined}"
+
+
+@given(
+    "a synthetic GUI repository with write-only Dropdown, Checkbox, and Switch backing attributes"
+)
+def given_synthetic_write_only_controls_repo(context: dict[str, Any], tmp_path: Path) -> None:
+    root = tmp_path / "write_only_controls_repo"
+    _write(
+        root / "src" / "notebookbridge" / "gui" / "views" / "write_only_view.py",
+        """
+import flet as ft
+
+class WriteOnlyView:
+    def __init__(self) -> None:
+        self.unused_mode = "fast"
+        self.unused_enabled = False
+        self.unused_toggle = True
+        self._mode_dd = ft.Dropdown(value=self.unused_mode, on_change=self._on_mode_changed)
+        self._enabled_chk = ft.Checkbox(
+            value=self.unused_enabled,
+            on_change=self._on_enabled_changed,
+        )
+        self._toggle_sw = ft.Switch(value=self.unused_toggle, on_change=self._on_toggle_changed)
+
+    def _on_mode_changed(self, e) -> None:
+        self.unused_mode = str(e.control.value or "fast")
+
+    def _on_enabled_changed(self, e) -> None:
+        self.unused_enabled = bool(e.control.value)
+
+    def _on_toggle_changed(self, e) -> None:
+        self.unused_toggle = bool(e.control.value)
+""",
+    )
+    context["root"] = root
+
+
+@given("a synthetic GUI repository where control backing attributes are read in behavior methods")
+def given_synthetic_read_controls_repo(context: dict[str, Any], tmp_path: Path) -> None:
+    root = tmp_path / "read_controls_repo"
+    _write(
+        root / "src" / "notebookbridge" / "gui" / "views" / "read_controls_view.py",
+        """
+import flet as ft
+
+class ReadControlsView:
+    def __init__(self) -> None:
+        self.mode = "fast"
+        self.enabled = False
+        self._mode_dd = ft.Dropdown(value=self.mode, on_change=self._on_mode_changed)
+        self._enabled_chk = ft.Checkbox(value=self.enabled, on_change=self._on_enabled_changed)
+
+    def _on_mode_changed(self, e) -> None:
+        self.mode = str(e.control.value or "fast")
+
+    def _on_enabled_changed(self, e) -> None:
+        self.enabled = bool(e.control.value)
+
+    def run_export(self) -> tuple[str, bool]:
+        return self.mode, self.enabled
+""",
+    )
+    context["root"] = root
+
+
+@then("every write-only control backing attribute is flagged")
+def then_write_only_controls_flagged(context: dict[str, Any]) -> None:
+    joined = "\n".join(context["violations"])
+    for attr in ("unused_mode", "unused_enabled", "unused_toggle"):
+        fragment = f"write-only control backing attribute 'self.{attr}'"
+        assert fragment in joined, f"Missing expected violation fragment {fragment!r} in:\n{joined}"
+
+
+@given(
+    "a synthetic GUI repository with a scrollable ListView inside a scrollable Column "
+    "lacking right margin"
+)
+def given_synthetic_nested_scroll_bad_repo(context: dict[str, Any], tmp_path: Path) -> None:
+    root = tmp_path / "nested_scroll_bad_repo"
+    _write(
+        root / "src" / "notebookbridge" / "gui" / "views" / "nested_bad.py",
+        """
+import flet as ft
+
+def build() -> ft.Column:
+    return ft.Column(
+        controls=[
+            ft.ListView(scroll=ft.ScrollMode.AUTO, controls=[]),
+        ],
+        scroll=ft.ScrollMode.AUTO,
+    )
+""",
+    )
+    context["root"] = root
+
+
+@given(
+    "a synthetic GUI repository with a scrollable ListView inside a scrollable Column "
+    "having right padding"
+)
+def given_synthetic_nested_scroll_good_repo(context: dict[str, Any], tmp_path: Path) -> None:
+    root = tmp_path / "nested_scroll_good_repo"
+    _write(
+        root / "src" / "notebookbridge" / "gui" / "views" / "nested_good.py",
+        """
+import flet as ft
+
+def build() -> ft.Column:
+    return ft.Column(
+        controls=[
+            ft.ListView(
+                scroll=ft.ScrollMode.AUTO,
+                padding=ft.Padding.only(right=16),
+                controls=[],
+            ),
+        ],
+        scroll=ft.ScrollMode.AUTO,
+    )
+""",
+    )
+    context["root"] = root
+
+
+@then("the nested ListView clearance violation is flagged")
+def then_nested_listview_clearance_flagged(context: dict[str, Any]) -> None:
+    joined = "\n".join(context["violations"])
+    fragment = "nested ft.ListView inside scrollable ft.Column lacks right-side clearance"
+    assert fragment in joined, f"Missing expected violation fragment {fragment!r} in:\n{joined}"
+
+
+@given("a synthetic E2E repository calling page.keyboard.type outside flet_helpers.py")
+def given_synthetic_e2e_bad_keyboard_type(context: dict[str, Any], tmp_path: Path) -> None:
+    root = tmp_path / "e2e_bad_keyboard_repo"
+    _write(
+        root / "tests" / "e2e" / "gui" / "test_bad_typing.py",
+        """
+def fill_field(page) -> None:
+    page.keyboard.type("hello")
+""",
+    )
+    context["root"] = root
+
+
+@given("a synthetic E2E repository calling page.keyboard.type only inside flet_helpers.py")
+def given_synthetic_e2e_good_keyboard_type(context: dict[str, Any], tmp_path: Path) -> None:
+    root = tmp_path / "e2e_good_keyboard_repo"
+    _write(
+        root / "tests" / "e2e" / "gui" / "flet_helpers.py",
+        """
+def fill_field(page, value: str) -> None:
+    page.keyboard.type(value, delay=10)
+""",
+    )
+    context["root"] = root
+
+
+@then("the bare page.keyboard.type violation is flagged")
+def then_bare_keyboard_type_flagged(context: dict[str, Any]) -> None:
+    joined = "\n".join(context["violations"])
+    fragment = "banned bare 'page.keyboard.type()' outside tests/e2e/gui/flet_helpers.py"
+    assert fragment in joined, f"Missing expected violation fragment {fragment!r} in:\n{joined}"

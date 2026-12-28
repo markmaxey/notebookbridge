@@ -98,6 +98,16 @@ _UNVIRTUALIZED_LIST_TOKENS: tuple[str, ...] = (
     "staged_list",
 )
 
+_BINDING_CONTROL_NAMES: frozenset[str] = frozenset(
+    {
+        "ft.Dropdown",
+        "Dropdown",
+        "ft.Checkbox",
+        "Checkbox",
+        "ft.Switch",
+        "Switch",
+    }
+)
 _INPUT_CONTROL_NAMES: frozenset[str] = frozenset(
     {"ft.TextField", "TextField", "ft.Dropdown", "Dropdown"}
 )
@@ -131,10 +141,14 @@ _CUSTOM_FLET_BASE_NAMES: frozenset[str] = frozenset(
 _SYNC_IO_ATTR_NAMES: frozenset[str] = frozenset({"iterdir", "read_text", "write_text"})
 _SYNC_WORKER_CALL_PREFIXES: tuple[str, ...] = ("scan_", "discover_")
 _SYNC_WORKER_CALL_SUFFIXES: tuple[str, ...] = ("_worker",)
+_TRANSITIVE_BLOCKING_SINKS: frozenset[str] = frozenset(
+    {"sync_playwright", "execute_target_pipeline"}
+)
 _HELP_LOOKUP_METHODS: frozenset[str] = frozenset(
     {"open_topic", "get_help_markdown", "get_documentation_url", "open_help_in_browser"}
 )
 _MIN_ROW_INPUT_WIDTH: int = 120
+_MIN_NESTED_SCROLL_RIGHT_CLEARANCE: int = 16
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
 _EXPLICIT_ANCHOR_RE = re.compile(r"""<a\s+[^>]*id\s*=\s*["']([^"']+)["']""", re.IGNORECASE)
@@ -347,6 +361,65 @@ def _collect_custom_control_assign_ids(tree: ast.Module, rel: str) -> set[int]:
     }
 
 
+def _has_right_clearance(node: ast.Call) -> bool:
+    """Return True if a ListView or wrapping Container specifies right margin/padding >= 16."""
+    for kw in node.keywords:
+        if kw.arg not in {"padding", "margin"}:
+            continue
+        val = kw.value
+        if (
+            isinstance(val, ast.Constant)
+            and isinstance(val.value, int | float)
+            and val.value >= _MIN_NESTED_SCROLL_RIGHT_CLEARANCE
+        ):
+            return True
+        if isinstance(val, ast.Call):
+            right_kw = next((k.value for k in val.keywords if k.arg == "right"), None)
+            if (
+                isinstance(right_kw, ast.Constant)
+                and isinstance(right_kw.value, int | float)
+                and right_kw.value >= _MIN_NESTED_SCROLL_RIGHT_CLEARANCE
+            ):
+                return True
+            if isinstance(right_kw, ast.Name) and right_kw.id != "":
+                return True
+            func_name = _full_attr_name(val.func)
+            if func_name.endswith(("Padding.only", "Margin.only")) and right_kw is None:
+                continue
+            if (
+                val.args
+                and not val.keywords
+                and isinstance(val.args[0], ast.Constant)
+                and isinstance(val.args[0].value, int | float)
+                and val.args[0].value >= _MIN_NESTED_SCROLL_RIGHT_CLEARANCE
+            ):
+                return True
+    return False
+
+
+def _check_nested_listview_clearance(col_node: ast.Call, rel: str) -> list[str]:
+    """Flag ft.ListView(scroll=...) directly inside scrollable ft.Column without right clearance."""
+    elts = _get_controls_elts(col_node)
+    if elts is None:
+        return []
+    errors: list[str] = []
+    for child in elts:
+        if not isinstance(child, ast.Call):
+            continue
+        cname = _full_attr_name(child.func)
+        if cname in {"ft.ListView", "ListView"}:
+            has_scroll = any(
+                kw.arg == "scroll" and _is_truthy_non_none(kw.value) for kw in child.keywords
+            )
+            if has_scroll and not _has_right_clearance(child):
+                errors.append(
+                    f"{rel}:{child.lineno}: nested ft.ListView inside scrollable ft.Column lacks "
+                    "right-side clearance margin/padding "
+                    f"(>={_MIN_NESTED_SCROLL_RIGHT_CLEARANCE}px)"
+                )
+    return errors
+
+
 def _check_flet_layout_rules(tree: ast.Module, rel: str) -> list[str]:
     errors: list[str] = []
     check_unvirtualized = rel in {
@@ -370,6 +443,8 @@ def _check_flet_layout_rules(tree: ast.Module, rel: str) -> list[str]:
         container_kind = _find_container_kind(node)
         if container_kind is None:
             continue
+        if container_kind == "scrollable ft.Column":
+            errors.extend(_check_nested_listview_clearance(node, rel))
         elts = _get_controls_elts(node)
         if elts is None:
             continue
@@ -599,6 +674,173 @@ def _check_sync_worker_calls_in_handlers(tree: ast.Module, rel: str) -> list[str
                     f"{rel}:{call.lineno}: synchronous '{cname}()' call in UI-thread handler "
                     f"'{node.name}'; dispatch via run_background_task or page.run_task"
                 )
+    return errors
+
+
+def _collect_scoped_functions(
+    tree: ast.Module,
+) -> dict[tuple[str | None, str], ast.FunctionDef | ast.AsyncFunctionDef]:
+    """Index top-level functions and class methods by (class_name | None, func_name)."""
+    funcs: dict[tuple[str | None, str], ast.FunctionDef | ast.AsyncFunctionDef] = {}
+    for stmt in tree.body:
+        if isinstance(stmt, ast.FunctionDef | ast.AsyncFunctionDef):
+            funcs[(None, stmt.name)] = stmt
+        elif isinstance(stmt, ast.ClassDef):
+            for item in stmt.body:
+                if isinstance(item, ast.FunctionDef | ast.AsyncFunctionDef):
+                    funcs[(stmt.name, item.name)] = item
+    return funcs
+
+
+def _is_transitive_blocking_sink(name: str) -> bool:
+    return name in _TRANSITIVE_BLOCKING_SINKS or name.endswith(_SYNC_WORKER_CALL_SUFFIXES)
+
+
+def _resolve_local_callee(
+    call: ast.Call,
+    cur_cls: str | None,
+    funcs: dict[tuple[str | None, str], ast.FunctionDef | ast.AsyncFunctionDef],
+) -> tuple[str | None, str] | None:
+    cname = _call_name(call)
+    if (
+        isinstance(call.func, ast.Attribute)
+        and isinstance(call.func.value, ast.Name)
+        and call.func.value.id == "self"
+        and (cur_cls, cname) in funcs
+    ):
+        return (cur_cls, cname)
+    if isinstance(call.func, ast.Name) and (None, cname) in funcs:
+        return (None, cname)
+    return None
+
+
+def _trace_handler_blocking_calls(
+    handler_name: str,
+    handler_node: ast.FunctionDef | ast.AsyncFunctionDef,
+    cls_name: str | None,
+    funcs: dict[tuple[str | None, str], ast.FunctionDef | ast.AsyncFunctionDef],
+    rel: str,
+) -> list[str]:
+    visited: set[tuple[str | None, str]] = {(cls_name, handler_name)}
+    stack = [(handler_node, cls_name, [handler_name])]
+    reported: set[str] = set()
+    errors: list[str] = []
+    while stack:
+        cur_node, cur_cls, chain = stack.pop()
+        for call in _iter_sync_calls(cur_node.body):
+            cname = _call_name(call)
+            if not cname:
+                continue
+            if _is_transitive_blocking_sink(cname) and cname not in reported:
+                if len(chain) > 1:
+                    reported.add(cname)
+                    path_str = " -> ".join([*chain, cname])
+                    errors.append(
+                        f"{rel}:{call.lineno}: transitive blocking call '{cname}()' reached "
+                        f"from UI-thread handler '{handler_name}' via '{path_str}'; "
+                        "dispatch via run_background_task"
+                    )
+                elif cname in _TRANSITIVE_BLOCKING_SINKS:
+                    reported.add(cname)
+                    errors.append(
+                        f"{rel}:{call.lineno}: synchronous '{cname}()' call in UI-thread "
+                        f"handler '{handler_name}'; dispatch via run_background_task"
+                    )
+            next_key = _resolve_local_callee(call, cur_cls, funcs)
+            if next_key is not None and next_key not in visited:
+                visited.add(next_key)
+                stack.append((funcs[next_key], next_key[0], [*chain, next_key[1]]))
+    return errors
+
+
+def _expr_references_control_value(node: ast.AST) -> bool:
+    return any(
+        isinstance(sub, ast.Attribute)
+        and sub.attr == "value"
+        and isinstance(sub.value, ast.Attribute)
+        and sub.value.attr == "control"
+        for sub in ast.walk(node)
+    )
+
+
+def _collect_binding_change_handlers(cls_node: ast.ClassDef) -> set[str]:
+    handlers: set[str] = set()
+    for node in ast.walk(cls_node):
+        if not isinstance(node, ast.Call):
+            continue
+        if _full_attr_name(node.func) not in _BINDING_CONTROL_NAMES:
+            continue
+        on_change = next((kw.value for kw in node.keywords if kw.arg == "on_change"), None)
+        if (
+            isinstance(on_change, ast.Attribute)
+            and isinstance(on_change.value, ast.Name)
+            and on_change.value.id == "self"
+            and on_change.attr.startswith("_on_")
+        ):
+            handlers.add(on_change.attr)
+    return handlers
+
+
+def _collect_handler_control_writes(
+    item: ast.FunctionDef | ast.AsyncFunctionDef,
+    written: dict[str, int],
+) -> None:
+    skip_suffixes = ("_chk", "_dd", "_sw", "_checkbox", "_dropdown", "_switch")
+    for sub in ast.walk(item):
+        if not isinstance(sub, ast.Assign) or not _expr_references_control_value(sub.value):
+            continue
+        for target in sub.targets:
+            if (
+                isinstance(target, ast.Attribute)
+                and isinstance(target.value, ast.Name)
+                and target.value.id == "self"
+                and not target.attr.endswith(skip_suffixes)
+            ):
+                written.setdefault(target.attr, sub.lineno)
+
+
+def _check_write_only_control_bindings(tree: ast.Module, rel: str) -> list[str]:
+    errors: list[str] = []
+    for cls_node in ast.walk(tree):
+        if not isinstance(cls_node, ast.ClassDef):
+            continue
+        change_handlers = _collect_binding_change_handlers(cls_node)
+        if not change_handlers:
+            continue
+        written: dict[str, int] = {}
+        read_attrs: set[str] = set()
+        for item in cls_node.body:
+            if not isinstance(item, ast.FunctionDef | ast.AsyncFunctionDef):
+                continue
+            if item.name in change_handlers:
+                _collect_handler_control_writes(item, written)
+            elif item.name != "__init__":
+                for sub in ast.walk(item):
+                    if (
+                        isinstance(sub, ast.Attribute)
+                        and isinstance(sub.value, ast.Name)
+                        and sub.value.id == "self"
+                        and isinstance(sub.ctx, ast.Load)
+                    ):
+                        read_attrs.add(sub.attr)
+        errors.extend(
+            f"{rel}:{lineno}: write-only control backing attribute 'self.{attr}' "
+            f"in '{cls_node.name}' is never read outside UI setup"
+            for attr, lineno in sorted(written.items())
+            if attr not in read_attrs
+        )
+    return errors
+
+
+def _check_transitive_blocking_calls_in_handlers(tree: ast.Module, rel: str) -> list[str]:
+    """Flag _on_* handlers that transitively reach blocking sinks without run_background_task."""
+    funcs = _collect_scoped_functions(tree)
+    errors: list[str] = []
+    for (cls_name, func_name), handler_node in funcs.items():
+        if func_name.startswith("_on_"):
+            errors.extend(
+                _trace_handler_blocking_calls(func_name, handler_node, cls_name, funcs, rel)
+            )
     return errors
 
 
@@ -856,6 +1098,23 @@ def _check_e2e_sleeps(tree: ast.Module, rel: str) -> list[str]:
     return errors
 
 
+def _check_e2e_keyboard_type(tree: ast.Module, rel: str) -> list[str]:
+    """Forbid bare page.keyboard.type() outside tests/e2e/gui/flet_helpers.py."""
+    if rel == "tests/e2e/gui/flet_helpers.py":
+        return []
+    errors: list[str] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        full = _full_attr_name(node.func)
+        if full.endswith("keyboard.type"):
+            errors.append(
+                f"{rel}:{node.lineno}: banned bare 'page.keyboard.type()' outside "
+                "tests/e2e/gui/flet_helpers.py; use flet_helpers.fill_text_field"
+            )
+    return errors
+
+
 def _audit_gui_files(root: Path) -> list[str]:
     errors: list[str] = []
     gui_dir = root / "src" / "notebookbridge" / "gui"
@@ -872,6 +1131,8 @@ def _audit_gui_files(root: Path) -> list[str]:
         errors.extend(_check_thread_updates_and_file_pickers(tree, rel))
         errors.extend(_check_sync_io_in_views_and_handlers(tree, rel))
         errors.extend(_check_sync_worker_calls_in_handlers(tree, rel))
+        errors.extend(_check_transitive_blocking_calls_in_handlers(tree, rel))
+        errors.extend(_check_write_only_control_bindings(tree, rel))
     return errors
 
 
@@ -920,6 +1181,7 @@ def audit_repository(root: Path) -> list[str]:
             rel = py_file.relative_to(root).as_posix()
             tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=rel)
             errors.extend(_check_e2e_sleeps(tree, rel))
+            errors.extend(_check_e2e_keyboard_type(tree, rel))
 
     return errors
 
