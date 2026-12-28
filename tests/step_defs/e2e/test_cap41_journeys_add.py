@@ -874,6 +874,15 @@ def test_add_r1_ole2_doc_and_onedrive_hydration() -> None:
 @pytest.mark.gui_e2e
 @scenario(
     FEATURE_FILE,
+    "Legacy OLE2 .doc-only folder hides Retry OneDrive downloads and shows .doc skip reason",
+)
+def test_add_r1b_doc_only_hides_retry_button() -> None:
+    """Issue #16 follow-up: .doc-only folder hides Retry button and shows .doc reason."""
+
+
+@pytest.mark.gui_e2e
+@scenario(
+    FEATURE_FILE,
     "ADD-R2 Full extracted Source Preview (>280 chars) and low-yield PDF raw toggle",
 )
 def test_add_r2_source_preview_full_and_low_yield_toggle() -> None:
@@ -1382,6 +1391,55 @@ def when_scan_r1_and_retry(add_ctx: dict[str, Any]) -> None:
 @then("the .doc file does not crash the app and the OneDrive placeholder triggers off-thread retry")
 def then_verify_r1_behavior(add_ctx: dict[str, Any]) -> None:
     assert add_ctx["hydrated_calls"], "Expected off-thread hydration call"
+    assert not add_ctx["page_errors"]
+
+
+@given(
+    "a live Flet Add & Sync Sources session with only a legacy OLE2 .doc and a valid Markdown file"
+)
+def given_doc_only_live(add_ctx: dict[str, Any]) -> None:
+    r1b_dir = add_ctx["tmp_path"] / "r1b_issue16_doc_only"
+    build_ole2_doc(r1b_dir / "legacy_letter.doc")
+    (r1b_dir / "program_validation.md").write_text(
+        "# Program Validation\nValid sibling document.\n",
+        encoding="utf-8",
+    )
+    add_ctx["r1b_dir"] = r1b_dir
+
+
+@when("the user scans the .doc-only folder and expands the skipped files card")
+def when_scan_doc_only_and_expand(add_ctx: dict[str, Any]) -> None:
+    page: Page = add_ctx["page"]
+    wiz: AddSyncWizardView = add_ctx["wiz"]
+    _scan_path_via_enter(page, str(add_ctx["r1b_dir"]))
+    _wait_until(
+        lambda: len(wiz._skipped_placeholders) == 1,  # noqa: SLF001
+        message="Expected 1 skipped entry (legacy .doc)",
+    )
+    _semantic_by_text(page, "Skipped files (1)").last.wait_for(
+        state="visible", timeout=_UI_ACTION_TIMEOUT_MS
+    )
+    tile = page.get_by_role("button", name=re.compile(r"Skipped files \(1\)")).last
+    tile.wait_for(state="attached", timeout=_UI_ACTION_TIMEOUT_MS)
+    _scroll_into_flutter_view(page, tile)
+    _assert_bounding_box_in_viewport(page, tile, label="Skipped files (1)")
+    _wait_for_locator_settled(tile)
+    tile.click(timeout=_UI_ACTION_TIMEOUT_MS)
+    _semantic_by_text(page, "legacy_letter.doc").last.wait_for(
+        state="visible", timeout=_UI_ACTION_TIMEOUT_MS
+    )
+
+
+@then("the .doc skip reason is visible and Retry OneDrive downloads is absent")
+def then_verify_doc_reason_and_retry_absent(add_ctx: dict[str, Any]) -> None:
+    page: Page = add_ctx["page"]
+    _semantic_by_text(page, "Unsupported legacy Word format").last.wait_for(
+        state="visible", timeout=_UI_ACTION_TIMEOUT_MS
+    )
+    retry_btn = page.get_by_role("button", name=re.compile(r"Retry OneDrive downloads"))
+    assert retry_btn.count() == 0, (
+        "Expected Retry OneDrive downloads button to be absent when 0 cloud placeholders exist"
+    )
     assert not add_ctx["page_errors"]
 
 

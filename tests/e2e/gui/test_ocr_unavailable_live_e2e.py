@@ -270,8 +270,9 @@ def then_expanded_banner_shows_ocr_reason(live_ctx: dict[str, Any]) -> None:
     reason_loc.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
     _assert_bounding_box_in_viewport(page, reason_loc, label="OCR unavailable skip reason")
 
-    retry_btn = page.get_by_role("button", name=re.compile(r"Retry OneDrive downloads")).last
-    retry_btn.wait_for(state="attached", timeout=_UI_ACTION_TIMEOUT_MS)
-    assert retry_btn.is_disabled()
+    retry_btn = page.get_by_role("button", name=re.compile(r"Retry OneDrive downloads"))
+    assert retry_btn.count() == 0, (
+        "Expected Retry OneDrive downloads button to be absent when 0 cloud placeholders exist"
+    )
     assert not live_ctx["console_errors"], f"Console errors: {live_ctx['console_errors']}"
     assert not live_ctx["page_errors"], f"Page errors: {live_ctx['page_errors']}"
