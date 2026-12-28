@@ -42,3 +42,13 @@ Feature: Static Flet 1.1.4 UX AST Gate
     Given a synthetic GUI repository where control backing attributes are read in behavior methods
     When the static UX AST gate audits the synthetic repository
     Then zero violations are reported in under 2 seconds
+
+  Scenario: Flag nested ListView inside scrollable Column without right-side clearance
+    Given a synthetic GUI repository with a scrollable ListView inside a scrollable Column lacking right margin
+    When the static UX AST gate audits the synthetic repository
+    Then the nested ListView clearance violation is flagged
+
+  Scenario: Allow nested ListView inside scrollable Column with explicit right-side clearance
+    Given a synthetic GUI repository with a scrollable ListView inside a scrollable Column having right padding
+    When the static UX AST gate audits the synthetic repository
+    Then zero violations are reported in under 2 seconds

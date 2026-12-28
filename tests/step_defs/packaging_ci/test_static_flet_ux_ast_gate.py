@@ -90,6 +90,22 @@ def test_allow_read_control_backing_attrs() -> None:
     """Control backing attributes read in behavior methods must pass."""
 
 
+@scenario(
+    FEATURE_FILE,
+    "Flag nested ListView inside scrollable Column without right-side clearance",
+)
+def test_flag_nested_listview_without_clearance() -> None:
+    """Nested scrollable ListView inside scrollable Column must have right clearance >= 16px."""
+
+
+@scenario(
+    FEATURE_FILE,
+    "Allow nested ListView inside scrollable Column with explicit right-side clearance",
+)
+def test_allow_nested_listview_with_clearance() -> None:
+    """Nested scrollable ListView with right padding >= 16px must pass."""
+
+
 @given("a synthetic GUI repository containing every Flet 1.1.4 static anti-pattern")
 def given_synthetic_bad_gui_repo(context: dict[str, Any], tmp_path: Path) -> None:
     root = tmp_path / "bad_repo"
@@ -485,3 +501,60 @@ def then_write_only_controls_flagged(context: dict[str, Any]) -> None:
     for attr in ("unused_mode", "unused_enabled", "unused_toggle"):
         fragment = f"write-only control backing attribute 'self.{attr}'"
         assert fragment in joined, f"Missing expected violation fragment {fragment!r} in:\n{joined}"
+
+
+@given(
+    "a synthetic GUI repository with a scrollable ListView inside a scrollable Column "
+    "lacking right margin"
+)
+def given_synthetic_nested_scroll_bad_repo(context: dict[str, Any], tmp_path: Path) -> None:
+    root = tmp_path / "nested_scroll_bad_repo"
+    _write(
+        root / "src" / "notebookbridge" / "gui" / "views" / "nested_bad.py",
+        """
+import flet as ft
+
+def build() -> ft.Column:
+    return ft.Column(
+        controls=[
+            ft.ListView(scroll=ft.ScrollMode.AUTO, controls=[]),
+        ],
+        scroll=ft.ScrollMode.AUTO,
+    )
+""",
+    )
+    context["root"] = root
+
+
+@given(
+    "a synthetic GUI repository with a scrollable ListView inside a scrollable Column "
+    "having right padding"
+)
+def given_synthetic_nested_scroll_good_repo(context: dict[str, Any], tmp_path: Path) -> None:
+    root = tmp_path / "nested_scroll_good_repo"
+    _write(
+        root / "src" / "notebookbridge" / "gui" / "views" / "nested_good.py",
+        """
+import flet as ft
+
+def build() -> ft.Column:
+    return ft.Column(
+        controls=[
+            ft.ListView(
+                scroll=ft.ScrollMode.AUTO,
+                padding=ft.Padding.only(right=16),
+                controls=[],
+            ),
+        ],
+        scroll=ft.ScrollMode.AUTO,
+    )
+""",
+    )
+    context["root"] = root
+
+
+@then("the nested ListView clearance violation is flagged")
+def then_nested_listview_clearance_flagged(context: dict[str, Any]) -> None:
+    joined = "\n".join(context["violations"])
+    fragment = "nested ft.ListView inside scrollable ft.Column lacks right-side clearance"
+    assert fragment in joined, f"Missing expected violation fragment {fragment!r} in:\n{joined}"

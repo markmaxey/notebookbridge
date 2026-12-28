@@ -148,6 +148,7 @@ _HELP_LOOKUP_METHODS: frozenset[str] = frozenset(
     {"open_topic", "get_help_markdown", "get_documentation_url", "open_help_in_browser"}
 )
 _MIN_ROW_INPUT_WIDTH: int = 120
+_MIN_NESTED_SCROLL_RIGHT_CLEARANCE: int = 16
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
 _EXPLICIT_ANCHOR_RE = re.compile(r"""<a\s+[^>]*id\s*=\s*["']([^"']+)["']""", re.IGNORECASE)
@@ -360,6 +361,65 @@ def _collect_custom_control_assign_ids(tree: ast.Module, rel: str) -> set[int]:
     }
 
 
+def _has_right_clearance(node: ast.Call) -> bool:
+    """Return True if a ListView or wrapping Container specifies right margin/padding >= 16."""
+    for kw in node.keywords:
+        if kw.arg not in {"padding", "margin"}:
+            continue
+        val = kw.value
+        if (
+            isinstance(val, ast.Constant)
+            and isinstance(val.value, int | float)
+            and val.value >= _MIN_NESTED_SCROLL_RIGHT_CLEARANCE
+        ):
+            return True
+        if isinstance(val, ast.Call):
+            right_kw = next((k.value for k in val.keywords if k.arg == "right"), None)
+            if (
+                isinstance(right_kw, ast.Constant)
+                and isinstance(right_kw.value, int | float)
+                and right_kw.value >= _MIN_NESTED_SCROLL_RIGHT_CLEARANCE
+            ):
+                return True
+            if isinstance(right_kw, ast.Name) and right_kw.id != "":
+                return True
+            func_name = _full_attr_name(val.func)
+            if func_name.endswith(("Padding.only", "Margin.only")) and right_kw is None:
+                continue
+            if (
+                val.args
+                and not val.keywords
+                and isinstance(val.args[0], ast.Constant)
+                and isinstance(val.args[0].value, int | float)
+                and val.args[0].value >= _MIN_NESTED_SCROLL_RIGHT_CLEARANCE
+            ):
+                return True
+    return False
+
+
+def _check_nested_listview_clearance(col_node: ast.Call, rel: str) -> list[str]:
+    """Flag ft.ListView(scroll=...) directly inside scrollable ft.Column without right clearance."""
+    elts = _get_controls_elts(col_node)
+    if elts is None:
+        return []
+    errors: list[str] = []
+    for child in elts:
+        if not isinstance(child, ast.Call):
+            continue
+        cname = _full_attr_name(child.func)
+        if cname in {"ft.ListView", "ListView"}:
+            has_scroll = any(
+                kw.arg == "scroll" and _is_truthy_non_none(kw.value) for kw in child.keywords
+            )
+            if has_scroll and not _has_right_clearance(child):
+                errors.append(
+                    f"{rel}:{child.lineno}: nested ft.ListView inside scrollable ft.Column lacks "
+                    "right-side clearance margin/padding "
+                    f"(>={_MIN_NESTED_SCROLL_RIGHT_CLEARANCE}px)"
+                )
+    return errors
+
+
 def _check_flet_layout_rules(tree: ast.Module, rel: str) -> list[str]:
     errors: list[str] = []
     check_unvirtualized = rel in {
@@ -383,6 +443,8 @@ def _check_flet_layout_rules(tree: ast.Module, rel: str) -> list[str]:
         container_kind = _find_container_kind(node)
         if container_kind is None:
             continue
+        if container_kind == "scrollable ft.Column":
+            errors.extend(_check_nested_listview_clearance(node, rel))
         elts = _get_controls_elts(node)
         if elts is None:
             continue
