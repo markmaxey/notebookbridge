@@ -114,6 +114,7 @@ class DynamicWebScraper:
             return self._page
 
         try:
+            # CLI/background-only: callers must dispatch off any active asyncio/Flet UI loop.
             self._playwright = sync_playwright().start()
             self._browser = self._playwright.chromium.launch(
                 headless=True,

@@ -512,6 +512,7 @@ class AuthSessionManager:
                 timeout_ms=timeout_ms,
             )
             return None, ctx
+        # Background-only: callers must dispatch off any active asyncio/Flet UI loop.
         playwright_obj = sync_playwright().start()
         preferred = getattr(self.config, "preferred_browser", "auto")
         resolver = self._runtime_resolver or BrowserRuntimeResolver(preferred_browser=preferred)

@@ -2515,12 +2515,13 @@ class AddSyncWizardView:
 
         def _load_folder(_ev: Any = None) -> None:  # noqa: ANN401
             prov = str(provider_dd.value or "gdrive")
-            try:
-                page_data = browser.list_folder(prov, "root")
-            except Exception as exc:  # noqa: BLE001
-                status_txt.value = f"Cloud browser note: {exc}"
-                items_col.controls = []
-            else:
+            status_txt.value = f"Loading {prov} folder..."
+            self.update_page()
+
+            def _fetch_folder() -> Any:  # noqa: ANN401
+                return browser.list_folder(prov, "root")
+
+            def _on_loaded(page_data: Any) -> None:  # noqa: ANN401
                 status_txt.value = f"Folder {page_data.folder_path}: {len(page_data.items)} item(s)"
                 chks: list[ft.Control] = []
                 for it in page_data.items:
@@ -2555,7 +2556,19 @@ class AddSyncWizardView:
                         )
                     )
                 items_col.controls = chks
-            self.update_page()
+                self.update_page()
+
+            def _on_failed(exc: BaseException) -> None:
+                status_txt.value = f"Cloud browser note: {exc}"
+                items_col.controls = []
+                self.update_page()
+
+            self.coordinator.run_background_task(
+                _fetch_folder,
+                page=getattr(self, "page", None),
+                on_complete=_on_loaded,
+                on_error=_on_failed,
+            )
 
         def _stage_and_close(_ev: Any = None) -> None:  # noqa: ANN401
             if selected_urls:

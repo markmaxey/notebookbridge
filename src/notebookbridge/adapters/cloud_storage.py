@@ -770,6 +770,7 @@ class CloudDriveBrowserService:
                 context = self._context_factory(profile_dir=profile_dir, headless=True)
             else:
                 playwright_mod = importlib.import_module("playwright.sync_api")
+                # Background-only: callers must dispatch off any active asyncio/Flet UI loop.
                 playwright_obj = playwright_mod.sync_playwright().start()
                 chromium = getattr(playwright_obj, "chromium", None)
                 if chromium is None:
