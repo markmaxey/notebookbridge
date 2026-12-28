@@ -168,9 +168,10 @@ def _audit_layout_tree(root: Any, label: str) -> dict[str, Any]:
             isinstance(getattr(node, "height", None), int | float)
             or isinstance(getattr(node, "width", None), int | float)
         )
+        is_non_wrap_row = isinstance(node, ft.Row) and not bool(getattr(node, "wrap", False))
         next_in_scroll = (
             False
-            if has_explicit_bound
+            if (has_explicit_bound or is_non_wrap_row)
             else (
                 in_scroll_col
                 or (isinstance(node, ft.Column) and getattr(node, "scroll", None) in _SCROLL_MODES)
