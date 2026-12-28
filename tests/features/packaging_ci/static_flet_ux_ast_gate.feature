@@ -22,3 +22,13 @@ Feature: Static Flet 1.1.4 UX AST Gate
     Given a synthetic GUI repository dispatching worker, scan, and discover calls via background helpers
     When the static UX AST gate audits the synthetic repository
     Then zero violations are reported in under 2 seconds
+
+  Scenario: Flag transitive UI-thread blocking calls in handlers
+    Given a synthetic GUI repository where _on_* handlers transitively reach blocking calls
+    When the static UX AST gate audits the synthetic repository
+    Then every transitive blocking call chain from _on_* handlers is flagged
+
+  Scenario: Allow transitive blocking calls crossed via run_background_task
+    Given a synthetic GUI repository dispatching blocking calls via run_background_task
+    When the static UX AST gate audits the synthetic repository
+    Then zero violations are reported in under 2 seconds

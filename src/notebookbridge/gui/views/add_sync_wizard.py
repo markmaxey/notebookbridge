@@ -4665,7 +4665,10 @@ class AddSyncWizardView:
                     )
 
     def _on_execute_export_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
-        self.execute_export()
+        self.coordinator.run_background_task(
+            self.execute_export,
+            page=getattr(self, "page", None),
+        )
 
     def register_schedule(self, frequency: str | None = None) -> Any:  # noqa: ANN401
         """Register OS background sync schedule and update watchlist repository."""
@@ -5266,14 +5269,21 @@ class AddSyncWizardView:
                 is_error=False,
                 severity="success",
             )
-            results = self.execute_export()
-            has_warning = any(self._is_export_warning(r) for r in results)
-            if results and not has_warning:
-                self._show_export_alert(
-                    f"Signed in and synced: {', '.join(results)}",
-                    severity="success",
-                )
-            self.update_page()
+
+            def _after_retry(results: list[str]) -> None:
+                has_warning = any(self._is_export_warning(r) for r in results)
+                if results and not has_warning:
+                    self._show_export_alert(
+                        f"Signed in and synced: {', '.join(results)}",
+                        severity="success",
+                    )
+                self.update_page()
+
+            self.coordinator.run_background_task(
+                self.execute_export,
+                page=getattr(self, "page", None),
+                on_complete=_after_retry,
+            )
             return
         self._show_export_alert(
             "Signed in to Google NotebookLM. Click Retry Sync to NotebookLM "

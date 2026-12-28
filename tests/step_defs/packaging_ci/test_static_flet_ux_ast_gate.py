@@ -58,6 +58,22 @@ def test_allow_dispatched_worker_scan_discover_calls() -> None:
     """Calls dispatched via run_background_task, nested _worker, or page.run_task must pass."""
 
 
+@scenario(
+    FEATURE_FILE,
+    "Flag transitive UI-thread blocking calls in handlers",
+)
+def test_flag_transitive_blocking_calls_in_handlers() -> None:
+    """Transitive UI-thread paths to blocking sinks must be flagged."""
+
+
+@scenario(
+    FEATURE_FILE,
+    "Allow transitive blocking calls crossed via run_background_task",
+)
+def test_allow_transitive_blocking_calls_via_background_task() -> None:
+    """Helpers that cross run_background_task must not trigger transitive blocking violations."""
+
+
 @given("a synthetic GUI repository containing every Flet 1.1.4 static anti-pattern")
 def given_synthetic_bad_gui_repo(context: dict[str, Any], tmp_path: Path) -> None:
     root = tmp_path / "bad_repo"
@@ -297,3 +313,88 @@ def then_sync_handler_calls_flagged(context: dict[str, Any]) -> None:
 def then_zero_violations_fast(context: dict[str, Any]) -> None:
     assert context["violations"] == [], f"Unexpected violations: {context['violations']}"
     assert context["elapsed_s"] < 2.0, f"AST gate too slow: {context['elapsed_s']:.3f}s"
+
+
+@given("a synthetic GUI repository where _on_* handlers transitively reach blocking calls")
+def given_synthetic_transitive_blocking_repo(context: dict[str, Any], tmp_path: Path) -> None:
+    root = tmp_path / "transitive_blocking_repo"
+    _write(
+        root / "src" / "notebookbridge" / "gui" / "views" / "bad_transitive.py",
+        """
+class BadTransitiveView:
+    def _on_login_clicked(self) -> None:
+        self._start_login()
+
+    def _start_login(self) -> None:
+        self._open_browser()
+
+    def _open_browser(self) -> None:
+        sync_playwright().start()
+
+    def _on_run_clicked(self) -> None:
+        self._launch_pipeline()
+
+    def _launch_pipeline(self) -> None:
+        execute_target_pipeline()
+
+    def _on_sync_clicked(self) -> None:
+        self._delegate_sync()
+
+    def _delegate_sync(self) -> None:
+        self._sync_worker()
+
+    def _sync_worker(self) -> None:
+        pass
+""",
+    )
+    context["root"] = root
+
+
+@given("a synthetic GUI repository dispatching blocking calls via run_background_task")
+def given_synthetic_transitive_safe_repo(context: dict[str, Any], tmp_path: Path) -> None:
+    root = tmp_path / "transitive_safe_repo"
+    _write(
+        root / "src" / "notebookbridge" / "gui" / "views" / "good_transitive.py",
+        """
+class GoodTransitiveView:
+    def _on_login_clicked(self) -> None:
+        self._start_login()
+
+    def _start_login(self) -> None:
+        self.coordinator.run_background_task(self._open_browser)
+
+    def _open_browser(self) -> None:
+        sync_playwright().start()
+
+    def _on_run_clicked(self) -> None:
+        self._launch_pipeline()
+
+    def _launch_pipeline(self) -> None:
+        self.coordinator.run_background_task(execute_target_pipeline)
+
+    def _on_sync_clicked(self) -> None:
+        self._delegate_sync()
+
+    def _delegate_sync(self) -> None:
+        self.coordinator.run_background_task(self._sync_worker)
+
+    def _sync_worker(self) -> None:
+        pass
+""",
+    )
+    context["root"] = root
+
+
+@then("every transitive blocking call chain from _on_* handlers is flagged")
+def then_transitive_blocking_flagged(context: dict[str, Any]) -> None:
+    joined = "\n".join(context["violations"])
+    expected_fragments = (
+        "transitive blocking call 'sync_playwright()' reached from UI-thread handler "
+        "'_on_login_clicked'",
+        "transitive blocking call 'execute_target_pipeline()' reached from UI-thread handler "
+        "'_on_run_clicked'",
+        "transitive blocking call '_sync_worker()' reached from UI-thread handler "
+        "'_on_sync_clicked'",
+    )
+    for fragment in expected_fragments:
+        assert fragment in joined, f"Missing expected violation fragment {fragment!r} in:\n{joined}"

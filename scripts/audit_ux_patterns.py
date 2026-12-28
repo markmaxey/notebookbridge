@@ -131,6 +131,9 @@ _CUSTOM_FLET_BASE_NAMES: frozenset[str] = frozenset(
 _SYNC_IO_ATTR_NAMES: frozenset[str] = frozenset({"iterdir", "read_text", "write_text"})
 _SYNC_WORKER_CALL_PREFIXES: tuple[str, ...] = ("scan_", "discover_")
 _SYNC_WORKER_CALL_SUFFIXES: tuple[str, ...] = ("_worker",)
+_TRANSITIVE_BLOCKING_SINKS: frozenset[str] = frozenset(
+    {"sync_playwright", "execute_target_pipeline"}
+)
 _HELP_LOOKUP_METHODS: frozenset[str] = frozenset(
     {"open_topic", "get_help_markdown", "get_documentation_url", "open_help_in_browser"}
 )
@@ -602,6 +605,94 @@ def _check_sync_worker_calls_in_handlers(tree: ast.Module, rel: str) -> list[str
     return errors
 
 
+def _collect_scoped_functions(
+    tree: ast.Module,
+) -> dict[tuple[str | None, str], ast.FunctionDef | ast.AsyncFunctionDef]:
+    """Index top-level functions and class methods by (class_name | None, func_name)."""
+    funcs: dict[tuple[str | None, str], ast.FunctionDef | ast.AsyncFunctionDef] = {}
+    for stmt in tree.body:
+        if isinstance(stmt, ast.FunctionDef | ast.AsyncFunctionDef):
+            funcs[(None, stmt.name)] = stmt
+        elif isinstance(stmt, ast.ClassDef):
+            for item in stmt.body:
+                if isinstance(item, ast.FunctionDef | ast.AsyncFunctionDef):
+                    funcs[(stmt.name, item.name)] = item
+    return funcs
+
+
+def _is_transitive_blocking_sink(name: str) -> bool:
+    return name in _TRANSITIVE_BLOCKING_SINKS or name.endswith(_SYNC_WORKER_CALL_SUFFIXES)
+
+
+def _resolve_local_callee(
+    call: ast.Call,
+    cur_cls: str | None,
+    funcs: dict[tuple[str | None, str], ast.FunctionDef | ast.AsyncFunctionDef],
+) -> tuple[str | None, str] | None:
+    cname = _call_name(call)
+    if (
+        isinstance(call.func, ast.Attribute)
+        and isinstance(call.func.value, ast.Name)
+        and call.func.value.id == "self"
+        and (cur_cls, cname) in funcs
+    ):
+        return (cur_cls, cname)
+    if isinstance(call.func, ast.Name) and (None, cname) in funcs:
+        return (None, cname)
+    return None
+
+
+def _trace_handler_blocking_calls(
+    handler_name: str,
+    handler_node: ast.FunctionDef | ast.AsyncFunctionDef,
+    cls_name: str | None,
+    funcs: dict[tuple[str | None, str], ast.FunctionDef | ast.AsyncFunctionDef],
+    rel: str,
+) -> list[str]:
+    visited: set[tuple[str | None, str]] = {(cls_name, handler_name)}
+    stack = [(handler_node, cls_name, [handler_name])]
+    reported: set[str] = set()
+    errors: list[str] = []
+    while stack:
+        cur_node, cur_cls, chain = stack.pop()
+        for call in _iter_sync_calls(cur_node.body):
+            cname = _call_name(call)
+            if not cname:
+                continue
+            if _is_transitive_blocking_sink(cname) and cname not in reported:
+                if len(chain) > 1:
+                    reported.add(cname)
+                    path_str = " -> ".join([*chain, cname])
+                    errors.append(
+                        f"{rel}:{call.lineno}: transitive blocking call '{cname}()' reached "
+                        f"from UI-thread handler '{handler_name}' via '{path_str}'; "
+                        "dispatch via run_background_task"
+                    )
+                elif cname in _TRANSITIVE_BLOCKING_SINKS:
+                    reported.add(cname)
+                    errors.append(
+                        f"{rel}:{call.lineno}: synchronous '{cname}()' call in UI-thread "
+                        f"handler '{handler_name}'; dispatch via run_background_task"
+                    )
+            next_key = _resolve_local_callee(call, cur_cls, funcs)
+            if next_key is not None and next_key not in visited:
+                visited.add(next_key)
+                stack.append((funcs[next_key], next_key[0], [*chain, next_key[1]]))
+    return errors
+
+
+def _check_transitive_blocking_calls_in_handlers(tree: ast.Module, rel: str) -> list[str]:
+    """Flag _on_* handlers that transitively reach blocking sinks without run_background_task."""
+    funcs = _collect_scoped_functions(tree)
+    errors: list[str] = []
+    for (cls_name, func_name), handler_node in funcs.items():
+        if func_name.startswith("_on_"):
+            errors.extend(
+                _trace_handler_blocking_calls(func_name, handler_node, cls_name, funcs, rel)
+            )
+    return errors
+
+
 def _slugify_heading(text: str) -> str:
     cleaned = _HTML_TAG_RE.sub("", text).replace("`", "").strip().lower()
     return re.sub(r"[^a-z0-9]+", "-", cleaned).strip("-")
@@ -872,6 +963,7 @@ def _audit_gui_files(root: Path) -> list[str]:
         errors.extend(_check_thread_updates_and_file_pickers(tree, rel))
         errors.extend(_check_sync_io_in_views_and_handlers(tree, rel))
         errors.extend(_check_sync_worker_calls_in_handlers(tree, rel))
+        errors.extend(_check_transitive_blocking_calls_in_handlers(tree, rel))
     return errors
 
 
