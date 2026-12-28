@@ -90,7 +90,7 @@ Feature: Custom In-App Mixed Files & Folders Browser & Per-File Skip Reasons
     When counting the folder with show_hidden enabled and disabled
     Then __MACOSX and ._* entries are excluded from file counts, subfolder counts, and previews
     And subfolder_count reflects the real nested subfolders even when 500+ files sort before a subfolder
-    And count_folder_sync never calls Path.exists on symlinks and .jpeg remains excluded from SUPPORTED_EXTENSIONS
+    And count_folder_sync never calls Path.exists on symlinks and IMAGE_EXTENSIONS are included in SUPPORTED_EXTENSIONS
     When scan_local_folder and scan_local_paths scan the same junk-mixed corpus
     Then __MACOSX and ._* entries are absent from candidates and skipped reasons
 
@@ -107,3 +107,10 @@ Feature: Custom In-App Mixed Files & Folders Browser & Per-File Skip Reasons
     Then the confirmation callback returns immediately before the scan worker completes
     When the background scan task finishes
     Then the PDF is staged in the wizard candidate list and the scan progress bar resets to idle
+
+  Scenario: Include all supported image extensions consistently across browser counting, preview, and staging
+    Given a folder containing Markdown, PDF, and supported image files in mixed case plus an unsupported .exe file
+    When the mixed browser checks the folder and scans it for staging
+    Then SUPPORTED_EXTENSIONS contains every extension from the shared IMAGE_EXTENSIONS constant
+    And the folder count badge, preview list, and bottom summary include all six image files and exclude the .exe file
+    And scan_local_folder stages all six image files alongside the Markdown and PDF siblings

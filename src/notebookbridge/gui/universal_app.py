@@ -38,6 +38,7 @@ from notebookbridge.domain.models import (
     SourceLibraryEntry,
 )
 from notebookbridge.gui.config import AppConfig, AppConfigStore
+from notebookbridge.gui.constants import IMAGE_EXTENSIONS
 from notebookbridge.gui.diagnostics import export_diagnostics_gui_action
 from notebookbridge.gui.help_linker import HelpLinker, HelpTopic
 from notebookbridge.gui.pipeline import PipelineCoordinator
@@ -87,9 +88,6 @@ NAVIGATION_STYLE_BOTTOM_NAV_BAR: Final[str] = "BOTTOM_NAV_BAR"
 
 FILTER_CATEGORIES: Final[list[str]] = ["All", "Web", "PDF", "Media", "Email"]
 MAX_INSPECT_FILE_SIZE: Final[int] = 1_000_000
-_IMAGE_EXTENSIONS: Final[frozenset[str]] = frozenset(
-    {".png", ".jpg", ".jpeg", ".tiff", ".tif", ".bmp"}
-)
 _EXTENSION_TYPE_MAP: Final[dict[str, str]] = {
     ".pdf": "pdf",
     ".html": "web",
@@ -496,7 +494,7 @@ class NotebookBridgeUniversalApp:
 
     @staticmethod
     def _classify_file_type(ext: str) -> str:
-        if ext in _IMAGE_EXTENSIONS:
+        if ext in IMAGE_EXTENSIONS:
             return "ocr"
         return _EXTENSION_TYPE_MAP.get(ext, "doc")
 
@@ -510,7 +508,7 @@ class NotebookBridgeUniversalApp:
 
         ext = file_path.suffix.lower()
         file_meta = extract_file_metadata(file_path)
-        if ext in _IMAGE_EXTENSIONS:
+        if ext in IMAGE_EXTENSIONS:
             parsed_doc = ocr_adapter.extract_to_source_document(file_path, metadata=file_meta)
         else:
             parsed_doc = parser.parse(file_path)
@@ -672,7 +670,7 @@ class NotebookBridgeUniversalApp:
         preview = " ".join(enriched_doc.content.split())[:280]
         entry: dict[str, Any] = {
             "id": enriched_doc.id,
-            "title": file_path.name if ext in _IMAGE_EXTENSIONS else enriched_doc.title,
+            "title": file_path.name if ext in IMAGE_EXTENSIONS else enriched_doc.title,
             "file_type": cls._classify_file_type(ext),
             "word_count": enriched_doc.word_count,
             "selected": True,

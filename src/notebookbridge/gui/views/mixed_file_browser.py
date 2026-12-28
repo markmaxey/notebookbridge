@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 import flet as ft
 
+from notebookbridge.gui.constants import IMAGE_EXTENSIONS
 from notebookbridge.gui.theme import (
     SPACING_M,
     SPACING_S,
@@ -33,6 +34,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
 __all__ = [
+    "IMAGE_EXTENSIONS",
     "MAX_COUNT_CAP",
     "MAX_PREVIEW_FILES",
     "SUPPORTED_EXTENSIONS",
@@ -50,26 +52,29 @@ MAX_COUNT_CAP = 500
 MAX_PREVIEW_FILES = 100
 FILE_ATTRIBUTE_HIDDEN = 0x00000002
 
-SUPPORTED_EXTENSIONS: frozenset[str] = frozenset(
-    {
-        ".md",
-        ".markdown",
-        ".txt",
-        ".pdf",
-        ".docx",
-        ".pptx",
-        ".xlsx",
-        ".html",
-        ".htm",
-        ".csv",
-        ".json",
-        ".mp3",
-        ".wav",
-        ".m4a",
-        ".mp4",
-        ".rtf",
-        ".epub",
-    }
+SUPPORTED_EXTENSIONS: frozenset[str] = (
+    frozenset(
+        {
+            ".md",
+            ".markdown",
+            ".txt",
+            ".pdf",
+            ".docx",
+            ".pptx",
+            ".xlsx",
+            ".html",
+            ".htm",
+            ".csv",
+            ".json",
+            ".mp3",
+            ".wav",
+            ".m4a",
+            ".mp4",
+            ".rtf",
+            ".epub",
+        }
+    )
+    | IMAGE_EXTENSIONS
 )
 
 
