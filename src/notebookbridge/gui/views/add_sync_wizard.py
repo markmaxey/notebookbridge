@@ -3471,7 +3471,7 @@ class AddSyncWizardView:
             self._apply_mounted_update(ctrl)
 
     def open_bundle_inspector(self) -> None:
-        """Populate and reveal the full compacted bundle Markdown + Bundle 1..N reader."""
+        """Populate and reveal the graphical two-column BundleInspector for Step 2."""
         bundles = self.wizard_state.compacted_bundles
         if not bundles:
             self._inspector_column.controls = [
@@ -3489,20 +3489,11 @@ class AddSyncWizardView:
                 for i, b in enumerate(bundles)
             ]
             self._select_inspected_bundle(self._selected_bundle_idx)
+            summaries = self._build_bundle_summaries_from_compacted()
+            self._step2_bundle_inspector.set_palette(self._palette())
+            self._step2_bundle_inspector.update_bundles(summaries)
             self._inspector_column.controls = [
-                ft.Row(
-                    controls=[
-                        self._bundle_selector_dd,
-                        self._bundle_prev_btn,
-                        self._bundle_next_btn,
-                    ],
-                    spacing=SPACING_S,
-                    run_spacing=SPACING_S,
-                    wrap=True,
-                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                ),
-                self._bundle_reader_meta_text,
-                self._bundle_reader_text,
+                self._step2_bundle_inspector.build(),
             ]
 
         self._inspector_open = True
@@ -5563,6 +5554,13 @@ class AddSyncWizardView:
         self.wizard_mode: Literal["add_sources", "browse_library"] = "add_sources"
         self.library_resync_state = LibraryResyncState()
         self._skipped_reasons: list[SkippedFileEntry] = []
+        self._step2_bundle_inspector = BundleInspector(
+            (),
+            page=self.page,
+            palette=self._palette(),
+            mode_label="step2_preview",
+            embedded_in_scroll=True,
+        )
         self._preview_bundle_inspector = BundleInspector(
             (),
             page=self.page,
@@ -5816,8 +5814,8 @@ class AddSyncWizardView:
         self._apply_mounted_update(self._resync_count_badge)
         return filtered
 
-    def _build_preview_bundle_inspector(self) -> ft.Control:
-        """Build the shared BundleInspector for newly built bundles on Screen 3."""
+    def _build_bundle_summaries_from_compacted(self) -> list[BundleSummary]:
+        """Convert staged compacted bundles into shared BundleSummary view models."""
         summaries: list[BundleSummary] = []
         for idx, bundle in enumerate(self.wizard_state.compacted_bundles, start=1):
             raw_content = str(getattr(bundle, "content", "") or "")
@@ -5854,6 +5852,11 @@ class AddSyncWizardView:
                     files=(file_entry,),
                 )
             )
+        return summaries
+
+    def _build_preview_bundle_inspector(self) -> ft.Control:
+        """Build the shared BundleInspector for newly built bundles on Screen 3."""
+        summaries = self._build_bundle_summaries_from_compacted()
         self._preview_bundle_inspector.set_palette(self._palette())
         self._preview_bundle_inspector.update_bundles(summaries)
         return self._preview_bundle_inspector.build()
