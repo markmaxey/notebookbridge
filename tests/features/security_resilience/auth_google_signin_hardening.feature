@@ -20,3 +20,13 @@ Feature: Hardened Google NotebookLM Browser Sign-In
     When authenticate is invoked on each gateway
     Then closing the browser yields a clean cancellation ValidationError
     And redirecting to accounts.google.com or trynow yields an unauthenticated ValidationError
+
+  Scenario: Interactive authenticate override launches un-automated browser when gateway defaults to headless
+    Given a headless PlaywrightNotebookLMGateway with a runtime resolver spy and stale profile lock
+    When authenticate is invoked with headless=False
+    Then stale profile locks are cleared and launch_unautomated_browser is invoked
+
+  Scenario: 1-Click Re-Auth requests interactive sign-in and suppresses bug-report banner on incomplete sign-in
+    Given a NotebookBridgeUniversalApp mounted with a gateway that rejects headless auth or returns incomplete sign-in
+    When the user triggers 1-Click Re-Auth and sign-in is incomplete or cancelled
+    Then authenticate receives headless=False, auth_required stays active, last_error stays cleared, and non-auth errors still report

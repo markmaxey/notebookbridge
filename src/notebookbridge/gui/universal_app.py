@@ -335,6 +335,23 @@ class NotebookBridgeUniversalApp:
         if update_page and self._page is not None:
             self._page.update()
 
+    @staticmethod
+    def _is_incomplete_auth_error(exc: BaseException) -> bool:
+        """Return True for expected incomplete/cancelled/redirected sign-in ValidationErrors."""
+        if not isinstance(exc, ValidationError):
+            return False
+        msg = str(exc).lower()
+        return any(
+            marker in msg
+            for marker in (
+                "not authenticated",
+                "redirected to sign-in",
+                "cancelled",
+                "browser window was closed",
+                "timed out",
+            )
+        )
+
     def _on_reauth_click(self, _e: Any = None) -> None:  # noqa: ANN401
         """Execute 1-Click Re-Auth via target gateway in background task."""
 
@@ -342,10 +359,14 @@ class NotebookBridgeUniversalApp:
             gw = self._target_gateway
             if gw is not None and hasattr(gw, "authenticate"):
                 timeout = getattr(self.workspace_state, "auth_timeout_seconds", 300) * 1000
+                auth_headless = bool(getattr(self.workspace_state, "auth_headless", False))
                 try:
-                    return bool(gw.authenticate(timeout_ms=timeout))
+                    return bool(gw.authenticate(timeout_ms=timeout, headless=auth_headless))
                 except TypeError:
-                    return bool(gw.authenticate())
+                    try:
+                        return bool(gw.authenticate(timeout_ms=timeout))
+                    except TypeError:
+                        return bool(gw.authenticate())
             return False
 
         def _on_auth_complete(success: bool) -> None:  # noqa: FBT001
@@ -356,10 +377,26 @@ class NotebookBridgeUniversalApp:
                 self._error_details_expanded = False
             else:
                 self.workspace_state.auth_required = True
+                self.set_status_bar(
+                    "Sign-in was not completed. Please finish Google sign-in before closing "
+                    "the browser window, then click 1-Click Re-Auth.",
+                    severity="warning",
+                )
             self._sync_error_banner()
 
         def _on_auth_error(exc: BaseException) -> None:
             self.workspace_state.auth_required = True
+            if self._is_incomplete_auth_error(exc):
+                self.workspace_state.last_error = None
+                self._last_error_exc = None
+                self._error_details_expanded = False
+                self.set_status_bar(
+                    "Sign-in was not completed. Please finish Google sign-in before closing "
+                    "the browser window, then click 1-Click Re-Auth.",
+                    severity="warning",
+                )
+                self._sync_error_banner()
+                return
             self._report_error(exc)
 
         self.coordinator.run_background_task(
