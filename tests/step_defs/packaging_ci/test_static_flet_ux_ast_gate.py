@@ -437,12 +437,18 @@ class GoodTransitiveView:
 def then_transitive_blocking_flagged(context: dict[str, Any]) -> None:
     joined = "\n".join(context["violations"])
     expected_fragments = (
-        "transitive blocking call 'sync_playwright()' reached from UI-thread handler "
-        "'_on_login_clicked'",
-        "transitive blocking call 'execute_target_pipeline()' reached from UI-thread handler "
-        "'_on_run_clicked'",
-        "transitive blocking call '_sync_worker()' reached from UI-thread handler "
-        "'_on_sync_clicked'",
+        (
+            "transitive blocking call 'sync_playwright()' reached from UI-thread handler "
+            "'_on_login_clicked'"
+        ),
+        (
+            "transitive blocking call 'execute_target_pipeline()' reached from UI-thread handler "
+            "'_on_run_clicked'"
+        ),
+        (
+            "transitive blocking call '_sync_worker()' reached from UI-thread handler "
+            "'_on_sync_clicked'"
+        ),
     )
     for fragment in expected_fragments:
         assert fragment in joined, f"Missing expected violation fragment {fragment!r} in:\n{joined}"
