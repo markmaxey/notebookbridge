@@ -14,7 +14,8 @@ This document describes the acceptance testing framework for **NotebookBridge**,
 - [6. Part A Offline CLI Input & Assertion Matrix](#6-part-a-offline-cli-input--assertion-matrix)
 - [7. Real Resource Verification (Unmocked Execution)](#7-real-resource-verification-unmocked-execution)
 - [8. Initial Configuration & Acceptance Test Execution Guide](#8-initial-configuration--acceptance-test-execution-guide)
-- [9. Related Documentation](#9-related-documentation)
+- [9. Pre-Release Windows `--onedir` Smoke Checklist](#9-pre-release-windows---onedir-smoke-checklist)
+- [10. Related Documentation](#10-related-documentation)
 
 ---
 
@@ -239,7 +240,20 @@ export NOTEBOOKLM_CHECK_PUBLISHED=true
 
 ---
 
-## 9. Related Documentation
+## 9. Pre-Release Windows `--onedir` Smoke Checklist
+
+Run on a clean Windows `--onedir` bundle before promoting a `vX.Y.Z` release:
+
+1. **Unauthenticated 1-click sign-in:** Launch `notebookbridge-gui.exe` with no saved session and confirm 1-click sign-in opens cleanly off the UI loop.
+2. **Mixed folder + subfolder + image without [Tesseract](https://github.com/tesseract-ocr/tesseract):** Stage a mixed folder containing valid notes, a subfolder, `__MACOSX/` / `._*` junk, and an image without Tesseract installed; confirm valid files stage and junk/OCR gaps skip gracefully.
+3. **Build bundles & inspect Step 2 + Step 3:** Generate bundles and inspect them in both Step 2 and Step 3 `BundleInspector` with non-overlapping scrollbars.
+4. **Sync to [Google NotebookLM](https://notebooklm.google.com):** Trigger target sync and confirm progress updates smoothly without blocking the Flet UI loop.
+5. **Clean error recovery:** Cancel/timeout auth or trigger a recoverable skip (legacy `.doc`, cloud placeholder) and confirm zero global bug-report modal escalation.
+6. **Exit cleanly:** Close the window and verify no orphaned `notebookbridge-gui.exe` or browser processes remain.
+
+---
+
+## 10. Related Documentation
 
 - [User Guide](USER_GUIDE.md)
 - [Architecture Overview](architecture/1_Project_Overview.md)

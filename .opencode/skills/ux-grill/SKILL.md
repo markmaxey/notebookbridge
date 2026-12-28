@@ -106,6 +106,10 @@ Rules enforced in this table:
 ### 5. Hostile Input & OS Parity Matrix
 Short table mapping `.doc` / unsupported, cloud-hydrating stubs, low-yield/scanned PDFs (Issue #18), rate-limited/blocked URLs, Windows `UserChoice` / `--onedir`, and macOS prompts to exact visible UX behavior and recovery path.
 
+### 5a. Empty-State Gating & Dialog Callback Parity
+- **Empty-State Gating (`disabled_when`):** Every action button depending on staged sources, bundles, or selections MUST specify its `disabled_when` condition explicitly (prevents `#71`-style dead buttons).
+- **Dialog Callback Parity:** Every flag or selection field exposed on a dialog (e.g., `include_subfolders`, filter toggles) MUST be verified 1:1 against the receiver callback signature and forwarded without silent drops (prevents `#68`).
+
 ### 6. Approval Gate Stamp
 ```markdown
 Status: PENDING UX APPROVAL
