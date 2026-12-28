@@ -622,6 +622,7 @@ class AddSyncWizardView:
             "Inspect Compacted Content",
             icon=ft.Icons.PREVIEW,
             tooltip="View full compacted Markdown and member metadata",
+            disabled=True,
             on_click=lambda _e: self.open_bundle_inspector(),
         )
         self._back_to_step1_btn = ft.OutlinedButton(
@@ -880,8 +881,10 @@ class AddSyncWizardView:
         )
         self._verification_status_text.color = ft.Colors.ON_SURFACE_VARIANT
         self._diff_details_column.controls = []
+        self._inspect_bundles_btn.disabled = True
         self._next_to_step3_btn.disabled = True
         self._refresh_diff_view()
+        self._apply_mounted_update(self._inspect_bundles_btn)
         self._apply_mounted_update(self._next_to_step3_btn)
         self._apply_mounted_update(self._verification_status_text)
 
@@ -913,6 +916,7 @@ class AddSyncWizardView:
             self._helper_text.value = (
                 "Clean text, build lossless bundles, and inspect content before syncing."
             )
+            self._inspect_bundles_btn.disabled = not bool(self.wizard_state.compacted_bundles)
             self._next_to_step3_btn.disabled = not self.can_proceed_from_step2()
             self._screen2_container.visible = True
             self._active_screen_host.content = self._build_screen2()
@@ -3394,10 +3398,12 @@ class AddSyncWizardView:
         if bundles:
             self._select_inspected_bundle(0)
 
+        self._inspect_bundles_btn.disabled = not bool(bundles)
         self._apply_mounted_update(self._verification_status_text)
         self._apply_mounted_update(self._step2_bundle_limit_advisory)
         self._apply_mounted_update(self._diff_details_column)
         self._apply_mounted_update(self._bundle_selector_dd)
+        self._apply_mounted_update(self._inspect_bundles_btn)
         self._apply_mounted_update(self._next_to_step3_btn)
         self.update_page()
 
@@ -3880,7 +3886,14 @@ class AddSyncWizardView:
         self._apply_mounted_update(self._step3_progress)
 
     def sync_to_targets(self) -> list[str]:
-        """Persist to Source Library and push to selected destinations."""
+        """Persist to Source Library and push to selected destinations.
+
+        Dispatches export work through ``run_background_task`` so synchronous
+        Playwright callers (``execute_target_pipeline``) never run inside Flet's
+        asyncio event-loop thread. Sibling ``sync_playwright().start()`` sites
+        to keep off event loops: ``dynamic_scraper.py:117``,
+        ``cloud_storage.py:773``, and ``auth_sessions.py:515``.
+        """
         if not self.can_proceed_from_step2():
             self._set_status(
                 "Build and verify bundles on Screen 2 before syncing.",
@@ -3898,9 +3911,10 @@ class AddSyncWizardView:
 
         self._step3_progress.value = None
         self._step3_progress.visible = True
+        self._sync_to_targets_btn.disabled = True
         self._apply_mounted_update(self._step3_progress)
+        self._apply_mounted_update(self._sync_to_targets_btn)
 
-        results: list[str] = []
         try:
             cfg = self.config_store.load()
             ws_dir = Path(cfg.workspace_dir)
@@ -3908,31 +3922,56 @@ class AddSyncWizardView:
             src_lib_svc = (
                 getattr(self.app, "source_library_service", None) or SourceLibraryService()
             )
+            library_folder = self.wizard_state.library_folder
+            selected_notebooks = sorted(self.selected_export_notebooks)
+        except Exception as exc:  # noqa: BLE001
+            self.record_error(exc, self._export_feedback_text)
+            self._sync_to_targets_btn.disabled = False
+            self._apply_mounted_update(self._sync_to_targets_btn)
+            self._reset_step3_progress()
+            return []
+
+        def _do_sync() -> tuple[list[Path], list[str]]:
             written_paths = [
                 src_lib_svc.write_source(
                     doc,
                     ws_dir,
-                    relative_subdir=self.wizard_state.library_folder,
+                    relative_subdir=library_folder,
                 )
                 for doc in docs
             ]
-            self.last_processed_paths = written_paths
             results = self.execute_export()
+            return written_paths, results
+
+        def _on_complete(payload: tuple[list[Path], list[str]]) -> None:
+            written_paths, _results = payload
+            self.last_processed_paths = written_paths
             self.wizard_state.selected_destinations = {
-                "library_folder": self.wizard_state.library_folder,
+                "library_folder": library_folder,
                 "notebooklm": self.dest_notebooklm,
                 "obsidian": self.dest_obsidian,
                 "anythingllm": self.dest_anythingllm,
                 "local_rag": self.dest_local_rag,
                 "cloud_backup": self.dest_cloud_backup,
-                "notebooks": sorted(self.selected_export_notebooks),
+                "notebooks": selected_notebooks,
             }
-        except Exception as exc:  # noqa: BLE001
-            self.record_error(exc, self._export_feedback_text)
-            return []
-        finally:
+            self._sync_to_targets_btn.disabled = False
+            self._apply_mounted_update(self._sync_to_targets_btn)
             self._reset_step3_progress()
-        return results
+
+        def _on_error(exc: BaseException) -> None:
+            self.record_error(exc, self._export_feedback_text)
+            self._sync_to_targets_btn.disabled = False
+            self._apply_mounted_update(self._sync_to_targets_btn)
+            self._reset_step3_progress()
+
+        out = self.coordinator.run_background_task(
+            _do_sync,
+            page=self.page,
+            on_complete=_on_complete,
+            on_error=_on_error,
+        )
+        return out[1] if out is not None else []
 
     # --- Export Helpers ---
 
@@ -5763,6 +5802,10 @@ class AddSyncWizardView:
             raw_title = str(getattr(bundle, "title", "") or f"Bundle {idx}")
             raw_id = str(getattr(bundle, "id", "") or f"bundle_{idx}")
             words = len(raw_content.split())
+            comp_hash = getattr(bundle, "composite_hash", None)
+            sha256_val = str(
+                getattr(comp_hash, "hash_value", "") or getattr(bundle, "payload_hash", "") or ""
+            )
             file_entry = BundleFileEntry(
                 file_id=f"{raw_id}_md",
                 filename=f"{sanitize_notebook_slug(raw_title)}.md",
@@ -5770,7 +5813,7 @@ class AddSyncWizardView:
                 word_count=words,
                 markdown_content=raw_content or f"# {raw_title}\n\nReady to sync.",
                 plain_text=raw_content,
-                sha256=str(getattr(getattr(bundle, "content_hash", None), "value", "") or ""),
+                sha256=sha256_val,
                 mime_type="text/markdown",
                 internal_path=str(getattr(bundle, "url", "") or ""),
             )
