@@ -803,6 +803,33 @@ class AddSyncWizardView:
             tooltip="Open Pre-Update Metadata Audit modal summary",
             on_click=lambda _e: self._open_metadata_audit_modal(),
         )
+        self._audit_expansion_tile = ft.ExpansionTile(
+            title=ft.Text("Pre-Update Metadata Audit", weight=ft.FontWeight.BOLD, size=15),
+            subtitle=self._audit_summary_text,
+            expanded=False,
+            maintain_state=True,
+            expanded_cross_axis_alignment=ft.CrossAxisAlignment.START,
+            tile_padding=ft.Padding.symmetric(horizontal=SPACING_M, vertical=SPACING_XS),
+            controls_padding=ft.Padding.only(
+                left=SPACING_M, right=SPACING_M, bottom=SPACING_M, top=0
+            ),
+            controls=[
+                ft.Row(
+                    controls=[
+                        ft.OutlinedButton(
+                            "Re-run Audit",
+                            icon=ft.Icons.FACT_CHECK,
+                            on_click=lambda _e: self.run_metadata_audit(),
+                        ),
+                        self._review_audit_modal_btn,
+                        self._auto_fix_audit_btn,
+                    ],
+                    spacing=SPACING_S,
+                    wrap=True,
+                ),
+                self._audit_issues_column,
+            ],
+        )
         self._step3_progress = ft.ProgressBar(value=0.0, visible=False, width=280)
         self._back_to_step2_btn = ft.OutlinedButton(
             "Back: Clean & Inspect",
@@ -3757,6 +3784,7 @@ class AddSyncWizardView:
             self._audit_summary_text.color = palette.success
             self._sync_to_targets_btn.disabled = False
 
+        self._audit_expansion_tile.expanded = bool(report.issues or report.blocking_count > 0)
         self._auto_fix_audit_btn.visible = report.auto_fixable_count > 0
         self._audit_issues_column.visible = bool(report.issues)
         self._audit_issues_column.controls = [
@@ -3771,6 +3799,7 @@ class AddSyncWizardView:
         self._apply_mounted_update(self._audit_summary_text)
         self._apply_mounted_update(self._auto_fix_audit_btn)
         self._apply_mounted_update(self._audit_issues_column)
+        self._apply_mounted_update(self._audit_expansion_tile)
         self._apply_mounted_update(self._sync_to_targets_btn)
 
     def apply_metadata_auto_fixes(self) -> None:
@@ -5488,36 +5517,24 @@ class AddSyncWizardView:
                     )
                 ),
                 ft.Card(
-                    content=ft.Container(
-                        content=ft.Column(
-                            controls=[
-                                ft.Row(
+                    content=ft.Column(
+                        controls=[
+                            self._audit_expansion_tile,
+                            ft.Container(
+                                content=ft.Column(
                                     controls=[
-                                        ft.Text(
-                                            "Pre-Update Metadata Audit",
-                                            weight=ft.FontWeight.BOLD,
-                                            size=15,
-                                        ),
-                                        ft.OutlinedButton(
-                                            "Re-run Audit",
-                                            icon=ft.Icons.FACT_CHECK,
-                                            on_click=lambda _e: self.run_metadata_audit(),
-                                        ),
-                                        self._review_audit_modal_btn,
-                                        self._auto_fix_audit_btn,
+                                        self._step3_progress,
+                                        self._export_alert_container,
+                                        self._export_feedback_text,
                                     ],
                                     spacing=SPACING_S,
-                                    wrap=True,
                                 ),
-                                self._audit_summary_text,
-                                self._audit_issues_column,
-                                self._step3_progress,
-                                self._export_alert_container,
-                                self._export_feedback_text,
-                            ],
-                            spacing=SPACING_S,
-                        ),
-                        padding=SPACING_M,
+                                padding=ft.Padding.only(
+                                    left=SPACING_M, right=SPACING_M, bottom=SPACING_M
+                                ),
+                            ),
+                        ],
+                        spacing=0,
                     )
                 ),
                 ft.Card(
