@@ -172,15 +172,16 @@ class BundleInspector:
         self._ensure_valid_active_selection()
 
         pane_expand = not embedded_in_scroll
+        pane_scroll = None if embedded_in_scroll else ft.ScrollMode.AUTO
         self._root: ft.Container = ft.Container(expand=pane_expand)
         self._master_column: ft.Column = ft.Column(
             spacing=SPACING_S,
-            scroll=ft.ScrollMode.AUTO,
+            scroll=pane_scroll,
             expand=pane_expand,
         )
         self._detail_column: ft.Column = ft.Column(
             spacing=SPACING_S,
-            scroll=ft.ScrollMode.AUTO,
+            scroll=pane_scroll,
             expand=pane_expand,
         )
         self._selected_badge_text = ft.Text(
@@ -301,7 +302,8 @@ class BundleInspector:
             return
         self.state.active_bundle_id = target.bundle_id
         self.state.active_file_id = target.files[0].file_id if target.files else None
-        self._refresh_all_controls()
+        self._render_master_pane()
+        self._render_detail_pane()
         self._apply_mounted_update(self._master_column)
         self._apply_mounted_update(self._detail_column)
 
@@ -513,7 +515,7 @@ class BundleInspector:
                 spacing=SPACING_S,
                 expand=pane_expand,
             ),
-            expand=pane_expand,
+            expand=True,
             padding=SPACING_S,
             border=ft.Border.all(1, ft.Colors.OUTLINE_VARIANT),
             border_radius=8,
