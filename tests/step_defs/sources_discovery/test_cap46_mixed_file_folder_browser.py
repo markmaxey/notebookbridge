@@ -13,10 +13,12 @@ import flet as ft
 import pytest
 from pytest_bdd import given, scenario, then, when
 
+from notebookbridge.gui import universal_app
 from notebookbridge.gui.config import AppConfig, AppConfigStore
 from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
 from notebookbridge.gui.views.add_sync_wizard import AddSyncWizardView
 from notebookbridge.gui.views.mixed_file_browser import (
+    IMAGE_EXTENSIONS,
     MAX_COUNT_CAP,
     SUPPORTED_EXTENSIONS,
     FolderCountResult,
@@ -148,6 +150,14 @@ def test_confirm_folder_stages_and_deduplicates_candidates() -> None:
     "Confirming a single PDF dispatches scanning onto a background task instead of blocking the UI thread",
 )
 def test_confirm_single_pdf_dispatches_background_scan() -> None:
+    pass
+
+
+@scenario(
+    FEATURE_FILE,
+    "Include all supported image extensions consistently across browser counting, preview, and staging",
+)
+def test_image_extensions_included_consistently() -> None:
     pass
 
 
@@ -939,11 +949,11 @@ def then_subfolder_count_accurate_when_capped(ctx: _BrowserCtx) -> None:
 
 
 @then(
-    "count_folder_sync never calls Path.exists on symlinks and .jpeg remains excluded from SUPPORTED_EXTENSIONS"
+    "count_folder_sync never calls Path.exists on symlinks and IMAGE_EXTENSIONS are included in SUPPORTED_EXTENSIONS"
 )
-def then_no_exists_on_symlink_and_no_jpeg(ctx: _BrowserCtx) -> None:
+def then_no_exists_on_symlink_and_images_included(ctx: _BrowserCtx) -> None:
     assert ctx.exists_calls_on_symlink == 0
-    assert ".jpeg" not in SUPPORTED_EXTENSIONS
+    assert IMAGE_EXTENSIONS.issubset(SUPPORTED_EXTENSIONS)
 
 
 @when("scan_local_folder and scan_local_paths scan the same junk-mixed corpus")
@@ -1119,3 +1129,70 @@ def then_pdf_staged_and_progress_reset(ctx: _BrowserCtx) -> None:
     assert str(ctx.pdf_file) in staged_paths
     assert ctx.wizard._file_scan_progress_bar.value == 0.0
     assert ctx.wizard._file_scan_progress_bar.visible is False
+
+
+_IMAGE_FIXTURE_NAMES: tuple[str, ...] = (
+    "diagram.png",
+    "photo.jpg",
+    "scan.JPEG",
+    "archive.tiff",
+    "page.TIF",
+    "bitmap.bmp",
+)
+
+
+@given(
+    "a folder containing Markdown, PDF, and supported image files in mixed case plus an unsupported .exe file"
+)
+def given_folder_with_image_files(ctx: _BrowserCtx) -> None:
+    folder = ctx.tmp_path / "image_corpus"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "notes.md").write_text("# Notes", encoding="utf-8")
+    (folder / "report.pdf").write_bytes(b"%PDF-1.4 valid")
+    for img_name in _IMAGE_FIXTURE_NAMES:
+        (folder / img_name).write_bytes(b"img-bytes")
+    (folder / "installer.exe").write_bytes(b"MZ-binary")
+    ctx.start_dir = folder
+    ctx.dialog = MixedFilesystemBrowserDialog(start_dir=ctx.tmp_path, run_async=False)
+
+
+@when("the mixed browser checks the folder and scans it for staging")
+def when_browser_checks_and_scans_image_folder(ctx: _BrowserCtx) -> None:
+    assert ctx.dialog is not None
+    assert ctx.start_dir is not None
+    ctx.dialog.toggle_folder(ctx.start_dir, checked=True)
+    ctx.count_result = ctx.dialog.folder_counts[ctx.start_dir.resolve()]
+    ctx.folder_scan_result = scan_local_folder(
+        ctx.start_dir, recursive=True, extensions=set(SUPPORTED_EXTENSIONS)
+    )
+
+
+@then("SUPPORTED_EXTENSIONS contains every extension from the shared IMAGE_EXTENSIONS constant")
+def then_supported_contains_shared_image_extensions() -> None:
+    expected = frozenset({".png", ".jpg", ".jpeg", ".tiff", ".tif", ".bmp"})
+    assert universal_app.IMAGE_EXTENSIONS is IMAGE_EXTENSIONS
+    assert expected == IMAGE_EXTENSIONS
+    assert IMAGE_EXTENSIONS.issubset(SUPPORTED_EXTENSIONS)
+
+
+@then(
+    "the folder count badge, preview list, and bottom summary include all six image files and exclude the .exe file"
+)
+def then_browser_counts_and_preview_include_images(ctx: _BrowserCtx) -> None:
+    assert ctx.dialog is not None
+    assert ctx.count_result is not None
+    expected_names = {"notes.md", "report.pdf", *_IMAGE_FIXTURE_NAMES}
+    assert ctx.count_result.supported_count == 8
+    assert ctx.count_result.badge_label() == "8 supported files - 0 subfolders"
+    preview_names = {p.name for p in ctx.dialog.preview_included_files()}
+    assert preview_names == expected_names
+    assert "installer.exe" not in preview_names
+    assert "8 total files to import" in ctx.dialog.summary_text
+
+
+@then("scan_local_folder stages all six image files alongside the Markdown and PDF siblings")
+def then_scan_local_folder_stages_images(ctx: _BrowserCtx) -> None:
+    assert ctx.folder_scan_result is not None
+    staged_names = {c["name"] for c in ctx.folder_scan_result.candidates}
+    assert staged_names == {"notes.md", "report.pdf", *_IMAGE_FIXTURE_NAMES}
+    assert "installer.exe" not in staged_names
