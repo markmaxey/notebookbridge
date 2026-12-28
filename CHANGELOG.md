@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Table of Contents
 
+- [[3.15.0] - 2026-12-27](#3150---2026-12-27)
 - [[3.14.3] - 2026-12-27](#3143---2026-12-27)
 - [[3.14.2] - 2026-12-27](#3142---2026-12-27)
 - [[3.14.1] - 2026-12-26](#3141---2026-12-26)
@@ -45,6 +46,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [[1.2.0] - 2026-12-10](#120---2026-12-10)
 - [[1.1.0] - 2026-12-10](#110---2026-12-10)
 - [[1.0.0] - 2026-12-09](#100---2026-12-09)
+
+---
+
+## [3.15.0] - 2026-12-27
+
+### Added
+- **Windowless Windows GUI Launcher (PR #62, Refs #52):** Ship `notebookbridge-gui.exe` (`console=False`) alongside CLI `notebookbridge.exe` in the shared `--onedir` PyInstaller `COLLECT` bundle, target it for Start Menu/Desktop shortcuts in `desktop_installer.py`, and sign/verify it in `release.yml`.
+- **Cross-Platform Release Artifact Smoke Checks (PR #62, Refs #55):** Add bounded post-extract/mount `--help` and non-empty `_internal/` checks in `.github/workflows/release.yml` for Windows `.zip`, Linux `.tar.gz`/`.deb`, and macOS Intel/arm64 `.tar.gz`/`.dmg`.
+- **Shared Hostile-Filesystem BDD Corpus (PR #62, Fixes #56):** Add reusable `tests/fixtures/hostile_fs.py` builder (`__MACOSX/`, `._*` AppleDouble, OneDrive stubs, symlinks, long paths, non-ASCII names) wired across scanner BDD suites with macOS junk filtering.
+- **UX AST Gate Sync-Call Check (PR #62, Fixes #57):** Extend `scripts/audit_ux_patterns.py` to flag direct synchronous `*_worker`/`scan_*`/`discover_*` calls inside `_on_*` UI-thread handlers and resolve the surfaced fallback in `settings_tools.py`.
+
+### Changed
+- **Shared Image Extension Constants (PR #62, Fixes #53):** Extract `IMAGE_EXTENSIONS` to `src/notebookbridge/gui/constants.py` and include it in `SUPPORTED_EXTENSIONS` (`mixed_file_browser.py`) for consistent image counting, preview, and staging.
+
+### Fixed
+- **Windows Ledger Lock Initialization Race (PR #62):** Tolerate concurrent Win32 `EACCES`/`EAGAIN` on the initial 1-byte write in `sync_ledger.py:_lock_fd_exclusive` with a simulated-Win32 BDD regression test.
 
 ---
 
