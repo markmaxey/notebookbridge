@@ -29,6 +29,7 @@ flowchart LR
 | [dashboard.py](dashboard.py) | `SourceInspectorDashboard` word/token analytics and sync history |
 | [desktop_installer.py](desktop_installer.py) | OS desktop installer and shortcut generator |
 | [diagnostics.py](diagnostics.py) | GUI diagnostics controller wrapper |
+| [error_classification.py](error_classification.py) | Shared classifier for expected/recoverable user conditions suppressing global bug-report escalation |
 | [help_linker.py](help_linker.py) | Section extractor mapping `HelpTopic` enums to [USE_CASES_GUI.md](../../../docs/USE_CASES_GUI.md) and [USER_GUIDE.md](../../../docs/USER_GUIDE.md) |
 | [pipeline.py](pipeline.py) | Background `PipelineCoordinator` supporting `LOCAL_ENGINE` and `REMOTE_SERVER` |
 | [state.py](state.py) | Shared `GuiWorkspaceState`, `UseCaseDestination`, and `FriendlyErrorTranslator` |

@@ -4250,6 +4250,10 @@ class AddSyncWizardView:
 
     @staticmethod
     def _is_auth_error(exc: Exception) -> bool:
+        from notebookbridge.gui.error_classification import is_recoverable_auth_error
+
+        if is_recoverable_auth_error(exc):
+            return True
         err_name = type(exc).__name__.lower()
         msg = str(exc).lower()
         if any(tok in err_name for tok in ("auth", "unauthorized", "permission")):

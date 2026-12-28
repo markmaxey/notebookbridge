@@ -289,8 +289,9 @@ class NotebookBridgeUniversalApp:
 
     def _report_error(self, exc: BaseException) -> None:
         """Translate and record error, setting auth_required if unauthenticated session detected."""
-        msg = str(exc).lower()
-        if "not authenticated" in msg or "notebookbridge auth" in msg:
+        from notebookbridge.gui.error_classification import is_recoverable_auth_error
+
+        if is_recoverable_auth_error(exc):
             self.workspace_state.auth_required = True
         self._last_error_exc = exc
         self._error_details_expanded = False
@@ -2458,16 +2459,21 @@ class NotebookBridgeUniversalApp:
                     part for part in (err.technical_summary, err.traceback_text) if part
                 ).strip()
 
-                action_controls: list[ft.Control] = [
-                    ft.FilledButton(
-                        "Create GitHub Issue",
-                        icon=ft.Icons.BUG_REPORT,
-                        on_click=lambda _e: self.open_bug_report_modal_for_error(
-                            exc=self._resolve_banner_error_exc(),
-                            view_name=self._active_view,
-                        ),
-                    ),
-                ]
+                from notebookbridge.gui.error_classification import should_suppress_bug_report
+
+                banner_exc = self._resolve_banner_error_exc()
+                action_controls: list[ft.Control] = []
+                if banner_exc is None or not should_suppress_bug_report(banner_exc):
+                    action_controls.append(
+                        ft.FilledButton(
+                            "Create GitHub Issue",
+                            icon=ft.Icons.BUG_REPORT,
+                            on_click=lambda _e: self.open_bug_report_modal_for_error(
+                                exc=self._resolve_banner_error_exc(),
+                                view_name=self._active_view,
+                            ),
+                        )
+                    )
                 if tech_payload:
                     action_controls.append(
                         ft.OutlinedButton(
