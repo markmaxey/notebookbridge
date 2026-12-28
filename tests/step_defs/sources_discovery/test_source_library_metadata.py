@@ -32,6 +32,7 @@ from notebookbridge.services.sync_ledger import (
     make_bundle_key,
     make_entry_key,
 )
+from tests.fixtures.hostile_fs import build_hostile_fs_corpus
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -54,6 +55,14 @@ def test_filter_local_sources_by_metadata() -> None:
 )
 def test_sort_matching_source_subset_and_reuse_linked_items() -> None:
     """Scenario 2: Sort metadata columns and reuse items linked across notebooks."""
+
+
+@scenario(
+    FEATURE_FILE,
+    "Source Library indexer excludes hostile filesystem junk and symlink escapes",
+)
+def test_source_library_excludes_hostile_fs_junk() -> None:
+    """Scenario 3: Source Library excludes __MACOSX, AppleDouble, and external symlinks."""
 
 
 @pytest.fixture
@@ -606,3 +615,43 @@ def then_existing_linked_notebook_relationships_remain_intact(
     # Check that python-core link still exists
     py_links = ledger_service.get_linked_notebooks("doc_py_arch")
     assert "python-core" in py_links
+
+
+@given("a Source Library workspace populated with a hostile filesystem corpus")
+def given_source_library_hostile_fs(context: dict[str, Any], tmp_path: Path) -> None:
+    ws: Path = context["workspace_dir"]
+    corpus = build_hostile_fs_corpus(ws, outside_dir=tmp_path / "outside_lib")
+    context["corpus"] = corpus
+
+
+@when("SourceLibraryService indexes the workspace and lists library folders and directory entries")
+def when_source_library_scans_hostile_fs(context: dict[str, Any]) -> None:
+    service: SourceLibraryService = context["service"]
+    ws: Path = context["workspace_dir"]
+    context["hostile_entries"] = service.index_workspace(ws)
+    context["hostile_folders"] = service.list_library_folders(ws)
+    context["hostile_dir_entries"] = service.list_directory_entries(ws)
+
+
+@then(
+    "__MACOSX, AppleDouble files, and external symlinks are excluded while valid control "
+    "documents are indexed"
+)
+def then_source_library_excludes_hostile_junk(context: dict[str, Any]) -> None:
+    entries: list[SourceLibraryEntry] = context["hostile_entries"]
+    folders: list[str] = context["hostile_folders"]
+    dir_entries: list[Path] = context["hostile_dir_entries"]
+    corpus = context["corpus"]
+
+    entry_paths = [e.path for e in entries]
+    assert all("__MACOSX" not in p.parts for p in entry_paths)
+    assert all(not p.name.startswith("._") for p in entry_paths)
+    assert all("__MACOSX" not in f.split("/") for f in folders)
+    assert all("__MACOSX" not in p.parts and not p.name.startswith("._") for p in dir_entries)
+
+    if corpus.symlink_path is not None:
+        assert corpus.symlink_path not in entry_paths
+
+    indexed_names = {p.name for p in entry_paths}
+    assert "notes.md" in indexed_names
+    assert "guide.md" in indexed_names

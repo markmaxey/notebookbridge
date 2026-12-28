@@ -44,7 +44,7 @@ jobs:
           mkdir -p release_assets
           if [ "${{ matrix.os }}" = "windows-latest" ]; then
             powershell.exe -NoProfile -Command "Compress-Archive -Path 'dist\notebookbridge' -DestinationPath 'release_assets\notebookbridge-windows-x86_64.zip' -Force"
-            uv run python -c "from notebookbridge.gui.desktop_installer import DesktopInstallerGenerator; gen = DesktopInstallerGenerator(); gen.write_installer_file('release_assets/notebookbridge-windows-x86_64.wxs', gen.generate_wix_msi_spec(exec_name='notebookbridge.exe', install_scope='perUser', include_desktop_shortcut=True, dist_dir='dist/notebookbridge'))"
+            uv run python -c "from notebookbridge.gui.desktop_installer import DesktopInstallerGenerator; gen = DesktopInstallerGenerator(); gen.write_installer_file('release_assets/notebookbridge-windows-x86_64.wxs', gen.generate_wix_msi_spec(exec_name='notebookbridge-gui.exe', cli_exec_name='notebookbridge.exe', install_scope='perUser', include_desktop_shortcut=True, dist_dir='dist/notebookbridge'))"
             if command -v wix >/dev/null 2>&1; then
               wix build -b dist/notebookbridge release_assets/notebookbridge-windows-x86_64.wxs -o release_assets/notebookbridge-windows-x86_64.msi
             elif command -v candle >/dev/null 2>&1 && command -v light >/dev/null 2>&1; then
@@ -82,10 +82,12 @@ jobs:
             Write-Error "signtool.exe not found; cannot sign or verify Windows artifacts."
             exit 1
           }
-          & $signtool sign /f $certPath /p $env:WINDOWS_SIGNING_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 "dist\notebookbridge\notebookbridge.exe"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $signtool verify /pa "dist\notebookbridge\notebookbridge.exe"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($exePath in @("dist\notebookbridge\notebookbridge.exe", "dist\notebookbridge\notebookbridge-gui.exe")) {
+            & $signtool sign /f $certPath /p $env:WINDOWS_SIGNING_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $exePath
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & $signtool verify /pa $exePath
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
           if (Test-Path "release_assets\notebookbridge-windows-x86_64.msi") {
             & $signtool sign /f $certPath /p $env:WINDOWS_SIGNING_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 "release_assets\notebookbridge-windows-x86_64.msi"
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -111,9 +113,14 @@ jobs:
           try {
             $installDir = Join-Path $env:LOCALAPPDATA "NotebookBridge Desktop"
             $installedExe = Join-Path $installDir "notebookbridge.exe"
+            $installedGuiExe = Join-Path $installDir "notebookbridge-gui.exe"
             $installedInternal = Join-Path $installDir "_internal"
             if (-not (Test-Path $installedExe)) {
               Write-Error "Installed executable missing at $installedExe"
+              exit 1
+            }
+            if (-not (Test-Path $installedGuiExe)) {
+              Write-Error "Installed GUI executable missing at $installedGuiExe"
               exit 1
             }
             if (-not (Test-Path $installedInternal)) {
@@ -142,6 +149,82 @@ jobs:
               Write-Warning "msiexec /x exited with code $($uninstallProc.ExitCode)"
             }
           }
+      - name: Verify Windows ZIP Archive (Packaging Gate)
+        if: ${{ matrix.os == 'windows-latest' }}
+        shell: pwsh
+        run: |
+          $zipPath = "release_assets\notebookbridge-windows-x86_64.zip"
+          if (-not (Test-Path $zipPath)) {
+            Write-Error "ZIP archive missing at $zipPath"
+            exit 1
+          }
+          $extractDir = Join-Path $env:RUNNER_TEMP ("nb-zip-smoke-" + [Guid]::NewGuid().ToString("N"))
+          try {
+            Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
+            $bundleDir = Join-Path $extractDir "notebookbridge"
+            $zipExe = Join-Path $bundleDir "notebookbridge.exe"
+            $zipGuiExe = Join-Path $bundleDir "notebookbridge-gui.exe"
+            $zipInternal = Join-Path $bundleDir "_internal"
+            if (-not (Test-Path $zipExe)) {
+              Write-Error "Extracted notebookbridge.exe missing at $zipExe"
+              exit 1
+            }
+            if (-not (Test-Path $zipGuiExe)) {
+              Write-Error "Extracted notebookbridge-gui.exe missing at $zipGuiExe"
+              exit 1
+            }
+            if (-not (Test-Path $zipInternal)) {
+              Write-Error "Extracted _internal directory missing at $zipInternal"
+              exit 1
+            }
+            $internalFiles = Get-ChildItem -Path $zipInternal -Recurse -File
+            if (-not $internalFiles -or $internalFiles.Count -eq 0) {
+              Write-Error "Extracted _internal directory is empty at $zipInternal"
+              exit 1
+            }
+            Write-Host "Verified $($internalFiles.Count) files under $zipInternal"
+            $smokeProc = Start-Process -FilePath $zipExe -ArgumentList "--help" -NoNewWindow -PassThru
+            if (-not $smokeProc.WaitForExit(30000)) {
+              $smokeProc.Kill()
+              Write-Error "Extracted notebookbridge.exe --help timed out after 30s"
+              exit 1
+            }
+            if ($smokeProc.ExitCode -ne 0) {
+              Write-Error "Extracted notebookbridge.exe --help failed with exit code $($smokeProc.ExitCode)"
+              exit $smokeProc.ExitCode
+            }
+          } finally {
+            Remove-Item -Path $extractDir -Recurse -Force -ErrorAction SilentlyContinue
+          }
+      - name: Verify Linux Tarball and DEB Artifacts (Packaging Gate)
+        if: ${{ matrix.os == 'ubuntu-latest' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TMPDIR_CHECK="$(mktemp -d)"
+          trap 'rm -rf "$TMPDIR_CHECK"' EXIT
+
+          mkdir -p "$TMPDIR_CHECK/tar" "$TMPDIR_CHECK/deb"
+          tar -xzf "release_assets/notebookbridge-linux-x86_64.tar.gz" -C "$TMPDIR_CHECK/tar"
+          TAR_BIN="$TMPDIR_CHECK/tar/notebookbridge/notebookbridge"
+          TAR_GUI="$TMPDIR_CHECK/tar/notebookbridge/notebookbridge-gui"
+          TAR_INT="$TMPDIR_CHECK/tar/notebookbridge/_internal"
+          test -x "$TAR_BIN"
+          test -x "$TAR_GUI"
+          test -d "$TAR_INT"
+          test -n "$(find "$TAR_INT" -type f -print -quit)"
+          timeout 30 "$TAR_BIN" --help >/dev/null
+
+          dpkg-deb -x "release_assets/notebookbridge-linux-x86_64.deb" "$TMPDIR_CHECK/deb"
+          DEB_BIN="$TMPDIR_CHECK/deb/opt/notebookbridge/notebookbridge"
+          DEB_GUI="$TMPDIR_CHECK/deb/opt/notebookbridge/notebookbridge-gui"
+          DEB_INT="$TMPDIR_CHECK/deb/opt/notebookbridge/_internal"
+          test -x "$DEB_BIN"
+          test -x "$DEB_GUI"
+          test -d "$DEB_INT"
+          test -n "$(find "$DEB_INT" -type f -print -quit)"
+          timeout 30 "$DEB_BIN" --help >/dev/null
+          echo "Verified Linux .tar.gz and .deb payloads and --help smoke checks."
       - name: Upload Executable Artifact
         uses: actions/upload-artifact@v4
         with:
@@ -197,6 +280,41 @@ jobs:
           mkdir -p release_assets
           tar -czf release_assets/${{ matrix.asset_name }}.tar.gz -C dist notebookbridge
           hdiutil create -volname "NotebookBridge Desktop" -srcfolder dist/notebookbridge -ov -format UDZO release_assets/${{ matrix.asset_name }}.dmg
+      - name: Verify macOS Tarball and DMG Artifacts (Packaging Gate)
+        shell: bash
+        run: |
+          set -euo pipefail
+          TMPDIR_CHECK="$(mktemp -d)"
+          MOUNT_DIR="$TMPDIR_CHECK/dmg_mount"
+          cleanup() {
+            if [ -d "$MOUNT_DIR" ]; then
+              hdiutil detach "$MOUNT_DIR" -quiet || hdiutil detach "$MOUNT_DIR" -force || true
+            fi
+            rm -rf "$TMPDIR_CHECK"
+          }
+          trap cleanup EXIT
+
+          mkdir -p "$TMPDIR_CHECK/tar" "$MOUNT_DIR"
+          tar -xzf "release_assets/${{ matrix.asset_name }}.tar.gz" -C "$TMPDIR_CHECK/tar"
+          TAR_BIN="$TMPDIR_CHECK/tar/notebookbridge/notebookbridge"
+          TAR_GUI="$TMPDIR_CHECK/tar/notebookbridge/notebookbridge-gui"
+          TAR_INT="$TMPDIR_CHECK/tar/notebookbridge/_internal"
+          test -x "$TAR_BIN"
+          test -x "$TAR_GUI"
+          test -d "$TAR_INT"
+          test -n "$(find "$TAR_INT" -type f -print -quit)"
+          uv run python -c "import subprocess, sys; subprocess.run(sys.argv[1:], timeout=30, check=True)" "$TAR_BIN" --help >/dev/null
+
+          hdiutil attach -nobrowse -readonly -mountpoint "$MOUNT_DIR" "release_assets/${{ matrix.asset_name }}.dmg"
+          DMG_BIN="$MOUNT_DIR/notebookbridge"
+          DMG_GUI="$MOUNT_DIR/notebookbridge-gui"
+          DMG_INT="$MOUNT_DIR/_internal"
+          test -x "$DMG_BIN"
+          test -x "$DMG_GUI"
+          test -d "$DMG_INT"
+          test -n "$(find "$DMG_INT" -type f -print -quit)"
+          uv run python -c "import subprocess, sys; subprocess.run(sys.argv[1:], timeout=30, check=True)" "$DMG_BIN" --help >/dev/null
+          echo "Verified macOS ${{ matrix.asset_name }} .tar.gz and .dmg payloads and --help smoke checks."
       - name: Upload Executable Artifact
         uses: actions/upload-artifact@v4
         with:
@@ -247,6 +365,41 @@ jobs:
           mkdir -p release_assets
           tar -czf release_assets/notebookbridge-macos-arm64.tar.gz -C dist notebookbridge
           hdiutil create -volname "NotebookBridge Desktop" -srcfolder dist/notebookbridge -ov -format UDZO release_assets/notebookbridge-macos-arm64.dmg
+      - name: Verify macOS Tarball and DMG Artifacts (Packaging Gate)
+        shell: bash
+        run: |
+          set -euo pipefail
+          TMPDIR_CHECK="$(mktemp -d)"
+          MOUNT_DIR="$TMPDIR_CHECK/dmg_mount"
+          cleanup() {
+            if [ -d "$MOUNT_DIR" ]; then
+              hdiutil detach "$MOUNT_DIR" -quiet || hdiutil detach "$MOUNT_DIR" -force || true
+            fi
+            rm -rf "$TMPDIR_CHECK"
+          }
+          trap cleanup EXIT
+
+          mkdir -p "$TMPDIR_CHECK/tar" "$MOUNT_DIR"
+          tar -xzf "release_assets/notebookbridge-macos-arm64.tar.gz" -C "$TMPDIR_CHECK/tar"
+          TAR_BIN="$TMPDIR_CHECK/tar/notebookbridge/notebookbridge"
+          TAR_GUI="$TMPDIR_CHECK/tar/notebookbridge/notebookbridge-gui"
+          TAR_INT="$TMPDIR_CHECK/tar/notebookbridge/_internal"
+          test -x "$TAR_BIN"
+          test -x "$TAR_GUI"
+          test -d "$TAR_INT"
+          test -n "$(find "$TAR_INT" -type f -print -quit)"
+          uv run python -c "import subprocess, sys; subprocess.run(sys.argv[1:], timeout=30, check=True)" "$TAR_BIN" --help >/dev/null
+
+          hdiutil attach -nobrowse -readonly -mountpoint "$MOUNT_DIR" "release_assets/notebookbridge-macos-arm64.dmg"
+          DMG_BIN="$MOUNT_DIR/notebookbridge"
+          DMG_GUI="$MOUNT_DIR/notebookbridge-gui"
+          DMG_INT="$MOUNT_DIR/_internal"
+          test -x "$DMG_BIN"
+          test -x "$DMG_GUI"
+          test -d "$DMG_INT"
+          test -n "$(find "$DMG_INT" -type f -print -quit)"
+          uv run python -c "import subprocess, sys; subprocess.run(sys.argv[1:], timeout=30, check=True)" "$DMG_BIN" --help >/dev/null
+          echo "Verified macOS arm64 .tar.gz and .dmg payloads and --help smoke checks."
       - name: Upload Executable Artifact
         uses: actions/upload-artifact@v4
         with:

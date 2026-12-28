@@ -1613,7 +1613,7 @@ class SettingsToolsView:
             self.content_area.content = self._render_section(self.active_section)
             self.update_page()
 
-        def _on_err(exc: Exception) -> None:
+        def _on_err(exc: BaseException) -> None:
             self.show_warning(f"Sign-in failed: {exc}")
             self.content_area.content = self._render_section(self.active_section)
             self.update_page()
@@ -1626,10 +1626,14 @@ class SettingsToolsView:
                 on_error=_on_err,
             )
         else:
-            try:
-                _on_done(_worker())
-            except Exception as exc:  # noqa: BLE001
-                _on_err(exc)
+            from notebookbridge.gui.pipeline import PipelineCoordinator
+
+            PipelineCoordinator().run_background_task(
+                _worker,
+                page=self.page,
+                on_complete=_on_done,
+                on_error=_on_err,
+            )
 
     def _on_provider_disconnect_clicked(self, provider: ProviderKind) -> None:
         """Handle provider disconnection."""

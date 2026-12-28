@@ -38,6 +38,7 @@ from notebookbridge.domain.models import (
 )
 from notebookbridge.domain.state import normalize_source_id_key
 from notebookbridge.services.sync_ledger import SyncLedgerEntry
+from notebookbridge.utils.cloud_placeholders import is_macos_junk_path
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -470,6 +471,8 @@ class SourceLibraryService:
         results: list[Path] = []
         with suppress(OSError):
             for entry in sorted(target.glob(pattern)):
+                if is_macos_junk_path(entry):
+                    continue
                 if not include_hidden and entry.name.startswith("."):
                     continue
                 if dirs_only and not entry.is_dir():
@@ -718,7 +721,11 @@ class SourceLibraryService:
 
         folders: list[str] = []
         for root, dirs, _ in os.walk(ws_path):
-            dirs[:] = [d for d in dirs if not d.startswith(".") and d.lower() != "notebooks"]
+            dirs[:] = [
+                d
+                for d in dirs
+                if not d.startswith(".") and d != "__MACOSX" and d.lower() != "notebooks"
+            ]
             for d in sorted(dirs):
                 full_dir = Path(root) / d
                 rel_path = full_dir.relative_to(ws_path).as_posix()
@@ -1152,12 +1159,12 @@ class SourceLibraryService:
         seen_keys: set[str] = set()
 
         for root, dirs, files in os.walk(ws_path):
-            dirs[:] = [d for d in dirs if not d.startswith(".")]
+            dirs[:] = [d for d in dirs if not d.startswith(".") and d != "__MACOSX"]
             for file in sorted(files):
                 if not file.endswith(".md"):
                     continue
                 file_path = Path(root) / file
-                if file_path.is_symlink():
+                if is_macos_junk_path(file_path) or file_path.is_symlink():
                     continue
                 abs_key = str(file_path.resolve())
                 try:

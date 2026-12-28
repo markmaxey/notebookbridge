@@ -60,3 +60,8 @@ Feature: Iteration 8 Persistence Decoding Hardening and Cross-Process Ledger Loc
     Given temporary persistence stores configured to fail during file replacement
     When each store attempts to save valid state
     Then each save propagates the OSError and leaves zero temp files
+
+  Scenario: Windows lock initialization tolerates concurrent EACCES on first byte write
+    Given a simulated Windows zero-byte lock descriptor whose initial byte write raises EACCES
+    When _lock_fd_exclusive acquires the lock
+    Then the lock acquisition completes cleanly without leaking PermissionError

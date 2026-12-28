@@ -42,3 +42,9 @@ Feature: Mixed-Type Skipped Placeholders Retry Isolation
     Then the OneDrive placeholder stub remains in the skipped placeholders list
     And clear error feedback is recorded on the wizard status control
     And the hydration in-progress flag is reset
+
+  Scenario: Cloud placeholder scanner excludes hostile filesystem junk and retains valid control documents
+    Given a hostile filesystem corpus for cloud placeholder scanning
+    When scan_local_folder scans the hostile filesystem corpus recursively
+    Then valid control documents are returned as candidates and macOS junk is absent from candidates and skipped reasons
+    And cloud placeholder and empty stubs are recorded in skipped reasons

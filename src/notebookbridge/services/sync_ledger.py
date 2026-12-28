@@ -75,8 +75,13 @@ def _try_lock_fd_once(fd: int) -> bool:
 def _lock_fd_exclusive(fd: int, timeout: float = 30.0) -> None:
     """Acquire an exclusive non-blocking advisory OS lock with bounded retry backoff."""
     if sys.platform == "win32" and os.fstat(fd).st_size == 0:
-        os.write(fd, b"\0")
-        os.lseek(fd, 0, os.SEEK_SET)
+        try:
+            os.write(fd, b"\0")
+            os.lseek(fd, 0, os.SEEK_SET)
+        except OSError as exc:
+            # Another process may have already initialized and locked byte 0 on Windows.
+            if exc.errno not in (errno.EACCES, errno.EAGAIN):
+                raise
     deadline = time.monotonic() + timeout
     attempt = 0
     while not _try_lock_fd_once(fd):

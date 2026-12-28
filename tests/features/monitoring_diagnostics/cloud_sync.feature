@@ -25,3 +25,11 @@ Feature: Optional Cloud Sync and Multi-Account Profile Gateway
     Then all registered profiles should be returned in the list
     When I switch active profile to "profile_2"
     Then active_profile should return "profile_2"
+
+  Scenario: Cloud sync excludes hostile filesystem junk and symlinks while copying valid documents
+    Given an account profile "hostile_acc" with cloud sync enabled and target folder set
+    And a hostile filesystem corpus exists in the archive directory for "hostile_acc"
+    When I trigger cloud sync for "hostile_acc"
+    Then the sync result status should be "SUCCESS"
+    And __MACOSX, AppleDouble files, and symlinks should not be copied to the cloud target directory
+    And valid control documents should exist in the cloud target directory

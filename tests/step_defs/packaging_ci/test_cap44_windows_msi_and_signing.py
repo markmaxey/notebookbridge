@@ -71,6 +71,22 @@ def test_release_workflow_dist_dir_and_smoke_test() -> None:
     pass
 
 
+@scenario(
+    FEATURE_FILE,
+    "Dual-binary PyInstaller spec ships windowless GUI launcher alongside CLI",
+)
+def test_dual_binary_spec_and_windowless_gui_launcher() -> None:
+    pass
+
+
+@scenario(
+    FEATURE_FILE,
+    "Release workflow smoke-checks zip, tar.gz, deb, and dmg artifacts across OSes",
+)
+def test_release_workflow_smoke_checks_all_artifacts() -> None:
+    pass
+
+
 @given("a DesktopInstallerGenerator configured for a per-user Windows release")
 def given_generator(ctx: dict[str, Any]) -> None:
     ctx["generator"] = DesktopInstallerGenerator()
@@ -388,3 +404,171 @@ def then_lifecycle_smoke_tests_exe(ctx: dict[str, Any]) -> None:
     assert "--help" in run_text
     assert "ExitCode" in run_text
     assert run_text.index("--help") < run_text.index('"/x ')
+
+
+@given('the PyInstaller spec "packaging/notebookbridge.spec" and GUI entrypoint')
+def given_spec_and_gui_entrypoint(ctx: dict[str, Any]) -> None:
+    ctx["spec_text"] = (REPO_ROOT / "packaging" / "notebookbridge.spec").read_text(encoding="utf-8")
+    ctx["gui_entry"] = REPO_ROOT / "packaging" / "gui_entrypoint.py"
+    ctx["wf"] = yaml.safe_load(RELEASE_WORKFLOW.read_text(encoding="utf-8"))
+    ctx["generator"] = DesktopInstallerGenerator()
+
+
+@when("inspecting the executable and COLLECT definitions")
+def when_inspect_dual_binary_spec(ctx: dict[str, Any]) -> None:
+    ctx["wxs_default"] = ctx["generator"].generate_wix_msi_spec(
+        version="4.0.0",
+        install_scope="perUser",
+        include_desktop_shortcut=True,
+    )
+    ctx["wxs_machine"] = ctx["generator"].generate_wix_msi_spec(
+        version="4.0.0",
+        install_scope="perMachine",
+        include_desktop_shortcut=True,
+    )
+
+
+@then(
+    'the spec defines "notebookbridge" with console=True and '
+    '"notebookbridge-gui" with console=False in the same COLLECT'
+)
+def then_spec_has_both_exes(ctx: dict[str, Any]) -> None:
+    spec_text: str = ctx["spec_text"]
+    assert 'name="notebookbridge"' in spec_text
+    assert "console=True" in spec_text
+    assert 'name="notebookbridge-gui"' in spec_text
+    assert "console=False" in spec_text
+    assert "exe_gui" in spec_text
+    collect_block = spec_text.split("COLLECT(", 1)[1]
+    assert "exe," in collect_block
+    assert "exe_gui," in collect_block
+    assert ctx["gui_entry"].exists()
+    entry_text = ctx["gui_entry"].read_text(encoding="utf-8")
+    assert 'cli_main(["gui"' in entry_text
+
+
+@then(
+    'the default WiX MSI manifest targets "notebookbridge-gui.exe" for shortcuts '
+    'while installing "notebookbridge.exe"'
+)
+def then_wix_targets_gui_and_ships_cli(ctx: dict[str, Any]) -> None:
+    for scope_name, wxs in (
+        ("perUser", ctx["wxs_default"]),
+        ("perMachine", ctx["wxs_machine"]),
+    ):
+        root = ET.fromstring(wxs)  # noqa: S314
+        group = root.find(".//w:ComponentGroup[@Id='OnedirBundleComponents']", WIX_NS)
+        assert group is not None
+        assert "Directory" not in group.attrib, f"{scope_name}: CNDL0062 violation"
+
+        shortcuts = root.findall(".//w:Shortcut", WIX_NS)
+        assert len(shortcuts) == 2
+        for sc in shortcuts:
+            assert sc.attrib["Target"] == "[INSTALLFOLDER]notebookbridge-gui.exe"
+
+        file_sources = {f.attrib["Source"] for f in root.findall(".//w:File", WIX_NS)}
+        assert "notebookbridge-gui.exe" in file_sources
+        assert "notebookbridge.exe" in file_sources
+
+        cli_cmp = root.find(".//w:Component[@Id='CliExecutable']", WIX_NS)
+        assert cli_cmp is not None
+        if scope_name == "perUser":
+            assert cli_cmp.attrib["Guid"] != "*"
+            assert cli_cmp.findall("w:RegistryValue[@Root='HKCU'][@KeyPath='yes']", WIX_NS)
+            assert not cli_cmp.findall("w:File[@KeyPath='yes']", WIX_NS)
+        else:
+            assert cli_cmp.findall("w:File[@KeyPath='yes']", WIX_NS)
+            assert not cli_cmp.findall("w:RegistryValue[@Root='HKCU']", WIX_NS)
+
+        refs = {r.attrib["Id"] for r in root.findall(".//w:ComponentRef", WIX_NS)}
+        assert "MainExecutable" in refs
+        assert "CliExecutable" in refs
+
+
+@then(
+    "the Windows signing and MSI lifecycle steps cover both "
+    '"notebookbridge.exe" and "notebookbridge-gui.exe"'
+)
+def then_windows_steps_cover_both_exes(ctx: dict[str, Any]) -> None:
+    steps = ctx["wf"]["jobs"]["build-executables"]["steps"]
+    package_step = next(s for s in steps if "Package" in s.get("name", ""))
+    sign_step = next(s for s in steps if "Sign Windows" in s.get("name", ""))
+    lifecycle_step = next(s for s in steps if "MSI Lifecycle" in s.get("name", ""))
+
+    assert "exec_name='notebookbridge-gui.exe'" in package_step["run"]
+    assert "cli_exec_name='notebookbridge.exe'" in package_step["run"]
+    assert "notebookbridge.exe" in sign_step["run"]
+    assert "notebookbridge-gui.exe" in sign_step["run"]
+    assert "notebookbridge.exe" in lifecycle_step["run"]
+    assert "notebookbridge-gui.exe" in lifecycle_step["run"]
+
+
+@given('the release workflow ".github/workflows/release.yml"')
+def given_release_workflow_root(ctx: dict[str, Any]) -> None:
+    ctx["wf"] = yaml.safe_load(RELEASE_WORKFLOW.read_text(encoding="utf-8"))
+
+
+@when("inspecting artifact smoke-check steps across Windows, Linux, and macOS jobs")
+def when_inspect_all_smoke_steps(ctx: dict[str, Any]) -> None:
+    jobs = ctx["wf"]["jobs"]
+    ctx["build_steps"] = jobs["build-executables"]["steps"]
+    ctx["macos_intel_steps"] = jobs["build-macos-executable"]["steps"]
+    ctx["macos_arm64_steps"] = jobs["build-macos-arm64"]["steps"]
+
+
+@then('Windows verifies the extracted ".zip" payload and runs bounded "--help" with cleanup')
+def then_windows_zip_smoke_checked(ctx: dict[str, Any]) -> None:
+    step = next(s for s in ctx["build_steps"] if "Windows ZIP" in s.get("name", ""))
+    run_text = step["run"]
+    assert "notebookbridge-windows-x86_64.zip" in run_text
+    assert "Expand-Archive" in run_text
+    assert "notebookbridge.exe" in run_text
+    assert "notebookbridge-gui.exe" in run_text
+    assert "_internal" in run_text
+    assert "--help" in run_text
+    assert "WaitForExit(30000)" in run_text
+    assert "finally" in run_text
+
+
+@then(
+    'Linux verifies both the extracted ".tar.gz" and "dpkg-deb -x" ".deb" payloads '
+    'with timeout "--help"'
+)
+def then_linux_tar_and_deb_smoke_checked(ctx: dict[str, Any]) -> None:
+    step = next(s for s in ctx["build_steps"] if "Linux Tarball and DEB" in s.get("name", ""))
+    run_text = step["run"]
+    assert "notebookbridge-linux-x86_64.tar.gz" in run_text
+    assert "tar -xzf" in run_text
+    assert "notebookbridge-linux-x86_64.deb" in run_text
+    assert "dpkg-deb -x" in run_text
+    assert "/opt/notebookbridge/notebookbridge" in run_text
+    assert "/opt/notebookbridge/notebookbridge-gui" in run_text
+    assert "/opt/notebookbridge/_internal" in run_text
+    assert "timeout 30" in run_text
+    assert "--help" in run_text
+    assert "trap " in run_text
+
+
+@then(
+    'both macOS Intel and arm64 jobs verify ".tar.gz" and mounted ".dmg" payloads '
+    'with trap "hdiutil detach"'
+)
+def then_macos_intel_and_arm64_smoke_checked(ctx: dict[str, Any]) -> None:
+    for label, steps in (
+        ("macos-15-intel", ctx["macos_intel_steps"]),
+        ("macos-latest arm64", ctx["macos_arm64_steps"]),
+    ):
+        step = next(
+            (s for s in steps if "macOS Tarball and DMG" in s.get("name", "")),
+            None,
+        )
+        assert step is not None, f"Missing macOS smoke step for {label}"
+        run_text = step["run"]
+        assert "tar -xzf" in run_text
+        assert "hdiutil attach -nobrowse -readonly" in run_text
+        assert "hdiutil detach" in run_text
+        assert "trap " in run_text
+        assert "notebookbridge-gui" in run_text
+        assert "_internal" in run_text
+        assert "--help" in run_text
+        assert "timeout=30" in run_text

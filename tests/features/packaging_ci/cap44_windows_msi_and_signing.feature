@@ -40,3 +40,17 @@ Feature: 44.1 Compiled Windows MSI Installer and Authenticode Signing Gate
     Then the WiX generation step passes dist_dir pointing to "dist/notebookbridge"
     And the MSI lifecycle step verifies "notebookbridge.exe" and "_internal" files exist after install
     And the MSI lifecycle step executes the installed binary with "--help" and checks exit code before uninstall
+
+  Scenario: Dual-binary PyInstaller spec ships windowless GUI launcher alongside CLI
+    Given the PyInstaller spec "packaging/notebookbridge.spec" and GUI entrypoint
+    When inspecting the executable and COLLECT definitions
+    Then the spec defines "notebookbridge" with console=True and "notebookbridge-gui" with console=False in the same COLLECT
+    And the default WiX MSI manifest targets "notebookbridge-gui.exe" for shortcuts while installing "notebookbridge.exe"
+    And the Windows signing and MSI lifecycle steps cover both "notebookbridge.exe" and "notebookbridge-gui.exe"
+
+  Scenario: Release workflow smoke-checks zip, tar.gz, deb, and dmg artifacts across OSes
+    Given the release workflow ".github/workflows/release.yml"
+    When inspecting artifact smoke-check steps across Windows, Linux, and macOS jobs
+    Then Windows verifies the extracted ".zip" payload and runs bounded "--help" with cleanup
+    And Linux verifies both the extracted ".tar.gz" and "dpkg-deb -x" ".deb" payloads with timeout "--help"
+    And both macOS Intel and arm64 jobs verify ".tar.gz" and mounted ".dmg" payloads with trap "hdiutil detach"

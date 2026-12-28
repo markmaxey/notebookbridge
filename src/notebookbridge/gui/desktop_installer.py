@@ -228,6 +228,7 @@ class DesktopInstallerGenerator:
         upgrade_code: str = "87654321-4321-4321-4321-210987654321",
         exec_name: str = "notebookbridge-gui.exe",
         *,
+        cli_exec_name: str | None = "notebookbridge.exe",
         install_scope: str = "perUser",
         include_desktop_shortcut: bool = True,
         dist_dir: str | Path | None = None,
@@ -240,7 +241,9 @@ class DesktopInstallerGenerator:
             manufacturer: Publisher or author name.
             product_code: GUID string (or "*" for auto-generated) for WiX Product Id.
             upgrade_code: GUID string for WiX UpgradeCode.
-            exec_name: Target executable binary name.
+            exec_name: Target GUI executable binary name used by shortcuts.
+            cli_exec_name: Optional companion CLI executable installed alongside
+                ``exec_name`` (skipped when empty or equal to ``exec_name``).
             install_scope: WiX InstallScope ("perUser" default or "perMachine").
             include_desktop_shortcut: Whether to emit a DesktopFolder shortcut.
             dist_dir: Optional PyInstaller ``--onedir`` root directory whose
@@ -311,6 +314,27 @@ class DesktopInstallerGenerator:
             else ""
         )
         main_guid = "A7B3E2D1-6C0F-4D8A-9B5E-1F2C3D4E5F6A" if install_scope == "perUser" else "*"
+        include_cli_exe = bool(cli_exec_name) and cli_exec_name != exec_name
+        cli_component_xml = ""
+        cli_component_ref_xml = ""
+        if include_cli_exe and cli_exec_name is not None:
+            esc_cli_exec = html.escape(cli_exec_name, quote=True)
+            cli_guid = "C9D5E4F3-8E2B-4FA0-B6D7-1A3E9F5C2B8D" if install_scope == "perUser" else "*"
+            cli_reg_xml = (
+                '                        <RegistryValue Root="HKCU" '
+                f'Key="Software\\{esc_manufacturer}\\{esc_app_name}" '
+                'Name="cli_installed" Type="integer" Value="1" KeyPath="yes" />\n'
+                if install_scope == "perUser"
+                else ""
+            )
+            cli_component_xml = (
+                f'                    <Component Id="CliExecutable" Guid="{cli_guid}">\n'
+                f'                        <File Id="CliExecFile" Source="{esc_cli_exec}"'
+                f"{file_keypath} />\n"
+                f"{cli_reg_xml}"
+                "                    </Component>\n"
+            )
+            cli_component_ref_xml = '            <ComponentRef Id="CliExecutable" />\n'
         return f"""<?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
     <Product Id="{esc_product_code}" Name="{esc_app_name}" Language="1033" Version="{esc_version}"
@@ -328,7 +352,7 @@ class DesktopInstallerGenerator:
                                   Name="{esc_app_name}" Target="[INSTALLFOLDER]{esc_exec_name}"
                                   WorkingDirectory="INSTALLFOLDER" />
 {desktop_shortcut_xml}{per_user_reg_xml}                    </Component>
-{internal_dir_block}
+{cli_component_xml}{internal_dir_block}
                 </Directory>
             </Directory>
             <Directory Id="ProgramMenuFolder" Name="Programs" />
@@ -341,7 +365,7 @@ class DesktopInstallerGenerator:
 {harvested_components_xml}        </ComponentGroup>
         <Feature Id="ProductFeature" Title="{esc_app_name}" Level="1">
             <ComponentRef Id="MainExecutable" />
-            <ComponentGroupRef Id="OnedirBundleComponents" />
+{cli_component_ref_xml}            <ComponentGroupRef Id="OnedirBundleComponents" />
         </Feature>
     </Product>
 </Wix>"""
