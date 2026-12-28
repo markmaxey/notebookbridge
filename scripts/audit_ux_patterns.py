@@ -1098,6 +1098,23 @@ def _check_e2e_sleeps(tree: ast.Module, rel: str) -> list[str]:
     return errors
 
 
+def _check_e2e_keyboard_type(tree: ast.Module, rel: str) -> list[str]:
+    """Forbid bare page.keyboard.type() outside tests/e2e/gui/flet_helpers.py."""
+    if rel == "tests/e2e/gui/flet_helpers.py":
+        return []
+    errors: list[str] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        full = _full_attr_name(node.func)
+        if full.endswith("keyboard.type"):
+            errors.append(
+                f"{rel}:{node.lineno}: banned bare 'page.keyboard.type()' outside "
+                "tests/e2e/gui/flet_helpers.py; use flet_helpers.fill_text_field"
+            )
+    return errors
+
+
 def _audit_gui_files(root: Path) -> list[str]:
     errors: list[str] = []
     gui_dir = root / "src" / "notebookbridge" / "gui"
@@ -1164,6 +1181,7 @@ def audit_repository(root: Path) -> list[str]:
             rel = py_file.relative_to(root).as_posix()
             tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=rel)
             errors.extend(_check_e2e_sleeps(tree, rel))
+            errors.extend(_check_e2e_keyboard_type(tree, rel))
 
     return errors
 

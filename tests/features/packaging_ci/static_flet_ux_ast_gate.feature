@@ -52,3 +52,13 @@ Feature: Static Flet 1.1.4 UX AST Gate
     Given a synthetic GUI repository with a scrollable ListView inside a scrollable Column having right padding
     When the static UX AST gate audits the synthetic repository
     Then zero violations are reported in under 2 seconds
+
+  Scenario: Flag bare page.keyboard.type outside tests/e2e/gui/flet_helpers.py
+    Given a synthetic E2E repository calling page.keyboard.type outside flet_helpers.py
+    When the static UX AST gate audits the synthetic repository
+    Then the bare page.keyboard.type violation is flagged
+
+  Scenario: Allow page.keyboard.type inside tests/e2e/gui/flet_helpers.py
+    Given a synthetic E2E repository calling page.keyboard.type only inside flet_helpers.py
+    When the static UX AST gate audits the synthetic repository
+    Then zero violations are reported in under 2 seconds

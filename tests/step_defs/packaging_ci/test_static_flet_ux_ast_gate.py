@@ -106,6 +106,22 @@ def test_allow_nested_listview_with_clearance() -> None:
     """Nested scrollable ListView with right padding >= 16px must pass."""
 
 
+@scenario(
+    FEATURE_FILE,
+    "Flag bare page.keyboard.type outside tests/e2e/gui/flet_helpers.py",
+)
+def test_flag_bare_keyboard_type_outside_helpers() -> None:
+    """Bare page.keyboard.type() outside flet_helpers.py must be flagged."""
+
+
+@scenario(
+    FEATURE_FILE,
+    "Allow page.keyboard.type inside tests/e2e/gui/flet_helpers.py",
+)
+def test_allow_keyboard_type_inside_helpers() -> None:
+    """page.keyboard.type() inside flet_helpers.py must pass."""
+
+
 @given("a synthetic GUI repository containing every Flet 1.1.4 static anti-pattern")
 def given_synthetic_bad_gui_repo(context: dict[str, Any], tmp_path: Path) -> None:
     root = tmp_path / "bad_repo"
@@ -557,4 +573,37 @@ def build() -> ft.Column:
 def then_nested_listview_clearance_flagged(context: dict[str, Any]) -> None:
     joined = "\n".join(context["violations"])
     fragment = "nested ft.ListView inside scrollable ft.Column lacks right-side clearance"
+    assert fragment in joined, f"Missing expected violation fragment {fragment!r} in:\n{joined}"
+
+
+@given("a synthetic E2E repository calling page.keyboard.type outside flet_helpers.py")
+def given_synthetic_e2e_bad_keyboard_type(context: dict[str, Any], tmp_path: Path) -> None:
+    root = tmp_path / "e2e_bad_keyboard_repo"
+    _write(
+        root / "tests" / "e2e" / "gui" / "test_bad_typing.py",
+        """
+def fill_field(page) -> None:
+    page.keyboard.type("hello")
+""",
+    )
+    context["root"] = root
+
+
+@given("a synthetic E2E repository calling page.keyboard.type only inside flet_helpers.py")
+def given_synthetic_e2e_good_keyboard_type(context: dict[str, Any], tmp_path: Path) -> None:
+    root = tmp_path / "e2e_good_keyboard_repo"
+    _write(
+        root / "tests" / "e2e" / "gui" / "flet_helpers.py",
+        """
+def fill_field(page, value: str) -> None:
+    page.keyboard.type(value, delay=10)
+""",
+    )
+    context["root"] = root
+
+
+@then("the bare page.keyboard.type violation is flagged")
+def then_bare_keyboard_type_flagged(context: dict[str, Any]) -> None:
+    joined = "\n".join(context["violations"])
+    fragment = "banned bare 'page.keyboard.type()' outside tests/e2e/gui/flet_helpers.py"
     assert fragment in joined, f"Missing expected violation fragment {fragment!r} in:\n{joined}"
