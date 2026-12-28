@@ -16,6 +16,14 @@ When any `Failure Class` reaches **>= 2 bugs in a single batch** or **>= 3 bugs 
 | 2026-12-27 | #54 | #49 | ci-parity | incomplete_installer_payload_and_missing_post_install_smoke_check | `generate_wix_msi_spec()` emitted an empty `_internal` `<CreateFolder />`; `release.yml` ran silent `msiexec /i`/`/x` without verifying payload or launching the binary. |
 | 2026-12-27 | #54 | #50 | implementation / testing | flet_layout_wrapper_and_windows_fs_edge_cases | `with_semantics()` stripped `expand=True` inside `ft.Row`; `ListView.scroll=None` hid scrollbars; fixtures lacked `__MACOSX`/`._*`, OneDrive, and Windows reparse-point paths. |
 | 2026-12-27 | #54 | #51 | implementation / testing | dropped_state_and_ui_thread_blocking | Tests exercised dialog and scan helpers in isolation without a callback-seam BDD test asserting `_on_mixed_browser_confirmed` merges candidates and dispatches asynchronously. |
+| 2026-12-28 | #78 | #64 | implementation / testing | error_handling_and_catalog_mro | `_handle_local_parse_error` only suppressed `.doc` errors, and `FriendlyErrorTranslator` checked exact class names instead of MRO bases. |
+| 2026-12-28 | #78 | #65 | ci-parity / testing | ui_timing_race | `_type_compact_name_field` bypassed the shared resilient typing helper with unpaced single-shot `page.keyboard.type(value)`, racing Flutter Web on `macos-15-intel`. |
+| 2026-12-28 | #78 | #66 | implementation / testing | default_mode_mismatch_and_overbroad_error | Tests exercised mocked gateways instead of the default `headless=True` `PlaywrightNotebookLMGateway` during 1-Click Re-Auth and did not suppress expected auth `ValidationError`s. |
+| 2026-12-28 | #78 | #68 | implementation / testing | dropped_callback_state | `_on_mixed_browser_confirmed` dropped `dialog.state.include_subfolders` when calling `_scan_files_worker` / `load_candidate_sources_from_path`. |
+| 2026-12-28 | #78 | #69 | testing / layout | nested_scrollable_scrollbar_overlap | Unit tests only checked `ListView.scroll == ScrollMode.ALWAYS` without verifying horizontal clearance between the nested `ListView` container and outer `Column` scrollbar. |
+| 2026-12-28 | #78 | #70 | implementation / testing | async_event_loop_blocking | `sync_to_targets()` ran `execute_target_pipeline()` synchronously on [Flet](https://flet.dev)'s asyncio event-loop thread, triggering `sync_playwright().start()` inside the loop. Sibling sites: `dynamic_scraper.py:117`, `cloud_storage.py:773`, `auth_sessions.py:515`. |
+| 2026-12-28 | #78 | #71 | implementation / testing | missing_control_disabled_guard | Step 2 `_inspect_bundles_btn` had no `disabled=` guard tied to bundle existence. |
+| 2026-12-28 | #78 | #72 | implementation / testing | nested_scroll_and_metadata_wiring | Embedded `BundleInspector` used nested `AUTO` scroll and read `content_hash.value` instead of `composite_hash.hash_value`. |
 
 ## Recurring Themes & Prevention Proposals
 

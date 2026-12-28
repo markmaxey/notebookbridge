@@ -659,6 +659,13 @@ def _advance_build_inspect_and_audit(add_ctx: dict[str, Any]) -> None:
     _semantic_by_text(page, "Step 3 of 3: Choose Destinations & Sync").first.wait_for(
         state="visible", timeout=_UI_ACTION_TIMEOUT_MS
     )
+    rerun_btn = page.get_by_role("button", name=re.compile(r"Re\-run\s+Audit", re.IGNORECASE)).first
+    if not rerun_btn.is_visible():
+        audit_tile = page.get_by_role(
+            "button", name=re.compile(r"Pre-Update Metadata Audit", re.IGNORECASE)
+        ).first
+        audit_tile.scroll_into_view_if_needed()
+        audit_tile.click()
     _click_flet_button(page, "Re-run Audit")
     _wait_until(
         lambda: wiz.wizard_state.audit_report is not None,

@@ -8,6 +8,8 @@ import importlib.util
 import logging
 import math
 import os
+import shutil
+import subprocess  # nosec B404
 import sys
 import threading
 import urllib.error
@@ -2219,7 +2221,54 @@ class NotebookBridgeUniversalApp:
                 return None
         return exc
 
-    def open_bug_report_modal_for_error(
+    def _is_gh_cli_authenticated(self) -> bool:
+        """Return True when GitHub CLI (gh) is installed and authenticated."""
+        probe = getattr(self, "_gh_available_probe", None)
+        if callable(probe):
+            try:
+                return bool(probe())
+            except Exception:  # noqa: BLE001
+                return False
+        gh_path = shutil.which("gh")
+        if not gh_path:
+            return False
+        try:
+            proc = subprocess.run(  # nosec B603 # noqa: S603
+                [gh_path, "auth", "status"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=5.0,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return False
+        return proc.returncode == 0
+
+    def _reveal_diagnostic_zip(self, zip_path: Path) -> None:
+        """Open the folder containing the diagnostic ZIP for drag-and-drop attachment."""
+        handler = getattr(self, "_reveal_path_handler", None)
+        if callable(handler):
+            with contextlib.suppress(Exception):
+                handler(zip_path)
+            return
+        folder = zip_path.parent
+        try:
+            if sys.platform == "win32":
+                os.startfile(str(folder))  # type: ignore[attr-defined]  # nosec B606 # noqa: S606
+            elif sys.platform == "darwin":
+                open_bin = shutil.which("open")
+                if open_bin:
+                    subprocess.Popen([open_bin, str(folder)])  # nosec B603 # noqa: S603
+            else:
+                xdg_bin = shutil.which("xdg-open")
+                if xdg_bin:
+                    subprocess.Popen([xdg_bin, str(folder)])  # nosec B603 # noqa: S603
+        except OSError:
+            pass
+
+    def open_bug_report_modal_for_error(  # noqa: PLR0915
         self,
         exc: BaseException | None = None,
         view_name: str = "",
@@ -2272,7 +2321,9 @@ class NotebookBridgeUniversalApp:
         self._last_diagnostic_zip_path = zip_path
         self._last_clipboard_copied = clipboard_ok
 
-        self._launch_external_url(concise_url)
+        gh_available = self._is_gh_cli_authenticated()
+        if not gh_available:
+            self._launch_external_url(concise_url)
 
         notice_text = (
             "The scrubbed diagnostic report has been copied to your clipboard. "
@@ -2283,12 +2334,19 @@ class NotebookBridgeUniversalApp:
                 "manually and paste it into the GitHub issue."
             )
         )
+        submit_status = ft.Text("", size=12, color=ft.Colors.ON_SURFACE_VARIANT, visible=False)
         dlg_controls: list[ft.Control] = [
             ft.Text(
                 notice_text,
                 size=13,
                 weight=ft.FontWeight.W_600 if not clipboard_ok else ft.FontWeight.NORMAL,
                 color=ft.Colors.ERROR if not clipboard_ok else ft.Colors.ON_SURFACE,
+            ),
+            ft.Text(
+                "GitHub cannot attach .zip files automatically. Click "
+                "'Reveal Diagnostic ZIP' to open the folder and drag-and-drop it onto the issue.",
+                size=12,
+                color=ft.Colors.ON_SURFACE_VARIANT,
             ),
             ft.TextField(
                 label="Scrubbed Bug Report Markdown (Copy Fallback)",
@@ -2305,10 +2363,54 @@ class NotebookBridgeUniversalApp:
                 color=ft.Colors.ON_SURFACE_VARIANT,
                 selectable=True,
             ),
+            submit_status,
         ]
 
         def _launch_issue(_e: Any = None) -> None:  # noqa: ANN401
             self._launch_external_url(concise_url)
+
+        def _reveal_zip(_e: Any = None) -> None:  # noqa: ANN401
+            self._reveal_diagnostic_zip(zip_path)
+
+        def _submit_via_gh(_e: Any = None) -> None:  # noqa: ANN401
+            ok, msg = reporter.submit_github_issue(
+                title=issue_title,
+                body=report_md,
+                labels=["bug"],
+            )
+            submit_status.visible = True
+            submit_status.value = (
+                f"Submitted issue: {msg}" if ok else f"Direct submission failed: {msg}"
+            )
+            submit_status.color = ft.Colors.PRIMARY if ok else ft.Colors.ERROR
+            with contextlib.suppress(RuntimeError):
+                if submit_status.page is not None:
+                    submit_status.update()
+
+        actions: list[ft.Control] = []
+        if gh_available:
+            actions.append(
+                ft.FilledButton(
+                    "Submit directly via GitHub CLI",
+                    icon=ft.Icons.SEND,
+                    on_click=_submit_via_gh,
+                )
+            )
+        actions.extend(
+            [
+                ft.OutlinedButton(
+                    "Reveal Diagnostic ZIP",
+                    icon=ft.Icons.FOLDER_OPEN,
+                    on_click=_reveal_zip,
+                ),
+                ft.FilledButton(
+                    "Open GitHub Issue",
+                    icon=ft.Icons.OPEN_IN_BROWSER,
+                    on_click=_launch_issue,
+                ),
+                ft.TextButton("Close", on_click=lambda _e: self.close_dialog(dlg)),
+            ]
+        )
 
         dlg = ft.AlertDialog(
             title=ft.Text("Create GitHub Issue", weight=ft.FontWeight.BOLD),
@@ -2318,14 +2420,7 @@ class NotebookBridgeUniversalApp:
                 tight=True,
                 scroll=ft.ScrollMode.ALWAYS,
             ),
-            actions=[
-                ft.FilledButton(
-                    "Open GitHub Issue",
-                    icon=ft.Icons.OPEN_IN_BROWSER,
-                    on_click=_launch_issue,
-                ),
-                ft.TextButton("Close", on_click=lambda _e: self.close_dialog(dlg)),
-            ],
+            actions=actions,
             actions_alignment=ft.MainAxisAlignment.END,
         )
         self._last_bug_report_dialog = dlg

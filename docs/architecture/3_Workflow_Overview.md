@@ -438,7 +438,7 @@ sequenceDiagram
 
 ## Capability 46 Add & Sync Redesign, Browse Local Library & Bundle Inspector Workflow [Planned]
 
-In Capability 46 (`[Planned]`), `AddSyncWizardView` separates two non-destructive modes (`Add New Sources | Browse Local Library`): new imports use the custom in-app Mixed Files & Folders Browser dialog with async `500+`-capped counts and plain-English per-file skip reasons (`[Planned — Cap 46.1]`), while both newly built bundles and previously imported library bundles share the reusable two-column master-detail `BundleInspector` (`[Planned — Cap 46.3]`) with metadata filter chips and graphical auth recovery during re-sync (`[Planned — Cap 46.2]`).
+In Capability 46, `AddSyncWizardView` separates two non-destructive modes (`Add New Sources | Browse Local Library`): new imports use the custom in-app Mixed Files & Folders Browser dialog with async `500+`-capped counts and plain-English per-file skip reasons (`Cap 46.1`), while both newly built bundles (in Step 2 and Step 3) and previously imported library bundles share the reusable two-column master-detail `BundleInspector` (`Cap 46.3`) with metadata filter chips and graphical auth recovery during re-sync (`Cap 46.2`).
 
 ```mermaid
 sequenceDiagram
