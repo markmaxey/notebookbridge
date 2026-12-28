@@ -119,3 +119,8 @@ Feature: Custom In-App Mixed Files & Folders Browser & Per-File Skip Reasons
     Given a hostile filesystem corpus directory
     When count_folder_sync counts the hostile filesystem corpus
     Then the mixed browser count excludes __MACOSX, AppleDouble files, and symlinks while keeping valid control files
+
+  Scenario: Separate inner entry list scrollbar from outer dialog scrollbar with right-side clearance
+    Given the user opens the custom in-app mixed browser dialog from Screen 1 Browse
+    Then both the outer dialog column and the inner entry list keep scrolling enabled
+    And the inner entry list container reserves explicit right-side margin clearance from the outer scrollbar track
