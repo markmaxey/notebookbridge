@@ -12,3 +12,13 @@ Feature: Static Flet 1.1.4 UX AST Gate
     Given a synthetic GUI repository following all Flet 1.1.4 static guardrails
     When the static UX AST gate audits the synthetic repository
     Then zero violations are reported in under 2 seconds
+
+  Scenario: Flag direct synchronous worker, scan, and discover calls inside _on_* handlers
+    Given a synthetic GUI repository with direct sync worker, scan, and discover calls in _on_* handlers
+    When the static UX AST gate audits the synthetic repository
+    Then every direct sync worker, scan, and discover call in _on_* handlers is flagged
+
+  Scenario: Allow worker, scan, and discover calls dispatched off the UI thread
+    Given a synthetic GUI repository dispatching worker, scan, and discover calls via background helpers
+    When the static UX AST gate audits the synthetic repository
+    Then zero violations are reported in under 2 seconds

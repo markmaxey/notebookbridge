@@ -8,6 +8,10 @@ import ast
 import re
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 
@@ -125,6 +129,8 @@ _CUSTOM_FLET_BASE_NAMES: frozenset[str] = frozenset(
     }
 )
 _SYNC_IO_ATTR_NAMES: frozenset[str] = frozenset({"iterdir", "read_text", "write_text"})
+_SYNC_WORKER_CALL_PREFIXES: tuple[str, ...] = ("scan_", "discover_")
+_SYNC_WORKER_CALL_SUFFIXES: tuple[str, ...] = ("_worker",)
 _HELP_LOOKUP_METHODS: frozenset[str] = frozenset(
     {"open_topic", "get_help_markdown", "get_documentation_url", "open_help_in_browser"}
 )
@@ -563,6 +569,39 @@ def _check_sync_io_in_views_and_handlers(tree: ast.Module, rel: str) -> list[str
     return errors
 
 
+def _is_sync_worker_or_scan_call(name: str) -> bool:
+    return name.startswith(_SYNC_WORKER_CALL_PREFIXES) or name.endswith(_SYNC_WORKER_CALL_SUFFIXES)
+
+
+def _iter_sync_calls(nodes: list[ast.stmt]) -> Iterator[ast.Call]:
+    """Yield ast.Call nodes in a handler body, excluding nested defs, lambdas, and classes."""
+    stack: list[ast.AST] = list(reversed(nodes))
+    while stack:
+        node = stack.pop()
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda | ast.ClassDef):
+            continue
+        if isinstance(node, ast.Call):
+            yield node
+        stack.extend(reversed(list(ast.iter_child_nodes(node))))
+
+
+def _check_sync_worker_calls_in_handlers(tree: ast.Module, rel: str) -> list[str]:
+    errors: list[str] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            continue
+        if not node.name.startswith("_on_"):
+            continue
+        for call in _iter_sync_calls(node.body):
+            cname = _call_name(call)
+            if _is_sync_worker_or_scan_call(cname):
+                errors.append(
+                    f"{rel}:{call.lineno}: synchronous '{cname}()' call in UI-thread handler "
+                    f"'{node.name}'; dispatch via run_background_task or page.run_task"
+                )
+    return errors
+
+
 def _slugify_heading(text: str) -> str:
     cleaned = _HTML_TAG_RE.sub("", text).replace("`", "").strip().lower()
     return re.sub(r"[^a-z0-9]+", "-", cleaned).strip("-")
@@ -832,6 +871,7 @@ def _audit_gui_files(root: Path) -> list[str]:
         errors.extend(_check_progress_bars_and_status_helpers(tree, rel))
         errors.extend(_check_thread_updates_and_file_pickers(tree, rel))
         errors.extend(_check_sync_io_in_views_and_handlers(tree, rel))
+        errors.extend(_check_sync_worker_calls_in_handlers(tree, rel))
     return errors
 
 
