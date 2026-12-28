@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Table of Contents
 
+- [[3.16.0] - 2026-12-28](#3160---2026-12-28)
 - [[3.15.0] - 2026-12-27](#3150---2026-12-27)
 - [[3.14.3] - 2026-12-27](#3143---2026-12-27)
 - [[3.14.2] - 2026-12-27](#3142---2026-12-27)
@@ -48,6 +49,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [[1.0.0] - 2026-12-09](#100---2026-12-09)
 
 ---
+
+## [3.16.0] - 2026-12-28
+
+### Added
+- **Step 2 Graphical Two-Column `BundleInspector` (PR #80, Closes #73):** Reuse the shared two-column master-detail `BundleInspector` in Step 2 **Inspect Compacted Content** with metadata and Expand/Collapse overlay support, clearing stale `[Planned]` labels for Capability 46.
+- **Direct GitHub CLI Bug Report Submission & ZIP Reveal (PR #80, Closes #74):** Add **Submit directly via GitHub CLI** (`GitHubBugReporter.submit_github_issue`) and **Reveal Diagnostic ZIP** drag-and-drop UX to the auto bug-report modal, with graceful fallback to browser URL + clipboard copy when `gh` is absent or unauthenticated.
+- **Step 3 Ingestion Mode Dispatch & Explanatory Tooltips (PR #80, Closes #75):** Wire `FULL_SYNC`, `INCREMENTAL` (SHA-256 ledger skip via `SyncLedgerService`), and `DRY_RUN` (zero-mutation preview) with plain-English tooltips and dynamic helper text.
+- **Collapsible Step 3 Pre-Update Metadata Audit Card (PR #80, Closes #76):** Render the audit card as a compact collapsed `ft.ExpansionTile` when clean, auto-expanding on warnings or blocking errors while keeping export progress and feedback always visible.
+
+### Changed
+- **Plain-English Scanned PDF OCR Fallback Warning Copy (PR #80, Closes #77):** Replace opaque OCR fallback wording with user-friendly guidance (`Page N appears to be scanned and OCR isn't installed -- you can still sync it as a raw PDF.`).
+
+### Fixed
+- **Wave 1 QA Bugfix Batch (PR #78, Closes #64–#66, #68–#72):** Graceful skip on `OCREngineUnavailableError` with MRO error catalog lookup (`#64`), resilient keystroke pacing in macOS E2E (`#65`), interactive re-auth & friendly `ValidationError` recovery (`#66`), preserved `include_subfolders` callback state (`#68`), non-overlapping scrollbars in `MixedFilesystemBrowserDialog` (`#69`), offloaded `sync_to_targets()` background thread execution (`#70`), disabled guard on Step 2 inspect button (`#71`), and embedded Step 3 `BundleInspector` scroll/hash fixes (`#72`).
 
 ## [3.15.0] - 2026-12-27
 
