@@ -1254,7 +1254,10 @@ class PDFParser(BaseParser):
                 ocr_text = self._ocr_single_page(page, ocr_adapter)
             except OCRError:
                 ocr_text = ""
-                fidelity_warnings.append(f"OCR fallback unavailable or failed for page {idx}.")
+                fidelity_warnings.append(
+                    f"Page {idx} appears to be scanned and OCR isn't installed -- "
+                    "you can still sync it as a raw PDF."
+                )
             if ocr_text and len("".join(ocr_text.split())) > page_non_ws:
                 page_text = ocr_text
                 ocr_applied = True
