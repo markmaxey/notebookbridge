@@ -333,8 +333,9 @@ class DesktopInstallerGenerator:
             </Directory>
             <Directory Id="ProgramMenuFolder" Name="Programs" />
 {desktop_dir_xml}        </Directory>
-        <ComponentGroup Id="OnedirBundleComponents" Directory="InternalDir">
-            <Component Id="OnedirInternalFiles" Guid="B8C4F3E2-7D1A-4E9B-A5C6-0F2D8E4B1A9C">
+        <ComponentGroup Id="OnedirBundleComponents">
+            <Component Id="OnedirInternalFiles" Guid="B8C4F3E2-7D1A-4E9B-A5C6-0F2D8E4B1A9C"
+                       Directory="InternalDir">
                 <CreateFolder />
 {internal_key_xml}            </Component>
 {harvested_components_xml}        </ComponentGroup>

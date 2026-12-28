@@ -320,7 +320,10 @@ def then_per_user_keypaths_and_remove_folder(ctx: dict[str, Any]) -> None:
 
     group = root.find(".//w:ComponentGroup[@Id='OnedirBundleComponents']", WIX_NS)
     assert group is not None
+    # WiX v3 CNDL0062: child Components cannot declare Directory when ComponentGroup sets it.
+    assert "Directory" not in group.attrib
     for cmp_el in group.findall("w:Component", WIX_NS):
+        assert cmp_el.attrib.get("Directory")
         reg_keys = cmp_el.findall("w:RegistryValue[@Root='HKCU'][@KeyPath='yes']", WIX_NS)
         assert len(reg_keys) == 1
         assert not cmp_el.findall("w:File[@KeyPath='yes']", WIX_NS)
