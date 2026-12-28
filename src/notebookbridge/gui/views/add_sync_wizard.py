@@ -708,9 +708,17 @@ class AddSyncWizardView:
             value=self.dest_cloud_backup,
             on_change=self._on_dest_cloud_changed,
         )
+        _ingestion_mode_tooltip = (
+            "Full Sync: Re-uploads every staged bundle (use for a clean overwrite or first sync). "
+            "Incremental: Skips sources whose SHA-256 hash is unchanged in the ledger (faster "
+            "repeat updates). "
+            "Dry Run Only: Previews bundle counts and target plan without uploading or changing "
+            "the sync ledger."
+        )
         self._ingestion_mode_dropdown = ft.Dropdown(
             label="Ingestion Mode",
             value=self.sync_mode,
+            tooltip=_ingestion_mode_tooltip,
             options=[
                 ft.dropdown.Option("FULL_SYNC", "Full Sync"),
                 ft.dropdown.Option("INCREMENTAL", "Incremental"),
@@ -718,6 +726,11 @@ class AddSyncWizardView:
             ],
             width=w,
             on_select=self._on_ingestion_mode_changed,
+        )
+        self._ingestion_mode_helper_text = ft.Text(
+            self._describe_ingestion_mode(self.sync_mode),
+            size=12,
+            color=ft.Colors.ON_SURFACE_VARIANT,
         )
         self._nlm_over_50_confirm_chk = ft.Checkbox(
             label="Confirm pushing >50 bundles to Google NotebookLM (50-source limit per notebook)",
@@ -4033,12 +4046,33 @@ class AddSyncWizardView:
     def _on_inline_create_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
         self._inline_create_destination()
 
+    @staticmethod
+    def _describe_ingestion_mode(mode: str) -> str:
+        """Return plain-English help explaining what an ingestion mode does and when to pick it."""
+        descriptions = {
+            "FULL_SYNC": (
+                "Full Sync uploads every staged bundle to selected targets — choose this for "
+                "first-time syncs or when you want a complete refresh."
+            ),
+            "INCREMENTAL": (
+                "Incremental skips sources whose SHA-256 content hash already matches the sync "
+                "ledger — choose this for faster routine updates with unchanged files."
+            ),
+            "DRY_RUN": (
+                "Dry Run Only previews bundle counts and target destinations with zero uploads "
+                "and no ledger changes — choose this to verify your plan safely before syncing."
+            ),
+        }
+        return descriptions.get(mode, descriptions["FULL_SYNC"])
+
     def _on_ingestion_mode_changed(self, e: Any = None) -> None:  # noqa: ANN401
         val = getattr(getattr(e, "control", None), "value", None)
         if val is None:
             val = self._ingestion_mode_dropdown.value
         if val:
             self.sync_mode = str(val)
+            self._ingestion_mode_helper_text.value = self._describe_ingestion_mode(self.sync_mode)
+            self._apply_mounted_update(self._ingestion_mode_helper_text)
 
     def _on_dest_disk_changed(self, e: Any) -> None:  # noqa: ANN401
         self.dest_disk_only = bool(getattr(getattr(e, "control", e), "value", True))
@@ -4405,7 +4439,30 @@ class AddSyncWizardView:
         self._set_status(msg, is_error=True, severity="warning")
         self.update_page()
 
-    def execute_export(self) -> list[str]:  # noqa: C901, PLR0912
+    def _filter_incremental_docs(
+        self,
+        docs: list[SourceDocument],
+    ) -> tuple[list[SourceDocument], int]:
+        """Filter out documents whose SHA-256 hash already exists in the sync ledger."""
+        import hashlib
+
+        ledger = SyncLedgerService(self.state.state_dir).load_ledger()
+        known_hashes: set[tuple[str, str]] = {
+            (entry.source_id, entry.content_hash)
+            for entry in ledger.entries.values()
+            if entry.content_hash
+        }
+        changed: list[SourceDocument] = []
+        skipped = 0
+        for doc in docs:
+            digest = hashlib.sha256((doc.content or "").encode("utf-8")).hexdigest()
+            if (doc.id, digest) in known_hashes:
+                skipped += 1
+            else:
+                changed.append(doc)
+        return changed, skipped
+
+    def execute_export(self) -> list[str]:  # noqa: C901, PLR0911, PLR0912, PLR0915
         """Execute simultaneous exports to all selected destinations."""
         docs = self.collect_documents()
         if not docs:
@@ -4421,6 +4478,48 @@ class AddSyncWizardView:
                 color=self._palette().warning,
             )
             return []
+
+        if self.sync_mode == "DRY_RUN":
+            bundle_count = len(self.wizard_state.compacted_bundles) or len(docs)
+            targets: list[str] = []
+            if self.dest_disk_only:
+                targets.append("Disk Only")
+            if self.dest_obsidian:
+                targets.append("Obsidian")
+            if self.dest_cloud_backup:
+                targets.append("Cloud Backup")
+            if self.dest_local_rag:
+                targets.append("Local RAG")
+            if self.dest_notebooklm:
+                targets.append("NotebookLM")
+            if self.dest_anythingllm:
+                targets.append("AnythingLLM")
+            targets_label = ", ".join(targets) or "none selected"
+            summary = (
+                f"Dry Run preview: {bundle_count} bundle(s) ({len(docs)} source(s)) "
+                f"would sync to {targets_label}. No files uploaded or ledger updated."
+            )
+            self._export_feedback_text.value = summary
+            self._export_feedback_text.color = ft.Colors.PRIMARY
+            self._dismiss_export_alert()
+            self._set_status(summary, is_error=False, severity="info")
+            self.update_page()
+            return [f"Dry Run ({len(docs)} source(s), {bundle_count} bundle(s))"]
+
+        skipped_count = 0
+        if self.sync_mode == "INCREMENTAL":
+            docs, skipped_count = self._filter_incremental_docs(docs)
+            if not docs:
+                summary = (
+                    f"Incremental sync: skipped {skipped_count} unchanged source(s); "
+                    "nothing new to export."
+                )
+                self._export_feedback_text.value = summary
+                self._export_feedback_text.color = self._palette().success
+                self._dismiss_export_alert()
+                self._set_status(summary, is_error=False, severity="success")
+                self.update_page()
+                return [f"Skipped {skipped_count} unchanged"]
 
         try:
             cfg = self.config_store.load()
@@ -4457,10 +4556,11 @@ class AddSyncWizardView:
 
         self._record_ledger_links(docs, results)
         has_warning = any(self._is_export_warning(r) for r in results)
+        skipped_note = f" ({skipped_count} unchanged skipped)" if skipped_count else ""
         summary = (
-            f"Export finished with warnings: {', '.join(results)}"
+            f"Export finished with warnings: {', '.join(results)}{skipped_note}"
             if has_warning
-            else f"Export completed: {', '.join(results)}"
+            else f"Export completed: {', '.join(results)}{skipped_note}"
         )
         self._export_feedback_text.value = summary
         self._export_feedback_text.color = (
@@ -5347,6 +5447,7 @@ class AddSyncWizardView:
                                     wrap=True,
                                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
                                 ),
+                                self._ingestion_mode_helper_text,
                                 ft.Row(
                                     controls=[
                                         ft.Icon(
