@@ -38,7 +38,9 @@ from tests.e2e.gui.flet_helpers import (
     _enable_flet_accessibility,
     _scroll_into_flutter_view,
     _semantic_by_text,
+    _settle_and_clear_flet_textfield,
     _type_flet_textfield,
+    _type_resolved_flet_textfield,
     _wait_for_locator_settled,
 )
 from tests.fixtures.fault_builders import local_http_fault_server
@@ -807,34 +809,54 @@ def _type_compact_name_field(page: Page, value: str) -> None:
     """Focus New Compacted Notebook Name avoiding overlapping radio semantics hit area."""
     field = page.get_by_label(re.compile(re.escape("New Compacted Notebook Name"))).first
     field.wait_for(state="visible", timeout=_UI_ACTION_TIMEOUT_MS)
-    _scroll_into_flutter_view(page, field)
-    _wait_for_locator_settled(field)
-    box = field.bounding_box()
-    assert box is not None
-    assert box["width"] > 0
-    assert box["height"] > 0
-    radio = page.get_by_role("radio", name=re.compile(r"Replace in Place")).first
-    rad_box = radio.bounding_box() if radio.count() > 0 else None
-    click_y = box["y"] + box["height"] * 0.75
-    if rad_box is not None and rad_box["y"] + rad_box["height"] >= box["y"] + box["height"] * 0.5:
-        click_y = max(rad_box["y"] + rad_box["height"] + 6.0, box["y"] + box["height"] * 0.85)
-        click_y = min(click_y, box["y"] + box["height"] - 2.0)
-    try:
-        page.mouse.click(box["x"] + box["width"] * 0.5, click_y)
-        expect(field).to_be_focused(timeout=3_000)
-    except AssertionError:
-        # Fallback: standard real keyboard Tab navigation from Replace in Place radio.
-        if radio.count() > 0:
-            radio.click(timeout=_UI_ACTION_TIMEOUT_MS)
-            create_radio = page.get_by_role("radio", name=re.compile(r"Create New Notebook")).first
-            create_radio.click(timeout=_UI_ACTION_TIMEOUT_MS)
-            page.keyboard.press("Tab")
-            expect(field).to_be_focused(timeout=5_000)
-        else:
-            raise
-    page.keyboard.press("ControlOrMeta+a")
-    page.keyboard.press("Backspace")
-    page.keyboard.type(value)
+
+    def _focus_and_clear_compact(pg: Page, fld: Any, *, is_last_attempt: bool) -> bool:
+        _scroll_into_flutter_view(pg, fld)
+        _wait_for_locator_settled(fld)
+        box = fld.bounding_box()
+        assert box is not None
+        assert box["width"] > 0
+        assert box["height"] > 0
+        radio = pg.get_by_role("radio", name=re.compile(r"Replace in Place")).first
+        rad_box = radio.bounding_box() if radio.count() > 0 else None
+        click_y = box["y"] + box["height"] * 0.75
+        if (
+            rad_box is not None
+            and rad_box["y"] + rad_box["height"] >= box["y"] + box["height"] * 0.5
+        ):
+            click_y = max(rad_box["y"] + rad_box["height"] + 6.0, box["y"] + box["height"] * 0.85)
+            click_y = min(click_y, box["y"] + box["height"] - 2.0)
+        try:
+            pg.mouse.click(box["x"] + box["width"] * 0.5, click_y)
+            expect(fld).to_be_focused(timeout=3_000)
+        except AssertionError:
+            # Fallback: standard real keyboard Tab navigation from Replace in Place radio.
+            if radio.count() > 0:
+                radio.click(timeout=_UI_ACTION_TIMEOUT_MS)
+                create_radio = pg.get_by_role(
+                    "radio", name=re.compile(r"Create New Notebook")
+                ).first
+                create_radio.click(timeout=_UI_ACTION_TIMEOUT_MS)
+                pg.keyboard.press("Tab")
+                try:
+                    expect(fld).to_be_focused(timeout=5_000)
+                except AssertionError:
+                    if is_last_attempt:
+                        raise
+                    return False
+            elif is_last_attempt:
+                raise
+            else:
+                return False
+        return _settle_and_clear_flet_textfield(pg, fld, is_last_attempt=is_last_attempt)
+
+    _type_resolved_flet_textfield(
+        page,
+        field,
+        "New Compacted Notebook Name",
+        value,
+        focus_clear_fn=_focus_and_clear_compact,
+    )
     expect(field).to_have_value(value, timeout=_UI_ACTION_TIMEOUT_MS)
 
 
