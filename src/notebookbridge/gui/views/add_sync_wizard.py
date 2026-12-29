@@ -1392,8 +1392,45 @@ class AddSyncWizardView:
     def _on_toggle_raw_pdf_passthrough(self, cand: dict[str, Any], e: Any) -> None:  # noqa: ANN401
         val = bool(getattr(getattr(e, "control", e), "value", False))
         cand["raw_pdf_passthrough"] = val
+        cand["_raw_pdf_user_override"] = True
         self.invalidate_compaction()
         self.update_page()
+
+    @staticmethod
+    def _collapse_scanned_pdf_warnings(warnings: list[str]) -> list[str]:
+        """Collapse repeated per-page scanned-PDF OCR warnings into one range summary."""
+        page_re = re.compile(r"\bpage\s+(\d+)\b.*?(?:scanned|ocr)", re.IGNORECASE)
+        scanned_pages: list[int] = []
+        other_warnings: list[str] = []
+        for warn in warnings:
+            match = page_re.search(warn)
+            if match:
+                scanned_pages.append(int(match.group(1)))
+            else:
+                other_warnings.append(warn)
+        if not scanned_pages:
+            return other_warnings
+        unique_pages = sorted(set(scanned_pages))
+        ranges: list[str] = []
+        start = end = unique_pages[0]
+        for page_num in unique_pages[1:]:
+            if page_num == end + 1:
+                end = page_num
+            else:
+                ranges.append(f"{start}-{end}" if start != end else str(start))
+                start = end = page_num
+        ranges.append(f"{start}-{end}" if start != end else str(start))
+        if len(unique_pages) == 1:
+            summary = (
+                f"Page {unique_pages[0]} appears to be scanned and OCR isn't installed "
+                "-- you can still sync it as a raw PDF."
+            )
+        else:
+            summary = (
+                f"Pages {', '.join(ranges)} appear to be scanned and OCR isn't installed "
+                "-- you can still sync it as a raw PDF."
+            )
+        return [summary, *other_warnings]
 
     def open_source_preview_dialog(self, cand: dict[str, Any]) -> ft.AlertDialog:
         """Open full scrollable Source Preview AlertDialog sized via Container(width=880)."""
@@ -1408,6 +1445,15 @@ class AddSyncWizardView:
             cand.get("path_or_url") or ""
         ).lower().endswith(".pdf")
         is_low_yield = bool(cand.get("low_yield_pdf"))
+
+        if (
+            is_pdf
+            and is_low_yield
+            and self.dest_notebooklm
+            and not cand.get("_raw_pdf_user_override")
+            and cand.get("raw_pdf_passthrough") is None
+        ):
+            cand["raw_pdf_passthrough"] = True
 
         raw_pdf_chk = ft.Checkbox(
             label="Upload original PDF directly",
@@ -1427,11 +1473,12 @@ class AddSyncWizardView:
         if transcription_tier:
             stats_parts.append(f"Tier: {transcription_tier}")
         raw_warnings = cand.get("fidelity_warnings") or ()
-        fidelity_warnings = (
+        raw_warning_list = (
             [str(w).strip() for w in raw_warnings if str(w).strip()]
             if isinstance(raw_warnings, list | tuple)
             else ([str(raw_warnings).strip()] if str(raw_warnings).strip() else [])
         )
+        fidelity_warnings = self._collapse_scanned_pdf_warnings(raw_warning_list)
 
         body_controls: list[ft.Control] = [
             ft.Text(
@@ -1440,6 +1487,15 @@ class AddSyncWizardView:
                 color=palette.on_surface_variant,
             ),
         ]
+        if is_pdf:
+            body_controls.append(
+                ft.Container(
+                    content=raw_pdf_chk,
+                    border=ft.Border.all(1, ft.Colors.OUTLINE_VARIANT),
+                    border_radius=6,
+                    padding=ft.Padding.symmetric(horizontal=SPACING_S, vertical=SPACING_XS),
+                )
+            )
         if fidelity_warnings:
             body_controls.append(
                 ft.Container(
@@ -1463,18 +1519,12 @@ class AddSyncWizardView:
         if is_low_yield:
             body_controls.append(
                 ft.Container(
-                    content=ft.Column(
-                        controls=[
-                            ft.Text(
-                                "This PDF has very little selectable text (it may be scanned or "
-                                "image-based). Enable 'Upload original PDF directly' to preserve "
-                                "full visual layout.",
-                                size=12,
-                                color=palette.warning,
-                            ),
-                            raw_pdf_chk,
-                        ],
-                        spacing=SPACING_XS,
+                    content=ft.Text(
+                        "This PDF has very little selectable text (it may be scanned or "
+                        "image-based). Enable 'Upload original PDF directly' above to preserve "
+                        "full visual layout.",
+                        size=12,
+                        color=palette.warning,
                     ),
                     bgcolor=palette.warning_bg,
                     border=ft.Border.all(1, palette.warning),
@@ -1482,8 +1532,6 @@ class AddSyncWizardView:
                     padding=SPACING_S,
                 )
             )
-        elif is_pdf:
-            body_controls.append(raw_pdf_chk)
 
         body_controls.append(ft.Divider(height=1))
         body_controls.append(ft.Text(full_text, size=13, selectable=True))
