@@ -200,7 +200,7 @@ def _local_ok_html_server(body_text: str) -> Iterator[str]:
     robots = b"User-agent: *\nAllow: /\n"
 
     class _Handler(BaseHTTPRequestHandler):
-        def do_GET(self) -> None:
+        def do_GET(self) -> None:  # noqa: N802
             payload = robots if self.path == "/robots.txt" else html
             ctype = "text/plain" if self.path == "/robots.txt" else "text/html; charset=utf-8"
             self.send_response(200)
@@ -660,16 +660,19 @@ def _advance_build_inspect_and_audit(add_ctx: dict[str, Any]) -> None:
         state="visible", timeout=_UI_ACTION_TIMEOUT_MS
     )
     rerun_btn = page.get_by_role("button", name=re.compile(r"Re\-run\s+Audit", re.IGNORECASE)).first
-    if not rerun_btn.is_visible():
+    if rerun_btn.is_visible():
+        _click_flet_button(page, "Re-run Audit")
+    else:
         audit_tile = page.get_by_role(
-            "button", name=re.compile(r"Pre-Update Metadata Audit", re.IGNORECASE)
+            "button", name=re.compile(r"Metadata Diagnostics", re.IGNORECASE)
         ).first
-        audit_tile.scroll_into_view_if_needed()
-        audit_tile.click()
-    _click_flet_button(page, "Re-run Audit")
+        if audit_tile.is_visible():
+            audit_tile.scroll_into_view_if_needed()
+            audit_tile.click()
+            _click_flet_button(page, "Re-run Audit")
     _wait_until(
         lambda: wiz.wizard_state.audit_report is not None,
-        message="Metadata audit did not complete after clicking Re-run Audit",
+        message="Metadata audit did not complete on entering Step 3",
     )
 
 
