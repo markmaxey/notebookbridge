@@ -146,6 +146,42 @@ def sanitize_pii(text: str) -> str:
     return sanitized
 
 
+def _sanitize_error_value(value: Any) -> Any:  # noqa: ANN401
+    """Recursively scrub PII from structured error context values."""
+    if isinstance(value, str):
+        return sanitize_pii(value)
+    if isinstance(value, dict):
+        return {sanitize_pii(str(k)): _sanitize_error_value(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_sanitize_error_value(item) for item in value]
+    if isinstance(value, int | float | bool) or value is None:
+        return value
+    return sanitize_pii(str(value))
+
+
+def _format_error_context_log(error_context: dict[str, Any]) -> str:
+    """Format sanitized error context into a human-readable errors.log section."""
+    lines: list[str] = ["=== Error Context ==="]
+    for label, key in (
+        ("Exception Type", "exception_type"),
+        ("Active View", "active_view"),
+        ("Error Message", "error_message"),
+    ):
+        val = error_context.get(key)
+        if val is not None and str(val).strip():
+            lines.append(f"{label}: {str(val).strip()}")
+
+    tb_val = error_context.get("traceback")
+    if tb_val is not None and str(tb_val).strip():
+        lines.extend(["", "--- Traceback ---", str(tb_val).strip()])
+
+    recent_logs = error_context.get("recent_logs")
+    if recent_logs is not None and str(recent_logs).strip():
+        lines.extend(["", "--- Recent App Logs ---", str(recent_logs).strip()])
+
+    return "\n".join(lines) + "\n"
+
+
 class DiagnosticExporter:
     """Exporter that packages system metadata and sanitized logs into a diagnostic zip bundle."""
 
@@ -163,8 +199,14 @@ class DiagnosticExporter:
             "version": __version__,
         }
 
-    def export_bundle(self, output_zip_path: Path, log_file_path: Path | None = None) -> Path:
-        """Export system metadata and sanitized log entries to a target zip bundle file."""
+    def export_bundle(
+        self,
+        output_zip_path: Path,
+        log_file_path: Path | None = None,
+        *,
+        error_context: dict[str, Any] | None = None,
+    ) -> Path:
+        """Export system metadata, error context, and sanitized logs to a zip bundle file."""
         output_zip_path.parent.mkdir(parents=True, exist_ok=True)
         sys_info = self.collect_system_info()
 
@@ -174,6 +216,16 @@ class DiagnosticExporter:
                 "system_info.json",
                 sanitized_sys_info.encode("utf-8"),
             )
+
+            log_sections: list[str] = []
+            if error_context:
+                sanitized_ctx = _sanitize_error_value(error_context)
+                zf.writestr(
+                    "error_context.json",
+                    json.dumps(sanitized_ctx, indent=2).encode("utf-8"),
+                )
+                if isinstance(sanitized_ctx, dict):
+                    log_sections.append(_format_error_context_log(sanitized_ctx))
 
             raw_logs: str | None = None
             if log_file_path:
@@ -186,8 +238,11 @@ class DiagnosticExporter:
                         )
 
             if raw_logs is not None:
-                sanitized_logs = sanitize_pii(raw_logs)
-                zf.writestr("errors.log", sanitized_logs.encode("utf-8"))
+                log_sections.append(sanitize_pii(raw_logs))
+
+            if log_sections:
+                combined_logs = "\n".join(section.rstrip("\n") for section in log_sections) + "\n"
+                zf.writestr("errors.log", combined_logs.encode("utf-8"))
             else:
                 zf.writestr("errors.log", "No error log file recorded.\n")
 
