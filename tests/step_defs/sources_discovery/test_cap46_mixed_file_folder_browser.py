@@ -7,6 +7,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import flet as ft
@@ -15,6 +16,8 @@ from pytest_bdd import given, scenario, then, when
 
 from notebookbridge.gui import universal_app
 from notebookbridge.gui.config import AppConfig, AppConfigStore
+from notebookbridge.gui.pipeline import PipelineCoordinator
+from notebookbridge.gui.state import GuiWorkspaceState
 from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
 from notebookbridge.gui.views.add_sync_wizard import AddSyncWizardView
 from notebookbridge.gui.views.mixed_file_browser import (
@@ -194,6 +197,14 @@ def test_parse_safe_lossless_format_aliases() -> None:
     pass
 
 
+@scenario(
+    FEATURE_FILE,
+    "OS file picker and fallback scan worker filter out unsupported extensions",
+)
+def test_os_picker_and_fallback_scan_filter_unsupported() -> None:
+    pass
+
+
 @dataclass
 class _BrowserCtx:
     tmp_path: Path
@@ -212,6 +223,11 @@ class _BrowserCtx:
     broken_link: Path | None = None
     empty_file: Path | None = None
     extra_paths: dict[str, Path] = field(default_factory=dict)
+    pick_calls: list[dict[str, Any]] = field(default_factory=list)
+    picked_field_value: str = ""
+    dir_candidates: list[dict[str, Any]] = field(default_factory=list)
+    single_candidates: list[dict[str, Any]] = field(default_factory=list)
+    single_skipped: list[Any] = field(default_factory=list)
     shortcut_results: dict[str, list[tuple[str, Path]]] = field(default_factory=dict)
     count_hidden_on: FolderCountResult | None = None
     count_hidden_off: FolderCountResult | None = None
@@ -1470,3 +1486,104 @@ def then_all_aliases_staged_without_error(ctx: _BrowserCtx) -> None:
         "table.csv",
         "page.xhtml",
     }
+
+
+@given(
+    "a Screen 1 wizard without load_candidate_sources_from_path and a folder with supported "
+    "and unsupported files"
+)
+def given_wizard_without_loader_and_mixed_folder(ctx: _BrowserCtx) -> None:
+    folder = ctx.tmp_path / "issue85_fallback_filter"
+    folder.mkdir(parents=True, exist_ok=True)
+    md_file = folder / "notes.md"
+    md_file.write_text("# Valid Notes\n\nKeep me.", encoding="utf-8")
+    exe_file = folder / "payload.exe"
+    exe_file.write_bytes(b"MZ-binary")
+
+    cfg_store = AppConfigStore(config_path=ctx.tmp_path / "config_fb.json")
+    cfg_store.save(
+        AppConfig(
+            workspace_dir=str(ctx.tmp_path / "ws_fb"),
+            state_dir=str(ctx.tmp_path / "state_fb"),
+            downloads_dir=str(ctx.tmp_path / "dl_fb"),
+        )
+    )
+    ws_state = GuiWorkspaceState(
+        state_dir=str(ctx.tmp_path / "state_fb"),
+        downloads_dir=str(ctx.tmp_path / "dl_fb"),
+    )
+    pick_calls: list[dict[str, Any]] = []
+
+    def _fake_pick_files(
+        title: str,
+        on_result: Callable[[list[str]], None],
+        *,
+        allowed_extensions: list[str] | None = None,
+        allow_multiple: bool = False,
+        on_error: Any = None,
+    ) -> bool:
+        pick_calls.append(
+            {
+                "title": title,
+                "allowed_extensions": allowed_extensions,
+                "allow_multiple": allow_multiple,
+                "on_error": on_error,
+            }
+        )
+        on_result([str(md_file), str(exe_file)])
+        return True
+
+    stub_app = SimpleNamespace(
+        workspace_state=ws_state,
+        config_store=cfg_store,
+        coordinator=PipelineCoordinator(workspace_state=ws_state),
+        _page=None,
+        pick_files=_fake_pick_files,
+        _target_gateway=None,
+        _audio_gateway=None,
+        _audio_download_gateway=None,
+    )
+    wizard = AddSyncWizardView(stub_app)  # type: ignore[arg-type]
+    ctx.wizard = wizard
+    ctx.start_dir = folder
+    ctx.extra_paths["exe_file"] = exe_file
+    ctx.extra_paths["md_file"] = md_file
+    ctx.pick_calls = pick_calls
+
+
+@when(
+    "the user picks files and runs the fallback scan worker on the folder and an unsupported "
+    "binary file"
+)
+def when_pick_and_run_fallback_scan(ctx: _BrowserCtx) -> None:
+    assert ctx.wizard is not None
+    assert ctx.start_dir is not None
+    ctx.wizard._pick_files_for_scan(ctx.wizard._file_path_field, "Pick Files")
+    ctx.picked_field_value = str(ctx.wizard._file_path_field.value or "")
+    ctx.wizard.state.candidate_sources.clear()
+    ctx.wizard._scan_files_worker(str(ctx.start_dir), include_subfolders=False)
+    ctx.dir_candidates = list(ctx.wizard.state.candidate_sources)
+    ctx.wizard.state.candidate_sources.clear()
+    ctx.wizard._scan_files_worker(str(ctx.extra_paths["exe_file"]), include_subfolders=False)
+    ctx.single_candidates = list(ctx.wizard.state.candidate_sources)
+    ctx.single_skipped = list(ctx.wizard._skipped_reasons)
+
+
+@then(
+    "pick_files constrains allowed_extensions to SUPPORTED_EXTENSIONS and the fallback scan skips "
+    "unsupported files without staging binary content"
+)
+def then_picker_and_fallback_scan_filtered(ctx: _BrowserCtx) -> None:
+    assert len(ctx.pick_calls) == 1
+    expected_exts = sorted(ext.lstrip(".") for ext in SUPPORTED_EXTENSIONS)
+    assert ctx.pick_calls[0]["allowed_extensions"] == expected_exts
+
+    assert "notes.md" in ctx.picked_field_value
+    assert "payload.exe" not in ctx.picked_field_value
+
+    dir_names = {Path(str(c.get("path_or_url", ""))).name for c in ctx.dir_candidates}
+    assert dir_names == {"notes.md"}
+
+    assert ctx.single_candidates == []
+    assert len(ctx.single_skipped) == 1
+    assert ctx.single_skipped[0].category == "unsupported_extension"

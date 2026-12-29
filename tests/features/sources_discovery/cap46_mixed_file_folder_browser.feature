@@ -142,3 +142,9 @@ Feature: Custom In-App Mixed Files & Folders Browser & Per-File Skip Reasons
     Given a folder containing safe alias files for Markdown, text, CSV, and XHTML
     When load_candidate_sources_from_path scans the alias folder
     Then every alias file is staged cleanly without triggering any error banner
+
+  @issue:85
+  Scenario: OS file picker and fallback scan worker filter out unsupported extensions
+    Given a Screen 1 wizard without load_candidate_sources_from_path and a folder with supported and unsupported files
+    When the user picks files and runs the fallback scan worker on the folder and an unsupported binary file
+    Then pick_files constrains allowed_extensions to SUPPORTED_EXTENSIONS and the fallback scan skips unsupported files without staging binary content

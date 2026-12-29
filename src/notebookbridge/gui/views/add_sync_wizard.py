@@ -48,6 +48,7 @@ from notebookbridge.gui.components.bundle_inspector import (
     strip_bundle_framing,
 )
 from notebookbridge.gui.config import AppConfig, AppConfigStore
+from notebookbridge.gui.constants import SUPPORTED_EXTENSIONS
 from notebookbridge.gui.pipeline import PipelineCoordinator, build_target_provider
 from notebookbridge.gui.state import (
     ClearStagedSnapshot,
@@ -2102,7 +2103,11 @@ class AddSyncWizardView:
             return len(self.state.candidate_sources)
 
         if target_path.is_dir():
-            scan_result = scan_local_folder(target_path, recursive=include_subfolders)
+            scan_result = scan_local_folder(
+                target_path,
+                recursive=include_subfolders,
+                extensions=set(SUPPORTED_EXTENSIONS),
+            )
             self._skipped_placeholders = list(scan_result.skipped_placeholders)
             self._skipped_reasons = list(scan_result.skipped_reasons)
             raw_candidates = list(scan_result.candidates[:_MAX_SCAN_FILES])
@@ -2153,6 +2158,16 @@ class AddSyncWizardView:
                     }
                 )
         else:
+            if target_path.suffix.lower() not in SUPPORTED_EXTENSIONS:
+                self._skipped_placeholders = [target_path]
+                self._skipped_reasons = [
+                    SkippedFileEntry(
+                        path=target_path,
+                        category="unsupported_extension",
+                        reason=format_skip_reason(target_path, "unsupported_extension"),
+                    )
+                ]
+                return 0
             self._skipped_placeholders = []
             self._skipped_reasons = []
             try:
@@ -2194,7 +2209,7 @@ class AddSyncWizardView:
             def _fallback_category(path: Path) -> str:
                 if is_cloud_only_placeholder(path):
                     return "cloud_placeholder"
-                if path.suffix.lower() == ".doc":
+                if path.suffix.lower() not in SUPPORTED_EXTENSIONS:
                     return "unsupported_extension"
                 return "unreadable"
 
@@ -4901,11 +4916,39 @@ class AddSyncWizardView:
 
     # --- Sub-panel Builders (Screen 1) ---
 
+    def _filter_picked_supported_paths(self, paths: list[str]) -> list[str]:
+        """Partition picked paths into supported strings and skipped unsupported files."""
+        cleaned: list[str] = []
+        skipped_paths: list[Path] = []
+        for p in paths:
+            if not p or not (trimmed := p.strip()):
+                continue
+            if Path(trimmed).suffix.lower() in SUPPORTED_EXTENSIONS:
+                cleaned.append(trimmed)
+            else:
+                skipped_paths.append(Path(trimmed))
+        if skipped_paths:
+            self._skipped_placeholders = list(skipped_paths)
+            self._skipped_reasons = [
+                SkippedFileEntry(
+                    path=sp,
+                    category="unsupported_extension",
+                    reason=format_skip_reason(sp, "unsupported_extension"),
+                )
+                for sp in skipped_paths
+            ]
+            self._sync_onedrive_placeholder_banner()
+            if not cleaned:
+                self._set_status("Skipped unsupported file(s).")
+                self.update_page()
+        return cleaned
+
     def _pick_files_for_scan(self, target_field: ft.TextField, title: str) -> None:
         """Open a multi-select file picker and stage chosen files into target_field."""
+        allowed_exts = sorted(ext.lstrip(".") for ext in SUPPORTED_EXTENSIONS)
 
         def _on_files_picked(paths: list[str]) -> None:
-            cleaned = [p.strip() for p in paths if p and p.strip()]
+            cleaned = self._filter_picked_supported_paths(paths)
             if not cleaned:
                 return
             target_field.value = "; ".join(cleaned) if len(cleaned) > 1 else cleaned[0]
@@ -4919,6 +4962,7 @@ class AddSyncWizardView:
             app_pick_files(
                 title,
                 _on_files_picked,
+                allowed_extensions=allowed_exts,
                 allow_multiple=True,
                 on_error=self.record_error,
             )
@@ -4933,7 +4977,8 @@ class AddSyncWizardView:
             try:
                 files = await picker.pick_files(
                     dialog_title=title,
-                    file_type=ft.FilePickerFileType.ANY,
+                    file_type=ft.FilePickerFileType.CUSTOM,
+                    allowed_extensions=allowed_exts,
                     allow_multiple=True,
                 )
             except Exception as exc:  # noqa: BLE001
