@@ -450,6 +450,8 @@ def given_app_isolated_user_data_and_state(
     auth_ctx: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("NOTEBOOKLM_USER_DATA_DIR", raising=False)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local_app_data"))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg_data"))
     fake_user_data = tmp_path / "app_data" / "NotebookBridge"
     fake_home = tmp_path / "home"
     fake_home.mkdir(parents=True, exist_ok=True)
