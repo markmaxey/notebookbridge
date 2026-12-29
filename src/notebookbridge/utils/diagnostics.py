@@ -241,7 +241,10 @@ class DiagnosticExporter:
                 log_sections.append(sanitize_pii(raw_logs))
 
             if log_sections:
-                combined_logs = "\n".join(section.rstrip("\n") for section in log_sections) + "\n"
+                combined_body = "\n".join(
+                    section.rstrip("\n") for section in log_sections if section
+                )
+                combined_logs = f"{combined_body}\n" if combined_body else ""
                 zf.writestr("errors.log", combined_logs.encode("utf-8"))
             else:
                 zf.writestr("errors.log", "No error log file recorded.\n")

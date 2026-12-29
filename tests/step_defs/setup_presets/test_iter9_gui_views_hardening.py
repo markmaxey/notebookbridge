@@ -487,7 +487,7 @@ def given_st_bug_report_fails(ctx: dict[str, Any], tmp_path: Path) -> None:
     view = settings_mod.SettingsToolsView(app)
     view.bug_error_field.value = "   "
 
-    def _boom() -> Path:
+    def _boom(*_args: Any, **_kwargs: Any) -> Path:
         raise PermissionError("downloads read-only")
 
     view.export_diagnostic_bundle = _boom  # type: ignore[method-assign]
