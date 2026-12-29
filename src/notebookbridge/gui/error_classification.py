@@ -12,6 +12,7 @@ from notebookbridge.domain.exceptions import ValidationError
 RECOVERABLE_ERROR_TYPE_NAMES: frozenset[str] = frozenset(
     {
         "OCREngineUnavailableError",
+        "UnsupportedFormatError",
     }
 )
 
@@ -30,6 +31,7 @@ RECOVERABLE_AUTH_MARKERS: tuple[str, ...] = (
 
 RECOVERABLE_SKIP_MARKERS: tuple[str, ...] = (
     "legacy .doc",
+    "unsupported format",
     "cloud_placeholder",
     "cloud placeholder",
     "dehydrated",
