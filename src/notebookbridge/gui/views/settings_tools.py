@@ -1635,6 +1635,11 @@ class SettingsToolsView:
         """Handle 1-click sign-in button."""
 
         def _worker() -> ProviderConnectionStatus:
+            if provider == ProviderKind.NOTEBOOKLM:
+                gw = getattr(self.app, "_target_gateway", None)
+                if gw is not None and hasattr(gw, "close"):
+                    with contextlib.suppress(Exception):
+                        gw.close()
             if isinstance(self.auth_manager, AuthSessionManager):
                 return self.auth_manager.launch_system_browser_signin(provider)
             return self.auth_manager.authenticate_browser_provider(provider)
@@ -1671,6 +1676,11 @@ class SettingsToolsView:
 
     def _on_provider_disconnect_clicked(self, provider: ProviderKind) -> None:
         """Handle provider disconnection."""
+        if provider == ProviderKind.NOTEBOOKLM:
+            gw = getattr(self.app, "_target_gateway", None)
+            if gw is not None and hasattr(gw, "close"):
+                with contextlib.suppress(Exception):
+                    gw.close()
         try:
             status = self.auth_manager.disconnect_provider(provider)
         except Exception as exc:  # noqa: BLE001

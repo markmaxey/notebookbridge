@@ -18,7 +18,7 @@ import flet as ft
 from notebookbridge.adapters.cloud_storage import CloudDriveBrowserService
 from notebookbridge.adapters.imap_adapter import IMAPEmailAdapter, IMAPProvider
 from notebookbridge.adapters.os_scheduler import OSSchedulerAdapter
-from notebookbridge.domain.exceptions import StateError, ValidationError
+from notebookbridge.domain.exceptions import InterfaceDriftError, StateError, ValidationError
 from notebookbridge.domain.models import (
     ConsolidatedSource,
     ContentHash,
@@ -2503,7 +2503,9 @@ class AddSyncWizardView:
         self.update_page()
 
     def _on_open_cloud_browser_clicked(self, _e: Any = None) -> None:  # noqa: ANN401
-        auth_mgr = AuthSessionManager(config_store=self.config_store)
+        auth_mgr = getattr(self.app, "auth_manager", None) or AuthSessionManager(
+            config_store=self.config_store
+        )
         browser = CloudDriveBrowserService(auth_manager=auth_mgr)
         provider_dd = ft.Dropdown(
             label="Cloud Provider",
@@ -4300,6 +4302,11 @@ class AddSyncWizardView:
     def _format_defer_reason(cls, target: str, exc: Exception) -> str:
         if cls._is_auth_error(exc):
             return f"{target} (Deferred: authentication required — click Sign in below)"
+        if isinstance(exc, InterfaceDriftError):
+            return (
+                f"{target} (Deferred: {target} page layout changed and could not be read "
+                "automatically. Refresh or update NotebookBridge.)"
+            )
         short = cls._strip_cli_auth_hints(str(exc))
         if not short:
             short = type(exc).__name__
@@ -4444,12 +4451,15 @@ class AddSyncWizardView:
         self._apply_mounted_update(self._export_alert_container)
 
     def _launch_notebooklm_signin_from_alert(self) -> None:
-        auth_mgr = AuthSessionManager(
-            base_dir=self.state.state_dir,
-            config_store=self.config_store,
+        auth_mgr = getattr(self.app, "auth_manager", None) or AuthSessionManager(
+            config_store=self.config_store
         )
 
         def _do_auth() -> Any:  # noqa: ANN401
+            gw = getattr(self.app, "_target_gateway", None)
+            if gw is not None and hasattr(gw, "close"):
+                with contextlib.suppress(Exception):
+                    gw.close()
             return auth_mgr.launch_system_browser_signin("notebooklm")
 
         def _on_done(status: Any) -> None:  # noqa: ANN401
@@ -4614,18 +4624,24 @@ class AddSyncWizardView:
             if has_warning
             else f"Export completed: {', '.join(results)}{skipped_note}"
         )
-        self._export_feedback_text.value = summary
-        self._export_feedback_text.color = (
-            self._palette().warning if has_warning else self._palette().success
-        )
         if has_warning:
+            self._export_feedback_text.value = (
+                f"Export finished with warnings{skipped_note} -- see Sync Warning above."
+            )
+            self._export_feedback_text.color = self._palette().warning
             self._show_export_alert(
                 summary,
                 severity="warning",
                 show_nlm_signin=self.state.auth_required and self.dest_notebooklm,
             )
-            self._set_status(summary, is_error=True, severity="warning")
+            self._set_status(
+                f"Export finished with warnings{skipped_note}.",
+                is_error=True,
+                severity="warning",
+            )
         else:
+            self._export_feedback_text.value = summary
+            self._export_feedback_text.color = self._palette().success
             self._dismiss_export_alert()
             self._set_status(summary, is_error=False, severity="success")
         self.update_page()
@@ -5196,7 +5212,9 @@ class AddSyncWizardView:
         )
 
         self._notebooklm_note_container.visible = self.dest_notebooklm
-        auth_mgr = AuthSessionManager(config_store=self.config_store)
+        auth_mgr = getattr(self.app, "auth_manager", None) or AuthSessionManager(
+            config_store=self.config_store
+        )
         auth_status = auth_mgr.get_status("notebooklm")
         is_connected = auth_status.status == "connected" and not self.state.auth_required
         palette = self._palette()
