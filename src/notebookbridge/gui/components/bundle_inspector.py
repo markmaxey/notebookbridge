@@ -32,7 +32,21 @@ __all__ = [
     "BundleSummary",
     "format_reading_time",
     "sanitize_plain_english",
+    "strip_bundle_framing",
 ]
+
+_NB_SOURCE_COMMENT_RE = re.compile(
+    r"<!--\s*nb-source:(?:start|end)\b[^>]*-->\s*",
+    re.IGNORECASE,
+)
+_YAML_FRONTMATTER_RE = re.compile(
+    r"\A---[ \t]*\r?\n.*?\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n)?",
+    re.DOTALL,
+)
+_BUNDLE_HEADER_RE = re.compile(
+    r"\A###\s+Bundle\s+\d+:[^\n]*\r?\n(?:Members:[^\n]*\r?\n)?\s*",
+    re.IGNORECASE,
+)
 
 _WORDS_PER_MINUTE = 200
 _CLI_HINT_RE = re.compile(
@@ -92,6 +106,31 @@ def sanitize_plain_english(text: str) -> str:
     return " ".join(cleaned.split()).strip()
 
 
+def strip_bundle_framing(text: str) -> str:
+    """Strip YAML frontmatter, nb-source framing comments, and synthetic bundle headers."""
+    if not text:
+        return ""
+    cleaned = _BUNDLE_HEADER_RE.sub("", text)
+    cleaned = _YAML_FRONTMATTER_RE.sub("", cleaned)
+    cleaned = _NB_SOURCE_COMMENT_RE.sub("", cleaned)
+    cleaned = _YAML_FRONTMATTER_RE.sub("", cleaned)
+    return cleaned.strip()
+
+
+_BYTES_PER_KB = 1024
+_BYTES_PER_MB = _BYTES_PER_KB * _BYTES_PER_KB
+
+
+def _format_file_size(num_bytes: int | None) -> str:
+    if num_bytes is None or num_bytes < 0:
+        return ""
+    if num_bytes < _BYTES_PER_KB:
+        return f"{num_bytes} B"
+    if num_bytes < _BYTES_PER_MB:
+        return f"{num_bytes / _BYTES_PER_KB:.1f} KB"
+    return f"{num_bytes / _BYTES_PER_MB:.1f} MB"
+
+
 def _origin_icon(icon_key: str) -> ft.IconData:
     return _ORIGIN_ICON_MAP.get(icon_key.lower().strip(), ft.Icons.FOLDER_OUTLINED)
 
@@ -116,6 +155,11 @@ class BundleFileEntry:
     sha256: str = ""
     mime_type: str = ""
     internal_path: str = ""
+    source_path: str = ""
+    file_size_bytes: int | None = None
+    page_count: int | None = None
+    transcription_tier: str = ""
+    modified_date: str = ""
 
 
 @dataclass(frozen=True)
@@ -768,6 +812,40 @@ class BundleInspector:
             run_spacing=SPACING_XS,
             wrap=True,
         )
+        file_meta_controls: list[ft.Control] = []
+        if active_file is not None:
+            orig_path = active_file.source_path or active_file.internal_path
+            meta_items: list[str] = []
+            if active_file.content_type:
+                meta_items.append(f"Type: {active_file.content_type}")
+            size_label = _format_file_size(active_file.file_size_bytes)
+            if size_label:
+                meta_items.append(f"Size: {size_label}")
+            meta_items.append(f"Words: {active_file.word_count:,}")
+            if active_file.page_count is not None and active_file.page_count > 0:
+                meta_items.append(f"Pages: {active_file.page_count}")
+            if active_file.transcription_tier:
+                meta_items.append(f"Tier: {active_file.transcription_tier}")
+            if active_file.modified_date:
+                meta_items.append(f"Modified: {active_file.modified_date}")
+            if orig_path:
+                file_meta_controls.append(
+                    ft.Text(
+                        f"Original path: {orig_path}",
+                        size=12,
+                        selectable=True,
+                        color=self._palette.on_surface_variant,
+                    )
+                )
+            if meta_items:
+                file_meta_controls.append(
+                    ft.Text(
+                        " | ".join(meta_items),
+                        size=12,
+                        color=self._palette.on_surface_variant,
+                    )
+                )
+
         tech_lines: list[ft.Control] = [
             ft.Text(f"Bundle slug: {bundle.slug or 'n/a'}", size=11, selectable=True),
         ]
@@ -790,6 +868,7 @@ class BundleInspector:
 
         return [
             summary_card,
+            *file_meta_controls,
             origin_row,
             tags_row,
             synced_row,
@@ -839,11 +918,21 @@ class BundleInspector:
             )
             controls.append(banner)
 
+        display_plain = strip_bundle_framing(active_file.plain_text)
+        display_md = strip_bundle_framing(active_file.markdown_content)
+        compact_md_style = ft.MarkdownStyleSheet(
+            p_text_style=ft.TextStyle(size=13),
+            h1_text_style=ft.TextStyle(size=15, weight=ft.FontWeight.BOLD),
+            h2_text_style=ft.TextStyle(size=14, weight=ft.FontWeight.W_600),
+            h3_text_style=ft.TextStyle(size=13, weight=ft.FontWeight.W_600),
+            code_text_style=ft.TextStyle(size=12),
+            block_spacing=6,
+        )
         if self.state.show_plain_text:
             controls.append(
                 ft.Container(
                     content=ft.Text(
-                        active_file.plain_text,
+                        display_plain,
                         size=12,
                         selectable=True,
                     ),
@@ -855,9 +944,10 @@ class BundleInspector:
         else:
             controls.append(
                 ft.Markdown(
-                    value=active_file.markdown_content,
+                    value=display_md,
                     selectable=True,
                     extension_set=ft.MarkdownExtensionSet.GITHUB_WEB,
+                    md_style_sheet=compact_md_style,
                 )
             )
 

@@ -1,4 +1,4 @@
-"""BDD tests for collapsible Step 3 Pre-Update Metadata Audit card (#76)."""
+"""BDD tests for Step 3 silent metadata audit & blocking-only banner (#89)."""
 # ruff: noqa: SLF001
 
 from __future__ import annotations
@@ -47,20 +47,36 @@ def _make_wizard(tmp_path: Path) -> AddSyncWizardView:
     return AddSyncWizardView(app)
 
 
-@scenario(
-    FEATURE_FILE,
-    "Audit card collapses to a compact summary when audit passes cleanly",
-)
-def test_audit_card_collapses_when_clean() -> None:
-    """Issue #76: Clean metadata audit renders collapsed."""
+def _walk_controls(root: Any) -> list[Any]:
+    out: list[Any] = []
+    if root is None:
+        return out
+    out.append(root)
+    content = getattr(root, "content", None)
+    if content is not None and not isinstance(content, str | bytes):
+        out.extend(_walk_controls(content))
+    for attr in ("controls", "actions"):
+        children = getattr(root, attr, None)
+        if isinstance(children, list | tuple):
+            for child in children:
+                out.extend(_walk_controls(child))
+    return out
 
 
 @scenario(
     FEATURE_FILE,
-    "Audit card auto-expands when warnings or blocking errors exist",
+    "Step 3 omits Pre-Update Metadata Audit ExpansionTile and hides banner when clean",
 )
-def test_audit_card_expands_on_issues() -> None:
-    """Issue #76: Warnings or blocking errors auto-expand the audit card."""
+def test_step3_omits_audit_expansion_tile_when_clean() -> None:
+    """Issue #89: Step 3 removes the Pre-Update Metadata Audit ExpansionTile."""
+
+
+@scenario(
+    FEATURE_FILE,
+    "Blocking metadata audit error surfaces plain-English banner and disables sync",
+)
+def test_blocking_audit_error_shows_banner() -> None:
+    """Issue #89: Blocking audit errors display a plain-English banner and disable sync."""
 
 
 @given(
@@ -93,44 +109,49 @@ def when_audit_blocking_error(ctx: dict[str, Any]) -> None:
         expected_value="Valid Title",
         actual_value="",
         severity="error",
-        can_auto_fix=True,
+        can_auto_fix=False,
     )
     report = MetadataAuditReport(
         passed=False,
         issues=[issue],
-        auto_fixable_count=1,
+        auto_fixable_count=0,
         blocking_count=1,
     )
     wizard.wizard_state.audit_report = report
     wizard._render_audit_report(report)
 
 
-@then("the audit card is collapsed by default")
-def then_audit_collapsed(ctx: dict[str, Any]) -> None:
+@then("Step 3 does not render a Pre-Update Metadata Audit ExpansionTile")
+def then_no_audit_expansion_tile(ctx: dict[str, Any]) -> None:
     wizard: AddSyncWizardView = ctx["wizard"]
-    tile = getattr(wizard, "_audit_expansion_tile", None)
-    assert isinstance(tile, ft.ExpansionTile)
-    assert tile.expanded is False
+    screen3 = wizard._build_screen3()
+    for ctrl in _walk_controls(screen3):
+        if isinstance(ctrl, ft.ExpansionTile):
+            title = getattr(ctrl, "title", None)
+            title_val = str(getattr(title, "value", title) or "")
+            assert "Pre-Update Metadata Audit" not in title_val
 
 
-@then("the compact summary text reflects a clean audit")
-def then_summary_clean(ctx: dict[str, Any]) -> None:
+@then("the blocking audit banner is hidden and sync remains enabled")
+def then_banner_hidden_sync_enabled(ctx: dict[str, Any]) -> None:
     wizard: AddSyncWizardView = ctx["wizard"]
-    summary = (wizard._audit_summary_text.value or "").lower()
-    assert "zero issues" in summary or "metadata ok" in summary
+    banner = getattr(wizard, "_audit_blocking_banner", None)
+    assert banner is not None
+    assert banner.visible is False
+    assert wizard._sync_to_targets_btn.disabled is False
 
 
-@then("the audit card is expanded automatically")
-def then_audit_expanded(ctx: dict[str, Any]) -> None:
+@then("the blocking audit banner is visible with a plain-English error message")
+def then_banner_visible_plain_english(ctx: dict[str, Any]) -> None:
     wizard: AddSyncWizardView = ctx["wizard"]
-    tile = getattr(wizard, "_audit_expansion_tile", None)
-    assert isinstance(tile, ft.ExpansionTile)
-    assert tile.expanded is True
+    banner = getattr(wizard, "_audit_blocking_banner", None)
+    assert banner is not None
+    assert banner.visible is True
+    msg = str(wizard._audit_blocking_text.value or "").lower()
+    assert "cannot sync" in msg or "metadata" in msg
 
 
-@then("the audit action buttons and issue list remain accessible")
-def then_actions_accessible(ctx: dict[str, Any]) -> None:
+@then("the sync button is disabled until the blocking error is resolved")
+def then_sync_disabled(ctx: dict[str, Any]) -> None:
     wizard: AddSyncWizardView = ctx["wizard"]
-    assert wizard._audit_issues_column.visible is True
-    assert wizard._auto_fix_audit_btn.visible is True
-    assert len(wizard._audit_issues_column.controls) == 1
+    assert wizard._sync_to_targets_btn.disabled is True
