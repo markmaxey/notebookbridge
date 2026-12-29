@@ -9,6 +9,7 @@ import logging
 import math
 import re
 import threading
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final, Literal, cast
@@ -44,6 +45,7 @@ from notebookbridge.gui.components.bundle_inspector import (
     BundleInspector,
     BundleSummary,
     sanitize_plain_english,
+    strip_bundle_framing,
 )
 from notebookbridge.gui.config import AppConfig, AppConfigStore
 from notebookbridge.gui.pipeline import PipelineCoordinator, build_target_provider
@@ -803,10 +805,45 @@ class AddSyncWizardView:
             tooltip="Open Pre-Update Metadata Audit modal summary",
             on_click=lambda _e: self._open_metadata_audit_modal(),
         )
+        palette_audit = self._palette()
+        self._audit_blocking_text = ft.Text(
+            "",
+            size=13,
+            color=palette_audit.error,
+        )
+        self._audit_blocking_banner = ft.Container(
+            content=ft.Row(
+                controls=[
+                    ft.Icon(ft.Icons.ERROR_OUTLINE, color=palette_audit.error, size=18),
+                    ft.Column(
+                        controls=[
+                            ft.Text(
+                                "Cannot Sync — Metadata Issue",
+                                weight=ft.FontWeight.BOLD,
+                                size=13,
+                                color=palette_audit.error,
+                            ),
+                            self._audit_blocking_text,
+                        ],
+                        spacing=2,
+                        expand=True,
+                    ),
+                    self._auto_fix_audit_btn,
+                ],
+                spacing=SPACING_S,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            ),
+            bgcolor=palette_audit.error_bg,
+            border=ft.Border.all(1, palette_audit.error),
+            border_radius=8,
+            padding=SPACING_M,
+            visible=False,
+        )
         self._audit_expansion_tile = ft.ExpansionTile(
-            title=ft.Text("Pre-Update Metadata Audit", weight=ft.FontWeight.BOLD, size=15),
+            title=ft.Text("Metadata Diagnostics", weight=ft.FontWeight.BOLD, size=15),
             subtitle=self._audit_summary_text,
             expanded=False,
+            visible=False,
             maintain_state=True,
             expanded_cross_axis_alignment=ft.CrossAxisAlignment.START,
             tile_padding=ft.Padding.symmetric(horizontal=SPACING_M, vertical=SPACING_XS),
@@ -822,7 +859,6 @@ class AddSyncWizardView:
                             on_click=lambda _e: self.run_metadata_audit(),
                         ),
                         self._review_audit_modal_btn,
-                        self._auto_fix_audit_btn,
                     ],
                     spacing=SPACING_S,
                     wrap=True,
@@ -3461,6 +3497,27 @@ class AddSyncWizardView:
             self._is_building_bundles = False
             self._reset_step2_progress()
 
+    def _resolve_original_filename_for_source_id(self, source_id: str) -> str:
+        """Resolve synthetic source_id to the user's original source basename."""
+        for attr in ("candidate_sources", "discovered_candidates"):
+            for cand in getattr(self.state, attr, ()) or ():
+                if str(cand.get("id") or "") == source_id:
+                    raw_path = str(cand.get("path_or_url") or "").strip()
+                    return (
+                        (Path(raw_path).name if raw_path else "")
+                        or str(cand.get("title") or source_id).strip()
+                        or source_id
+                    )
+        for doc in self.state.extracted_documents:
+            if str(getattr(doc, "id", "") or "") == source_id:
+                raw_url = str(getattr(doc, "url", "") or "").strip()
+                return (
+                    (Path(raw_url).name if raw_url else "")
+                    or str(getattr(doc, "title", "") or source_id).strip()
+                    or source_id
+                )
+        return source_id
+
     def _render_step2_verification_details(
         self,
         report: LosslessVerificationReport,
@@ -3482,15 +3539,61 @@ class AddSyncWizardView:
             self._next_to_step3_btn.disabled = True
             self._set_status(self._verification_status_text.value, is_error=True)
 
-        rows: list[ft.Control] = [
-            ft.Text(
-                f"- {d.source_id}: {d.original_word_count} -> {d.transformed_word_count} words "
-                f"(boilerplate lines removed: {d.removed_boilerplate_lines}, "
-                f"duplicate paragraphs removed: {d.removed_duplicate_paragraphs})",
-                size=12,
+        palette = self._palette()
+        rows: list[ft.Control] = []
+        for d in diffs:
+            display_name = self._resolve_original_filename_for_source_id(d.source_id)
+            orig = max(0, int(d.original_word_count))
+            comp = max(0, int(d.transformed_word_count))
+            reduction_pct = round(((orig - comp) / orig) * 100) if orig > 0 else 0
+            rows.append(
+                ft.Container(
+                    content=ft.Row(
+                        controls=[
+                            ft.Icon(
+                                ft.Icons.DESCRIPTION_OUTLINED,
+                                size=16,
+                                color=palette.on_surface_variant,
+                            ),
+                            ft.Text(
+                                display_name,
+                                size=12,
+                                weight=ft.FontWeight.W_600,
+                            ),
+                            ft.Text(
+                                f"{orig} -> {comp} words",
+                                size=12,
+                                color=palette.on_surface,
+                            ),
+                            ft.Container(
+                                content=ft.Text(
+                                    f"-{reduction_pct}%",
+                                    size=11,
+                                    weight=ft.FontWeight.W_600,
+                                    color=palette.success
+                                    if reduction_pct > 0
+                                    else palette.on_surface_variant,
+                                ),
+                                bgcolor=palette.surface_container,
+                                border_radius=12,
+                                padding=ft.Padding.symmetric(horizontal=8, vertical=2),
+                            ),
+                            ft.Text(
+                                f"Boilerplate: {d.removed_boilerplate_lines} | "
+                                f"Dupes: {d.removed_duplicate_paragraphs}",
+                                size=11,
+                                color=palette.on_surface_variant,
+                            ),
+                        ],
+                        spacing=SPACING_S,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        wrap=True,
+                    ),
+                    bgcolor=palette.surface_container,
+                    border_radius=6,
+                    padding=ft.Padding.symmetric(horizontal=SPACING_S, vertical=6),
+                )
             )
-            for d in diffs
-        ]
         self._diff_details_column.controls = rows
         self._inspected_markdown_cache = self._format_bundles_markdown(bundles)
 
@@ -3830,10 +3933,12 @@ class AddSyncWizardView:
         )
         if report.blocking_count > 0:
             self._audit_summary_text.value = (
-                f"Metadata Audit found {report.blocking_count} blocking error(s) "
+                f"Cannot sync: metadata audit found {report.blocking_count} blocking error(s) "
                 f"and {len(report.issues)} total issue(s){auto_note}."
             )
             self._audit_summary_text.color = palette.error
+            self._audit_blocking_text.value = self._audit_summary_text.value
+            self._audit_blocking_banner.visible = True
             self._sync_to_targets_btn.disabled = True
         elif report.issues:
             self._audit_summary_text.value = (
@@ -3841,17 +3946,24 @@ class AddSyncWizardView:
                 f"({report.auto_fixable_count} auto-fixable){auto_note}."
             )
             self._audit_summary_text.color = palette.warning
+            self._audit_blocking_text.value = ""
+            self._audit_blocking_banner.visible = False
             self._sync_to_targets_btn.disabled = False
         elif self._auto_fixed_count > 0:
             self._audit_summary_text.value = f"Metadata OK{auto_note}."
             self._audit_summary_text.color = palette.success
+            self._audit_blocking_text.value = ""
+            self._audit_blocking_banner.visible = False
             self._sync_to_targets_btn.disabled = False
         else:
             self._audit_summary_text.value = "Metadata Audit passed with zero issues."
             self._audit_summary_text.color = palette.success
+            self._audit_blocking_text.value = ""
+            self._audit_blocking_banner.visible = False
             self._sync_to_targets_btn.disabled = False
 
-        self._audit_expansion_tile.expanded = bool(report.issues or report.blocking_count > 0)
+        self._audit_expansion_tile.visible = False
+        self._audit_expansion_tile.expanded = False
         self._auto_fix_audit_btn.visible = report.auto_fixable_count > 0
         self._audit_issues_column.visible = bool(report.issues)
         self._audit_issues_column.controls = [
@@ -3864,9 +3976,9 @@ class AddSyncWizardView:
             for issue in report.issues[:20]
         ]
         self._apply_mounted_update(self._audit_summary_text)
+        self._apply_mounted_update(self._audit_blocking_banner)
         self._apply_mounted_update(self._auto_fix_audit_btn)
         self._apply_mounted_update(self._audit_issues_column)
-        self._apply_mounted_update(self._audit_expansion_tile)
         self._apply_mounted_update(self._sync_to_targets_btn)
 
     def apply_metadata_auto_fixes(self) -> None:
@@ -5600,7 +5712,7 @@ class AddSyncWizardView:
                 ft.Card(
                     content=ft.Column(
                         controls=[
-                            self._audit_expansion_tile,
+                            self._audit_blocking_banner,
                             ft.Container(
                                 content=ft.Column(
                                     controls=[
@@ -5872,7 +5984,52 @@ class AddSyncWizardView:
         dialog.open()
         return dialog
 
-    def _on_mixed_browser_confirmed(
+    @staticmethod
+    def _format_scan_progress_message(  # noqa: PLR0913
+        *,
+        file_index: int,
+        total_files: int,
+        filename: str,
+        page_index: int | None = None,
+        total_pages: int | None = None,
+        elapsed_seconds: float | None = None,
+        scanned_hint: bool = False,
+    ) -> str:
+        """Build a plain-English file/page progress line with elapsed time and optional hint."""
+        parts = [f"Processing {file_index}/{total_files}: {filename}"]
+        if page_index is not None and total_pages is not None and total_pages > 0:
+            parts.append(f"(page {page_index}/{total_pages})")
+        msg = " ".join(parts)
+        if elapsed_seconds is not None and elapsed_seconds >= 0:
+            msg = f"{msg} - {round(elapsed_seconds)}s elapsed"
+        if scanned_hint:
+            msg = (
+                f"{msg}. Scanned PDF detected; enable 'Upload original PDF directly' "
+                "to skip slow text extraction."
+            )
+        return msg
+
+    def _update_file_scan_progress(self, *, fraction: float | None, message: str) -> None:
+        self._file_scan_progress_bar.value = (
+            max(0.0, min(1.0, fraction)) if fraction is not None else None
+        )
+        self._file_scan_progress_bar.visible = True
+        self._file_scan_status.value = message
+        self._apply_mounted_update(self._file_scan_progress_bar)
+        self._apply_mounted_update(self._file_scan_status)
+
+    def _reset_file_scan_progress(self, *, status_text: str = "") -> None:
+        self._file_scan_progress_bar.value = 0.0
+        self._file_scan_progress_bar.visible = False
+        self._file_scan_status.value = status_text
+        self._apply_mounted_update(self._file_scan_progress_bar)
+        self._apply_mounted_update(self._file_scan_status)
+
+    def _on_cancel_file_scan(self) -> None:
+        self._file_scan_cancelled = True
+        self._reset_file_scan_progress(status_text="Scan cancelled.")
+
+    def _on_mixed_browser_confirmed(  # noqa: C901
         self,
         selected_paths: list[Path],
         *,
@@ -5880,14 +6037,21 @@ class AddSyncWizardView:
     ) -> None:
         if not selected_paths:
             return
+        self._file_scan_cancelled = False
         paths_snapshot = list(selected_paths)
+        total_items = len(paths_snapshot)
+        started_at = time.monotonic()
         self._file_path_field.value = str(paths_snapshot[0])
-        self._file_scan_progress_bar.value = None
-        self._file_scan_progress_bar.visible = True
-        self._file_scan_status.value = f"Scanning {len(paths_snapshot)} selected item(s)..."
+        self._update_file_scan_progress(
+            fraction=0.0 if total_items > 1 else None,
+            message=self._format_scan_progress_message(
+                file_index=1,
+                total_files=total_items,
+                filename=paths_snapshot[0].name or str(paths_snapshot[0]),
+                elapsed_seconds=0.0,
+            ),
+        )
         self._apply_mounted_update(self._file_path_field)
-        self._apply_mounted_update(self._file_scan_progress_bar)
-        self._apply_mounted_update(self._file_scan_status)
 
         def _worker() -> tuple[int, list[Path], list[SkippedFileEntry]]:
             before_count = len(self.state.candidate_sources)
@@ -5895,7 +6059,20 @@ class AddSyncWizardView:
             all_reasons: list[SkippedFileEntry] = []
             seen_placeholders: set[Path] = set()
             seen_reasons: set[tuple[Path, str]] = set()
-            for target in paths_snapshot:
+            for idx, target in enumerate(paths_snapshot, start=1):
+                if getattr(self, "_file_scan_cancelled", False):
+                    break
+                elapsed = time.monotonic() - started_at
+                self._update_file_scan_progress(
+                    fraction=(idx - 1) / total_items if total_items > 0 else None,
+                    message=self._format_scan_progress_message(
+                        file_index=idx,
+                        total_files=total_items,
+                        filename=target.name or str(target),
+                        elapsed_seconds=elapsed,
+                        scanned_hint=target.suffix.lower() == ".pdf" and elapsed >= 5.0,  # noqa: PLR2004
+                    ),
+                )
                 self._scan_files_worker(
                     str(target),
                     include_subfolders=include_subfolders,
@@ -5916,8 +6093,6 @@ class AddSyncWizardView:
             added_total, all_placeholders, all_reasons = result
             self._skipped_placeholders = all_placeholders
             self._skipped_reasons = all_reasons
-            self._file_scan_progress_bar.value = 0.0
-            self._file_scan_progress_bar.visible = False
             self.invalidate_compaction()
             self._sync_onedrive_placeholder_banner()
             self._update_candidate_list()
@@ -5926,17 +6101,13 @@ class AddSyncWizardView:
                 f"Scanned {len(paths_snapshot)} selected item(s) "
                 f"({added_total} newly added, {total} total staged)."
             )
-            self._file_scan_status.value = msg
+            self._reset_file_scan_progress(status_text=msg)
             self._set_status(msg)
-            self._apply_mounted_update(self._file_scan_progress_bar)
             self._apply_mounted_update(self._onedrive_placeholder_banner)
-            self._apply_mounted_update(self._file_scan_status)
             self.update_page()
 
         def _on_error(exc: BaseException) -> None:
-            self._file_scan_progress_bar.value = 0.0
-            self._file_scan_progress_bar.visible = False
-            self._apply_mounted_update(self._file_scan_progress_bar)
+            self._reset_file_scan_progress()
             self.record_error(exc, self._file_scan_status)
             self._apply_mounted_update(self._file_scan_status)
 
@@ -6013,8 +6184,22 @@ class AddSyncWizardView:
         self._apply_mounted_update(self._resync_count_badge)
         return filtered
 
-    def _build_bundle_summaries_from_compacted(self) -> list[BundleSummary]:
+    def _build_bundle_summaries_from_compacted(self) -> list[BundleSummary]:  # noqa: C901, PLR0912
         """Convert staged compacted bundles into shared BundleSummary view models."""
+        doc_by_id: dict[str, SourceDocument] = {
+            doc.id: doc for doc in getattr(self.state, "extracted_documents", ()) if doc.id
+        }
+        cand_by_id: dict[str, dict[str, Any]] = {}
+        for attr in ("candidate_sources", "discovered_candidates"):
+            for cand in getattr(self.state, attr, ()) or ():
+                if isinstance(cand, dict) and cand.get("id"):
+                    cand_by_id.setdefault(str(cand["id"]), cand)
+
+        nb_block_re = re.compile(
+            r'<!--\s*nb-source:start\s+[^>]*id="([^"]+)"[^>]*-->(.*?)<!--\s*nb-source:end\b[^>]*-->',
+            re.DOTALL | re.IGNORECASE,
+        )
+
         summaries: list[BundleSummary] = []
         for idx, bundle in enumerate(self.wizard_state.compacted_bundles, start=1):
             raw_content = str(getattr(bundle, "content", "") or "")
@@ -6025,17 +6210,97 @@ class AddSyncWizardView:
             sha256_val = str(
                 getattr(comp_hash, "hash_value", "") or getattr(bundle, "payload_hash", "") or ""
             )
-            file_entry = BundleFileEntry(
-                file_id=f"{raw_id}_md",
-                filename=f"{sanitize_notebook_slug(raw_title)}.md",
-                content_type="markdown",
-                word_count=words,
-                markdown_content=raw_content or f"# {raw_title}\n\nReady to sync.",
-                plain_text=raw_content,
-                sha256=sha256_val,
-                mime_type="text/markdown",
-                internal_path=str(getattr(bundle, "url", "") or ""),
-            )
+
+            embedded_by_id: dict[str, str] = {}
+            for match in nb_block_re.finditer(raw_content):
+                embedded_by_id[match.group(1)] = match.group(2)
+
+            member_ids = tuple(getattr(bundle, "source_ids", ()) or ())
+            if not member_ids and embedded_by_id:
+                member_ids = tuple(embedded_by_id.keys())
+
+            file_entries: list[BundleFileEntry] = []
+            for sid in member_ids:
+                doc = doc_by_id.get(sid)
+                cand = cand_by_id.get(sid, {})
+                orig_path = str(
+                    cand.get("path_or_url")
+                    or cand.get("path")
+                    or (doc.url if doc else "")
+                    or (doc.metadata.source_url if doc and doc.metadata else "")
+                    or ""
+                )
+                if orig_path:
+                    basename = Path(orig_path.split("?", 1)[0]).name or str(
+                        (doc.title if doc else "") or cand.get("title") or sid
+                    )
+                else:
+                    raw_name = str((doc.title if doc else "") or cand.get("title") or sid)
+                    basename = (
+                        Path(raw_name).name if ("/" in raw_name or "\\" in raw_name) else raw_name
+                    )
+
+                member_raw = (
+                    (doc.content if doc else "")
+                    or str(cand.get("content") or "")
+                    or embedded_by_id.get(sid, "")
+                )
+                clean_body = strip_bundle_framing(member_raw)
+                content_type = str(
+                    (doc.metadata.content_type if doc and doc.metadata else "")
+                    or cand.get("file_type")
+                    or (Path(basename).suffix.lstrip(".") if Path(basename).suffix else "")
+                    or "markdown"
+                )
+                file_size_bytes: int | None = None
+                if orig_path:
+                    with contextlib.suppress(OSError):
+                        p_obj = Path(orig_path)
+                        if p_obj.is_file():
+                            file_size_bytes = p_obj.stat().st_size
+                page_count_raw = cand.get("page_count")
+                page_count = int(page_count_raw) if isinstance(page_count_raw, int) else None
+                transcription_tier = str(cand.get("transcription_tier") or "").strip()
+                member_sha = ""
+                if doc is not None and getattr(doc, "content_hash", None) is not None:
+                    member_sha = str(getattr(doc.content_hash, "hash_value", "") or "")
+                file_entries.append(
+                    BundleFileEntry(
+                        file_id=sid,
+                        filename=basename,
+                        content_type=content_type,
+                        word_count=len(clean_body.split()),
+                        markdown_content=clean_body or f"# {basename}\n\nReady to sync.",
+                        plain_text=clean_body,
+                        is_low_yield=bool(cand.get("low_yield_pdf")),
+                        sha256=member_sha or sha256_val,
+                        mime_type=f"text/{content_type}"
+                        if content_type in ("markdown", "plain")
+                        else content_type,
+                        internal_path=orig_path,
+                        source_path=orig_path,
+                        file_size_bytes=file_size_bytes,
+                        page_count=page_count,
+                        transcription_tier=transcription_tier,
+                    )
+                )
+
+            if not file_entries:
+                clean_bundle = strip_bundle_framing(raw_content)
+                file_entries.append(
+                    BundleFileEntry(
+                        file_id=f"{raw_id}_md",
+                        filename=f"{sanitize_notebook_slug(raw_title)}.md",
+                        content_type="markdown",
+                        word_count=len(clean_bundle.split()) or words,
+                        markdown_content=clean_bundle or f"# {raw_title}\n\nReady to sync.",
+                        plain_text=clean_bundle,
+                        sha256=sha256_val,
+                        mime_type="text/markdown",
+                        internal_path=str(getattr(bundle, "url", "") or ""),
+                    )
+                )
+
             summaries.append(
                 BundleSummary(
                     bundle_id=raw_id,
@@ -6048,7 +6313,7 @@ class AddSyncWizardView:
                     source_origin_icon="local_folder",
                     synced_targets=("Local Library",),
                     slug=sanitize_notebook_slug(raw_title),
-                    files=(file_entry,),
+                    files=tuple(file_entries),
                 )
             )
         return summaries
@@ -6067,17 +6332,31 @@ class AddSyncWizardView:
             content = SourceLibraryService.read_text_file(
                 entry.path, encoding="utf-8", errors="replace"
             )
+        clean_content = strip_bundle_framing(content)
+        orig_location = str(entry.original_source_location or "")
+        display_filename = (
+            Path(orig_location.split("?", 1)[0]).name or entry.path.name
+            if orig_location
+            else entry.path.name
+        )
+        file_size_bytes: int | None = None
+        with contextlib.suppress(OSError):
+            if entry.path.is_file():
+                file_size_bytes = entry.path.stat().st_size
         file_entry = BundleFileEntry(
             file_id=entry.source_id,
-            filename=entry.path.name,
+            filename=display_filename,
             content_type=entry.original_content_type or "markdown",
             word_count=entry.word_count,
-            markdown_content=content or f"# {entry.title}\n\nNo preview text available.",
-            plain_text=content,
+            markdown_content=clean_content or f"# {entry.title}\n\nNo preview text available.",
+            plain_text=clean_content,
             is_low_yield=entry.extraction_quality == "low_yield",
             sha256=entry.file_sha256,
             mime_type=entry.original_content_type or "text/markdown",
             internal_path=str(entry.path),
+            source_path=orig_location,
+            file_size_bytes=file_size_bytes,
+            modified_date=entry.original_timestamp[:10] if entry.original_timestamp else "",
         )
         targets = tuple(entry.linked_notebooks) if entry.linked_notebooks else ("Local Library",)
         return BundleSummary(
