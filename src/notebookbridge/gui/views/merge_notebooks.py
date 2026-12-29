@@ -465,10 +465,10 @@ class MergeNotebooksView:
         if self.live_notebooks or self.state.live_notebooks:
             return True
         try:
-            return (
-                AuthSessionManager(config_store=self.config_store).get_status("notebooklm").status
-                == "connected"
+            auth_mgr = getattr(self.app, "auth_manager", None) or AuthSessionManager(
+                config_store=self.config_store
             )
+            return auth_mgr.get_status("notebooklm").status == "connected"
         except Exception as exc:  # noqa: BLE001
             logger.warning("Failed checking NotebookLM auth status: %s", exc)
             return False
@@ -1364,9 +1364,15 @@ class MergeNotebooksView:
         if callable(reauth_fn):
             reauth_fn()
             return
-        auth_mgr = AuthSessionManager(config_store=self.config_store)
+        auth_mgr = getattr(self.app, "auth_manager", None) or AuthSessionManager(
+            config_store=self.config_store
+        )
 
         def _auth_task() -> bool:
+            gw = getattr(self.app, "_target_gateway", None)
+            if gw is not None and hasattr(gw, "close"):
+                with contextlib.suppress(Exception):
+                    gw.close()
             status = auth_mgr.launch_system_browser_signin("notebooklm")
             return status.status == "connected"
 

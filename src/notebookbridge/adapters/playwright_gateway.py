@@ -50,21 +50,32 @@ SELECTOR_FALLBACKS: dict[str, tuple[str, ...]] = {
     "select_notebook": (
         "[data-notebook-id]",
         "div.notebook-card",
+        "a[href*='/notebook/']",
+        "project-button:not(:has-text('Create new')):not(:has-text('New notebook'))",
+        "mat-card:not(:has-text('Create new')):not(:has-text('New notebook'))",
         "button[aria-label*='Notebook']",
         ".notebook-title",
     ),
     "create_notebook": (
         "button:has-text('New notebook')",
         "button:has-text('Create notebook')",
+        "button:has-text('Create new')",
         "button[aria-label*='New notebook']",
         "button[aria-label*='Create notebook']",
+        "button[aria-label*='Create new']",
         "div[role='button']:has-text('New notebook')",
         "[data-testid='create-notebook']",
     ),
     "list_notebooks": (
         "[data-notebook-id]",
         "div.notebook-card",
+        "a[href*='/notebook/']",
+        "[role='link'][href*='/notebook/']",
+        "[data-test-id*='notebook']",
+        "project-button:not(:has-text('Create new')):not(:has-text('New notebook'))",
+        "mat-card:not(:has-text('Create new')):not(:has-text('New notebook'))",
         "button[aria-label*='Notebook']",
+        "[role='button'][aria-label*='notebook' i]",
         ".notebook-title",
     ),
     "list_sources": (
@@ -143,6 +154,23 @@ def _extract_locator_text(el: Any) -> str:  # noqa: ANN401
     return ""
 
 
+def _extract_active_notebook_from_url(page: Any) -> dict[str, str] | None:  # noqa: ANN401
+    """Return a single notebook entry when the page URL points at a notebook detail view."""
+    page_url = getattr(page, "url", "")
+    if not isinstance(page_url, str) or "/notebook/" not in page_url:
+        return None
+    nb_id = page_url.split("/notebook/", 1)[-1].split("?")[0].split("#")[0].strip("/")
+    if not nb_id:
+        return None
+    raw_title = page.title() if hasattr(page, "title") and callable(page.title) else ""
+    title = (
+        raw_title.strip()
+        if isinstance(raw_title, str) and raw_title.strip()
+        else f"Notebook {nb_id}"
+    )
+    return {"id": nb_id, "title": title, "source_count": "0"}
+
+
 def _parse_notebook_element(idx: int, el: Any) -> dict[str, str]:  # noqa: ANN401
     """Parse a notebook locator element into a dictionary schema."""
     nb_id = ""
@@ -156,7 +184,13 @@ def _parse_notebook_element(idx: int, el: Any) -> dict[str, str]:  # noqa: ANN40
                 nb_id = href.split("/notebook/")[-1].split("?")[0].strip("/")
     if not nb_id:
         nb_id = f"nb_{idx + 1}"
-    title = _extract_locator_text(el) or f"Notebook {idx + 1}"
+    title = _extract_locator_text(el)
+    if not title and hasattr(el, "get_attribute") and callable(el.get_attribute):
+        raw_aria = el.get_attribute("aria-label")
+        if isinstance(raw_aria, str) and raw_aria.strip():
+            title = raw_aria.strip()
+    if not title:
+        title = f"Notebook {idx + 1}"
     return {
         "id": nb_id,
         "title": title,
@@ -668,19 +702,68 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway, SummarizationGatewayProtoco
         self._context = None
         self._playwright = None
 
+    def _ensure_page_authenticated(self, page: Any) -> None:  # noqa: ANN401
+        """Raise recoverable ValidationError if page redirected to an unauthenticated URL."""
+        page_url = getattr(page, "url", "")
+        if isinstance(page_url, str) and is_unauthenticated_url(page_url):
+            if self._context is not None or self._playwright is not None:
+                self.close()
+            raise ValidationError(_AUTH_REDIRECT_MSG)
+
+    @staticmethod
+    def _match_selector(
+        page: Any,  # noqa: ANN401
+        selectors: tuple[str, ...],
+    ) -> tuple[str, Any] | None:
+        if not hasattr(page, "locator"):
+            return None
+        for selector in selectors:
+            loc = page.locator(selector)
+            count_val = loc.count() if hasattr(loc, "count") and callable(loc.count) else 0
+            if isinstance(count_val, int | float) and count_val > 0:
+                resolved_loc = loc.first if hasattr(loc, "first") else loc
+                return selector, resolved_loc
+        return None
+
+    @staticmethod
+    def _wait_for_any_selector(
+        page: Any,  # noqa: ANN401
+        selectors: tuple[str, ...],
+        *,
+        timeout_ms: int = 10_000,
+    ) -> None:
+        if not selectors:
+            return
+        joined = ", ".join(selectors)
+        if hasattr(page, "wait_for_selector") and callable(page.wait_for_selector):
+            with contextlib.suppress(Exception):
+                page.wait_for_selector(joined, state="attached", timeout=timeout_ms)
+        elif hasattr(page, "locator"):
+            loc = page.locator(joined)
+            target_loc = getattr(loc, "first", loc)
+            if hasattr(target_loc, "wait_for") and callable(target_loc.wait_for):
+                with contextlib.suppress(Exception):
+                    target_loc.wait_for(state="attached", timeout=timeout_ms)
+
     def _resolve_selector(self, page: Any, action_key: str) -> tuple[str, Any]:  # noqa: ANN401
         """Iterate over fallback selector chains for action_key and return (selector, locator).
 
-        Raises InterfaceDriftError if all configured selectors fail.
+        Raises ValidationError if the page redirected to an unauthenticated login URL,
+        or InterfaceDriftError if all configured selectors fail.
         """
+        self._ensure_page_authenticated(page)
         selectors = SELECTOR_FALLBACKS.get(action_key, ())
+
+        matched = self._match_selector(page, selectors)
+        if matched is not None:
+            return matched
+
         if hasattr(page, "locator"):
-            for selector in selectors:
-                loc = page.locator(selector)
-                count_val = loc.count() if hasattr(loc, "count") and callable(loc.count) else 0
-                if isinstance(count_val, int | float) and count_val > 0:
-                    resolved_loc = loc.first if hasattr(loc, "first") else loc
-                    return selector, resolved_loc
+            self._wait_for_any_selector(page, selectors)
+            self._ensure_page_authenticated(page)
+            matched = self._match_selector(page, selectors)
+            if matched is not None:
+                return matched
 
         # All selector fallbacks failed -> capture scrubbed DOM snapshot and raise exception
         raw_dom = ""
@@ -778,6 +861,7 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway, SummarizationGatewayProtoco
         page: Any = self._get_page()
         if hasattr(page, "goto"):
             page.goto(NOTEBOOKLM_BASE_URL)
+        self._ensure_page_authenticated(page)
 
         if not hasattr(page, "locator"):
             name_hash = hashlib.sha256(name.encode("utf-8")).hexdigest()[:12]
@@ -854,6 +938,7 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway, SummarizationGatewayProtoco
         curr_url = getattr(page, "url", "")
         if (not isinstance(curr_url, str) or notebook_id not in curr_url) and hasattr(page, "goto"):
             page.goto(target_url)
+        self._ensure_page_authenticated(page)
 
         if not hasattr(page, "locator"):
             doc_hash = hashlib.sha256(document.id.encode("utf-8")).hexdigest()[:12]
@@ -899,6 +984,7 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway, SummarizationGatewayProtoco
         curr_url = getattr(page, "url", "")
         if (not isinstance(curr_url, str) or notebook_id not in curr_url) and hasattr(page, "goto"):
             page.goto(target_url)
+        self._ensure_page_authenticated(page)
 
         if not hasattr(page, "locator"):
             return True
@@ -925,9 +1011,13 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway, SummarizationGatewayProtoco
         page: Any = self._get_page()
         if hasattr(page, "goto"):
             page.goto(NOTEBOOKLM_BASE_URL)
+        self._ensure_page_authenticated(page)
         loc = None
         if hasattr(page, "locator"):
-            selector, _ = self._resolve_selector(page, "list_notebooks")
+            selector = self._resolve_notebook_list_selector(page)
+            if selector is None:
+                active_nb = _extract_active_notebook_from_url(page)
+                return [active_nb] if active_nb is not None else []
             loc = page.locator(selector)
             target_loc = getattr(loc, "first", loc)
             if hasattr(target_loc, "wait_for") and callable(target_loc.wait_for):
@@ -944,11 +1034,29 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway, SummarizationGatewayProtoco
 
         return items
 
+    def _resolve_notebook_list_selector(self, page: Any) -> str | None:  # noqa: ANN401
+        """Return matching list_notebooks selector, or None for empty/active-notebook pages."""
+        list_selectors = SELECTOR_FALLBACKS["list_notebooks"]
+        create_selectors = SELECTOR_FALLBACKS["create_notebook"]
+        matched = self._match_selector(page, list_selectors)
+        if matched is None:
+            self._wait_for_any_selector(page, list_selectors + create_selectors)
+            self._ensure_page_authenticated(page)
+            matched = self._match_selector(page, list_selectors)
+        if matched is not None:
+            return matched[0]
+        if self._match_selector(page, create_selectors) is not None:
+            return None
+        if _extract_active_notebook_from_url(page) is not None:
+            return None
+        return self._resolve_selector(page, "list_notebooks")[0]
+
     def list_sources(self, notebook_id: str) -> list[dict[str, str]]:
         """List remote sources for the specified notebook."""
         page: Any = self._get_page()
         if hasattr(page, "goto"):
             page.goto(f"{NOTEBOOKLM_BASE_URL.rstrip('/')}/notebook/{notebook_id}")
+        self._ensure_page_authenticated(page)
         loc = None
         if hasattr(page, "locator"):
             selector, _ = self._resolve_selector(page, "list_sources")
@@ -975,6 +1083,7 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway, SummarizationGatewayProtoco
         curr_url = getattr(page, "url", "")
         if (not isinstance(curr_url, str) or notebook_id not in curr_url) and hasattr(page, "goto"):
             page.goto(target_url)
+        self._ensure_page_authenticated(page)
 
         if not hasattr(page, "locator"):
             return {
@@ -1025,6 +1134,7 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway, SummarizationGatewayProtoco
         """Delegate a media URL to NotebookLM native media transcription/ingestion."""
         _ = title
         page: Any = self._get_page()
+        self._ensure_page_authenticated(page)
         if hasattr(page, "locator"):
             selector, loc = self._resolve_selector(page, "upload_media")
             if selector.startswith("button") and hasattr(loc, "click"):
@@ -1045,6 +1155,7 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway, SummarizationGatewayProtoco
     ) -> AudioOverviewArtifactHandle:
         """Trigger Audio Overview generation for a notebook with custom host profile."""
         page: Any = self._get_page()
+        self._ensure_page_authenticated(page)
         if hasattr(page, "locator"):
             _, loc = self._resolve_selector(page, "customize_audio")
             if hasattr(loc, "fill"):
@@ -1170,6 +1281,7 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway, SummarizationGatewayProtoco
         resolved_dir: Path,
         artifact_id: str,
     ) -> bytes:
+        self._ensure_page_authenticated(page)
         if hasattr(page, "locator"):
             _, loc = self._resolve_selector(page, "download_audio")
             download_url: str | None = None
@@ -1331,6 +1443,7 @@ class PlaywrightNotebookLMGateway(NotebookLMGateway, SummarizationGatewayProtoco
             InterfaceDriftError: If chat input or summary output selectors cannot be resolved.
         """
         page: Any = self._get_page()
+        self._ensure_page_authenticated(page)
 
         effective_prompt = prompt.strip()
         if not effective_prompt:

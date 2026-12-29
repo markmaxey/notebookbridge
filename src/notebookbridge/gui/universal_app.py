@@ -181,13 +181,22 @@ class NotebookBridgeUniversalApp:
             workspace_state=self.workspace_state
         )
 
+        self.config_store: AppConfigStore = config_store or AppConfigStore()
+
+        from notebookbridge.services.auth_sessions import AuthSessionManager
+
+        self.auth_manager: Any = AuthSessionManager(config_store=self.config_store)
+
         default_gateway: Any = None
         if any(gw is _UNSET for gw in (target_gateway, audio_gateway, audio_download_gateway)):
             from notebookbridge.adapters.playwright_gateway import (
                 PlaywrightNotebookLMGateway,
             )
 
-            default_gateway = PlaywrightNotebookLMGateway()
+            default_user_data_dir = os.getenv("NOTEBOOKLM_USER_DATA_DIR") or str(
+                self.auth_manager.get_profile_dir("notebooklm")
+            )
+            default_gateway = PlaywrightNotebookLMGateway(user_data_dir=default_user_data_dir)
 
         self._audio_gateway: Any = default_gateway if audio_gateway is _UNSET else audio_gateway
         self._audio_download_gateway: Any = (
@@ -195,8 +204,6 @@ class NotebookBridgeUniversalApp:
         )
         self._target_gateway: Any = default_gateway if target_gateway is _UNSET else target_gateway
         self._imap_factory: Any = imap_factory
-        self.config_store: AppConfigStore = config_store or AppConfigStore()
-        self.auth_manager: Any = None
         self._update_checker: DailyUpdateChecker | None = update_checker
         self._available_update: UpdateCheckResult | None = None
         self._update_check_started: bool = False
