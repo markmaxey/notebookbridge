@@ -124,3 +124,21 @@ Feature: Custom In-App Mixed Files & Folders Browser & Per-File Skip Reasons
     Given the user opens the custom in-app mixed browser dialog from Screen 1 Browse
     Then both the outer dialog column and the inner entry list keep scrolling enabled
     And the inner entry list container reserves explicit right-side margin clearance from the outer scrollbar track
+
+  @issue:85
+  Scenario: Disable and block selection of unsupported files in the mixed file browser
+    Given a folder containing a supported Markdown file, an m4a audio file, and an unsupported executable file
+    When the user opens the mixed browser in that folder and attempts to toggle the unsupported file
+    Then the mixed browser disables the unsupported file checkbox and keeps it out of selected files while allowing the m4a and Markdown files
+
+  @issue:85
+  Scenario: Skip unsupported formats like m4a once without surfacing a red error banner
+    Given a folder containing a Markdown file, an m4a audio file, and an unsupported binary file
+    When load_candidate_sources_from_path scans the mixed folder
+    Then the Markdown sibling is staged, the unsupported files are skipped once with plain-English reasons, and no error banner is raised
+
+  @issue:85
+  Scenario: Parse safe lossless document format aliases without error
+    Given a folder containing safe alias files for Markdown, text, CSV, and XHTML
+    When load_candidate_sources_from_path scans the alias folder
+    Then every alias file is staged cleanly without triggering any error banner

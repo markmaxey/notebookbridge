@@ -32,6 +32,7 @@ if TYPE_CHECKING:
 from notebookbridge.domain.exceptions import (
     LegacyDocumentFormatError,
     StateError,
+    UnsupportedFormatError,
     ValidationError,
 )
 from notebookbridge.domain.models import (
@@ -757,8 +758,10 @@ class NotebookBridgeUniversalApp:
         parser_error_cls: type[BaseException],
         ocr_unavailable_cls: type[BaseException],
     ) -> None:
-        if self._is_legacy_doc_error(exc, parser_error_cls):
-            logger.warning("Skipping legacy .doc source %s: %s", file_path, exc)
+        if isinstance(exc, UnsupportedFormatError) or self._is_legacy_doc_error(
+            exc, parser_error_cls
+        ):
+            logger.warning("Skipping unsupported source %s: %s", file_path, exc)
             self._record_skipped(file_path, "unsupported_extension")
             return
         if isinstance(exc, ocr_unavailable_cls):

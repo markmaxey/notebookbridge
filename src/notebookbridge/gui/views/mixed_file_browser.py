@@ -20,7 +20,10 @@ from typing import TYPE_CHECKING, Any
 
 import flet as ft
 
-from notebookbridge.gui.constants import IMAGE_EXTENSIONS
+from notebookbridge.gui.constants import (
+    IMAGE_EXTENSIONS,
+    SUPPORTED_EXTENSIONS,
+)
 from notebookbridge.gui.theme import (
     SPACING_L,
     SPACING_M,
@@ -52,31 +55,6 @@ __all__ = [
 MAX_COUNT_CAP = 500
 MAX_PREVIEW_FILES = 100
 FILE_ATTRIBUTE_HIDDEN = 0x00000002
-
-SUPPORTED_EXTENSIONS: frozenset[str] = (
-    frozenset(
-        {
-            ".md",
-            ".markdown",
-            ".txt",
-            ".pdf",
-            ".docx",
-            ".pptx",
-            ".xlsx",
-            ".html",
-            ".htm",
-            ".csv",
-            ".json",
-            ".mp3",
-            ".wav",
-            ".m4a",
-            ".mp4",
-            ".rtf",
-            ".epub",
-        }
-    )
-    | IMAGE_EXTENSIONS
-)
 
 
 @dataclass
@@ -555,8 +533,9 @@ class MixedFilesystemBrowserDialog:
     def confirm(self) -> list[Path]:
         """Cancel pending counts, close dialog, and emit combined sorted selection."""
         self.cancel_all_counts()
+        supported_selected = [p for p in self.state.selected_files if self.is_supported_file(p)]
         selected = sorted(
-            [*self.state.selected_files, *self.state.selected_folders],
+            [*supported_selected, *self.state.selected_folders],
             key=lambda p: str(p).lower(),
         )
         self._close_dialog()
@@ -678,10 +657,17 @@ class MixedFilesystemBrowserDialog:
         self._apply_mounted_update(self._preview_tile)
         self._apply_mounted_update(self._summary_text)
 
+    def is_supported_file(self, path: Path) -> bool:
+        """Return True when *path* has an extension supported for import."""
+        return path.suffix.lower() in self._supported_extensions
+
     def toggle_file(self, path: Path, *, checked: bool | None = None) -> None:
-        """Toggle or set selection state of an individual file."""
+        """Toggle or set selection state of an individual supported file."""
         norm = _normalize_path(path)
         should_check = checked if checked is not None else norm not in self.state.selected_files
+        if should_check and not self.is_supported_file(norm):
+            self.state.selected_files.discard(norm)
+            return
         if should_check:
             self.state.selected_files.add(norm)
         else:
@@ -842,6 +828,54 @@ class MixedFilesystemBrowserDialog:
         self._error_text.visible = False
         self._apply_mounted_update(self._error_text)
 
+    def _build_file_row(self, entry: Path) -> ft.Row:
+        is_supported = self.is_supported_file(entry)
+        checked = is_supported and entry in self.state.selected_files
+        ext_label = entry.suffix.lower() or "no extension"
+        checkbox = with_semantics(
+            f"Select file {entry.name}" if is_supported else f"Unsupported file {entry.name}",
+            ft.Checkbox(
+                value=checked,
+                disabled=not is_supported,
+                tooltip=None if is_supported else f"Unsupported file format ({ext_label})",
+                on_change=(
+                    (
+                        lambda e, p=entry: self.toggle_file(
+                            p,
+                            checked=bool(getattr(getattr(e, "control", None), "value", False)),
+                        )
+                    )
+                    if is_supported
+                    else None
+                ),
+            ),
+        )
+        muted = None if is_supported else self._palette.on_surface_variant
+        file_row_controls: list[ft.Control] = [
+            checkbox,
+            ft.Icon(ft.Icons.INSERT_DRIVE_FILE_OUTLINED, size=16, color=muted),
+            ft.Text(
+                entry.name,
+                size=13,
+                color=muted,
+                expand=True,
+                max_lines=1,
+                overflow=ft.TextOverflow.ELLIPSIS,
+                tooltip=(
+                    entry.name
+                    if is_supported
+                    else f"{entry.name} (Unsupported format: {ext_label})"
+                ),
+            ),
+        ]
+        if not is_supported:
+            file_row_controls.append(ft.Text("Unsupported", size=11, color=muted))
+        return ft.Row(
+            controls=file_row_controls,
+            spacing=SPACING_S,
+            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+        )
+
     def _refresh_entries(self) -> None:
         entries = self.visible_entries()
         with self._lock:
@@ -912,35 +946,7 @@ class MixedFilesystemBrowserDialog:
                     )
                 )
             else:
-                checked = entry in self.state.selected_files
-                checkbox = with_semantics(
-                    f"Select file {entry.name}",
-                    ft.Checkbox(
-                        value=checked,
-                        on_change=lambda e, p=entry: self.toggle_file(
-                            p,
-                            checked=bool(getattr(getattr(e, "control", None), "value", False)),
-                        ),
-                    ),
-                )
-                rows.append(
-                    ft.Row(
-                        controls=[
-                            checkbox,
-                            ft.Icon(ft.Icons.INSERT_DRIVE_FILE_OUTLINED, size=16),
-                            ft.Text(
-                                entry.name,
-                                size=13,
-                                expand=True,
-                                max_lines=1,
-                                overflow=ft.TextOverflow.ELLIPSIS,
-                                tooltip=entry.name,
-                            ),
-                        ],
-                        spacing=SPACING_S,
-                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                    )
-                )
+                rows.append(self._build_file_row(entry))
 
         if not rows:
             rows.append(
