@@ -30,3 +30,18 @@ Feature: Hardened Google NotebookLM Browser Sign-In
     Given a NotebookBridgeUniversalApp mounted with a gateway that rejects headless auth or returns incomplete sign-in
     When the user triggers 1-Click Re-Auth and sign-in is incomplete or cancelled
     Then authenticate receives headless=False, auth_required stays active, last_error stays cleared, and non-auth errors still report
+
+  Scenario: Universal app and GUI views share the same NotebookLM profile directory with AuthSessionManager
+    Given a NotebookBridgeUniversalApp initialized with an isolated user_data_dir and state_dir
+    When NotebookLM sign-in writes Chromium cookies via AuthSessionManager and alert sign-in is triggered
+    Then the default gateway and all GUI views resolve the exact same NotebookLM profile directory and close the gateway before sign-in
+
+  Scenario: Unauthenticated redirect in _resolve_selector raises recoverable auth ValidationError instead of InterfaceDriftError
+    Given a PlaywrightNotebookLMGateway whose page redirected to accounts.google.com with an open browser context
+    When list_notebooks and sibling selector-backed operations execute on the redirected page
+    Then each operation raises a recoverable auth ValidationError, closes the browser context, and enables inline Sign in to NotebookLM recovery
+
+  Scenario: list_notebooks waits for SPA hydration and returns empty list on authenticated zero-notebook dashboard
+    Given PlaywrightNotebookLMGateway pages for delayed SPA hydration and an authenticated empty dashboard
+    When list_notebooks is called on both pages
+    Then the delayed page hydrates and returns the notebook while the empty dashboard returns an empty list without InterfaceDriftError

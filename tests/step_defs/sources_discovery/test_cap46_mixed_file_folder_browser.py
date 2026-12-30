@@ -7,6 +7,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import flet as ft
@@ -15,6 +16,8 @@ from pytest_bdd import given, scenario, then, when
 
 from notebookbridge.gui import universal_app
 from notebookbridge.gui.config import AppConfig, AppConfigStore
+from notebookbridge.gui.pipeline import PipelineCoordinator
+from notebookbridge.gui.state import GuiWorkspaceState
 from notebookbridge.gui.universal_app import NotebookBridgeUniversalApp
 from notebookbridge.gui.views.add_sync_wizard import AddSyncWizardView
 from notebookbridge.gui.views.mixed_file_browser import (
@@ -170,6 +173,38 @@ def test_separate_inner_and_outer_scrollbars() -> None:
     pass
 
 
+@scenario(
+    FEATURE_FILE,
+    "Disable and block selection of unsupported files in the mixed file browser",
+)
+def test_disable_and_block_unsupported_files_in_browser() -> None:
+    pass
+
+
+@scenario(
+    FEATURE_FILE,
+    "Skip unsupported formats like m4a once without surfacing a red error banner",
+)
+def test_skip_unsupported_formats_like_m4a_without_error_banner() -> None:
+    pass
+
+
+@scenario(
+    FEATURE_FILE,
+    "Parse safe lossless document format aliases without error",
+)
+def test_parse_safe_lossless_format_aliases() -> None:
+    pass
+
+
+@scenario(
+    FEATURE_FILE,
+    "OS file picker and fallback scan worker filter out unsupported extensions",
+)
+def test_os_picker_and_fallback_scan_filter_unsupported() -> None:
+    pass
+
+
 @dataclass
 class _BrowserCtx:
     tmp_path: Path
@@ -188,6 +223,11 @@ class _BrowserCtx:
     broken_link: Path | None = None
     empty_file: Path | None = None
     extra_paths: dict[str, Path] = field(default_factory=dict)
+    pick_calls: list[dict[str, Any]] = field(default_factory=list)
+    picked_field_value: str = ""
+    dir_candidates: list[dict[str, Any]] = field(default_factory=list)
+    single_candidates: list[dict[str, Any]] = field(default_factory=list)
+    single_skipped: list[Any] = field(default_factory=list)
     shortcut_results: dict[str, list[tuple[str, Path]]] = field(default_factory=dict)
     count_hidden_on: FolderCountResult | None = None
     count_hidden_off: FolderCountResult | None = None
@@ -1183,7 +1223,7 @@ def when_browser_checks_and_scans_image_folder(ctx: _BrowserCtx) -> None:
 
 @then("SUPPORTED_EXTENSIONS contains every extension from the shared IMAGE_EXTENSIONS constant")
 def then_supported_contains_shared_image_extensions() -> None:
-    expected = frozenset({".png", ".jpg", ".jpeg", ".tiff", ".tif", ".bmp"})
+    expected = frozenset({".png", ".jpg", ".jpeg", ".jfif", ".tiff", ".tif", ".bmp", ".webp"})
     assert universal_app.IMAGE_EXTENSIONS is IMAGE_EXTENSIONS
     assert expected == IMAGE_EXTENSIONS
     assert IMAGE_EXTENSIONS.issubset(SUPPORTED_EXTENSIONS)
@@ -1286,3 +1326,264 @@ def then_entry_container_has_right_clearance(ctx: _BrowserCtx) -> None:
     assert entry_container.margin.right >= 16
     assert isinstance(ctx.dialog._entry_list.padding, ft.Padding)
     assert ctx.dialog._entry_list.padding.right >= 16
+
+
+@given(
+    "a folder containing a supported Markdown file, an m4a audio file, and an unsupported executable file"
+)
+def given_folder_with_supported_m4a_and_unsupported(ctx: _BrowserCtx) -> None:
+    folder = ctx.tmp_path / "issue85_browser_filter"
+    folder.mkdir(parents=True, exist_ok=True)
+    md_file = folder / "notes.md"
+    md_file.write_text("# Notes\n\nSupported markdown.", encoding="utf-8")
+    m4a_file = folder / "meeting.m4a"
+    m4a_file.write_bytes(b"ftypM4A ")
+    exe_file = folder / "setup.exe"
+    exe_file.write_bytes(b"MZ-binary")
+    ctx.start_dir = folder
+    ctx.extra_paths["md_file"] = md_file
+    ctx.extra_paths["m4a_file"] = m4a_file
+    ctx.extra_paths["exe_file"] = exe_file
+    ctx.dialog = MixedFilesystemBrowserDialog(start_dir=folder, run_async=False)
+
+
+@when("the user opens the mixed browser in that folder and attempts to toggle the unsupported file")
+def when_toggle_unsupported_and_supported_files(ctx: _BrowserCtx) -> None:
+    assert ctx.dialog is not None
+    ctx.dialog.toggle_file(ctx.extra_paths["exe_file"], checked=True)
+    ctx.dialog.toggle_file(ctx.extra_paths["m4a_file"], checked=True)
+    ctx.dialog.toggle_file(ctx.extra_paths["md_file"], checked=True)
+
+
+@then(
+    "the mixed browser disables the unsupported file checkbox and keeps it out of selected files "
+    "while allowing the m4a and Markdown files"
+)
+def then_unsupported_checkbox_disabled_and_blocked(ctx: _BrowserCtx) -> None:
+    assert ctx.dialog is not None
+    exe_path = ctx.extra_paths["exe_file"].resolve()
+    m4a_path = ctx.extra_paths["m4a_file"].resolve()
+    md_path = ctx.extra_paths["md_file"].resolve()
+    assert exe_path not in ctx.dialog.state.selected_files
+    assert m4a_path in ctx.dialog.state.selected_files
+    assert md_path in ctx.dialog.state.selected_files
+
+    checkboxes_by_name: dict[str, ft.Checkbox] = {}
+    for row in ctx.dialog._entry_list.controls:
+        if not isinstance(row, ft.Row):
+            continue
+        row_text = next((c.value for c in row.controls if isinstance(c, ft.Text)), "")
+        row_chk = next(
+            (
+                c.content if isinstance(c, ft.Semantics) else c
+                for c in row.controls
+                if isinstance(c, ft.Checkbox | ft.Semantics)
+                and isinstance(c.content if isinstance(c, ft.Semantics) else c, ft.Checkbox)
+            ),
+            None,
+        )
+        if row_text and isinstance(row_chk, ft.Checkbox):
+            checkboxes_by_name[row_text] = row_chk
+
+    assert checkboxes_by_name["setup.exe"].disabled is True
+    assert checkboxes_by_name["setup.exe"].value is False
+    assert checkboxes_by_name["meeting.m4a"].disabled is not True
+    assert checkboxes_by_name["notes.md"].disabled is not True
+
+
+def _make_test_app_with_config(
+    tmp_path: Path, suffix: str
+) -> tuple[NotebookBridgeUniversalApp, AppConfig]:
+    cfg_store = AppConfigStore(config_path=tmp_path / f"config_{suffix}.json")
+    cfg = AppConfig(
+        workspace_dir=str(tmp_path / f"ws_{suffix}"),
+        state_dir=str(tmp_path / f"state_{suffix}"),
+        downloads_dir=str(tmp_path / f"dl_{suffix}"),
+    )
+    cfg_store.save(cfg)
+    return NotebookBridgeUniversalApp(config_store=cfg_store, headless=True), cfg
+
+
+@given("a folder containing a Markdown file, an m4a audio file, and an unsupported binary file")
+def given_folder_with_md_m4a_and_bin(ctx: _BrowserCtx) -> None:
+    folder = ctx.tmp_path / "issue85_skip_all"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "readme.md").write_text("# Readme\n\nStill works.", encoding="utf-8")
+    (folder / "recording.m4a").write_bytes(b"ftypM4A ")
+    (folder / "archive.bin").write_bytes(b"\x00\x01\x02\x03")
+
+    app, _cfg = _make_test_app_with_config(ctx.tmp_path, "skip")
+    ctx.app = app
+    ctx.start_dir = folder
+
+
+@when("load_candidate_sources_from_path scans the mixed folder")
+def when_scan_mixed_folder_issue85(ctx: _BrowserCtx) -> None:
+    assert ctx.app is not None
+    assert ctx.start_dir is not None
+    ctx.app.load_candidate_sources_from_path(str(ctx.start_dir), update_ui=False, max_depth=1)
+
+
+@then(
+    "the Markdown sibling is staged, the unsupported files are skipped once with plain-English "
+    "reasons, and no error banner is raised"
+)
+def then_skipped_once_without_error_banner(ctx: _BrowserCtx) -> None:
+    assert ctx.app is not None
+    assert ctx.app.workspace_state.last_error is None
+    assert len(ctx.app.workspace_state.candidate_sources) == 1
+    assert "readme.md" in str(ctx.app.workspace_state.candidate_sources[0].get("path_or_url", ""))
+    assert len(ctx.app._skipped_reasons) == 2
+    reasons_by_name = {entry.path.name: entry for entry in ctx.app._skipped_reasons}
+    assert set(reasons_by_name.keys()) == {"recording.m4a", "archive.bin"}
+    assert reasons_by_name["recording.m4a"].category == "unsupported_extension"
+    assert reasons_by_name["archive.bin"].category == "unsupported_extension"
+    for entry in reasons_by_name.values():
+        assert "Unsupported file format" in entry.reason
+        assert "Traceback" not in entry.reason
+        assert "UnsupportedFormatError" not in entry.reason
+
+
+@given("a folder containing safe alias files for Markdown, text, CSV, and XHTML")
+def given_folder_with_safe_alias_files(ctx: _BrowserCtx) -> None:
+    folder = ctx.tmp_path / "issue85_aliases"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "note_a.mkd").write_text("# Note A\n\nMarkdown alias.", encoding="utf-8")
+    (folder / "note_b.mdown").write_text("# Note B\n\nMarkdown alias.", encoding="utf-8")
+    (folder / "note_c.mkdn").write_text("# Note C\n\nMarkdown alias.", encoding="utf-8")
+    (folder / "plain.text").write_text("Plain text alias content.", encoding="utf-8")
+    (folder / "table.csv").write_text("col1,col2\na,b\n", encoding="utf-8")
+    (folder / "page.xhtml").write_text(
+        "<html><body><h1>Heading</h1><p>XHTML alias.</p></body></html>",
+        encoding="utf-8",
+    )
+
+    app, _cfg = _make_test_app_with_config(ctx.tmp_path, "aliases")
+    ctx.app = app
+    ctx.start_dir = folder
+
+
+@when("load_candidate_sources_from_path scans the alias folder")
+def when_scan_alias_folder(ctx: _BrowserCtx) -> None:
+    assert ctx.app is not None
+    assert ctx.start_dir is not None
+    ctx.app.load_candidate_sources_from_path(str(ctx.start_dir), update_ui=False, max_depth=1)
+
+
+@then("every alias file is staged cleanly without triggering any error banner")
+def then_all_aliases_staged_without_error(ctx: _BrowserCtx) -> None:
+    assert ctx.app is not None
+    assert ctx.app.workspace_state.last_error is None
+    assert len(ctx.app._skipped_reasons) == 0
+    staged_names = {
+        Path(str(c.get("path_or_url", ""))).name for c in ctx.app.workspace_state.candidate_sources
+    }
+    assert staged_names == {
+        "note_a.mkd",
+        "note_b.mdown",
+        "note_c.mkdn",
+        "plain.text",
+        "table.csv",
+        "page.xhtml",
+    }
+
+
+@given(
+    "a Screen 1 wizard without load_candidate_sources_from_path and a folder with supported "
+    "and unsupported files"
+)
+def given_wizard_without_loader_and_mixed_folder(ctx: _BrowserCtx) -> None:
+    folder = ctx.tmp_path / "issue85_fallback_filter"
+    folder.mkdir(parents=True, exist_ok=True)
+    md_file = folder / "notes.md"
+    md_file.write_text("# Valid Notes\n\nKeep me.", encoding="utf-8")
+    exe_file = folder / "payload.exe"
+    exe_file.write_bytes(b"MZ-binary")
+
+    cfg_store = AppConfigStore(config_path=ctx.tmp_path / "config_fb.json")
+    cfg_store.save(
+        AppConfig(
+            workspace_dir=str(ctx.tmp_path / "ws_fb"),
+            state_dir=str(ctx.tmp_path / "state_fb"),
+            downloads_dir=str(ctx.tmp_path / "dl_fb"),
+        )
+    )
+    ws_state = GuiWorkspaceState(
+        state_dir=str(ctx.tmp_path / "state_fb"),
+        downloads_dir=str(ctx.tmp_path / "dl_fb"),
+    )
+    pick_calls: list[dict[str, Any]] = []
+
+    def _fake_pick_files(
+        title: str,
+        on_result: Callable[[list[str]], None],
+        *,
+        allowed_extensions: list[str] | None = None,
+        allow_multiple: bool = False,
+        on_error: Any = None,
+    ) -> bool:
+        pick_calls.append(
+            {
+                "title": title,
+                "allowed_extensions": allowed_extensions,
+                "allow_multiple": allow_multiple,
+                "on_error": on_error,
+            }
+        )
+        on_result([str(md_file), str(exe_file)])
+        return True
+
+    stub_app = SimpleNamespace(
+        workspace_state=ws_state,
+        config_store=cfg_store,
+        coordinator=PipelineCoordinator(workspace_state=ws_state),
+        _page=None,
+        pick_files=_fake_pick_files,
+        _target_gateway=None,
+        _audio_gateway=None,
+        _audio_download_gateway=None,
+    )
+    wizard = AddSyncWizardView(stub_app)  # type: ignore[arg-type]
+    ctx.wizard = wizard
+    ctx.start_dir = folder
+    ctx.extra_paths["exe_file"] = exe_file
+    ctx.extra_paths["md_file"] = md_file
+    ctx.pick_calls = pick_calls
+
+
+@when(
+    "the user picks files and runs the fallback scan worker on the folder and an unsupported "
+    "binary file"
+)
+def when_pick_and_run_fallback_scan(ctx: _BrowserCtx) -> None:
+    assert ctx.wizard is not None
+    assert ctx.start_dir is not None
+    ctx.wizard._pick_files_for_scan(ctx.wizard._file_path_field, "Pick Files")
+    ctx.picked_field_value = str(ctx.wizard._file_path_field.value or "")
+    ctx.wizard.state.candidate_sources.clear()
+    ctx.wizard._scan_files_worker(str(ctx.start_dir), include_subfolders=False)
+    ctx.dir_candidates = list(ctx.wizard.state.candidate_sources)
+    ctx.wizard.state.candidate_sources.clear()
+    ctx.wizard._scan_files_worker(str(ctx.extra_paths["exe_file"]), include_subfolders=False)
+    ctx.single_candidates = list(ctx.wizard.state.candidate_sources)
+    ctx.single_skipped = list(ctx.wizard._skipped_reasons)
+
+
+@then(
+    "pick_files constrains allowed_extensions to SUPPORTED_EXTENSIONS and the fallback scan skips "
+    "unsupported files without staging binary content"
+)
+def then_picker_and_fallback_scan_filtered(ctx: _BrowserCtx) -> None:
+    assert len(ctx.pick_calls) == 1
+    expected_exts = sorted(ext.lstrip(".") for ext in SUPPORTED_EXTENSIONS)
+    assert ctx.pick_calls[0]["allowed_extensions"] == expected_exts
+
+    assert "notes.md" in ctx.picked_field_value
+    assert "payload.exe" not in ctx.picked_field_value
+
+    dir_names = {Path(str(c.get("path_or_url", ""))).name for c in ctx.dir_candidates}
+    assert dir_names == {"notes.md"}
+
+    assert ctx.single_candidates == []
+    assert len(ctx.single_skipped) == 1
+    assert ctx.single_skipped[0].category == "unsupported_extension"

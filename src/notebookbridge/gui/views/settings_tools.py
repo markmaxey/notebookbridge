@@ -1127,12 +1127,31 @@ class SettingsToolsView:
             except Exception as exc:  # noqa: BLE001
                 self._on_health_check_error(exc)
 
-    def export_diagnostic_bundle(self) -> Path:
+    def _collect_recent_activity_logs(self, max_entries: int = 50) -> str:
+        """Return trailing activity log entries as plain text for diagnostics."""
+        controls = getattr(self.activity_log_list, "controls", None)
+        if not controls:
+            return ""
+        lines: list[str] = []
+        for ctrl in controls[-max_entries:]:
+            val = getattr(ctrl, "value", None)
+            if isinstance(val, str) and val.strip():
+                lines.append(val.strip())
+        return "\n".join(lines)
+
+    def export_diagnostic_bundle(
+        self,
+        *,
+        error_context: dict[str, Any] | None = None,
+    ) -> Path:
         """Export PII-scrubbed diagnostic bundle ZIP to downloads directory."""
         dl_dir_str = (self.downloads_dir_field.value or self.config.downloads_dir or ".").strip()
         dl_dir = Path(dl_dir_str).expanduser()
         dl_dir.mkdir(parents=True, exist_ok=True)
-        zip_path = export_diagnostics_gui_action(destination_dir=dl_dir)
+        zip_path = export_diagnostics_gui_action(
+            destination_dir=dl_dir,
+            error_context=error_context,
+        )
         msg = f"PII-scrubbed diagnostic bundle exported to: {zip_path}"
         self.export_status_text.value = msg
         self.export_status_text.color = self._palette().success
@@ -1152,13 +1171,13 @@ class SettingsToolsView:
             content=ft.Column(
                 controls=[
                     ft.Text(
-                        "1. Paste clipboard diagnostics into the opened GitHub issue tab",
+                        "1. Review the pre-filled GitHub issue tab",
                         weight=ft.FontWeight.BOLD,
                         size=14,
                     ),
                     ft.Text(
-                        "The scrubbed error diagnostics have been copied to your clipboard. "
-                        "Paste them into the new issue description.",
+                        "The GitHub issue URL includes the scrubbed error report, and the full "
+                        "Markdown report has been copied to your clipboard.",
                         size=12,
                     ),
                     ft.TextField(
@@ -1177,15 +1196,18 @@ class SettingsToolsView:
                         size=14,
                     ),
                     ft.Text(
-                        f"A sanitized diagnostic bundle was saved to:\n{zip_path.name}",
+                        (
+                            "A sanitized diagnostic bundle was created automatically:\n"
+                            f"{zip_path.name}"
+                        ),
                         size=12,
                         color=ft.Colors.ON_SURFACE_VARIANT,
                     ),
                 ],
                 spacing=SPACING_XS,
                 tight=True,
-                scroll=ft.ScrollMode.ALWAYS,
             ),
+            scrollable=True,
             actions_alignment=ft.MainAxisAlignment.END,
         )
 
@@ -1346,8 +1368,17 @@ class SettingsToolsView:
         raw_field_err = (self.bug_error_field.value or "").strip()
         err_msg = error_message or raw_field_err or "Unexpected GUI Error"
         tb = traceback_str or (self.bug_traceback_field.value or "").strip()
+        recent_logs = self._collect_recent_activity_logs()
+        error_context: dict[str, Any] = {
+            "exception_type": "GUIError",
+            "error_message": err_msg,
+            "traceback": tb,
+            "active_view": "Settings & Tools",
+        }
+        if recent_logs:
+            error_context["recent_logs"] = recent_logs
         try:
-            zip_path = self.export_diagnostic_bundle()
+            zip_path = self.export_diagnostic_bundle(error_context=error_context)
         except Exception as exc:  # noqa: BLE001
             self.record_error(exc, self.export_status_text)
             self.show_warning(f"Failed to export diagnostic bundle: {exc}")
@@ -1359,10 +1390,9 @@ class SettingsToolsView:
             attachment_path=zip_path,
         )
         title = f"Bug: {err_msg[:60]}"
-        url = self.bug_reporter.build_concise_issue_url(
+        url = self.bug_reporter.build_github_issue_url(
             title=title,
-            active_view="Settings & Tools",
-            attachment_name=zip_path.name,
+            body=md_body,
         )
 
         self.bug_report_url_text.value = f"GitHub Issue URL:\n{url}"
@@ -1376,10 +1406,14 @@ class SettingsToolsView:
                 if (error_message or (self.bug_error_field.value or "").strip() or tb)
                 else None
             )
-            shared_modal_fn(exc=shared_exc, view_name="Settings & Tools")
+            shared_modal_fn(
+                exc=shared_exc,
+                view_name="Settings & Tools",
+                diagnostic_zip_path=zip_path,
+            )
             last_md = getattr(self.app, "_last_bug_report_markdown", None)
             last_url = getattr(self.app, "_last_bug_report_url", None)
-            if isinstance(last_md, str) and error_message is None:
+            if isinstance(last_md, str):
                 md_body = last_md
             if isinstance(last_url, str):
                 url = last_url
@@ -1601,6 +1635,11 @@ class SettingsToolsView:
         """Handle 1-click sign-in button."""
 
         def _worker() -> ProviderConnectionStatus:
+            if provider == ProviderKind.NOTEBOOKLM:
+                gw = getattr(self.app, "_target_gateway", None)
+                if gw is not None and hasattr(gw, "close"):
+                    with contextlib.suppress(Exception):
+                        gw.close()
             if isinstance(self.auth_manager, AuthSessionManager):
                 return self.auth_manager.launch_system_browser_signin(provider)
             return self.auth_manager.authenticate_browser_provider(provider)
@@ -1637,6 +1676,11 @@ class SettingsToolsView:
 
     def _on_provider_disconnect_clicked(self, provider: ProviderKind) -> None:
         """Handle provider disconnection."""
+        if provider == ProviderKind.NOTEBOOKLM:
+            gw = getattr(self.app, "_target_gateway", None)
+            if gw is not None and hasattr(gw, "close"):
+                with contextlib.suppress(Exception):
+                    gw.close()
         try:
             status = self.auth_manager.disconnect_provider(provider)
         except Exception as exc:  # noqa: BLE001

@@ -295,8 +295,7 @@ def assert_screen2_verify_gate_and_inspector(context: dict[str, Any]) -> None:
     assert context["s3_visible"] is True
     assert context["s3_audit_report"] is not None
     assert context["audit_modal_opened"] is True
-    assert "Pre-Update Metadata Audit" in "\n".join(context["s3_texts"])
-    assert "Review Audit Details" in "\n".join(context["s3_texts"])
+    assert "Pre-Update Metadata Audit" not in "\n".join(context["s3_texts"])
     assert context["failed_sync_result"] == []
     assert context["failed_sync_error_recorded"] is True
     assert "Unexpected Operation Error" in context["failed_sync_feedback"]

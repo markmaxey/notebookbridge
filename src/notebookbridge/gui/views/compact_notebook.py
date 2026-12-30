@@ -563,7 +563,7 @@ class CompactNotebookView:
             return True
         cfg_store = getattr(self.app, "config_store", None)
         try:
-            auth_mgr = AuthSessionManager(
+            auth_mgr = getattr(self.app, "auth_manager", None) or AuthSessionManager(
                 config_store=cfg_store if isinstance(cfg_store, AppConfigStore) else None
             )
             return auth_mgr.get_status("notebooklm").status == "connected"
@@ -1388,11 +1388,15 @@ class CompactNotebookView:
             reauth_fn()
             return
         cfg_store = getattr(self.app, "config_store", None)
-        auth_mgr = AuthSessionManager(
+        auth_mgr = getattr(self.app, "auth_manager", None) or AuthSessionManager(
             config_store=cfg_store if isinstance(cfg_store, AppConfigStore) else None
         )
 
         def _auth_task() -> bool:
+            gw = getattr(self.app, "_target_gateway", None)
+            if gw is not None and hasattr(gw, "close"):
+                with contextlib.suppress(Exception):
+                    gw.close()
             status = auth_mgr.launch_system_browser_signin("notebooklm")
             return status.status == "connected"
 

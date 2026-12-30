@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import urllib.parse
 from pathlib import Path
 from typing import Any
 
@@ -450,7 +451,7 @@ def then_verify_destructive_confirmation_warnings(preview_ctx: dict[str, Any]) -
 
 @then(
     'the unexpected error banner provides a 1-click "Create GitHub Issue" button copying '
-    "scrubbed markdown to clipboard and opening a concise issue URL"
+    "scrubbed markdown to clipboard and opening a pre-filled issue URL"
 )
 def then_verify_error_banner_and_github_issue(preview_ctx: dict[str, Any]) -> None:
     assert preview_ctx["banner_visible"] is True
@@ -473,8 +474,11 @@ def then_verify_error_banner_and_github_issue(preview_ctx: dict[str, Any]) -> No
 
     url: str = preview_ctx["concise_url"]
     assert url.startswith("https://github.com/markmaxey/notebookbridge/issues/new?")
-    assert len(url) < GitHubBugReporter.MAX_ISSUE_URL_CHARS
-    assert "Paste" in url
+    assert len(url) <= GitHubBugReporter.MAX_ISSUE_URL_CHARS
+    decoded_body = urllib.parse.parse_qs(urllib.parse.urlparse(url).query).get("body", [""])[0]
+    assert "## Bug Report" in decoded_body
+    assert "### Error Message" in decoded_body
+    assert "alice@example.com" not in decoded_body
 
     diag_zip = preview_ctx["diag_zip"]
     assert isinstance(diag_zip, Path)

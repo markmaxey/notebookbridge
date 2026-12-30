@@ -8,7 +8,7 @@ import pytest
 from pytest_bdd import given, scenario, then, when
 
 from notebookbridge.adapters.ocr_engine import OCREngineUnavailableError
-from notebookbridge.domain.exceptions import ValidationError
+from notebookbridge.domain.exceptions import UnsupportedFormatError, ValidationError
 from notebookbridge.gui.error_classification import is_recoverable_user_error
 
 FEATURE_FILE = "../../features/setup_presets/error_classification.feature"
@@ -34,6 +34,22 @@ def test_suppress_bug_report_for_recoverable_conditions() -> None:
 )
 def test_escalate_unexpected_exceptions() -> None:
     """Unexpected exceptions must still escalate to bug reporting."""
+
+
+@scenario(
+    FEATURE_FILE,
+    "Suppress bug-report escalation for unsupported formats",
+)
+def test_suppress_bug_report_for_unsupported_format_errors() -> None:
+    """Unsupported format errors must suppress bug-report escalation."""
+
+
+@given("representative unsupported format exceptions")
+def given_unsupported_format_exceptions(context: dict[str, Any]) -> None:
+    context["exceptions"] = [
+        UnsupportedFormatError("Unsupported format or extension: m4a"),
+        ValidationError("Unsupported format or extension: xyz"),
+    ]
 
 
 @given(

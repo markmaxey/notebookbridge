@@ -12,3 +12,9 @@ Feature: Shared Recoverable Error Classifier
     Given an unexpected runtime exception unrelated to recoverable user conditions
     When the exception is classified by the shared error classifier
     Then bug-report escalation is not suppressed
+
+  @issue:85
+  Scenario: Suppress bug-report escalation for unsupported formats
+    Given representative unsupported format exceptions
+    When each exception is classified by the shared error classifier
+    Then every recoverable condition suppresses bug-report escalation

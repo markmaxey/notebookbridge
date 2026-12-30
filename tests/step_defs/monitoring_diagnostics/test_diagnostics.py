@@ -107,3 +107,69 @@ def create_passphrase_pin_log_text(pass_phrase: str, pin_num: str, priv_key: str
 @then(parsers.parse('the sanitized text should not contain "{text}"'))
 def verify_text_not_present(context: dict, text: str) -> None:
     assert text not in context["sanitized"]
+
+
+@given(
+    "an error context containing exception type, PII message, traceback, active view, "
+    "and recent logs",
+    target_fixture="context",
+)
+def create_error_context() -> dict:
+    temp_dir = Path(tempfile.mkdtemp())
+    return {
+        "temp_dir": temp_dir,
+        "zip_path": None,
+        "error_context": {
+            "exception_type": "RuntimeError",
+            "error_message": "Upload failed for alice@example.com with Bearer tok123",
+            "traceback": (
+                "Traceback (most recent call last):\n"
+                '  File "/home/alice/app.py", line 42, in run\n'
+                "RuntimeError: boom"
+            ),
+            "active_view": "Add & Sync Sources",
+            "recent_logs": "[12:00:01] Starting batch\n[12:00:02] Failed for alice@example.com",
+        },
+    }
+
+
+@when("I export a diagnostic support bundle with that error context")
+def export_bundle_with_error_context(context: dict) -> None:
+    output_zip = context["temp_dir"] / "diagnostics-err.zip"
+    DiagnosticExporter().export_bundle(
+        output_zip_path=output_zip,
+        error_context=context["error_context"],
+    )
+    context["zip_path"] = output_zip
+
+
+@then("errors.log should contain the scrubbed exception details without the empty fallback text")
+def verify_errors_log_has_exception_details(context: dict) -> None:
+    with zipfile.ZipFile(context["zip_path"], "r") as zf:
+        assert "errors.log" in zf.namelist()
+        content = zf.read("errors.log").decode("utf-8")
+        assert "No error log file recorded." not in content
+        assert "RuntimeError" in content
+        assert "Upload failed for" in content
+        assert "Add & Sync Sources" in content
+        assert "Starting batch" in content
+        assert "alice@example.com" not in content
+        assert "[REDACTED_EMAIL]" in content
+        assert "tok123" not in content
+        assert "[REDACTED_TOKEN]" in content
+        assert "/home/alice/app.py" not in content
+        assert "[REDACTED_PATH]" in content
+
+
+@then("error_context.json inside the archive should contain scrubbed structured error fields")
+def verify_error_context_json(context: dict) -> None:
+    with zipfile.ZipFile(context["zip_path"], "r") as zf:
+        assert "error_context.json" in zf.namelist()
+        raw = zf.read("error_context.json").decode("utf-8")
+        assert "alice@example.com" not in raw
+        assert "tok123" not in raw
+        assert "/home/alice/app.py" not in raw
+        data = json.loads(raw)
+        assert data["exception_type"] == "RuntimeError"
+        assert data["active_view"] == "Add & Sync Sources"
+        assert "[REDACTED_EMAIL]" in data["error_message"]

@@ -32,6 +32,7 @@ if TYPE_CHECKING:
 from notebookbridge.domain.exceptions import (
     LegacyDocumentFormatError,
     StateError,
+    UnsupportedFormatError,
     ValidationError,
 )
 from notebookbridge.domain.models import (
@@ -181,13 +182,22 @@ class NotebookBridgeUniversalApp:
             workspace_state=self.workspace_state
         )
 
+        self.config_store: AppConfigStore = config_store or AppConfigStore()
+
+        from notebookbridge.services.auth_sessions import AuthSessionManager
+
+        self.auth_manager: Any = AuthSessionManager(config_store=self.config_store)
+
         default_gateway: Any = None
         if any(gw is _UNSET for gw in (target_gateway, audio_gateway, audio_download_gateway)):
             from notebookbridge.adapters.playwright_gateway import (
                 PlaywrightNotebookLMGateway,
             )
 
-            default_gateway = PlaywrightNotebookLMGateway()
+            default_user_data_dir = os.getenv("NOTEBOOKLM_USER_DATA_DIR") or str(
+                self.auth_manager.get_profile_dir("notebooklm")
+            )
+            default_gateway = PlaywrightNotebookLMGateway(user_data_dir=default_user_data_dir)
 
         self._audio_gateway: Any = default_gateway if audio_gateway is _UNSET else audio_gateway
         self._audio_download_gateway: Any = (
@@ -195,8 +205,6 @@ class NotebookBridgeUniversalApp:
         )
         self._target_gateway: Any = default_gateway if target_gateway is _UNSET else target_gateway
         self._imap_factory: Any = imap_factory
-        self.config_store: AppConfigStore = config_store or AppConfigStore()
-        self.auth_manager: Any = None
         self._update_checker: DailyUpdateChecker | None = update_checker
         self._available_update: UpdateCheckResult | None = None
         self._update_check_started: bool = False
@@ -757,8 +765,10 @@ class NotebookBridgeUniversalApp:
         parser_error_cls: type[BaseException],
         ocr_unavailable_cls: type[BaseException],
     ) -> None:
-        if self._is_legacy_doc_error(exc, parser_error_cls):
-            logger.warning("Skipping legacy .doc source %s: %s", file_path, exc)
+        if isinstance(exc, UnsupportedFormatError) or self._is_legacy_doc_error(
+            exc, parser_error_cls
+        ):
+            logger.warning("Skipping unsupported source %s: %s", file_path, exc)
             self._record_skipped(file_path, "unsupported_extension")
             return
         if isinstance(exc, ocr_unavailable_cls):
@@ -2256,14 +2266,20 @@ class NotebookBridgeUniversalApp:
             with contextlib.suppress(Exception):
                 handler(zip_path)
             return
+        if self.headless:
+            return
         folder = zip_path.parent
         try:
             if sys.platform == "win32":
-                os.startfile(str(folder))  # type: ignore[attr-defined]  # nosec B606 # noqa: S606
+                explorer_bin = shutil.which("explorer")
+                if explorer_bin:
+                    subprocess.Popen([explorer_bin, "/select,", str(zip_path)])  # nosec B603 # noqa: S603
+                else:
+                    os.startfile(str(folder))  # type: ignore[attr-defined]  # nosec B606 # noqa: S606
             elif sys.platform == "darwin":
                 open_bin = shutil.which("open")
                 if open_bin:
-                    subprocess.Popen([open_bin, str(folder)])  # nosec B603 # noqa: S603
+                    subprocess.Popen([open_bin, "-R", str(zip_path)])  # nosec B603 # noqa: S603
             else:
                 xdg_bin = shutil.which("xdg-open")
                 if xdg_bin:
@@ -2271,19 +2287,32 @@ class NotebookBridgeUniversalApp:
         except OSError:
             pass
 
-    def open_bug_report_modal_for_error(  # noqa: PLR0915
+    def _collect_recent_activity_logs(self, max_entries: int = 50) -> str:
+        """Return recent activity log lines from cached Settings & Tools view if available."""
+        cached_views = getattr(self, "_cached_views", {})
+        settings_view = (
+            cached_views.get("Settings & Tools") if isinstance(cached_views, dict) else None
+        )
+        log_list = getattr(settings_view, "activity_log_list", None) if settings_view else None
+        controls = getattr(log_list, "controls", None)
+        if not controls:
+            return ""
+        lines: list[str] = []
+        for ctrl in controls[-max_entries:]:
+            val = getattr(ctrl, "value", None)
+            if isinstance(val, str) and val.strip():
+                lines.append(val.strip())
+        return "\n".join(lines)
+
+    def _resolve_bug_report_error_details(
         self,
-        exc: BaseException | None = None,
-        view_name: str = "",
-    ) -> None:
-        """Generate PII-scrubbed diagnostics + Markdown, copy to clipboard, and open issue URL."""
-        active_view = view_name.strip() or str(getattr(self, "_active_view", ""))
+        exc: BaseException | None,
+    ) -> tuple[str, str, str]:
+        """Return (error_message, traceback_text, issue_title_subject) for bug report modal."""
         if exc is not None:
             report = FriendlyErrorTranslator.translate(exc)
-            err_msg = report.technical_summary
-            tb_str = report.traceback_text
-            title_msg = report.title
-        elif self.workspace_state.last_error is not None:
+            return report.technical_summary, report.traceback_text, report.title
+        if self.workspace_state.last_error is not None:
             report = self.workspace_state.last_error
             details = [
                 part
@@ -2293,14 +2322,39 @@ class NotebookBridgeUniversalApp:
             err_msg = " - ".join(dict.fromkeys(details)) if details else report.title
             tb_str = report.traceback_text or report.technical_summary or ""
             title_msg = report.title or "Unexpected Operation Error"
-        else:
-            err_msg = "Unexpected Operation Error"
-            tb_str = ""
-            title_msg = "Unexpected Operation Error"
+            return err_msg, tb_str, title_msg
+        return "Unexpected Operation Error", "", "Unexpected Operation Error"
 
-        dl_dir = Path(self.workspace_state.downloads_dir)
-        dl_dir.mkdir(parents=True, exist_ok=True)
-        zip_path = export_diagnostics_gui_action(destination_dir=dl_dir)
+    def open_bug_report_modal_for_error(  # noqa: PLR0915
+        self,
+        exc: BaseException | None = None,
+        view_name: str = "",
+        *,
+        diagnostic_zip_path: Path | None = None,
+    ) -> None:
+        """Generate PII-scrubbed diagnostics + Markdown, copy to clipboard, and open issue URL."""
+        active_view = view_name.strip() or str(getattr(self, "_active_view", ""))
+        err_msg, tb_str, title_msg = self._resolve_bug_report_error_details(exc)
+
+        if diagnostic_zip_path is not None and diagnostic_zip_path.is_file():
+            zip_path = diagnostic_zip_path
+        else:
+            dl_dir = Path(self.workspace_state.downloads_dir)
+            dl_dir.mkdir(parents=True, exist_ok=True)
+            exc_type = type(exc).__name__ if exc is not None else "OperationError"
+            recent_logs = self._collect_recent_activity_logs()
+            error_context: dict[str, Any] = {
+                "exception_type": exc_type,
+                "error_message": err_msg,
+                "traceback": tb_str,
+                "active_view": active_view,
+            }
+            if recent_logs:
+                error_context["recent_logs"] = recent_logs
+            zip_path = export_diagnostics_gui_action(
+                destination_dir=dl_dir,
+                error_context=error_context,
+            )
 
         from notebookbridge.cli.bug_reporter import GitHubBugReporter
 
@@ -2312,29 +2366,39 @@ class NotebookBridgeUniversalApp:
             attachment_path=zip_path,
         )
         issue_title = f"Bug: {sanitize_pii(title_msg)[:60]}"
-        concise_url = reporter.build_concise_issue_url(
+        issue_url = reporter.build_github_issue_url(
             title=issue_title,
-            active_view=active_view,
-            attachment_name=zip_path.name,
+            body=report_md,
         )
 
         clipboard_ok = self._copy_text_to_clipboard(report_md)
         self._last_bug_report_markdown = report_md
-        self._last_bug_report_url = concise_url
+        self._last_bug_report_url = issue_url
         self._last_diagnostic_zip_path = zip_path
         self._last_clipboard_copied = clipboard_ok
 
         gh_available = self._is_gh_cli_authenticated()
-        if not gh_available:
-            self._launch_external_url(concise_url)
 
         notice_text = (
-            "The scrubbed diagnostic report has been copied to your clipboard. "
-            "Paste it into the opened GitHub issue."
+            (
+                "The GitHub issue form has been pre-filled with the scrubbed error report, "
+                "and the full report has been copied to your clipboard."
+            )
             if clipboard_ok
             else (
-                "Clipboard access was unavailable. Copy the scrubbed Markdown report below "
-                "manually and paste it into the GitHub issue."
+                "Clipboard access was unavailable. The GitHub issue URL includes the scrubbed "
+                "summary; copy the full Markdown report below if needed."
+            )
+        )
+        zip_guidance_text = (
+            f"Created {zip_path.name} automatically. GitHub cannot attach .zip files "
+            "automatically from a URL — click 'Submit directly via GitHub CLI' or drag and "
+            "drop the .zip onto the opened issue."
+            if gh_available
+            else (
+                f"Created {zip_path.name} automatically and opened its folder. GitHub cannot "
+                "attach .zip files automatically from a URL — drag and drop it onto the GitHub "
+                "issue."
             )
         )
         submit_status = ft.Text("", size=12, color=ft.Colors.ON_SURFACE_VARIANT, visible=False)
@@ -2346,8 +2410,7 @@ class NotebookBridgeUniversalApp:
                 color=ft.Colors.ERROR if not clipboard_ok else ft.Colors.ON_SURFACE,
             ),
             ft.Text(
-                "GitHub cannot attach .zip files automatically. Click "
-                "'Reveal Diagnostic ZIP' to open the folder and drag-and-drop it onto the issue.",
+                zip_guidance_text,
                 size=12,
                 color=ft.Colors.ON_SURFACE_VARIANT,
             ),
@@ -2370,7 +2433,7 @@ class NotebookBridgeUniversalApp:
         ]
 
         def _launch_issue(_e: Any = None) -> None:  # noqa: ANN401
-            self._launch_external_url(concise_url)
+            self._launch_external_url(issue_url)
 
         def _reveal_zip(_e: Any = None) -> None:  # noqa: ANN401
             self._reveal_diagnostic_zip(zip_path)
@@ -2421,13 +2484,16 @@ class NotebookBridgeUniversalApp:
                 controls=dlg_controls,
                 spacing=8,
                 tight=True,
-                scroll=ft.ScrollMode.ALWAYS,
             ),
+            scrollable=True,
             actions=actions,
             actions_alignment=ft.MainAxisAlignment.END,
         )
         self._last_bug_report_dialog = dlg
         self.open_dialog(dlg)
+        if not gh_available:
+            self._launch_external_url(issue_url)
+            self._reveal_diagnostic_zip(zip_path)
 
     def _sync_error_banner(self, *, update_page: bool = True) -> None:
         """Update the persistent global error banner without rebuilding _content_container."""

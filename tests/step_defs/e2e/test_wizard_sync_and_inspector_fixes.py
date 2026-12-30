@@ -107,22 +107,32 @@ class _StubApp:
         pass
 
 
-def _make_source_doc(tmp_path: Path, name: str = "note.md") -> SourceDocument:
+def _make_source_doc(
+    tmp_path: Path,
+    name: str = "note.md",
+    content: str = "# Sample Note\n\nBody text for testing bundle preview.",
+) -> SourceDocument:
     doc_path = tmp_path / name
-    doc_path.write_text("# Sample Note\n\nBody text for testing bundle preview.", encoding="utf-8")
+    doc_path.write_text(content, encoding="utf-8")
     return SourceDocument(
         id=f"src_{name}",
         title=name,
-        content="# Sample Note\n\nBody text for testing bundle preview.",
+        content=content,
         url=str(doc_path),
     )
 
 
 def _seed_verified_bundles(view: AddSyncWizardView, tmp_path: Path) -> None:
     doc = _make_source_doc(tmp_path)
-    view.state.extracted_documents = [doc]
+    doc2 = _make_source_doc(
+        tmp_path,
+        name="note2.md",
+        content="# Bundle Two\n\nSecond bundle markdown body.",
+    )
+    view.state.extracted_documents = [doc, doc2]
     view.state.candidate_sources = [
-        {"title": doc.title, "path_or_url": doc.url, "selected": True, "origin": "local"}
+        {"title": doc.title, "path_or_url": doc.url, "selected": True, "origin": "local"},
+        {"title": doc2.title, "path_or_url": doc2.url, "selected": True, "origin": "local"},
     ]
     bundle1 = ConsolidatedSource(
         id="bundle_1",
@@ -134,7 +144,7 @@ def _seed_verified_bundles(view: AddSyncWizardView, tmp_path: Path) -> None:
         id="bundle_2",
         title="Bundle Two",
         content="# Bundle Two\n\nSecond bundle markdown body.",
-        source_ids=(doc.id,),
+        source_ids=(doc2.id,),
     )
     view.build_and_verify_bundles()
     if len(view.wizard_state.compacted_bundles) < 2:

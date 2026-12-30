@@ -18,3 +18,34 @@ Feature: Auto Bug-Report Modal Direct GitHub CLI Submission and Diagnostic ZIP R
     When the user opens the bug report modal for an unexpected error
     Then the modal does not show a "Submit directly via GitHub CLI" button
     And the modal still includes "Open GitHub Issue" and "Reveal Diagnostic ZIP" buttons
+
+  @issue:84
+  Scenario: Browser fallback pre-fills scrubbed error details in issue URL and auto-reveals diagnostic ZIP
+    Given the desktop app is initialized without GitHub CLI available and tracks revealed paths
+    When the user opens the bug report modal for a short unexpected error
+    Then the opened GitHub issue URL pre-fills the scrubbed error message, system context, and diagnostic archive name within MAX_ISSUE_URL_CHARS
+    And the created diagnostic ZIP is automatically revealed once without manual export
+
+  @issue:84
+  Scenario: SettingsToolsView bug report pre-fills scrubbed report in issue URL without exporting duplicate ZIPs
+    Given SettingsToolsView is wired to the desktop app without GitHub CLI available
+    When SettingsToolsView prepares a bug report for an error
+    Then the prepared GitHub issue URL pre-fills the scrubbed error details and exports a single diagnostic ZIP
+
+  @issue:84
+  Scenario: Create GitHub Issue modal avoids oversized scroll spacer whitespace
+    Given the desktop app is initialized without GitHub CLI available and tracks revealed paths
+    When the user opens the bug report modal for a short unexpected error
+    Then the bug report AlertDialog is scrollable with a tight non-scrolling inner Column
+
+  @issue:94
+  Scenario: Bug report modal diagnostic ZIP captures scrubbed exception context and traceback
+    Given the desktop app is initialized without GitHub CLI available and tracks revealed paths
+    When the user opens the bug report modal for a short unexpected error
+    Then the created diagnostic ZIP errors.log and error_context.json contain scrubbed exception details
+
+  @issue:94
+  Scenario: SettingsToolsView diagnostic ZIP captures scrubbed error details and recent activity logs
+    Given SettingsToolsView is wired to the desktop app without GitHub CLI available with activity logs
+    When SettingsToolsView prepares a bug report for an error
+    Then the SettingsToolsView diagnostic ZIP contains scrubbed error details and recent activity logs

@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from notebookbridge.domain.exceptions import ValidationError
 from notebookbridge.utils.diagnostics import DiagnosticExporter
@@ -37,6 +38,9 @@ def export_diagnostics_gui_action(
     destination_dir: Path,
     timestamp: str | None = None,
     output_name: str | None = None,
+    *,
+    log_file_path: Path | None = None,
+    error_context: dict[str, Any] | None = None,
 ) -> Path:
     """GUI action helper to trigger diagnostic bundle export to destination_dir."""
     exporter = DiagnosticExporter()
@@ -45,4 +49,8 @@ def export_diagnostics_gui_action(
     else:
         ts = timestamp if timestamp is not None else datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
         output_zip = _validate_output_filename(destination_dir, f"diagnostics-{ts}.zip")
-    return exporter.export_bundle(output_zip_path=output_zip)
+    return exporter.export_bundle(
+        output_zip_path=output_zip,
+        log_file_path=log_file_path,
+        error_context=error_context,
+    )

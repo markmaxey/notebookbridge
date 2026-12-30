@@ -22,3 +22,11 @@ Feature: PII-Free Diagnostic Support Exporter
     Then the sanitized text should not contain "super_secret_phrase"
     And the sanitized text should not contain "9876"
     And the sanitized text should not contain "dummy_priv_key_999"
+
+  @issue:94
+  Scenario: Exporting diagnostic bundle with error context populates errors.log and error_context.json
+    Given an error context containing exception type, PII message, traceback, active view, and recent logs
+    When I export a diagnostic support bundle with that error context
+    Then the output zip archive should exist
+    And errors.log should contain the scrubbed exception details without the empty fallback text
+    And error_context.json inside the archive should contain scrubbed structured error fields
