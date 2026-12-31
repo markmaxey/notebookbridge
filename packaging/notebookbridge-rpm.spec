@@ -1,5 +1,5 @@
 Name:           notebookbridge
-Version:        3.16.1
+Version:        3.16.2
 Release:        1%{?dist}
 Summary:        Universal Knowledge Ingestion Software Factory CLI & Library
 

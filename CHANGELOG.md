@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Table of Contents
 
+- [[3.16.2] - 2026-12-31](#3162---2026-12-31)
 - [[3.16.1] - 2026-12-28](#3161---2026-12-28)
 - [[3.16.0] - 2026-12-28](#3160---2026-12-28)
 - [[3.15.0] - 2026-12-27](#3150---2026-12-27)
@@ -50,6 +51,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [[1.0.0] - 2026-12-09](#100---2026-12-09)
 
 ---
+
+## [3.16.2] - 2026-12-31
+
+### Fixed
+- **Diagnostics GitHub Issue Prefill & Empty Log Guard (PR #95, Refs #84):** Prefill scrubbed diagnostic reports directly in the GitHub issue URL and handle empty diagnostic log files without failing.
+- **Unsupported Media & File-Picker Filtering (PR #95, Refs #85):** Filter unsupported extensions (including `.m4a` and legacy `.doc`) in the OS file picker and skip them cleanly without surfacing a red error banner.
+- **NotebookLM Auth Profile & Selector Drift Hardening (PR #95, Refs #86):** Harden `list_notebooks` selectors against upstream DOM drift, clarify drift warning messages, and isolate `LOCALAPPDATA` / `XDG_DATA_HOME` in auth tests for Windows CI parity.
+- **Wizard & Bundle Inspector UX Fixes (PR #95, Refs #87, #88, #89, #90, #92, #94):** Resolve original filenames, progress reporting, and metrics in the bundle inspector; collapse scanned-PDF warnings and auto-default raw passthrough; and align Step 3 collapsible audit card behavior.
+
+### Changed
+- **SDLC Defect Retrospectives & Guardrails (PR #97, Refs #93):** Codified the Attachment-First rule, batch PR traceability, PR #95 defect escape tags, and GUI contract follow-up guardrails in `docs/quality/defect-retrospectives.md`.
 
 ## [3.16.1] - 2026-12-28
 
