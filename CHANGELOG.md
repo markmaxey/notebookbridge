@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Table of Contents
 
+- [[3.16.3] - 2026-12-31](#3163---2026-12-31)
 - [[3.16.2] - 2026-12-31](#3162---2026-12-31)
 - [[3.16.1] - 2026-12-28](#3161---2026-12-28)
 - [[3.16.0] - 2026-12-28](#3160---2026-12-28)
@@ -51,6 +52,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [[1.0.0] - 2026-12-09](#100---2026-12-09)
 
 ---
+
+## [3.16.3] - 2026-12-31
+
+### Fixed
+- **Darwin CI Smoke-Check Budget & LLOC Telemetry Sync (PR #99, Refs #96):** Aligned the macOS (`darwin`) CI smoke-check budget in fast-installer/system-browser auth BDD tests and synchronized `docs/architecture/6_Development_View.md` Test Suites LLOC (`66,056`).
 
 ## [3.16.2] - 2026-12-31
 
